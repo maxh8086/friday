@@ -16,7 +16,7 @@ phase1/session/
 Thumbs.db
 desktop.ini
 
-# Personal details for Jarvis - never published
+# Personal details for Friday - never published
 phase1/about_me.txt
 
 # Databases and logs - never published
@@ -25,3 +25,9 @@ phase1/about_me.txt
 *.sqlite3
 *.jsonl
 *.log
+
+# API keys and settings - never published
+settings.json
+*.key
+.env
+.env.*

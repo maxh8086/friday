@@ -1,5 +1,5 @@
 """
-Jarvis router - Tier 1: instant answers with no AI.
+Friday router - Tier 1: instant answers with no AI.
 
 route(text) checks what you said against a list of rules. If one matches, it reads or
 updates your vault and returns a spoken reply straight away. If nothing matches it
@@ -237,7 +237,7 @@ def clean(text):
     t = text.strip()
     t = t.replace("’", "'")
     t = re.sub(r"[.!?,]+$", "", t)
-    t = re.sub(r"^(hey |ok |okay )?jarvis[,.!]?\s*", "", t, flags=re.I)
+    t = re.sub(r"^(hey |ok |okay )?friday[,.!]?\s*", "", t, flags=re.I)
     return re.sub(r"\s+", " ", t)
 
 

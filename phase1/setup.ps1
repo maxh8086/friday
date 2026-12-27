@@ -1,0 +1,53 @@
+# Friday Phase 1 - one-off setup.
+# Right-click this file and choose "Run with PowerShell", or run it from a PowerShell window.
+# Uses "uv" to give Friday its own Python 3.12, because the speech
+# libraries don't support the newest Python yet. Your main Python is untouched.
+Set-Location $PSScriptRoot
+
+function Stop-Setup($message) {
+    Write-Host ""
+    Write-Host $message
+    Read-Host "Press Enter to close"
+    exit 1
+}
+
+Write-Host "=== Checking Python ==="
+python --version
+if ($LASTEXITCODE -ne 0) {
+    Stop-Setup 'Python isn''t on your PATH. Reinstall Python and tick "Add python.exe to PATH".'
+}
+
+Write-Host ""
+Write-Host "=== Checking Claude Code ==="
+where.exe claude
+if ($LASTEXITCODE -ne 0) {
+    Stop-Setup 'Can''t find Claude Code. Check that "claude --version" works in a new terminal.'
+}
+
+Write-Host ""
+Write-Host "=== Installing uv (Python version manager) ==="
+python -m pip install --user --upgrade uv
+if ($LASTEXITCODE -ne 0) {
+    Stop-Setup "Install failed. Screenshot the error above and send it to Claude."
+}
+
+Write-Host ""
+Write-Host "=== Creating Friday's own Python 3.12 environment ==="
+if (Test-Path .venv) { Remove-Item -Recurse -Force .venv }
+python -m uv venv --python 3.12 .venv
+if ($LASTEXITCODE -ne 0) {
+    Stop-Setup "Install failed. Screenshot the error above and send it to Claude."
+}
+
+Write-Host ""
+Write-Host "=== Installing packages (a few minutes) ==="
+python -m uv pip install --python .venv\Scripts\python.exe -r requirements.txt
+if ($LASTEXITCODE -ne 0) {
+    Stop-Setup "Install failed. Screenshot the error above and send it to Claude."
+}
+
+Write-Host ""
+.venv\Scripts\python.exe --version
+Write-Host "=== All done. Run run_friday.ps1 to start Friday. ==="
+Read-Host "Press Enter to close"
+exit 0

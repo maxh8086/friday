@@ -129,8 +129,8 @@ def test_options_and_saved_id(tmp_path):
     assert options.resume is None
     assert "user" in options.setting_sources
     assert isinstance(options.system_prompt, dict)
-    assert options.system_prompt["append"] == "SYS"
-    saved = json.loads((tmp_path / "s.json").read_text(encoding="utf-8"))
+    assert options.system_prompt == {"type": "custom", "prompt": "SYS", "snapshot": False}
+    saved =json.loads((tmp_path / "s.json").read_text(encoding="utf-8"))
     assert saved["id"] == "sid-1"
 
 
@@ -156,6 +156,35 @@ def test_set_model_reconnects_same_conversation(tmp_path):
     assert opts[1].resume == "sid-1"
     kinds = [entry[0] for entry in log]
     assert "disconnect" in kinds[kinds.index("connect") + 1:kinds.index("connect", 1)]
+
+
+def test_set_system_prompt_applies_on_next_ask_and_resumes_session(tmp_path):
+    log = []
+    b = make_brain(tmp_path, log)
+    b.ask("one")                       # saves sid-1 on the old prompt
+    b.set_system_prompt("NEW NAME")
+    b.ask("two")
+    opts = connects(log)
+    assert len(opts) == 2
+    assert opts[1].system_prompt["prompt"] == "NEW NAME"
+    assert opts[1].resume == "sid-1"
+    kinds = [entry[0] for entry in log]
+    assert "disconnect" in kinds[kinds.index("connect") + 1:kinds.index("connect", 1)]
+
+
+def test_set_system_prompt_before_first_ask_is_used(tmp_path):
+    log = []
+    b = make_brain(tmp_path, log)
+    b.set_system_prompt("NEW NAME")
+    b.ask("hi")
+    assert connects(log)[0].system_prompt["prompt"] == "NEW NAME"
+
+
+def test_background_keeps_the_preset_with_append(tmp_path):
+    log = []
+    b = make_brain(tmp_path, log)
+    options = b._options(background=True)
+    assert options.system_prompt == {"type": "preset", "preset": "claude_code", "append": "SYS"}
 
 
 def test_end_conversation_forgets_id(tmp_path):
@@ -226,3 +255,48 @@ def test_background_limits(tmp_path):
     done.clear()
     assert b.start_task("c", "w", on_done) is True
     assert done.wait(5) is True
+
+
+# ---------------------------------------------------------------------------
+# Model policy: haiku by default, sonnet on request, never opus
+# ---------------------------------------------------------------------------
+def test_opus_is_refused(tmp_path):
+    log = []
+    b = make_brain(tmp_path, log, model="opus")
+    b.ask("hi")
+    assert connects(log)[0].model == "haiku"
+
+
+def test_set_model_refuses_opus(tmp_path):
+    log = []
+    b = make_brain(tmp_path, log)
+    b.set_model("claude-opus-5-6")
+    b.set_model("opus")
+    b.ask("hi")
+    assert connects(log)[-1].model == "haiku"
+    for options in connects(log):
+        assert "opus" not in (options.model or "")
+
+
+def test_sonnet_allowed(tmp_path):
+    log = []
+    b = make_brain(tmp_path, log)
+    b.set_model("sonnet")
+    b.ask("hi")
+    assert connects(log)[-1].model == "sonnet"
+
+
+def test_background_always_haiku(tmp_path):
+    recorded = []
+    event = threading.Event()
+
+    async def fake_query(prompt, options):
+        recorded.append(options)
+        yield ResultMessage(result="ok", is_error=False, session_id="bg")
+
+    on_done = lambda name, text, ok: event.set()   # noqa: E731
+    b = Brain(model="sonnet", cwd=tmp_path, session_file=tmp_path / "s.json",
+              query_fn=fake_query, client_factory=lambda options: FakeClient(options, []))
+    assert b.start_task("alpha", "x", on_done) is True
+    assert event.wait(5) is True
+    assert recorded[0].model == "haiku"

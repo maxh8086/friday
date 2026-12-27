@@ -1,5 +1,5 @@
 """
-Tests for Jarvis's Tier 1 router and memory.
+Tests for Friday's Tier 1 router and memory.
 
 Run them with:   .venv\\Scripts\\python.exe -m pytest
 Each test gets its own empty vault in a temporary folder, so your real one is never touched.
@@ -46,7 +46,7 @@ def test_parse_minutes(said, minutes):
 # Study logging, streak and hours
 # ---------------------------------------------------------------------------
 def test_log_study_by_voice():
-    reply = router.route("Jarvis, log 45 minutes of Python.")
+    reply = router.route("Friday, log 45 minutes of Python.")
     assert reply.startswith("Logged 45 minutes")
     assert memory.minutes_by_day()[date.today()] == 45
 
@@ -123,7 +123,7 @@ def test_add_and_tick_task():
 
 
 def test_tick_off_fuzzy_match():
-    assert router.route("tick off github") == "Ticked off: Push Jarvis to GitHub."
+    assert router.route("tick off github") == "Ticked off: Push Friday to GitHub."
 
 
 def test_finished_topic():
@@ -145,7 +145,7 @@ def test_toggle_from_hud_keeps_other_lines(vault):
     memory.toggle_directive(0)
     text = memory.DIRECTIVES.read_text()
     assert text.startswith("# Directives")
-    assert "- [x] Push Jarvis to GitHub" in text
+    assert "- [x] Push Friday to GitHub" in text
 
 
 # ---------------------------------------------------------------------------

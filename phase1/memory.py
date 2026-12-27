@@ -1,8 +1,8 @@
 """
-Jarvis memory: plain markdown files in data/vault.
+Friday memory: plain markdown files in data/vault.
 
 You can open the vault in Obsidian ("Open folder as vault") or just edit the files in Notepad.
-Jarvis reads them fresh every time, so your edits show up straight away.
+Friday reads them fresh every time, so your edits show up straight away.
 
     vault/
       directives.md           - your to-do list (- [ ] / - [x])
@@ -11,7 +11,7 @@ Jarvis reads them fresh every time, so your edits show up straight away.
       learning/study-log.md   - one line per study session
       learning/roadmap.md     - Python topics in order (- [ ] / - [x])
       jobs/pipeline.md        - one line per job: status | company | role | date
-      daily/2026-10-31.md     - every request Jarvis handled that day
+      daily/2026-10-31.md     - every request Friday handled that day
 """
 
 import re
@@ -24,7 +24,7 @@ VAULT = None   # set by use_vault() below
 
 
 def use_vault(path):
-    """Point Jarvis at a vault folder (tests use a temporary one)."""
+    """Point Friday at a vault folder (tests use a temporary one)."""
     global VAULT, STUDY_LOG, ROADMAP, DIRECTIVES, SHIFT, JOBS, WIRE, DAILY
     VAULT = Path(path)
     STUDY_LOG = VAULT / "learning" / "study-log.md"
@@ -44,7 +44,7 @@ use_vault(Path(__file__).parent / "data" / "vault")
 # ---------------------------------------------------------------------------
 def starter_files():
     return {
-        DIRECTIVES: "# Directives\n\n- [ ] Push Jarvis to GitHub\n- [ ] 45 min Python: lists and dictionaries\n",
+        DIRECTIVES: "# Directives\n\n- [ ] Push Friday to GitHub\n- [ ] 45 min Python: lists and dictionaries\n",
         SHIFT: "# Shift\n\nshift: not set\nweek_of: \n",
         WIRE: "# AI wire\n\n- [Phase 4] /ai-intel will fill this with GitHub trending and AI news.\n",
         STUDY_LOG: "# Study log\n\nOne line per session: date time | minutes | topic\n\n",
@@ -81,7 +81,7 @@ def _append(path, line):
 
 
 def similar(a, b):
-    """How alike two bits of text are, 0 to 1. Used to match 'tick off github' to 'Push Jarvis to GitHub'."""
+    """How alike two bits of text are, 0 to 1. Used to match 'tick off github' to 'Push Friday to GitHub'."""
     a, b = a.lower().strip(), b.lower().strip()
     if a and a in b:
         return 1.0
@@ -288,13 +288,14 @@ def wire():
     return items
 
 
-def log_request(you, jarvis, tier, secs, when=None):
+def log_request(you, friday, tier, secs, when=None, model=None):
     when = when or datetime.now()
     note = DAILY / f"{when:%Y-%m-%d}.md"
     if not note.exists():
         note.parent.mkdir(parents=True, exist_ok=True)
         note.write_text(f"# {when:%A %d %B %Y}\n\n## Log\n\n", encoding="utf-8")
-    _append(note, f"- {when:%H:%M} · tier {tier} · {secs}s\n  - **You:** {you}\n  - **Jarvis:** {jarvis}")
+    who = f" · {model}" if model else ""
+    _append(note, f"- {when:%H:%M} · tier {tier}{who} · {secs}s\n  - **You:** {you}\n  - **Friday:** {friday}")
 
 
 # ---------------------------------------------------------------------------

@@ -1,0 +1,262 @@
+"""
+Talking over Friday: while a reply is spoken, the microphone is still heard. A voice that is clearly louder
+than the reply's own echo starts a capture; the captured words are then sorted by classify() into a stop,
+a yes or no to an open question, a request, or noise that is ignored.
+
+The detector works on 0.1 s blocks. Phase and echo level come from the speaker (Friday.speak), so the
+echo of the reply is never taken for a voice. Nothing here logs what was heard.
+"""
+
+import collections
+import difflib
+import re
+
+import numpy as np
+
+import wake
+import websearch
+
+LOUD_FLOOR = 0.02            # a block must be above this to be loud while speaking
+GAIN_REF_FLOOR = 0.02        # the reply must be playing this loud before its echo is measured
+QUIET_TRIGGER_RMS = 0.015    # after the reply: two blocks above this start a capture
+PRE_ROLL_BLOCKS = 8          # audio kept from before a trigger
+GAIN_HISTORY = 30            # non-loud echo ratios remembered (kept across replies)
+MIN_GAIN_SAMPLES = 5         # no trigger until this many echo ratios are known
+LOUD_WINDOW = 5              # the last playing blocks checked for loudness
+LOUD_NEEDED = 4              # this many loud blocks of the window trigger a capture
+QUIET_NEEDED = 2             # consecutive loud blocks after the reply trigger a capture
+END_QUIET_BLOCKS = 10        # 1.0 s below the capture's threshold ends it
+MAX_CAPTURE_BLOCKS = 150     # 15 s at most
+WORD_RUN = 3                 # an echo run of this many copied words is dropped
+ECHO_SHARE = 0.6             # this share of words copied from the reply is an echo
+
+NOISE = {"", "you", "thank you", "bye", "thanks for watching"}
+STOP_PHRASES = ("stop", "stop it", "stop talking", "ok stop", "okay stop", "please stop", "wait",
+                "hold on", "quiet", "be quiet", "shut up", "enough", "thats enough", "thats all",
+                "never mind", "thanks")
+SEARCH_WORDS = ("ok", "okay", "search")
+
+
+def _rms(samples):
+    return float(np.sqrt(np.mean(np.square(samples)))) if len(samples) else 0.0
+
+
+def normalize(text):
+    """Lower case words without punctuation: "That's enough!" becomes ["thats", "enough"]."""
+    text = (text or "").lower().replace("\u2019", "'").replace("'", "")
+    return " ".join("".join(ch if ch.isalnum() or ch == " " else " " for ch in text).split()).split()
+
+
+STOP_WORDS = [tuple(normalize(phrase)) for phrase in sorted(STOP_PHRASES, key=len, reverse=True)]
+
+
+class BargeDetector:
+    """Finds a voice over the reply. feed(block) returns the captured audio when a capture ends, else None."""
+
+    def __init__(self, rate, phase, ref, on_trigger):
+        self.rate = rate
+        self.phase = phase              # () -> "playing", "tail" or "quiet"
+        self.ref = ref                  # () -> the highest 0.1 s level played in the last 0.6 s
+        self.on_trigger = on_trigger    # () -> None; sets the hold, nothing else
+        self.history = collections.deque(maxlen=GAIN_HISTORY)   # echo ratios rms / ref
+        self.loud = collections.deque(maxlen=LOUD_WINDOW)       # loud flags of the last playing blocks
+        self.pre = collections.deque(maxlen=PRE_ROLL_BLOCKS)    # (block, phase) before a trigger
+        self.trigger_ratios = []        # ratios of the loud blocks behind the last trigger
+        self.quiet_run = 0
+        self.capturing = False
+        self.capture = []
+        self.capture_peak = 0.0
+        self.capture_quiet = 0
+        self.trigger_phase = None       # the phase when the last capture was triggered
+        self.aborts = 0                 # counts abort() calls: a capture heard before an abort is dropped
+        self.capture_gen = 0            # the abort count when the last capture was triggered
+
+    def feed(self, block):
+        block = np.asarray(block, np.float32)
+        rms = _rms(block)
+        if self.capturing:
+            return self._capture(block, rms)
+        phase = self.phase()
+        if phase == "playing":
+            triggered = self._playing(rms)
+        elif phase == "quiet":
+            triggered = self._quiet(rms)
+        else:                           # tail: the last of the reply, nothing triggers
+            self.loud.clear()
+            self.quiet_run = 0
+            triggered = False
+        if triggered:
+            self._start(phase, block, rms)
+        else:
+            self.pre.append((block, phase))
+        return None
+
+    def _playing(self, rms):
+        ref = self.ref()
+        gain = max(self.history) if len(self.history) >= MIN_GAIN_SAMPLES else None
+        loud = gain is not None and rms > max(LOUD_FLOOR, 1.8 * gain * ref)
+        if loud:
+            self.loud.append(True)
+            self.trigger_ratios.append(rms / max(ref, GAIN_REF_FLOOR))
+            self.trigger_ratios = self.trigger_ratios[-LOUD_WINDOW:]
+            return sum(self.loud) >= LOUD_NEEDED
+        self.loud.append(False)
+        self.trigger_ratios = []
+        if ref > GAIN_REF_FLOOR:
+            self.history.append(rms / ref)
+        return False
+
+    def _quiet(self, rms):
+        self.loud.clear()
+        self.quiet_run = self.quiet_run + 1 if rms > QUIET_TRIGGER_RMS else 0
+        return self.quiet_run >= QUIET_NEEDED
+
+    def _start(self, phase, block, rms):
+        if phase == "playing":
+            pre = [item for item, _ in self.pre]          # the reply's own echo is kept: it is the context
+        else:
+            pre = [item for item, was in self.pre if was != "playing"]
+        self.capture = pre + [block]
+        self.capture_peak = max([rms] + [_rms(item) for item in pre])
+        self.capture_quiet = 0
+        self.capturing = True
+        self.trigger_phase = phase
+        self.capture_gen = self.aborts
+        if phase != "playing":
+            self.trigger_ratios = []    # only the echo of a reply that is playing is a gain sample
+        self.pre.clear()
+        self.quiet_run = 0
+        self.loud.clear()
+        self.on_trigger()
+
+    def _capture(self, block, rms):
+        self.capture.append(block)
+        self.capture_peak = max(self.capture_peak, rms)
+        threshold = max(wake.SPEECH_RMS, 0.15 * self.capture_peak)
+        self.capture_quiet = self.capture_quiet + 1 if rms < threshold else 0
+        if self.capture_quiet >= END_QUIET_BLOCKS or len(self.capture) >= MAX_CAPTURE_BLOCKS:
+            audio = np.concatenate(self.capture)
+            self.capture = []
+            self.capturing = False
+            return audio
+        return None
+
+    def reject(self):
+        """The capture was not a request: its loud levels become part of the echo history."""
+        self.history.extend(self.trigger_ratios)
+        self.trigger_ratios = []
+
+    def abort(self):
+        """Drop any capture in progress (the reply was stopped or cancelled)."""
+        self.capture = []
+        self.capturing = False
+        self.capture_quiet = 0
+        self.aborts += 1
+
+
+class Ear:
+    """The microphone's ear for the wake loop: the barge-in detector while Friday speaks (or is capturing),
+    otherwise the ordinary utterance detector. barged is True when the returned audio is a barge-in."""
+
+    def __init__(self, utterance_detector, barge, active):
+        self.detector = utterance_detector
+        self.barge = barge
+        self.active = active
+        self.barged = False
+
+    def feed(self, block):
+        if self.barge.capturing or self.active():
+            audio = self.barge.feed(block)
+            if audio is None:
+                return None
+            self.barged = True
+            return audio
+        return self.detector.feed(block)
+
+
+def _contiguous_prefix(words, spoken):
+    """The longest run at the start of words that appears, in order, inside the spoken words."""
+    best = 0
+    for size in range(1, len(words) + 1):
+        run = words[:size]
+        if any(spoken[i:i + size] == run for i in range(len(spoken) - size + 1)):
+            best = size
+        else:
+            break
+    return best
+
+
+TOKEN = re.compile(r"[^\W_]+(?:['\u2019][^\W_]+)*")
+GREETINGS = ("hey", "ok", "okay", "hi")
+
+
+def _tokens(text):
+    """The (start, end) of each word of text, apostrophes kept inside a word."""
+    return [(m.start(), m.end()) for m in TOKEN.finditer(text or "")]
+
+
+def _name_words():
+    """The wake name as normalized words."""
+    return {normalize(wake.name())[0]} if normalize(wake.name()) else set()
+
+
+def _request_start(text, spoken, echo_possible):
+    """Where the request starts in text. When echo_possible, a leading run of the reply's words is dropped
+    first (whether or not the name was heard); then a greeting and the wake name ("Hey Friday," or "Friday stop").
+    Returns (words, start): the normalized words of text and the index of the first word of the request."""
+    words = [normalize(text[s:e])[0] for s, e in _tokens(text)]
+    start = 0
+    if echo_possible:
+        run = _contiguous_prefix(words, normalize(spoken))
+        if run >= WORD_RUN:
+            start = run
+    names = _name_words()
+    if start + 1 < len(words) and words[start] in GREETINGS and words[start + 1] in names:
+        start += 1
+    if start < len(words) and words[start] in names:
+        start += 1
+    return words, start
+
+
+def request_text(text, spoken, echo_possible):
+    """The request as it was said: the text after the leading echo of the reply, a greeting and the wake name."""
+    _, start = _request_start(text, spoken, echo_possible)
+    spans = _tokens(text)
+    if start >= len(spans):
+        return ""
+    return (text or "")[spans[start][0]:].strip()
+
+
+def classify(text, spoken, question_open, echo_possible):
+    """Sort a barge-in capture: "ignore", "name", "stop", "yes_no", or "request".
+    spoken is the last two sentences of the reply; echo_possible is True when the capture began while it played."""
+    from brain import is_close_command, parse_background_command   # the same commands the wake path knows
+    raw = normalize(text)
+    if " ".join(raw) in NOISE:
+        return "ignore"
+    spoken_words = normalize(spoken)
+    named = wake.heard_wake_word(text) and not wake.heard_wake_word(spoken)
+    all_words, start = _request_start(text, spoken, echo_possible)
+    words = all_words[start:]
+    if named and not words:
+        return "name"
+    if echo_possible and not named:
+        if not words or (len(words) <= 2 and all(w in spoken_words for w in words)):
+            return "ignore"
+    for phrase in STOP_WORDS:
+        size = len(phrase)
+        if tuple(words[-size:]) == phrase and all(w in spoken_words for w in words[:-size]):
+            return "stop"
+    core = " ".join(words)
+    if question_open and core not in SEARCH_WORDS and websearch.answer_kind(core):
+        return "yes_no"
+    if named:
+        return "request"
+    if echo_possible and words:
+        matched = sum(block.size for block in difflib.SequenceMatcher(None, words, spoken_words).get_matching_blocks()
+                      if block.size >= 2)
+        if matched / len(words) >= ECHO_SHARE:
+            return "ignore"
+    if len(words) < 2 and not (is_close_command(core) or parse_background_command(core)):
+        return "ignore"
+    return "request"
