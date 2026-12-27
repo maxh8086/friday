@@ -18,3 +18,10 @@ desktop.ini
 
 # Personal details for Jarvis - never published
 phase1/about_me.txt
+
+# Databases and logs - never published
+*.db
+*.sqlite
+*.sqlite3
+*.jsonl
+*.log

@@ -5,3 +5,4 @@ numpy
 fastapi
 uvicorn[standard]
 pytest
+claude-agent-sdk==0.2.205

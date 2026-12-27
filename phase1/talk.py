@@ -24,6 +24,7 @@ from kokoro_onnx import Kokoro
 
 import memory   # Phase 2: your vault of markdown files
 import router   # Phase 2: instant answers without AI
+import brain    # one long-lived Claude conversation
 
 # ---------------------------------------------------------------------------
 # Settings - change these to taste
@@ -102,22 +103,8 @@ def transcribe(whisper, audio):
 
 
 # ---------------------------------------------------------------------------
-# Brain: ask Claude Code
+# Brain: see brain.py (one long-lived Claude Code conversation)
 # ---------------------------------------------------------------------------
-def ask_claude(claude, message, first_turn, context=""):
-    """Send a message to Claude Code in headless mode and return its answer.
-    context = a few lines from your vault (shift, current topic, streak) so answers fit your week."""
-    command = [claude, "-p", message,
-               "--model", CLAUDE_MODEL,
-               "--append-system-prompt", SYSTEM_PROMPT + (" Where things stand: " + context if context else "")]
-    if not first_turn:
-        command.append("--continue")   # carry on the same conversation
-
-    result = subprocess.run(command, cwd=SESSION_DIR, capture_output=True,
-                            text=True, encoding="utf-8", timeout=180)
-    if result.returncode != 0:
-        return "Sorry, Claude Code gave me an error. Check the terminal."
-    return result.stdout.strip()
 
 
 # ---------------------------------------------------------------------------
@@ -147,6 +134,7 @@ def main():
     claude = find_claude()
     download_voice_model()
     SESSION_DIR.mkdir(exist_ok=True)
+    claude_brain = brain.Brain(model=CLAUDE_MODEL, system_prompt=SYSTEM_PROMPT, cwd=SESSION_DIR)
     memory.setup()
 
     print("Loading voice and ears (first run downloads Whisper, give it a minute)...")
@@ -154,12 +142,12 @@ def main():
     whisper = WhisperModel(WHISPER_MODEL, device="cpu", compute_type="int8")
 
     speak(kokoro, "Jarvis online.")
-    first_turn = True
 
     while True:
         typed = input("\n[Enter] to talk, or type a message ('q' to quit): ").strip()
         if typed.lower() in ("q", "quit", "exit"):
             speak(kokoro, "Shutting down.")
+            claude_brain.stop()                # keeps the saved conversation for next time
             break
 
         if typed:
@@ -172,11 +160,15 @@ def main():
 
         print(f"  You:    {message}")
         started = time.time()
-        reply = router.route(message)          # Tier 1: can the vault answer it instantly?
-        tier = 1
-        if reply is None:                      # Tier 2: no, ask Claude
-            reply = ask_claude(claude, message, first_turn, memory.context())
-            first_turn, tier = False, 2
+        if brain.is_close_command(message):    # "close the conversation": next question starts fresh
+            claude_brain.end_conversation()
+            reply, tier = "Conversation closed. Next time we talk, it starts fresh.", 1
+        else:
+            reply = router.route(message)      # Tier 1: can the vault answer it instantly?
+            tier = 1
+            if reply is None:                  # Tier 2: no, ask Claude
+                reply = claude_brain.ask(message, memory.context())
+                tier = 2
         secs = round(time.time() - started, 1)
         print(f"  Jarvis: {reply}   (tier {tier}, {secs}s)")
         memory.log_request(message, reply, tier, secs)

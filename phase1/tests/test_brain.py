@@ -1,0 +1,228 @@
+"""
+Tests for brain.py: one long-lived Claude conversation on the Claude Agent SDK.
+
+Run them with:   .venv\\Scripts\\python.exe -m pytest tests\\test_brain.py
+No real Claude runs: the Brain gets a FakeClient and a fake query function.
+"""
+
+import asyncio
+import json
+import sys
+import threading
+from pathlib import Path
+
+import pytest
+from claude_agent_sdk import ClaudeAgentOptions
+
+sys.path.insert(0, str(Path(__file__).parent.parent))
+import brain   # noqa: E402
+from brain import Brain, build_message, is_close_command, parse_background_command   # noqa: E402
+
+THIS = sys.modules[__name__]
+FAIL_RESUME = False
+SLOW = False
+
+
+class ResultMessage:
+    """Stands in for claude_agent_sdk.ResultMessage (Brain matches on the class name)."""
+
+    def __init__(self, result, is_error=False, session_id="sid-1"):
+        self.result = result
+        self.is_error = is_error
+        self.session_id = session_id
+
+
+class FakeClient:
+    def __init__(self, options, log):
+        self.options = options
+        self.log = log
+        self.prompts = []
+        self.n = 0
+
+    async def connect(self):
+        self.log.append(("connect", self.options))
+        if self.options.resume and FAIL_RESUME:
+            raise RuntimeError("no such session")
+
+    async def query(self, prompt):
+        self.prompts.append(prompt)
+
+    async def receive_response(self):
+        self.n += 1
+        if SLOW:
+            await asyncio.sleep(5)
+        yield ResultMessage(result=f"{self.n} {self.prompts[-1]}", is_error=False,
+                            session_id="sid-1")
+
+    async def disconnect(self):
+        self.log.append(("disconnect",))
+
+
+def make_brain(tmp_path, log, **kwargs):
+    return Brain(system_prompt="SYS", cwd=tmp_path, session_file=tmp_path / "s.json",
+                 client_factory=lambda options: FakeClient(options, log), **kwargs)
+
+
+def connects(log):
+    return [entry[1] for entry in log if entry[0] == "connect"]
+
+
+# ---------------------------------------------------------------------------
+# Pure helpers
+# ---------------------------------------------------------------------------
+def test_build_message():
+    assert build_message("hi", "shift: backshift") == "[Where things stand: shift: backshift]\nhi"
+    assert build_message("hi", "") == "hi"
+
+
+@pytest.mark.parametrize("text", [
+    "close the conversation",
+    "end the conversation",
+    "new conversation",
+    "start a new conversation",
+    "Close the conversation please",
+])
+def test_is_close_command_true(text):
+    assert is_close_command(text) is True
+
+
+@pytest.mark.parametrize("text", [
+    "what time is it",
+    "close the window",
+    "I'm on backshift this week",
+    "",
+])
+def test_is_close_command_false(text):
+    assert is_close_command(text) is False
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("run a background task: check my disk space", (None, "check my disk space")),
+    ("start a background session called alpha: summarise the news",
+     ("alpha", "summarise the news")),
+    ("run background task named beta-2, list the files", ("beta-2", "list the files")),
+    ("run a background task", None),
+    ("what time is it", None),
+])
+def test_parse_background_command(text, expected):
+    assert parse_background_command(text) == expected
+
+
+# ---------------------------------------------------------------------------
+# One client for the whole conversation
+# ---------------------------------------------------------------------------
+def test_two_asks_use_one_client(tmp_path):
+    log = []
+    b = make_brain(tmp_path, log)
+    assert b.ask("one") == "1 one"
+    assert b.ask("two") == "2 two"
+    assert sum(1 for entry in log if entry[0] == "connect") == 1
+
+
+def test_options_and_saved_id(tmp_path):
+    log = []
+    b = make_brain(tmp_path, log)
+    b.ask("hello")
+    options = connects(log)[0]
+    assert isinstance(options, ClaudeAgentOptions)
+    assert options.model == "haiku"
+    assert options.resume is None
+    assert "user" in options.setting_sources
+    assert isinstance(options.system_prompt, dict)
+    assert options.system_prompt["append"] == "SYS"
+    saved = json.loads((tmp_path / "s.json").read_text(encoding="utf-8"))
+    assert saved["id"] == "sid-1"
+
+
+def test_new_brain_resumes_saved_id(tmp_path):
+    log = []
+    b = make_brain(tmp_path, log)
+    b.ask("first")
+    b.stop()
+    b2 = make_brain(tmp_path, log)
+    b2.ask("second")
+    assert connects(log)[1].resume == "sid-1"
+
+
+def test_set_model_reconnects_same_conversation(tmp_path):
+    log = []
+    b = make_brain(tmp_path, log)
+    b.ask("one")
+    b.set_model("sonnet")
+    b.ask("two")
+    opts = connects(log)
+    assert len(opts) == 2
+    assert opts[1].model == "sonnet"
+    assert opts[1].resume == "sid-1"
+    kinds = [entry[0] for entry in log]
+    assert "disconnect" in kinds[kinds.index("connect") + 1:kinds.index("connect", 1)]
+
+
+def test_end_conversation_forgets_id(tmp_path):
+    log = []
+    b = make_brain(tmp_path, log)
+    b.ask("one")
+    b.end_conversation()
+    assert not (tmp_path / "s.json").exists()
+    b.ask("two")
+    assert connects(log)[-1].resume is None
+
+
+def test_timeout_keeps_saved_id(tmp_path, monkeypatch):
+    log = []
+    b = make_brain(tmp_path, log)
+    assert b.ask("fast") == "1 fast"   # saves sid-1
+    monkeypatch.setattr(brain, "TIMEOUT_SECONDS", 0.2)
+    monkeypatch.setattr(THIS, "SLOW", True)
+    assert b.ask("slow") == brain.SORRY
+    saved = json.loads((tmp_path / "s.json").read_text(encoding="utf-8"))
+    assert saved["id"] == "sid-1"
+
+
+def test_failed_resume_clears_saved_id(tmp_path, monkeypatch):
+    (tmp_path / "s.json").write_text(json.dumps({"id": "old-id", "model": "haiku"}),
+                                     encoding="utf-8")
+    monkeypatch.setattr(THIS, "FAIL_RESUME", True)
+    log = []
+    b = make_brain(tmp_path, log)
+    assert b.ask("x") == brain.SORRY
+    assert not (tmp_path / "s.json").exists()
+
+
+# ---------------------------------------------------------------------------
+# Background tasks
+# ---------------------------------------------------------------------------
+def test_background_task_reports_result(tmp_path):
+    async def fake_query(prompt, options):
+        yield ResultMessage(result="done: " + prompt, is_error=False, session_id="bg-1")
+
+    calls = []
+    event = threading.Event()
+    on_done = lambda name, text, ok: (calls.append((name, text, ok)), event.set())   # noqa: E731
+    b = Brain(cwd=tmp_path, session_file=tmp_path / "s.json", query_fn=fake_query,
+              client_factory=lambda options: FakeClient(options, []))
+    assert b.start_task("alpha", "check", on_done) is True
+    assert event.wait(5) is True
+    assert calls == [("alpha", "done: check", True)]
+
+
+def test_background_limits(tmp_path):
+    release = threading.Event()
+
+    async def held_query(prompt, options):
+        while not release.is_set():
+            await asyncio.sleep(0.01)
+        yield ResultMessage(result="ok", is_error=False, session_id="bg")
+
+    done = threading.Event()
+    on_done = lambda name, text, ok: done.set()   # noqa: E731
+    b = Brain(cwd=tmp_path, session_file=tmp_path / "s.json", query_fn=held_query,
+              client_factory=lambda options: FakeClient(options, []), max_tasks=1)
+    assert b.start_task("a", "x", on_done) is True
+    assert b.start_task("b", "y", on_done) is False     # over the limit
+    assert b.start_task("a", "z", on_done) is False     # name already in use
+    release.set()
+    assert done.wait(5) is True
+    done.clear()
+    assert b.start_task("c", "w", on_done) is True
+    assert done.wait(5) is True

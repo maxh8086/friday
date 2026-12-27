@@ -58,6 +58,9 @@ http://localhost:8765 in your browser.
 - **Quick actions** send ready-made prompts to Claude.
 - **Haiku / Sonnet** at the top switches the model.
 - Click a directive to tick it off.
+- Say **Jarvis** (just the word) while the HUD is idle and it starts listening. It still stops when you tap the button again. Set `wake.ENABLED = False` in wake.py to turn this off.
+- Jarvis keeps one conversation going. Say **close the conversation** (or **new conversation**) to end it; the next question starts fresh. Quitting Jarvis keeps it, so the next start picks it up again.
+- Say **run a background task: <what to do>** (or **run a background task called alpha: <what to do>**). Up to three can run at once. Jarvis says out loud when one finishes.
 
 Where the panels get their numbers:
 

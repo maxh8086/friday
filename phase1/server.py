@@ -27,6 +27,8 @@ from fastapi.responses import FileResponse
 import memory   # Phase 2: your vault of markdown files
 import router   # Phase 2: instant answers without AI
 import talk     # the ears, brain and voice from Phase 1
+import brain    # one long-lived Claude conversation
+import wake     # the wake word: hears "Jarvis" while idle
 
 HERE = Path(__file__).parent
 HUD_PAGE = HERE / "hud" / "index.html"
@@ -45,9 +47,10 @@ class Jarvis:
         self.loop = None
         self.state = "idle"
         self.model = talk.CLAUDE_MODEL
-        self.first_turn = True
         self.busy = False
         self.stream = None
+        self.wake_recording = False   # True while the wake listener holds the microphone
+        self.wake_task = None
         self.chunks = []
         self.mic_level = 0.0
         self.stop_speaking = False
@@ -56,6 +59,10 @@ class Jarvis:
         self.claude = talk.find_claude()
         talk.download_voice_model()
         talk.SESSION_DIR.mkdir(exist_ok=True)
+        self.brain = brain.Brain(model=self.model, system_prompt=talk.SYSTEM_PROMPT, cwd=talk.SESSION_DIR)
+        self.announcements = []      # (name, text, ok) waiting to be spoken
+        self.task_counter = 0
+        self.announce_task = None
         DATA.mkdir(exist_ok=True)
         old = json.loads(OLD_PANELS.read_text(encoding="utf-8")).get("directives") if OLD_PANELS.exists() else None
         memory.setup(old)
@@ -94,6 +101,8 @@ class Jarvis:
         self.mic_level = float(np.sqrt(np.mean(indata ** 2)))
 
     async def start_listening(self):
+        while self.wake_recording:
+            await asyncio.sleep(0.05)
         if self.busy or self.stream:
             return
         self.chunks = []
@@ -125,6 +134,61 @@ class Jarvis:
             return
         await self.handle(text, source="voice")
 
+    async def wake_loop(self):
+        """While idle, hear the wake word in short clips. When heard, start listening like the Talk button."""
+        tail = np.zeros(0, np.float32)
+        overlap = int(wake.OVERLAP_SECONDS * talk.SAMPLE_RATE)
+        while True:
+            if not wake.ENABLED or self.state != "idle" or self.busy or self.stream:
+                tail = np.zeros(0, np.float32)
+                await asyncio.sleep(0.3)
+                continue
+            try:
+                self.wake_recording = True
+                clip = await asyncio.to_thread(wake.record_clip, wake.CLIP_SECONDS, talk.SAMPLE_RATE)
+            except Exception as error:               # no microphone: keep the HUD working
+                print("Wake word off for now:", error)
+                await asyncio.sleep(5)
+                continue
+            finally:
+                self.wake_recording = False
+            audio = np.concatenate([tail, clip])
+            tail = audio[-overlap:] if overlap else np.zeros(0, np.float32)
+            if self.state != "idle" or self.busy or self.stream:   # the button was pressed meanwhile
+                continue
+            if not wake.has_speech(clip):
+                continue
+            text = await asyncio.to_thread(talk.transcribe, self.whisper, audio)
+            if wake.heard_wake_word(text):
+                tail = np.zeros(0, np.float32)
+                await self.start_listening()          # returns when the listening stops
+
+    # ----- background tasks ----------------------------------------------------
+    def on_task_done(self, name, text, ok):
+        """Called from the brain's thread when a background task finishes. Hand over to the HUD loop."""
+        self.loop.call_soon_threadsafe(self._queue_announcement, name, text, ok)
+
+    def _queue_announcement(self, name, text, ok):
+        self.announcements.append((name, text, ok))
+        asyncio.create_task(self.send({"type": "toast", "text": f"Background task {name} finished"}))
+
+    async def announce_loop(self):
+        """Say out loud when a background task finishes. Waits until Jarvis is idle, so it never talks over you."""
+        while True:
+            if not self.announcements or self.state != "idle" or self.busy or self.stream or self.wake_recording:
+                await asyncio.sleep(0.5)
+                continue
+            name, text, ok = self.announcements.pop(0)
+            if ok:
+                first = re.split(r"(?<=[.!?])\s+", talk.clean_for_speech(text))[0][:200]
+                spoken = f"Background task {name} has finished. {first}"
+            else:
+                spoken = f"Background task {name} has finished with an error."
+            await self.say_line("jarvis", f"[{name}] {talk.clean_for_speech(text)}")
+            await self.set_state("speaking")
+            await asyncio.to_thread(self.speak, spoken)
+            await self.set_state("idle")
+
     # ----- brain + voice -------------------------------------------------------
     async def handle(self, text, source="typed", label=None):
         if self.busy:
@@ -133,13 +197,26 @@ class Jarvis:
         try:
             await self.say_line("you", label or text)
             started = time.time()
-            reply, tier = router.route(text), 1          # Tier 1: answer from the vault, instantly
-            if reply is None:                              # Tier 2: ask Claude, with your context
-                await self.set_state("working")
-                talk.CLAUDE_MODEL = self.model
-                reply = await asyncio.to_thread(talk.ask_claude, self.claude, text,
-                                                self.first_turn, memory.context())
-                self.first_turn, tier = False, 2
+            bg = brain.parse_background_command(text)
+            if bg:
+                name, prompt = bg
+                if not name:
+                    self.task_counter += 1
+                    name = f"task {self.task_counter}"
+                started_ok = self.brain.start_task(name, prompt, self.on_task_done)
+                reply = (f"Started background task {name}." if started_ok else
+                         "I can't start that. Three tasks may already be running, or that name is taken.")
+                tier = 1
+            elif brain.is_close_command(text):               # "close the conversation": next question starts fresh
+                self.brain.end_conversation()
+                reply, tier = "Conversation closed. Next time we talk, it starts fresh.", 1
+            else:
+                reply, tier = router.route(text), 1      # Tier 1: answer from the vault, instantly
+                if reply is None:                          # Tier 2: ask Claude, with your context
+                    await self.set_state("working")
+                    self.brain.set_model(self.model)
+                    reply = await asyncio.to_thread(self.brain.ask, text, memory.context())
+                    tier = 2
             secs = round(time.time() - started, 1)
             await self.say_line("jarvis", talk.clean_for_speech(reply), secs, tier)
             self.log(label or text, reply, secs, source, tier)
@@ -226,9 +303,14 @@ jarvis: Jarvis = None
 @asynccontextmanager
 async def lifespan(app):
     jarvis.loop = asyncio.get_running_loop()
+    jarvis.wake_task = asyncio.create_task(jarvis.wake_loop())
+    jarvis.announce_task = asyncio.create_task(jarvis.announce_loop())
     threading.Timer(1.0, lambda: webbrowser.open(f"http://localhost:{PORT}")).start()
     print(f"\nJarvis HUD running at http://localhost:{PORT}  (close this window to stop)\n")
-    yield
+    try:
+        yield
+    finally:
+        jarvis.brain.stop()                            # keeps the saved conversation for next time
 
 
 app = FastAPI(lifespan=lifespan)
