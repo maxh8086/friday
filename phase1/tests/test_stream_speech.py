@@ -192,7 +192,7 @@ def test_error_after_a_spoken_sentence_leaves_idle_and_not_busy(env, monkeypatch
     assert _stream_threads() == [], "the speaking worker is stopped and joined"
 
 
-def test_streamed_chars_none_speaks_nothing_more_and_logs_one_warning(env, monkeypatch, caplog):
+def test_streamed_chars_none_speaks_only_unsaid_sentences_and_logs_one_warning(env, monkeypatch, caplog):
     spoken, made, events = _local_speech(env, monkeypatch)
     caplog.set_level(logging.WARNING)
 
@@ -203,7 +203,7 @@ def test_streamed_chars_none_speaks_nothing_more_and_logs_one_warning(env, monke
     _model(monkeypatch, script)
     _handle(env)
 
-    assert spoken == ["One."]
+    assert spoken == ["One.", "Changed.", "Two."]   # "One." is not said twice; nothing is lost
     warnings = [r for r in caplog.records if r.levelno == logging.WARNING]
     assert len(warnings) == 1
 
@@ -251,3 +251,17 @@ def test_stop_before_the_first_words_says_stopped_not_no_answer(env, monkeypatch
     assert said[-1] == "Stopped."
     assert spoken == []
     assert env.j.busy is False and env.j.state == "idle"
+
+
+def test_a_reply_whose_start_was_tidied_still_has_its_rest_spoken(env, monkeypatch):
+    spoken, made, events = _local_speech(env, monkeypatch)
+
+    def script(on_sentence, cancel):
+        on_sentence("Friday: Here is the plan.")       # the finished reply drops the leading "Friday:"
+        _wait(events["played"])
+        return local_chat.Turn(reply="Here is the plan. Then we test it.", streamed_chars=None)
+
+    _model(monkeypatch, script)
+    _handle(env)
+
+    assert spoken == ["Friday: Here is the plan.", "Then we test it."], "the rest is spoken, nothing twice"

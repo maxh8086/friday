@@ -2,8 +2,8 @@
 
 ## v0.2.20 (branch `feat/v0.2.20-stream-local`)
 
-- Local engine: the reply is spoken while the model writes it. Each complete sentence is spoken as it arrives, and the rest when the model returns. Setting "Speak while the reply is written" (Settings, HUD; on by default; saved as `stream_replies` in `data\preferences.json`). Off: the whole reply is spoken once it is complete, as before. Stop and a talk-over close the model request and nothing more is spoken. The transcript, the log and the timings keep the full reply.
-- Unit tests: 1217 passed, 4 skipped (new `phase1/tests/test_stream_speech.py`, 9 tests). Test setup: `conftest.py` guards `llama.stream_chat` as it guards `local_chat.request` (no real model); `test_stream_local.py` calls the real `stream_chat` through `REAL_STREAM_CHAT`; `test_followup.py` silences the speech maker in its fixture.
+- Local engine: the reply is spoken while the model writes it. Each complete sentence is spoken as it arrives, and the rest when the model returns. Setting "Speak while the reply is written" (Settings, HUD; on by default; saved as `stream_replies` in `data\preferences.json`). Off: the whole reply is spoken once it is complete, as before. Stop and a talk-over close the model request and nothing more is spoken. If the finished reply was tidied at its start, the sentences not yet said are still spoken. The transcript, the log and the timings keep the full reply.
+- Unit tests: 1220 passed, 4 skipped (new `phase1/tests/test_stream_speech.py`, 12 tests). Test setup: `conftest.py` guards `llama.stream_chat` as it guards `local_chat.request` (no real model); `test_stream_local.py` calls the real `stream_chat` through `REAL_STREAM_CHAT`; `test_followup.py` silences the speech maker in its fixture.
 
 ## v0.2.19 (branch `feat/v0.2.19-end-wait`)
 

@@ -243,13 +243,14 @@ class ReplyStream:
         self._queue(sentence)
 
     def end(self, reply, streamed):
-        """The model has returned. Queues reply[streamed:] (nothing when Stop was pressed, or when streamed is None,
-        which is logged once), then waits until the worker has spoken it. From a worker thread."""
+        """The model has returned. Queues reply[streamed:] (nothing when Stop was pressed; when streamed is None,
+        the sentences of reply not queued yet), then waits until the worker has spoken it. From a worker thread."""
         if self.friday.stop_speaking:
             rest = ""
-        elif streamed is None:
-            log.warning("Streamed reply does not start with the text already spoken: the rest is not spoken.")
-            rest = ""
+        elif streamed is None:          # the finished reply was tidied at its start: speak the sentences not said yet
+            log.warning("Streamed reply does not start with the text already spoken: speaking the sentences not said yet.")
+            said = self.friday.speaking_text
+            rest = " ".join(part for part in normalizer.split_sentences(talk.clean_for_speech(reply)) if part not in said)
         else:
             rest = reply[streamed:]
         self._queue(rest)
