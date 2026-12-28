@@ -208,6 +208,11 @@ def test_an_error_from_google_fails_the_sign_in_and_saves_nothing(client_only):
     assert not google_auth.TOKEN_FILE.exists() and google_auth.status() == "signed_out"
 
 
+def test_mail_is_asked_for_read_only_until_the_actions_exist():
+    prefix = "https://www.googleapis.com/auth/"
+    assert set(google_auth.SCOPES) == {prefix + "calendar.readonly", prefix + "gmail.readonly", prefix + "drive.file"}
+
+
 def test_a_missing_scope_saves_nothing(monkeypatch):
     install(monkeypatch, scope="https://www.googleapis.com/auth/calendar.readonly")
     connect_client_only()

@@ -35,7 +35,7 @@ TOKEN_FILE = DATA / "google_token.bin"     # the sign-in, encrypted
 AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
 TOKEN_URL = "https://oauth2.googleapis.com/token"
 SCOPES = ("https://www.googleapis.com/auth/calendar.readonly",
-          "https://www.googleapis.com/auth/gmail.modify",
+          "https://www.googleapis.com/auth/gmail.readonly",
           "https://www.googleapis.com/auth/drive.file")   # drive.file is asked for a later log sheet; nothing reads it yet
 API_HOSTS = ("www.googleapis.com", "gmail.googleapis.com")
 SIGN_IN_SECONDS = 300

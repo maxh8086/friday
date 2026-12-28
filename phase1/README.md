@@ -47,6 +47,8 @@ Friday can read today's calendar and inbox. It changes nothing: no sending, no d
 
 If Personal mode is not offered: set the audience to External, **publish the app** (do not leave it in Testing, or the sign-in expires every 7 days), create a Desktop client, and at sign-in continue past "Google hasn't verified this app".
 
+Google asks you to approve reading your calendar, reading your mail, and using the files Friday itself makes in Drive (for a later log sheet). Friday cannot send, change or delete mail with this; a later version that does will ask you to approve again.
+
 What you can say: "what's on my calendar", "check my mail", "show my LinkedIn mail".
 
 The sign-in happens on Google's page in the browser, where a passkey (Windows Hello) works. Friday never sees it. Friday stores only the client and the sign-in, both encrypted for this Windows user (`data\google_client.bin` and `data\google_token.bin`). What it reads is shown on the HUD and is never sent to a model or saved in the logs.
