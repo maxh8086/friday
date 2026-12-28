@@ -28,6 +28,7 @@ import conversations
 import hindi
 import usage_log
 import websearch
+from sentence_stream import Sentences   # the sentence cutter shared with the Local engine
 
 HERE = Path(__file__).parent
 DATA_DIR = HERE / "data"
@@ -197,6 +198,17 @@ def record_claude_usage(result, model, session, kind="chat", duration_ms=0, ok=T
                      ok=ok, error=error)
 
 
+def streams(web_mode, text, conv):
+    """True when the live Claude turn may be spoken while it is written: the web search mode is "auto" or "off"
+    (never "ask", where Claude may need to ask first), and the request is not Hindi or Hinglish. conv: the current
+    conversation, for the reply before this one (hindi.wants_hinglish)."""
+    if web_mode not in ("auto", "off"):
+        return False
+    last = next((turn.get("text", "") for turn in reversed((conv or {}).get("turns") or [])
+                 if turn.get("role") == "assistant"), "")
+    return not hindi.wants_hinglish(text, last)
+
+
 class Brain:
     def __init__(self, model="haiku", system_prompt="", cwd=None, session_file=None,
                  client_factory=None, query_fn=None, max_tasks=3, web_mode="off", command_approver=None):
@@ -217,6 +229,8 @@ class Brain:
         self.client = None
         self.client_model = None
         self.client_key = None
+        self.streamed_chars = 0      # the last reply's characters already spoken while written (see ask); None: not the start
+        self._last_consumed = None   # the text of the last top-level message handed to on_sentence
         self.loop = asyncio.new_event_loop()
         threading.Thread(target=self.loop.run_forever, daemon=True).start()
         self._answer_lock = None     # created on the loop at first use
@@ -305,7 +319,8 @@ class Brain:
             return self._hook_output(hook_input, background)
         return callback
 
-    def _options(self, resume=None, model=None, allowed=(), can_use=False, note=True, background=False, task_name=""):
+    def _options(self, resume=None, model=None, allowed=(), can_use=False, note=True, background=False, task_name="",
+                 stream=False):
         # The background hook waits for the owner, so it gets a longer timeout than the SDK's 60 s default.
         # A background hook that fails (raises, times out) blocks the call: it must never fall through to the
         # normal permission flow, where a settings allow rule or acceptEdits could run a command unasked.
@@ -323,6 +338,7 @@ class Brain:
             "strict_mcp_config": True,
             "allowed_tools": list(allowed),
             "hooks": {"PreToolUse": [matcher]},
+            "include_partial_messages": stream,   # text deltas for a reply spoken while it is written
         }
         if can_use:
             kwargs["can_use_tool"] = self._can_use_tool
@@ -336,11 +352,11 @@ class Brain:
             kwargs["system_prompt"] = {"type": "custom", "prompt": append, "snapshot": False}
         return ClaudeAgentOptions(**kwargs)
 
-    async def _connect(self, resume, allowed=(), can_use=False):
-        self.client = self.client_factory(self._options(resume, allowed=allowed, can_use=can_use))
+    async def _connect(self, resume, allowed=(), can_use=False, stream=False):
+        self.client = self.client_factory(self._options(resume, allowed=allowed, can_use=can_use, stream=stream))
         await self.client.connect()
         self.client_model = self.model
-        self.client_key = (self.model, tuple(allowed), can_use)
+        self.client_key = (self.model, tuple(allowed), can_use, stream)
 
     async def _disconnect(self):
         client, self.client = self.client, None
@@ -350,12 +366,14 @@ class Brain:
             except Exception:
                 pass
 
-    async def _run_query(self, text, context, conv, session, seen, allowed, can_use):
-        """One query on the client for this conversation. Returns the ResultMessage, or None."""
-        key = (self.model, tuple(allowed), can_use, conv["id"])
+    async def _run_query(self, text, context, conv, session, seen, allowed, can_use, stream=False,
+                         on_sentence=None, cancel=None):
+        """One query on the client for this conversation. Returns the ResultMessage, or None.
+        stream: the sentences of the top-level text are handed to on_sentence as they are written (see ask)."""
+        key = (self.model, tuple(allowed), can_use, conv["id"], stream)
         if self.client is None or self.client_key != key:
             await self._disconnect()
-            await self._connect(session, allowed, can_use)   # resumes the Claude session of the conversation
+            await self._connect(session, allowed, can_use, stream)   # resumes the Claude session of the conversation
             self.client_key = key
         message = build_message(text, context) + hindi.reminder(text, self.last_reply)
         block = catch_up(conv.get("turns"), seen)
@@ -363,16 +381,51 @@ class Brain:
             message = block + "\n\n" + message
         await self.client.query(message)
         result = None
+        cutter = None                  # the sentence cutter of the current top-level message (a new one each message)
+        interrupted = False
+        self._last_consumed = None
+
+        def pass_on(sentence):         # after Stop or a talk-over, nothing more is handed on
+            if cancel is None or not cancel.is_set():
+                on_sentence(sentence)
+
         async for msg in self.client.receive_response():
-            if type(msg).__name__ == "AssistantMessage":
+            if stream and not interrupted and cancel is not None and cancel.is_set():
+                interrupted = True     # Stop or a talk-over: the query is interrupted; the response is still drained
+                try:
+                    await self.client.interrupt()
+                except Exception:
+                    pass
+            kind = type(msg).__name__
+            top = getattr(msg, "parent_tool_use_id", None) is None   # a sub-agent's text or tool input is never spoken
+            if stream and kind == "StreamEvent" and top:
+                event = getattr(msg, "event", None) or {}
+                what = event.get("type")
+                block = event.get("content_block") or {}
+                delta = event.get("delta") or {}
+                if what == "message_start":
+                    cutter = Sentences(pass_on)
+                elif cutter is None:
+                    continue
+                elif what == "content_block_start" and block.get("type") == "tool_use":
+                    cutter.end()                                 # the text before a tool call is complete
+                    cutter.delta({"tool_calls": [block]})        # nothing after it in this message is spoken
+                elif what == "content_block_delta" and delta.get("type") == "text_delta":
+                    cutter.delta({"content": delta.get("text", "")})
+                elif what == "message_stop":
+                    cutter.end()
+                continue
+            if kind == "AssistantMessage":
                 for part in getattr(msg, "content", None) or []:
                     if type(part).__name__ == "ToolUseBlock" and part.name == "WebSearch":
                         self.searches += 1
-            if type(msg).__name__ == "ResultMessage":
+            if kind == "ResultMessage":
                 result = msg
+        if stream:
+            self._last_consumed = cutter.consumed() if cutter is not None else ""
         return result
 
-    async def _ask_async(self, text, context, search="ask"):
+    async def _ask_async(self, text, context, search="ask", on_sentence=None, cancel=None):
         started_at = time.monotonic()
         if self._answer_lock is None:
             self._answer_lock = asyncio.Lock()
@@ -382,13 +435,16 @@ class Brain:
             self._turn_search = search
             self.wanted_search = None
             self.searches = 0
+            self.streamed_chars = 0
             conv = conversations.current()
             conv_id = conv["id"]
             session, seen = conv.get("claude_session"), int(conv.get("claude_seen") or 0)
+            stream = on_sentence is not None and streams(self.web_mode, text, conv)
             result = None
             for attempt in range(2):
                 try:
-                    result = await self._run_query(text, context, conv, session, seen, allowed, can_use)
+                    result = await self._run_query(text, context, conv, session, seen, allowed, can_use,
+                                                   stream, on_sentence, cancel)
                     break
                 except Exception as error:
                     record_claude_usage(None, self.model, "main", ok=False, error=error,
@@ -408,6 +464,14 @@ class Brain:
                 usage_log.record("claude", self.model, "search", session="main")
             reply = (result.result or "").strip() if result is not None and not result.is_error else ""
             reply = hindi.plain_stops(reply)
+            if stream:                                     # what was spoken as the start of the reply
+                consumed = self._last_consumed or ""
+                if not consumed:
+                    self.streamed_chars = 0                # nothing spoken yet: the whole reply is spoken
+                elif reply.startswith(consumed):
+                    self.streamed_chars = len(consumed)
+                else:
+                    self.streamed_chars = None             # the reply was tidied at its start (the server logs it)
             if search == "ask" and self.wanted_search:
                 # The permission question is not stored: the server asks it, and the yes or no stores the
                 # question once. The session has seen this turn, so it is not sent again.
@@ -423,9 +487,9 @@ class Brain:
             conversations.set_claude(conv_id, new_session, len(stored["turns"]))   # the session has now seen all
             return reply
 
-    async def _timed_ask(self, text, context, search="ask"):
+    async def _timed_ask(self, text, context, search="ask", on_sentence=None, cancel=None):
         try:
-            return await asyncio.wait_for(self._ask_async(text, context, search), TIMEOUT_SECONDS)
+            return await asyncio.wait_for(self._ask_async(text, context, search, on_sentence, cancel), TIMEOUT_SECONDS)
         except asyncio.TimeoutError:
             # Keep the saved id: a slow answer must not forget the conversation.
             await self._disconnect()
@@ -492,12 +556,15 @@ class Brain:
             print("Background task callback failed:", error)
 
     # -- public API -------------------------------------------------------------
-    def ask(self, text, context="", search="ask"):
+    def ask(self, text, context="", search="ask", *, on_sentence=None, cancel=None):
         """Blocking. Call it from a worker thread, not from the GUI or audio thread.
-        search: "ask" (deny, and report wanted_search), "allow" (WebSearch for this turn), "deny" (no search)."""
+        search: "ask" (deny, and report wanted_search), "allow" (WebSearch for this turn), "deny" (no search).
+        on_sentence(text) and cancel (a threading.Event): a live reply spoken while it is written. Only when the web
+        mode is "auto" or "off" and the request is not Hinglish (streams). Stop sets cancel: the query is interrupted.
+        After the call, streamed_chars is the length of the reply already spoken (0: none; None: not its start)."""
         try:
             reply = asyncio.run_coroutine_threadsafe(
-                self._timed_ask(text, context, search), self.loop).result()
+                self._timed_ask(text, context, search, on_sentence, cancel), self.loop).result()
         except Exception:
             return SORRY
         self.last_reply = reply

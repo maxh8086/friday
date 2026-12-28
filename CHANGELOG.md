@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.2.21 (branch `feat/v0.2.21-stream-claude`)
+
+- Claude engine: the reply is spoken while Claude writes it, under the same "Speak while the reply is written" setting. Each complete sentence of the top-level text is spoken as it arrives (partial messages from the SDK); sub-agent text and tool input are never spoken. Only the live voice or typed turn streams, and only when the web search mode is "auto" or "off" (never "ask") and the request is not Hindi or Hinglish. Stop or a talk-over interrupts the query and nothing more is spoken; the query is still drained so the client stays usable. The stream option is part of the client key, so the client reconnects when it changes and resumes the same conversation. If a tool call came between two messages, the answer (the last message) is still spoken in full.
+- The sentence cutter moved to `phase1/sentence_stream.py`, shared by the Local engine and Claude.
+- Unit tests: 1239 passed, 4 skipped (new `phase1/tests/test_stream_claude.py`, 19 tests). No existing test changed.
+
 ## v0.2.20 (branch `feat/v0.2.20-stream-local`)
 
 - Local engine: the reply is spoken while the model writes it. Each complete sentence is spoken as it arrives, and the rest when the model returns. Setting "Speak while the reply is written" (Settings, HUD; on by default; saved as `stream_replies` in `data\preferences.json`). Off: the whole reply is spoken once it is complete, as before. Stop and a talk-over close the model request and nothing more is spoken. If the finished reply was tidied at its start, the sentences not yet said are still spoken. The transcript, the log and the timings keep the full reply.
