@@ -24,7 +24,7 @@ import time
 import webbrowser
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import numpy as np
@@ -60,6 +60,8 @@ HERE = Path(__file__).parent
 HUD_PAGE = HERE / "hud" / "index.html"
 DATA = HERE / "data"
 LOG_FILE = DATA / "log.jsonl"      # one line per request: the HUD's vitals come from here
+LOG_RETENTION_DAYS = 90            # request-log rows older than this are removed at startup and by the hourly sweep
+LOG_LOCK = threading.Lock()        # held by Friday.log() while appending and by prune_log() while rewriting
 OLD_PANELS = DATA / "hud.json"     # Phase 1's panel file; its to-do list moves into the vault once
 PORT = 8765
 WS_TOKEN = secrets.token_urlsafe(32)   # new each run; never logged, never written to a file, never served. The HUD gets it from the link's #fragment
@@ -254,6 +256,7 @@ class Friday:
         talk.SESSION_DIR.mkdir(exist_ok=True)
         brain.import_first_start(local_history_file=local_chat.HISTORY_FILE)   # first start only: old Claude session and Local history
         self.sweep_store()                         # archive and delete old conversations (also hourly, see sweep_loop)
+        self.prune_log()                           # drop request-log rows older than 90 days (also hourly, see sweep_loop)
         # Shell commands of background tasks wait for the owner's Yes or No on the HUD. The line that says so is
         # queued here and spoken by announce_loop, only when Friday is idle and the question is still open.
         self.command_line_due = False
@@ -1243,11 +1246,21 @@ class Friday:
         except Exception as error:
             log.error("Conversation sweep failed, carrying on: %s", self._safe(error))
 
+    def prune_log(self):
+        """Remove request-log rows older than LOG_RETENTION_DAYS. Never raises: a failure is logged and Friday carries on."""
+        try:
+            removed = prune_log()
+            if removed:
+                log.info("Request log: removed %d rows older than %d days", removed, LOG_RETENTION_DAYS)
+        except Exception as error:
+            log.error("Request log expiry failed, carrying on: %s", self._safe(error))
+
     async def sweep_loop(self):
         """Run the conversation sweep every hour, in a worker thread."""
         while True:
             await asyncio.sleep(3600)
             await asyncio.to_thread(self.sweep_store)
+            await asyncio.to_thread(self.prune_log)
 
     def _queue_announcement(self, name, text, ok, speak=None, model=None, conv_id=None):
         self.announcements.append((name, text, ok, speak, model, conv_id))
@@ -1968,8 +1981,9 @@ class Friday:
         row = {"ts": datetime.now().isoformat(timespec="seconds"), "tier": tier,
                "model": answered_by,
                "source": source, "secs": secs, "you": text, "friday": reply}
-        with LOG_FILE.open("a", encoding="utf-8") as f:
-            f.write(json.dumps(row) + "\n")
+        with LOG_LOCK:   # so a row written during prune_log() is never lost
+            with LOG_FILE.open("a", encoding="utf-8") as f:
+                f.write(json.dumps(row) + "\n")
         memory.log_request(text, reply, tier, secs, model=answered_by)   # and a readable copy in today's daily note
 
 
@@ -2096,6 +2110,41 @@ def conversations_message():
         row["delete_at"] = at + conversations.DELETE_AFTER if at is not None else None
     return {"type": "conversations", "current": conv["id"], "title": conv.get("title") or "",
             "active": conversations.list_conversations(archived=False), "archived": archived}
+
+
+def _log_row_is_old(line, cutoff):
+    """True only for a row with a readable time older than the cut-off; anything else is kept."""
+    try:
+        row = json.loads(line)
+        return datetime.fromisoformat(str(row["ts"])) < cutoff
+    except (ValueError, KeyError, TypeError):
+        return False
+
+
+def prune_log(now=None):
+    """Remove request-log rows older than LOG_RETENTION_DAYS and return how many were removed.
+
+    Unreadable lines and rows without a readable time are kept. Rewrites through a temporary file in the
+    same folder, under LOG_LOCK, and only when a row is removed. Raises on failure (Friday.prune_log catches it).
+    """
+    path = LOG_FILE
+    cutoff = (now or datetime.now()) - timedelta(days=LOG_RETENTION_DAYS)
+    with LOG_LOCK:
+        if not path.exists():
+            return 0
+        lines = path.read_text(encoding="utf-8").splitlines(keepends=True)
+        kept = [line for line in lines if not _log_row_is_old(line, cutoff)]
+        removed = len(lines) - len(kept)
+        if not removed:
+            return 0
+        tmp = path.with_name(path.name + ".tmp")
+        try:
+            tmp.write_text("".join(kept), encoding="utf-8")
+            os.replace(tmp, path)
+        finally:
+            if tmp.exists():
+                tmp.unlink()
+    return removed
 
 
 def stats():
