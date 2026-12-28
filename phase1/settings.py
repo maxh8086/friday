@@ -211,6 +211,18 @@ def save_sounds(flag):
     _save_preference(SOUNDS_KEY, bool(flag))
 
 
+ONE_BREATH_KEY = "one_breath"
+
+
+def one_breath():
+    """True (default) when the name and the request can come in one breath: "Friday, what time is it"."""
+    return _read_preferences().get(ONE_BREATH_KEY) is not False
+
+
+def save_one_breath(flag):
+    _save_preference(ONE_BREATH_KEY, bool(flag))
+
+
 VOICE_LOCK_KEY = "voice_lock"
 
 
