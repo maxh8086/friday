@@ -1,19 +1,26 @@
 """
-Jarvis HUD server.
+Friday HUD server.
 
-Serves the HUD in your browser and connects it to the voice loop from talk.py:
-    browser button -> microphone -> Whisper -> Claude Code -> Kokoro -> speakers
-and streams Jarvis's state (idle / listening / working / speaking) back to the orb.
+Serves the HUD in your browser and connects it to the voice loop:
+    browser button -> microphone -> Whisper -> Claude (or Ollama on this computer) -> Kokoro -> speakers
+and streams Friday's state (idle / listening / working / speaking) back to the orb.
 
-Start it with run_hud.bat. It opens http://localhost:8765 for you.
+Start it with run_hud.ps1. It opens http://localhost:8765 for you.
 """
 
+import argparse
 import asyncio
+import collections
 import json
+import logging
+import os
 import re
+import socket
+import subprocess
 import threading
 import time
 import webbrowser
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from datetime import datetime
 from pathlib import Path
@@ -21,14 +28,29 @@ from pathlib import Path
 import numpy as np
 import sounddevice as sd
 import uvicorn
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse
+from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
+from fastapi.responses import FileResponse, JSONResponse
 
 import memory   # Phase 2: your vault of markdown files
+import hindi        # Hindi and Hinglish: prompts, reply clean-up, pronunciation (hindi.py)
+import normalizer   # the speech normaliser and the sentence splitter for speech (normalizer.py)
 import router   # Phase 2: instant answers without AI
 import talk     # the ears, brain and voice from Phase 1
 import brain    # one long-lived Claude conversation
-import wake     # the wake word: hears "Jarvis" while idle
+import wake     # the wake word: hears 'Friday' while idle
+import settings # preferences: engine, models, voice (no keys)
+import usage_log     # 90-day log of model calls (tokens, audio seconds, errors)
+import sessions      # live list of conversations, tasks and the local voice (Sessions tab)
+import research      # "research <topic>": local models search the web in the background (research.py)
+import conversations  # the shared conversation store: router, research and task replies are stored here
+import local_chat    # the Local engine: conversation on an Ollama model on this computer (local_chat.py)
+import hearing       # Hinglish hearing with Gemma, and its background preload (hearing.py)
+import websearch     # automatic web search: the ask-first question, yes/no words, search limits (websearch.py)
+import bargein       # talking over Friday while it speaks: the voice detector and the sorting of what was said
+import voicelock     # caller voice lock: follow-ups, talk-over and wake words must match the caller's voice
+import askclaude     # "ask Claude ..." from the Local engine: shown first, sent only after a yes (askclaude.py)
+import commandapproval  # a background task's shell command: the owner's Yes or No on the HUD (commandapproval.py)
+import greeting         # the logon greeting: good morning, afternoon or evening, then the Hindi question (greeting.py)
 
 HERE = Path(__file__).parent
 HUD_PAGE = HERE / "hud" / "index.html"
@@ -38,37 +60,199 @@ OLD_PANELS = DATA / "hud.json"     # Phase 1's panel file; its to-do list moves 
 PORT = 8765
 
 
+WAKE_GREET_GAP_SECONDS = 600     # an unlock or wake greets again only this long after the last greeting
+HUD_WAIT_SECONDS = 30.0      # the logon greeting waits this long for a HUD to connect, then greets anyway
+CHROME_RELATIVE = os.path.join("Google", "Chrome", "Application", "chrome.exe")
+
+
+def _registry_chrome():
+    """chrome.exe from the App Paths registry key: the current user first, then the machine. None when neither has it."""
+    try:
+        import winreg
+    except ImportError:                      # not Windows
+        return None
+    for hive in (winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE):
+        try:
+            path = winreg.QueryValue(hive, r"Software\Microsoft\Windows\CurrentVersion\App Paths\chrome.exe")
+        except OSError:
+            continue
+        path = (path or "").strip().strip('"')
+        if path and os.path.isfile(path):
+            return path
+    return None
+
+
+def find_chrome(env=None, registry=None, exists=None):
+    """Path to chrome.exe, or None: the App Paths registry key, then the Google Chrome install folders."""
+    env = os.environ if env is None else env
+    registry = _registry_chrome if registry is None else registry
+    exists = os.path.isfile if exists is None else exists
+    found = registry()
+    if found:
+        return found
+    for root in (env.get("ProgramFiles"), env.get("ProgramFiles(x86)"), env.get("LOCALAPPDATA")):
+        if root:
+            path = os.path.join(root, CHROME_RELATIVE)
+            if exists(path):
+                return path
+    return None
+
+
+def open_hud(url, find=None, launch=None, fallback=None):
+    """Open the HUD in Google Chrome (an argument list, no shell). The default browser is used when Chrome is
+    not found or does not start. Returns True when Chrome started."""
+    find = find or find_chrome
+    launch = launch or subprocess.Popen
+    fallback = fallback or webbrowser.open
+    path = find()
+    if path:
+        try:
+            launch([path, url])
+            return True
+        except OSError as error:
+            log.warning("Chrome did not start, using the default browser: %s", error)
+    else:
+        log.info("Chrome not found, using the default browser")
+    fallback(url)
+    return False
+
+
+def origin_allowed(origin):
+    """True for the HUD's own pages. Built from PORT at each call, so a changed PORT (tests) is honoured."""
+    return origin in {f"http://localhost:{PORT}", f"http://127.0.0.1:{PORT}"}
+BUSY_NOTICE = "Still working on the last request."
+SILENCE_SECONDS = 5.0        # listening ends after this much quiet, once you have spoken (the owner's choice)
+FOLLOWUP_PAUSE_SECONDS = 5.0 # inside a follow-up window, this much quiet after your words ends your turn
+NO_SPEECH_SECONDS = 8.0      # listening gives up if nothing is heard for this long
+MAX_LISTEN_SECONDS = 120.0   # listening never runs longer than this
+NO_AUDIO_SECONDS = 5.0       # no audio blocks from the microphone for this long: it is dead
+FOLLOWUP_SECONDS = 20.0      # after a voice reply, the follow-up window lasts this long in all (noise re-opens it, not extends it)
+FOLLOWUP_DELAY_SECONDS = 0.6 # the window opens this long after the reply ends, so Friday does not hear the tail of its own voice
+FOLLOWUP_MIN_WORDS = 2       # in a follow-up, a shorter transcript that is not a command is noise
+BARGE_ECHO_SECONDS = 0.8     # a talk-over capture that began while Friday played starts with about this much of its own echo
+CLOSING_PHRASES = ("stop", "thanks", "thank you", "that's all", "thats all", "never mind", "nevermind",
+                   "no", "bye", "ruko", "रुको", "bas", "बस", "chup", "चुप")
+HOLD_PHRASES = ("wait", "hold on", "ruko", "रुको")   # a spoken hold cuts the reply and still opens the follow-up window
+PICK_SECONDS = 30.0          # a numbered "which one?" question (conversations) waits this long for the number
+PICK_ROWS = 5                # at most this many conversations are read out in a numbered question
+OLLAMA_SECONDS = 60.0        # how often Ollama (its running state and chat models) is checked
+TEST_PHRASE = "Testing one two three"   # the Test button speaks this with Kokoro and hears it back with Whisper
+HOLD_SECONDS = 25.0          # a barge-in hold releases itself after this long, if nothing else releases it
+TAIL_SECONDS = 0.2           # the phase is "tail" this long after the sound stops
+LEVEL_WINDOW_SECONDS = 0.6   # the echo level is the loudest 0.1 s played in this window
+log = logging.getLogger("friday")   # the console and friday.log; never logs what was said
+
+
+def is_closing(text):
+    """True when the words are just a closing phrase ("stop", "thanks", "that's all"), with or without the name."""
+    core = wake.strip_name(text or "").lower().replace("\u2019", "'")
+    core = " ".join(re.sub(r"[^a-z' \u0900-\u0963\u0966-\u097F]", " ", core).split())   # Devanagari kept, the danda dropped
+    return core in CLOSING_PHRASES
+
+
+def is_hold(text):
+    """True when the words are just a hold ("wait", "hold on", "ruko", "रुको"), with or without the name."""
+    core = wake.strip_name(text or "").lower().replace("\u2019", "'")
+    core = " ".join(re.sub(r"[^a-z' \u0900-\u0963\u0966-\u097F]", " ", core).split())
+    return core in HOLD_PHRASES
+
+
+def resample_to_16k(samples, rate):
+    """Linear resample to Whisper's 16 kHz."""
+    samples = np.asarray(samples, dtype=np.float32)
+    if rate == talk.SAMPLE_RATE:
+        return samples
+    n_out = int(len(samples) * talk.SAMPLE_RATE / rate)
+    return np.interp(np.linspace(0, len(samples) - 1, n_out), np.arange(len(samples)), samples).astype(np.float32)
+
+
 # ---------------------------------------------------------------------------
-# Jarvis: holds the models and the current state
+# Friday: holds the models and the current state
 # ---------------------------------------------------------------------------
-class Jarvis:
+class Friday:
     def __init__(self):
         self.clients = set()
         self.loop = None
         self.state = "idle"
-        self.model = talk.CLAUDE_MODEL
+        self.model = settings.claude_model()     # Claude Haiku or Sonnet, as saved
         self.busy = False
         self.stream = None
         self.wake_recording = False   # True while the wake listener holds the microphone
+        self.talk_requested = False   # True while a Talk press (or Test) waits for the microphone; the wake listener steps aside
         self.wake_task = None
+        self.quitting = threading.Event()   # set on quit: the wake listener thread's stop() then ends its loop
         self.chunks = []
         self.mic_level = 0.0
         self.stop_speaking = False
-        self.history = []          # transcript lines for browsers that connect later
+        self.speaking_text = ""    # what is being spoken now: the wake listener ignores the name when it is in it
+        self.history = []          # transcript lines this session, kept for the tests; browsers load the store instead
+        self.pick = None           # an open "which one?" question: {"action", "rows", "at"} (see _take_pick)
+        self.claude_down = False   # True when the last Claude request failed
+        self.ollama_info = {"running": False, "models": [], "message": "llama-server is not checked yet"}
+        self.listen_samples = 0    # frames received in this listen
+        self.quiet_samples = 0     # frames received since the last speech
+        self.peak = 0.0            # loudest block so far in this listen
+        self.heard_speech = False
+        self.end_reason = None     # why listening ends: silence, nothing, limit, or None while going on
+        self.last_audio = 0.0      # time.monotonic() of the last audio block
+        self.follow_up_round = False   # set just before a follow-up window opens; start_listening takes it
+        self.listen_follow = False     # True while the current listen is a follow-up window
+        self.hold = threading.Event()  # set by a barge-in: the speak thread stops the sound and waits
+        self.speech_pool = ThreadPoolExecutor(max_workers=1)   # makes the next sentence while this one plays
+        self.barge = bargein.BargeDetector(talk.SAMPLE_RATE, self.phase, self.ref, self.hold.set)
+        self.voice_lock = voicelock.VoiceLock(voicelock.load_embedder() if settings.voice_lock() else None)
+        self.false_alarms = 0          # barge-in captures ignored during this reply
+        self.keep_lock = False         # an interrupt (talk-over request or name) will be followed by a request or a listen
+        self._listen_task = None       # the listening round in progress (start_listening), if any
+        self.follow_pending = False    # a follow-up window is due (the 0.4 s before it opens)
+        self.interrupt_pending = False # a yes, no or request that talked over the reply is being answered
+        self.window_started = None     # time.monotonic() when the current follow-up window opened (its 20 s budget)
+        self.window_wanted = False     # Stop, Esc or a spoken hold cut the reply: the window opens after it anyway
+        self.follow_budget = FOLLOWUP_SECONDS   # seconds the listen that is starting may use in the window
+        self.current_sentence = ""     # the sentence being spoken, and the one before it (barge-in echo check)
+        self.previous_sentence = ""
+        self._playing = False          # True while a sentence is sounding
+        self._tail_started = float("-inf")
+        self._levels = collections.deque()   # (time, level) of the sound played, for ref()
 
         self.claude = talk.find_claude()
         talk.download_voice_model()
         talk.SESSION_DIR.mkdir(exist_ok=True)
-        self.brain = brain.Brain(model=self.model, system_prompt=talk.SYSTEM_PROMPT, cwd=talk.SESSION_DIR)
-        self.announcements = []      # (name, text, ok) waiting to be spoken
+        brain.import_first_start(local_history_file=local_chat.HISTORY_FILE)   # first start only: old Claude session and Local history
+        self.sweep_store()                         # archive and delete old conversations (also hourly, see sweep_loop)
+        # Shell commands of background tasks wait for the owner's Yes or No on the HUD. The line that says so is
+        # queued here and spoken by announce_loop, only when Friday is idle and the question is still open.
+        self.command_line_due = False
+        self.commands = commandapproval.CommandApprovals(
+            connected=lambda: bool(self.clients), send=self.send_from_thread,
+            speak=lambda text: self.loop.call_soon_threadsafe(self._queue_command_line))
+        self.brain = brain.Brain(model=self.model, system_prompt=talk.system_prompt(wake.name()), cwd=talk.SESSION_DIR,
+                                 web_mode=settings.web_search(), command_approver=self.commands.request)
+        self.asks = websearch.Asks()                # the open "Should I search the web?" question, if any
+        usage_log.maybe_prune()                    # keep 90 days of usage records
+        self.sessions = sessions.Registry()        # Sessions tab: fed by usage records and task start/finish
+        usage_log.add_listener(self.sessions.on_usage)
+        self.announcements = []      # (name, text, ok, speak, model, conv_id) waiting to be spoken; speak is None for tasks
+        self.task_convs = {}         # task name -> the conversation id that started it
+        self.last_question = ""      # the most recent request, for "research this"
+        self.last_search_text = ""   # the web search text of the last Local reply, for "ask Claude" summaries (memory only)
+        self.local_chat = None       # the Local engine's conversation, made on first use
         self.task_counter = 0
         self.announce_task = None
+        self.logon_start = False     # True when started by the sign-in task (server.py --logon): Chrome and the greeting
+        self.greet_task = None       # the logon greeting, once (logon_greeting)
+        self.user_spoke = False      # the user talked or typed: a logon greeting not yet said is skipped
+        self.greet_due = False       # the logon greeting is waiting for the turn: the wake listener steps aside
+        self.wake_checking = False   # the wake listener holds a captured utterance: the greeting waits for it
+        self.sent_by_hand = False    # the open listen was ended with Tap to send
+        self.last_greet = None       # when the last greeting was said (time.time(): it counts sleep too)
         DATA.mkdir(exist_ok=True)
         old = json.loads(OLD_PANELS.read_text(encoding="utf-8")).get("directives") if OLD_PANELS.exists() else None
         memory.setup(old)
         print("Loading voice and ears...")
         self.kokoro = talk.Kokoro(str(talk.MODELS / "kokoro-v1.0.onnx"), str(talk.MODELS / "voices-v1.0.bin"))
-        self.whisper = talk.WhisperModel(talk.WHISPER_MODEL, device="cpu", compute_type="int8")
+        self.whisper, self.whisper_device = talk.load_whisper()     # "GPU" when it works, else "CPU"
+        hearing.preload()                                          # Gemma for Hinglish, in the background
 
     # ----- talking to the browser -------------------------------------------
     async def send(self, message):
@@ -83,36 +267,166 @@ class Jarvis:
         asyncio.run_coroutine_threadsafe(self.send(message), self.loop)
 
     async def set_state(self, state):
+        if state != self.state:
+            log.info("state: %s -> %s", self.state, state)
         self.state = state
         await self.send({"type": "state", "state": state})
+        await self.send(self.voice_lock_message())   # the HUD shows "Locked to caller"
 
-    async def say_line(self, who, text, secs=None, tier=None):
-        line = {"type": "transcript", "who": who, "text": text}
+    def voice_lock_message(self):
+        """The caller's voice lock state for the HUD. Sent on every state change and to each new HUD."""
+        return {"type": "voice_lock", "locked": self.voice_lock.locked}
+
+    async def reset_voice_lock(self):
+        """The HUD's reset button: releases the voice print. The next name said while idle locks to that voice.
+        The voice lock setting itself is not changed."""
+        self.voice_lock.end()
+        log.info("voice lock: reset from the HUD")
+        await self.send(self.voice_lock_message())
+
+    def _safe(self, error):
+        """The error text for logs and toasts. Nothing secret is kept in this app."""
+        return str(error)
+
+    async def say_line(self, who, text, secs=None, tier=None, model=None, ask_id=None):
+        if who == "friday":
+            text = hindi.plain_stops(text)
+        line = {"type": "transcript", "who": who, "text": text, "ts": time.time()}   # when it was said, shown in the Transcript
         if secs is not None:
             line["secs"] = secs
         if tier is not None:
             line["tier"] = tier
+        if model:
+            line["model"] = model                  # which engine and model answered, e.g. "Claude Haiku"
+        if ask_id is not None:
+            line["ask_id"] = ask_id                # the Yes and No buttons on this line answer that question
         self.history = (self.history + [line])[-30:]
         await self.send(line)
 
     # ----- ears ---------------------------------------------------------------
     def _on_audio(self, indata, frames, time_info, status):
+        """Runs for each block from the microphone. Works out when you have stopped talking, by audio length."""
+        if self.end_reason:
+            return
         self.chunks.append(indata.copy())
-        self.mic_level = float(np.sqrt(np.mean(indata ** 2)))
+        self.last_audio = time.monotonic()
+        level = float(np.sqrt(np.mean(indata ** 2)))
+        self.mic_level = level
+        self.peak = max(self.peak, level)
+        self.listen_samples += frames
+        threshold = max(wake.SPEECH_RMS, 0.15 * self.peak)   # quiet rooms and noisy rooms both work
+        if level >= threshold:
+            self.heard_speech = True
+            self.quiet_samples = 0
+        else:
+            self.quiet_samples += frames
+        total = self.listen_samples / talk.SAMPLE_RATE
+        quiet = self.quiet_samples / talk.SAMPLE_RATE
+        pause = FOLLOWUP_PAUSE_SECONDS if self.listen_follow else SILENCE_SECONDS
+        if self.heard_speech and quiet >= pause:
+            self.end_reason = "silence"
+        elif not self.heard_speech and total >= (self.follow_budget if self.listen_follow else NO_SPEECH_SECONDS):
+            self.end_reason = "nothing"
+        elif total >= MAX_LISTEN_SECONDS:
+            self.end_reason = "limit"
+
+    async def _open_microphone(self):
+        """Open the microphone for a Talk press. Returns False when listening cannot start.
+        talk_requested tells the wake listener to step aside, so the wait below is short."""
+        self.talk_requested = True
+        try:
+            while self.wake_recording:
+                await asyncio.sleep(0.05)
+            if self.busy:
+                await self.send({"type": "toast", "text": BUSY_NOTICE})
+                return False
+            if self.stream:
+                return False
+            self.chunks = []
+            self.listen_samples = 0
+            self.quiet_samples = 0
+            self.peak = 0.0
+            self.heard_speech = False
+            self.end_reason = None
+            self.last_audio = time.monotonic()
+            try:
+                self.stream = sd.InputStream(samplerate=talk.SAMPLE_RATE, channels=1,
+                                             dtype="float32", callback=self._on_audio)
+                self.stream.start()
+                hearing.preload()        # Talk, a wake match and a follow-up all start here: Gemma reloads while you speak
+                return True
+            except Exception as error:
+                self.stream = None
+                await self.send({"type": "toast", "text": f"Microphone problem: {error}"})
+                self._end_turn_lock(keep=False)       # no listen opened: back to idle, the caller's lock ends
+                await self.set_state("error")
+                await asyncio.sleep(2)
+                await self.set_state("idle")
+                return False
+        finally:
+            self.talk_requested = False           # the stream is open (or failed): the wake listener may run again
+
+    async def _check_talking(self, talked):
+        """Whether you are still talking, judged by the voice detector and not by loudness, so room noise cannot
+        hold the microphone open. Returns (talked so far, why listening should end, or None). Talking moves the
+        follow-up window on; the window closes on nothing only while you have not said anything."""
+        follow = self.listen_follow
+        pause = FOLLOWUP_PAUSE_SECONDS if follow else SILENCE_SECONDS
+        if not self.chunks:
+            return talked, None
+        audio = np.concatenate(list(self.chunks)).ravel()[-int(pause * talk.SAMPLE_RATE):]
+        try:
+            speaking = await asyncio.to_thread(hearing.has_speech, audio)
+        except Exception as error:                   # no detector: the loudness rules alone decide
+            log.warning("speech check failed: %s", self._safe(error))
+            return talked, None
+        if speaking:
+            if follow and self.window_started is not None:
+                self.window_started = time.monotonic()
+            return True, None
+        if talked:
+            return True, "silence"
+        budget = self.follow_budget if follow else NO_SPEECH_SECONDS
+        return False, "nothing" if self.listen_samples / talk.SAMPLE_RATE >= budget else None
 
     async def start_listening(self):
-        while self.wake_recording:
-            await asyncio.sleep(0.05)
-        if self.busy or self.stream:
+        self.user_spoke = True                 # Talk or the wake name: the logon greeting is skipped
+        follow = self.follow_up_round          # read before any await: this round is the follow-up window
+        self.follow_up_round = False
+        self.listen_follow = follow
+        self.follow_budget = self._window_left() if follow else FOLLOWUP_SECONDS   # what is left of the 20 s window
+        if not await self._open_microphone():
             return
-        self.chunks = []
-        self.stream = sd.InputStream(samplerate=talk.SAMPLE_RATE, channels=1,
-                                     dtype="float32", callback=self._on_audio)
-        self.stream.start()
+        await self.send({"type": "listen_kind", "follow_up": follow})
         await self.set_state("listening")
-        while self.stream:                        # feed the orb your voice level
+        stream = self.stream
+        reason = None
+        talked, checked = False, 0
+        while self.stream is stream and self.end_reason is None:   # feed the orb your voice level
+            if time.monotonic() - self.last_audio > NO_AUDIO_SECONDS:
+                reason = "dead microphone"
+                break
+            if self.listen_samples - checked >= talk.SAMPLE_RATE // 2:     # every half second of sound
+                checked = self.listen_samples
+                talked, reason = await self._check_talking(talked)
+                if reason:
+                    break
             await self.send({"type": "level", "value": min(1.0, self.mic_level * 14)})
             await asyncio.sleep(0.06)
+        if self.stream is not stream:
+            return                                # the Talk button ended it; stop_listening already ran
+        reason = reason or self.end_reason
+        log.info("listening ended: %s", reason)
+        if reason == "dead microphone":
+            await self.send({"type": "toast", "text": "The microphone is not sending any audio"})
+            await self.stop_listening(cancel=True)
+        elif reason == "nothing" and follow:
+            await self.stop_listening(cancel=True)            # the window just closes: no toast, no model
+        elif reason == "nothing":
+            await self.send({"type": "toast", "text": "Didn't hear anything"})
+            await self.stop_listening(cancel=True)
+        else:                                     # "silence" or "limit": send what was heard
+            await self.stop_listening()
 
     async def stop_listening(self, cancel=False):
         if not self.stream:
@@ -120,160 +434,1412 @@ class Jarvis:
         self.stream.stop()
         self.stream.close()
         self.stream = None
+        by_hand, self.sent_by_hand = self.sent_by_hand, False
         if cancel:
+            self.voice_lock.end()                 # back to idle: the caller's lock ends
             await self.set_state("idle")
             return
         audio = np.concatenate(self.chunks)[:, 0] if self.chunks else np.zeros(0, np.float32)
         self.busy = True
-        await self.set_state("working")
-        text = await asyncio.to_thread(talk.transcribe, self.whisper, audio)
-        self.busy = False
+        try:
+            await self.set_state("working")
+            text = await self.hear(audio)
+        except Exception as error:
+            log.error("Hearing failed: %s", self._safe(error))
+            await self.send({"type": "toast", "text": f"Error: {self._safe(error)}"})
+            self._end_turn_lock(keep=False)
+            await self.set_state("error")
+            await asyncio.sleep(1)
+            await self.set_state("idle")
+            return
+        finally:
+            self.busy = False
+        if self.listen_follow and not by_hand:
+            await self._followup_heard(text, audio)
+            return
         if not text:
             await self.send({"type": "toast", "text": "Didn't catch that"})
+            self.voice_lock.end()                # nothing heard: back to idle, the caller's lock ends
             await self.set_state("idle")
+            return
+        if self.voice_lock.locked:
+            self.voice_lock.add_command(audio, talk.SAMPLE_RATE)   # only once it is known to be speech
+        await self.handle(text, source="voice")
+
+    async def _followup_heard(self, text, audio=None):
+        """A follow-up window heard something. Silence or a closing phrase ends the window with no model call;
+        a one-word transcript that is not a command is noise; anything else is a normal request.
+        In a locked conversation a clip from another voice closes the window silently (it does not extend it)."""
+        if not text or not text.strip():
+            await self._listen_again_in_window("nothing transcribed")   # noise: the window stays open
+            return
+        if (audio is not None and self.voice_lock.locked and not is_closing(text)
+                and bargein.classify(text, "", False, False) != "stop"
+                and not self.voice_lock.accepts(audio, talk.SAMPLE_RATE, names_friday=wake.heard_wake_word(text))):
+            await self._listen_again_in_window("another voice")  # ignored, nothing shown; the window stays open
+            return
+        if self.asks.current() is not None and websearch.answer_kind(wake.strip_name(text)):
+            await self.handle(text, source="voice")              # "yes" / "no" to the open search question
+            return
+        if is_closing(text):
+            await self.say_line("you", text)
+            self.voice_lock.end()
+            await self.set_state("idle")
+            return
+        request = wake.strip_name(text)
+        command = (brain.is_close_command(request) or brain.parse_background_command(request)
+                   or conversations.parse_command(request)
+                   or (self.pick_open() and conversations.parse_choice(request) is not None))   # a number answers "which one?"
+        if not command and bargein.is_reply_echo(text, self.recent_spoken()):
+            await self._listen_again_in_window("echo of the reply")   # the reply's own last words, heard again: not a request
+            return
+        if len(request.split()) < FOLLOWUP_MIN_WORDS and not command:
+            await self._listen_again_in_window("one-word noise")   # ignored, nothing shown; the window stays open
             return
         await self.handle(text, source="voice")
 
+    async def typed_request(self, text, label=None):
+        """A typed message is always taken: an open listen is dropped (what the microphone heard is not sent) and a
+        reply being spoken is stopped. Only a reply still being worked out makes it wait."""
+        self.user_spoke = True
+        self.follow_up_round = False
+        if self.stream is not None:
+            log.info("typed message: listening dropped")
+            await self.stop_listening(cancel=True)
+        elif self.state == "speaking" and self.asks.current() is None:   # an open question is handled by handle()
+            await self.cancel()
+            await self._wait_until_idle(timeout=10.0)
+        await self.handle(text, label=label)
+
+    def end_window_by_user(self):
+        """The Talk button pressed during a follow-up listen: the window's budget is spent, so an empty or noisy
+        clip closes it instead of re-opening the microphone. Speech captured before the press is still handled."""
+        if self.listen_follow:
+            log.info("follow-up: stopped by the Talk button")
+            self.window_started = None
+            self.sent_by_hand = True             # sent by a press: nothing said is dropped as noise
+
+    def _window_left(self):
+        """Seconds left of the follow-up window's 20 s budget (0 when it is not open)."""
+        if self.window_started is None:
+            return 0.0
+        return max(0.0, FOLLOWUP_SECONDS - (time.monotonic() - self.window_started))
+
+    async def _listen_again_in_window(self, why):
+        """Noise inside a follow-up window: listen again while the window's budget lasts. Nothing is answered.
+        The budget is counted from when the window opened, so rejected audio can never hold it open for long."""
+        left = self._window_left()
+        if left >= 0.5 and not self.announcements and not self.interrupt_pending and not self.talk_requested:
+            log.info("follow-up: %s, listening again (%.1f s of the window left)", why, left)
+            self.follow_up_round = True
+            await self._start_listening_soon()
+            return
+        log.info("follow-up window closed: %s, %.1f s left", why, left)
+        self.window_started = None
+        self.voice_lock.end()
+        await self.set_state("idle")
+
+    async def _open_follow_up(self):
+        """After a voice reply has been spoken: wait a moment, then listen for a follow-up without the wake word.
+        Not when the reply was stopped (barge-in by name, or cancel), and not when something else has the microphone.
+        Stop, Esc and a spoken hold ("wait") still open it: they cut the reply, they do not end the conversation."""
+        try:
+            await asyncio.sleep(FOLLOWUP_DELAY_SECONDS)
+            if self.interrupt_pending:
+                log.info("follow-up not opened: interrupt (its request is answered first)")
+                return                            # the interrupt's request is answered next and keeps the lock
+            if self.stream is not None or self.busy or self.state != "idle" or self.talk_requested:
+                log.info("follow-up not opened: busy (state %s)", self.state)
+                return                            # something else has the microphone or the turn
+            if self.hold.is_set():
+                log.info("follow-up not opened: hold")
+                self.voice_lock.end()
+                await self.send(self.voice_lock_message())   # the HUD stops showing the lock
+                return
+            if self.stop_speaking and not self.window_wanted:
+                log.info("follow-up not opened: stopped")
+                self.voice_lock.end()             # no follow-up window opens: back to idle, the lock ends
+                await self.send(self.voice_lock_message())   # the HUD stops showing the lock
+                return
+            self.window_started = time.monotonic()   # a fresh 20 s window after this reply
+            self.follow_up_round = True
+            await self._start_listening_soon()
+        finally:
+            self.follow_pending = False
+            self.window_wanted = False
+
+    def _end_turn_lock(self, keep):
+        """A turn is over. The caller's lock ends unless a follow-up or a listen is coming (keep), or an interrupt's
+        request or listen will follow (keep_lock, which this consumes)."""
+        interrupted = self.keep_lock
+        self.keep_lock = False
+        if not (keep or interrupted):
+            self.voice_lock.end()
+
+    def _end_stale_lock(self):
+        """Safety net: a lock with Friday idle, nothing busy and no listen or follow-up pending is released.
+        Returns True when it released the lock (the caller tells the HUD)."""
+        listen_pending = self._listen_task is not None and not self._listen_task.done()
+        if (self.voice_lock.locked and self.state == "idle" and not self.busy and self.stream is None
+                and not listen_pending and not self.follow_pending and not self.interrupt_pending):
+            log.info("voice lock: released (Friday is idle)")
+            self.voice_lock.end()
+            return True
+        return False
+
+    def _wake_must_yield(self):
+        """True when the wake listener must let go of the microphone: Talk, a live listen, a request
+        being handled (not while speaking, which is when barge-in is wanted), or the listener is off."""
+        if self.quitting.is_set() or not wake.ENABLED or self.talk_requested or self.stream is not None:
+            return True
+        if self.state not in ("idle", "speaking"):
+            return True
+        if self.announcements and self.state == "idle" and not self.busy:
+            return True                       # a finished task waits to be said: announce_loop gets its turn
+        if self.greet_due and self.state == "idle" and not self.busy and not self.wake_checking:
+            return True                       # the logon greeting is waiting for the turn: _greet gets it
+        return self.busy and self.state != "speaking"
+
+    async def _wait_until_idle(self, timeout=5.0):
+        """Wait until the reply that was speaking has finished (busy False, state idle), or the timeout."""
+        waited = 0.0
+        while (self.busy or self.state != "idle") and waited < timeout:
+            await asyncio.sleep(0.05)
+            waited += 0.05
+
+    async def _start_listening_soon(self):
+        """Start a listening round without waiting for it: the round (listen, handle, speak) runs on
+        as its own task, so the wake listener keeps going. Returns once the microphone is taken,
+        or the start was refused, so the wake listener never reopens the microphone meanwhile."""
+        task = asyncio.create_task(self.start_listening())
+        self._listen_task = task                  # keeps a reference until the round ends
+
+        def report_failure(done):
+            if not done.cancelled() and done.exception():
+                log.error("Listening failed: %s", self._safe(done.exception()))
+        task.add_done_callback(report_failure)
+        while not task.done() and self.stream is None:
+            await asyncio.sleep(0.02)
+
     async def wake_loop(self):
-        """While idle, hear the wake word in short clips. When heard, start listening like the Talk button."""
-        tail = np.zeros(0, np.float32)
-        overlap = int(wake.OVERLAP_SECONDS * talk.SAMPLE_RATE)
+        """Always listening for the wake name, while idle and while speaking. Continuous: utterances are
+        found by the detector, so a name is never cut at a boundary. Hearing the name starts listening;
+        hearing it while speaking stops the speech first (barge-in)."""
+        detector = wake.UtteranceDetector(talk.SAMPLE_RATE)
         while True:
-            if not wake.ENABLED or self.state != "idle" or self.busy or self.stream:
-                tail = np.zeros(0, np.float32)
-                await asyncio.sleep(0.3)
-                continue
             try:
+                if self._wake_must_yield():
+                    detector = wake.UtteranceDetector(talk.SAMPLE_RATE)
+                    await asyncio.sleep(0.3)
+                    continue
+                switch = settings.talk_interrupt()        # read once per pass
+                ear = bargein.Ear(detector, self.barge,
+                                  lambda: switch and self.state == "speaking" and self.false_alarms < 2)
                 self.wake_recording = True
-                clip = await asyncio.to_thread(wake.record_clip, wake.CLIP_SECONDS, talk.SAMPLE_RATE)
-            except Exception as error:               # no microphone: keep the HUD working
-                print("Wake word off for now:", error)
-                await asyncio.sleep(5)
-                continue
-            finally:
+                try:
+                    utterance = await asyncio.to_thread(
+                        wake.listen_for_utterance, talk.SAMPLE_RATE, self._wake_must_yield, ear)
+                except Exception as error:               # no microphone: keep the HUD working
+                    self.hold.clear()
+                    self.barge.abort()
+                    log.warning("Wake word off for now: %s", self._safe(error))
+                    await asyncio.sleep(5)
+                    continue
+                finally:
+                    self.wake_recording = False
+                self.wake_checking = True                 # the logon greeting waits until this utterance is handled
+                try:
+                    if self._end_stale_lock():                # Friday went idle with a lock nothing will end
+                        await self.send(self.voice_lock_message())
+                    if utterance is None or self._wake_must_yield():
+                        self.hold.clear()                     # stopped or yielded: any barge-in is dropped
+                        self.barge.abort()
+                        continue                              # stopped: the next pass checks again
+                    if ear.barged:
+                        await self._handle_barge(utterance, self.barge.capture_gen)   # the aborts count when it was triggered
+                        continue
+                    # the utterance began before the reply's tail ended: it may hold the reply's own last words
+                    overlapped = time.time() - len(utterance) / talk.SAMPLE_RATE < self._tail_started
+                    text = await asyncio.to_thread(talk.transcribe, self.whisper, utterance, "wake")   # local Whisper, logged as a wake check
+                    matched = wake.heard_wake_word(text)
+                    await self.send({"type": "wake_heard", "text": (text or "")[:60], "matched": matched})
+                    if self.state == "speaking":
+                        if not await self._heard_during_reply(text, utterance):
+                            continue                      # ignored, or cut without a listen: the reply goes on or stops
+                    else:
+                        if not matched:
+                            level = float(np.sqrt(np.mean(np.square(utterance))))
+                            log.info("wake check: speech, no match (level %.3f)", level)
+                            continue
+                        if overlapped and wake.heard_wake_word(self.recent_spoken()):
+                            log.info("wake check: the reply's own name, heard as the reply ended: ignored")
+                            continue                      # Friday does not wake itself on the words it just spoke
+                        if self.voice_lock.locked and not self.voice_lock.accepts(utterance, talk.SAMPLE_RATE, names_friday=True):
+                            continue                      # the name from another voice, during a locked conversation
+                        if not self.voice_lock.locked and self.state == "idle" and settings.voice_lock() and not overlapped:
+                            self.voice_lock.start(utterance, talk.SAMPLE_RATE)   # a wake word locks to whoever said it
+                        log.info("wake word heard")
+                    if self.state == "idle" and not self.busy:
+                        detector = wake.UtteranceDetector(talk.SAMPLE_RATE)
+                        await self._start_listening_soon()    # the round runs on; this loop keeps listening
+                finally:
+                    self.wake_checking = False                # a matched name has set user_spoke by now
+            except asyncio.CancelledError:
+                self.hold.clear()                        # a barge-in in progress must not leave the speech silent
+                self.barge.abort()
+                raise
+            except Exception as error:                   # one bad pass must not stop the wake word
+                self.hold.clear()
+                self.barge.abort()
                 self.wake_recording = False
-            audio = np.concatenate([tail, clip])
-            tail = audio[-overlap:] if overlap else np.zeros(0, np.float32)
-            if self.state != "idle" or self.busy or self.stream:   # the button was pressed meanwhile
-                continue
-            if not wake.has_speech(clip):
-                continue
-            text = await asyncio.to_thread(talk.transcribe, self.whisper, audio)
-            if wake.heard_wake_word(text):
-                tail = np.zeros(0, np.float32)
-                await self.start_listening()          # returns when the listening stops
+                log.error("Wake loop error, carrying on: %s", self._safe(error))
+                await asyncio.sleep(1)
+
+    async def _handle_barge(self, utterance, gen):
+        """Someone talked over the reply. What they said is sorted by bargein.classify: ignored (the reply goes on),
+        a stop, the name alone, a yes or no to an open question, or a request (the reply stops, then it is answered).
+        Nothing heard is logged."""
+        # The name or a stop phrase must be heard by small.en, the wake word's model: Gemma writes "Friday" for a
+        # sound in a pause between sentences, and that cut the reply with nobody speaking.
+        text = await asyncio.to_thread(talk.transcribe, self.whisper, utterance, "wake")
+        if self.barge.aborts != gen:
+            self.hold.clear()                             # cancelled while it was heard: dropped
+            return
+        spoken, echo = self._spoken_now(), self.barge.trigger_phase == "playing"
+        # Every barge-in capture was begun while the reply was in progress (pauses included), so only a stop
+        # phrase or the name acts; an unnamed request, a yes or no and a list number are ignored.
+        kind = bargein.classify(text, spoken, self.asks.current() is not None, echo, self.pick_open(), in_reply=True)
+        core = bargein.request_text(text, spoken, echo)   # the request alone: no reply echo, no greeting, no name
+        if kind == "request":                             # the words to answer: heard again, Hindi included
+            full = await asyncio.to_thread(talk.transcribe, self.whisper, utterance)
+            if self.barge.aborts != gen:
+                self.hold.clear()
+                return
+            if full:
+                core = bargein.request_text(full, spoken, echo)
+        echo_skip = BARGE_ECHO_SECONDS if echo else 0.0   # a capture that began while Friday played starts with its echo
+        log.info("barge-in: phase %s, kind %s, %d words, %d false alarms",
+                 self.barge.trigger_phase, kind, len(text.split()), self.false_alarms)   # never the words
+        if kind != "stop" and self.voice_lock.locked and not self.voice_lock.accepts(
+                utterance, talk.SAMPLE_RATE, names_friday=(kind == "name"), skip_head=echo_skip):
+            if kind == "name":
+                self._cut_reply(window=True)              # a name from another voice stops the reply; nothing is answered or locked
+                return
+            self.barge.reject()                           # another voice talked over the reply: ignored, reply goes on
+            if self.barge.trigger_phase == "playing":
+                self.false_alarms += 1                    # counted, so a TV or other people cannot replay the reply forever
+            self.hold.clear()
+            return
+        if kind == "ignore":
+            self.barge.reject()
+            if self.barge.trigger_phase == "playing":     # two noises in a pause do not disable talk-over
+                self.false_alarms += 1
+            self.hold.clear()
+            return
+        if kind == "stop":
+            self._cut_reply(window=is_hold(text))         # "wait" / "hold on" cut the reply: the window still opens
+            await self.say_line("you", core)
+            ask = self.asks.current()
+            if ask is not None and self.asks.expire(ask["id"]) is not None:
+                await self.send({"type": "web_question_end", "id": ask["id"]})
+            return
+        if kind == "name":
+            self.keep_lock = True                         # the listen after the name keeps the caller's lock
+            self._cut_reply(window=False)
+            await self._wait_until_idle()
+            self.keep_lock = False
+            if self.state == "idle" and not self.busy:    # no voice lock starts from this capture: it was heard during the reply
+                await self._start_listening_soon()
+            return
+        self._interrupt_with(core)                        # yes_no or request: answered once the reply has ended
+
+    def _cut_reply(self, window=False):
+        """The reply stops now. window: the follow-up window still opens after it (a hold, or a caller's lock that goes on)."""
+        self.stop_speaking = True
+        self.window_wanted = window
+        self.hold.clear()
+        sd.stop()
+
+    def _interrupt_with(self, core):
+        """A request over the reply: the reply stops, and the words are answered once it has ended. The caller's lock is kept."""
+        self.interrupt_pending = True
+        self.keep_lock = True
+        self._cut_reply(window=False)
+        asyncio.create_task(self._answer_interrupt(core))
+
+    def _spoken_now(self):
+        """The reply's words for the talk-over checks: the sentence being spoken and the one before it. The whole reply
+        is used only before the first sentence has begun. A word early in a long reply must not make a later stop or
+        name count as the reply's own."""
+        return self.recent_spoken() or self.speaking_text
+
+    async def _heard_during_reply(self, text, utterance):
+        """A voice heard by the wake loop while the reply plays (talk-over is off, or after false alarms). Only a
+        stop phrase or the name acts: a stop cuts the reply from any voice, a name from another voice cuts it
+        without answering or locking, and a named request interrupts and is answered. Returns True when the
+        listen should start (the name, from an accepted voice)."""
+        spoken = self._spoken_now()
+        kind = bargein.classify(text, spoken, self.asks.current() is not None, True, self.pick_open(), in_reply=True)
+        if kind == "stop":
+            self._cut_reply(window=is_hold(text))
+            return False
+        if kind not in ("name", "request", "yes_no"):
+            return False                                  # ignored: the reply goes on
+        if self.voice_lock.locked and not self.voice_lock.accepts(utterance, talk.SAMPLE_RATE, names_friday=(kind == "name")):
+            if kind == "name":
+                self._cut_reply(window=True)              # another voice's name: the reply stops, nothing is answered
+            return False
+        if kind == "name":
+            self.keep_lock = True                         # the listen after the name keeps the caller's lock
+            self._cut_reply(window=False)
+            await self._wait_until_idle()
+            self.keep_lock = False
+            return True
+        self._interrupt_with(bargein.request_text(text, spoken, True))
+        return False
+
+    async def _answer_interrupt(self, core):
+        try:
+            await self._wait_until_idle(timeout=10.0)
+            self.keep_lock = False                    # the interrupted reply has ended; this request ends the lock itself
+            self.interrupt_pending = False            # cleared before the answer, so its reply can open the window
+            await self.handle(core, source="voice")
+        finally:
+            self.interrupt_pending = False
+
+    # ----- engine and models ---------------------------------------------------
+    async def refresh_ollama(self):
+        """Ask Ollama (on this computer) which chat models it has. Runs in a worker thread."""
+        self.ollama_info = await asyncio.to_thread(local_chat.status)
+
+    def engine_fields(self):
+        """The engine, the Claude and Local models, and Ollama's state. Sent in hello and engine messages."""
+        return {"engine": settings.engine(), "claude_model": self.model, "local_model": settings.local_model(),
+                "ollama": self.ollama_info}
+
+    def engine_message(self):
+        return {"type": "engine", **self.engine_fields()}
+
+    async def broadcast_engine(self, refresh=False):
+        """Tell every HUD the engine and models now in use. refresh asks Ollama first (may take a moment)."""
+        if refresh:
+            await self.refresh_ollama()
+        await self.send(self.status_message())
+        await self.send(self.engine_message())
+
+    async def choose_engine(self, name):
+        """The Claude | Local control. Raises ValueError for an unknown engine."""
+        settings.save_engine(name)
+        await self.broadcast_engine(refresh=name == "local")
+
+    async def choose_default(self, choice):
+        """The Default model dropdown: 'claude:haiku', 'claude:sonnet' or 'local:<Ollama model>'. Saved at once."""
+        kind, _, value = str(choice or "").partition(":")
+        if kind == "claude" and value in settings.CLAUDE_MODELS:
+            settings.save_claude_model(value)
+            self.model = value
+            settings.save_engine("claude")
+        elif kind == "local" and value.strip():
+            await self._use_local_model(value.strip())
+            settings.save_engine("local")
+        else:
+            raise ValueError("Pick a model from the list.")
+        await self.broadcast_engine(refresh=kind == "local")
+
+    async def _use_local_model(self, name):
+        """Save the Local model; the one in memory is unloaded when the choice moves away from it."""
+        chosen = settings.save_local_model(name)
+        if self.local_chat is not None:
+            await asyncio.to_thread(self.local_chat.switch_to, chosen)
+        return chosen
+
+    async def set_local_model(self, name):
+        await self._use_local_model(name)
+        await self.broadcast_engine(refresh=True)
+
+    async def ollama_loop(self):
+        """Every OLLAMA_SECONDS: check Ollama, tell the HUD when it changed, and prune old usage files."""
+        while True:
+            try:
+                before = self.ollama_info
+                await self.refresh_ollama()
+                usage_log.maybe_prune()           # once a day: drop usage files older than 90 days
+                if self.ollama_info != before:
+                    await self.broadcast_engine()
+            except asyncio.CancelledError:
+                raise
+            except Exception as error:
+                log.error("Ollama check error, carrying on: %s", self._safe(error))
+            await asyncio.sleep(OLLAMA_SECONDS)
+
+    def settings_message(self, error=None):
+        message = {"type": "settings", "local_voice": settings.local_voice(), "voice_effect": settings.voice_effect(),
+                   "speech_speed": settings.speech_speed(), "listen_language": settings.listen_language(),
+                   "follow_up": settings.follow_up(),
+                   "sentence_pause": settings.sentence_pause(), "talk_interrupt": settings.talk_interrupt(),
+                   "web_search": settings.web_search()}
+        if error:
+            message["error"] = error
+        return message
+
+    def status_message(self):
+        return {"type": "status", "items": self.status_items(), "engine": settings.engine(),
+                "claude_model": self.model, "local_model": settings.local_model()}
+
+    def status_items(self):
+        """One status per service, for the HUD's status row. state: ok, warn, down or off."""
+        ollama = self.ollama_info
+        if ollama.get("running"):
+            ollama_item = ("ok", "Local conversation: " + (settings.local_model() or "no model"))
+        else:
+            ollama_item = ("off", "llama-server is not running")
+        return [
+            {"id": "whisper", "label": "Whisper", "state": "ok" if getattr(self, "whisper", None) is not None else "off",
+             "detail": f"Local hearing on {getattr(self, 'whisper_device', 'CPU')}"},
+            {"id": "kokoro", "label": "Kokoro", "state": "ok" if getattr(self, "kokoro", None) is not None else "off",
+             "detail": "Local voice"},
+            {"id": "claude", "label": "Claude", "state": "down" if self.claude_down else "ok",
+             "detail": "Conversation and background system and code tasks"},
+            {"id": "ollama", "label": "llama-server", "state": ollama_item[0], "detail": ollama_item[1]},
+        ]
+
+    # ----- self test (the HUD's Test button) -----------------------------------
+    async def self_test(self):
+        """Check each service once. Each check is isolated: one failure is reported and the rest still run."""
+        phrase = {}     # the synthesized test phrase, made once and shared by the Kokoro and Whisper checks
+        checks = [
+            ("Microphone", self._test_microphone),
+            ("Kokoro", lambda: self._test_kokoro(phrase)),
+            ("Whisper", lambda: self._test_whisper(phrase)),
+            ("Claude", self._test_claude),
+            ("llama-server", self._test_ollama),
+        ]
+        results = []
+        for label, check in checks:
+            try:
+                results.append(await check())
+            except Exception as error:
+                results.append({"label": label, "state": "down", "detail": self._safe(error)})
+        return results
+
+    async def _test_microphone(self):
+        """One second from the microphone, level only. The audio is not kept or transcribed."""
+        if self.stream:
+            return {"label": "Microphone", "state": "off", "detail": "Talk is listening now; test again after it stops"}
+        self.talk_requested = True          # the wake listener steps aside, as it does for Talk
+        try:
+            while self.wake_recording:
+                await asyncio.sleep(0.05)
+
+            def read_one_second():
+                with sd.InputStream(samplerate=talk.SAMPLE_RATE, channels=1, dtype="float32") as stream:
+                    audio, _overflowed = stream.read(talk.SAMPLE_RATE)
+                return audio[:, 0]
+
+            audio = await asyncio.to_thread(read_one_second)
+        finally:
+            self.talk_requested = False
+        rms = float(np.sqrt(np.mean(np.square(audio)))) if len(audio) else 0.0
+        if rms < 0.005:
+            return {"label": "Microphone", "state": "warn", "detail": f"Quiet: level {rms:.4f}. Check the input or speak closer"}
+        return {"label": "Microphone", "state": "ok", "detail": f"Hearing a level of {rms:.3f}. Audio not kept"}
+
+    async def _test_kokoro(self, phrase):
+        started = time.time()
+        await self._synthesize_test_phrase(phrase)
+        secs = round(time.time() - started, 1)
+        return {"label": "Kokoro", "state": "ok", "detail": f"Spoke the test phrase in {secs} s on CPU (no playback)"}
+
+    async def _test_whisper(self, phrase):
+        if "audio" not in phrase:
+            await self._synthesize_test_phrase(phrase)
+        started = time.time()
+        text = (await asyncio.to_thread(talk.transcribe, self.whisper, phrase["audio"], "hear", True)).strip()
+        secs = round(time.time() - started, 1)
+        heard = text or "nothing"
+        state = "ok" if text else "warn"
+        return {"label": "Whisper", "state": state,
+                "detail": f"Heard \"{heard}\" in {secs} s on {self.whisper_device}"}
+
+    async def _synthesize_test_phrase(self, phrase):
+        """Synthesize TEST_PHRASE with Kokoro (not played) and resample it to 16 kHz for Whisper."""
+        samples, rate = await asyncio.to_thread(talk.synthesize_local, self.kokoro, TEST_PHRASE)
+        phrase["audio"] = resample_to_16k(samples, rate)
+        phrase["seconds"] = len(phrase["audio"]) / talk.SAMPLE_RATE
+
+    async def _test_claude(self):
+        try:
+            path = talk.find_claude()
+        except SystemExit:                  # find_claude exits when the command is missing
+            return {"label": "Claude", "state": "down", "detail": "Claude Code not found. Run 'claude --version' in a terminal"}
+        return {"label": "Claude", "state": "ok", "detail": f"Claude Code found at {path}. No request sent"}
+
+    async def _test_ollama(self):
+        """Ask Ollama which chat models it has: no chat request is sent."""
+        await self.refresh_ollama()
+        if not self.ollama_info.get("running"):
+            return {"label": "llama-server", "state": "off", "detail": "llama-server is not running"}
+        count = len(self.ollama_info.get("models") or [])
+        return {"label": "llama-server", "state": "ok", "detail": f"Running with {count} chat model{'s' if count != 1 else ''}. No chat request sent"}
+
+    # ----- voice ---------------------------------------------------------------
+    async def hear(self, audio):
+        """Turn your speech into text. Hearing is always local: Whisper."""
+        if len(audio) < talk.SAMPLE_RATE * 0.5:
+            return ""
+        self.sessions.set_state(sessions.LOCAL_ID, "working")
+        try:
+            return await asyncio.to_thread(talk.transcribe, self.whisper, audio)
+        finally:
+            self.sessions.set_state(sessions.LOCAL_ID, "idle")
+
+    def speak_reply(self, text):
+        """Blocking, runs in a worker thread: Kokoro speaks the reply."""
+        self.stop_speaking = False
+        self.false_alarms = 0
+        self.speaking_text = text
+        self.speak(text)
 
     # ----- background tasks ----------------------------------------------------
     def on_task_done(self, name, text, ok):
-        """Called from the brain's thread when a background task finishes. Hand over to the HUD loop."""
-        self.loop.call_soon_threadsafe(self._queue_announcement, name, text, ok)
+        """Called from the brain's thread when a background task finishes. Hand over to the HUD loop, with the
+        conversation that asked for the task (the result is stored there, not in whichever one is current then)."""
+        self.sessions.finish_task(name, ok)
+        conv_id = self.task_convs.pop(name, None)
+        self.loop.call_soon_threadsafe(self._queue_announcement, name, text, ok, None, None, conv_id)
 
-    def _queue_announcement(self, name, text, ok):
-        self.announcements.append((name, text, ok))
+    def sweep_store(self):
+        """Archive idle conversations and delete old archived ones. Never raises: a failure is logged."""
+        try:
+            brain.sweep_store()
+        except Exception as error:
+            log.error("Conversation sweep failed, carrying on: %s", self._safe(error))
+
+    async def sweep_loop(self):
+        """Run the conversation sweep every hour, in a worker thread."""
+        while True:
+            await asyncio.sleep(3600)
+            await asyncio.to_thread(self.sweep_store)
+
+    def _queue_announcement(self, name, text, ok, speak=None, model=None, conv_id=None):
+        self.announcements.append((name, text, ok, speak, model, conv_id))
         asyncio.create_task(self.send({"type": "toast", "text": f"Background task {name} finished"}))
 
-    async def announce_loop(self):
-        """Say out loud when a background task finishes. Waits until Jarvis is idle, so it never talks over you."""
-        while True:
-            if not self.announcements or self.state != "idle" or self.busy or self.stream or self.wake_recording:
-                await asyncio.sleep(0.5)
-                continue
-            name, text, ok = self.announcements.pop(0)
-            if ok:
-                first = re.split(r"(?<=[.!?])\s+", talk.clean_for_speech(text))[0][:200]
-                spoken = f"Background task {name} has finished. {first}"
+    def typed_command_answer(self, text, command_id):
+        """A typed yes or no answers the command card (command_id: the card the typing HUD holds) only while no
+        search question is open; with one open, the text is an ordinary request that may answer that question."""
+        if self.asks.current() is not None:
+            return False
+        return self.commands.typed_answer(text, command_id)
+
+    def _queue_command_line(self):
+        """On the loop: the command card is on screen, so its spoken line is due once Friday is idle."""
+        self.command_line_due = True
+
+    def _web_object(self, mode):
+        """What the Local chat needs to search: the search, and the one-time 'Checking the web.'."""
+        return local_chat.Web(mode=mode, search=self._search_web, announce=self._announce_search)
+
+    def _search_web(self, query):
+        return research.search_web(query, pages=websearch.PAGES, chars=websearch.PAGE_CHARS)
+
+    def _announce_search(self):
+        """Runs in the worker thread, before the first search of a question: shown and spoken."""
+        asyncio.run_coroutine_threadsafe(self.say_line("friday", websearch.CHECKING), self.loop)
+        self.speak_reply(websearch.CHECKING)
+
+    def _ask_local(self, text, pending=None, approved=False):
+        """The Local engine's turn, from this computer. Returns (turn, error): error is the short message to
+        say when Ollama or the model fails (turn None); nothing falls back to a cloud model. A turn with
+        turn.pending is a question for the user, not a reply yet. Resumes a pending turn when given one."""
+        if self.local_chat is None:
+            self.local_chat = local_chat.LocalChat()
+        model = settings.local_model()
+        self.sessions.set_model(sessions.LOCAL_CONV_ID, model)
+        self.sessions.set_state(sessions.LOCAL_CONV_ID, "working")
+        try:
+            if pending is None:
+                mode = settings.web_search()
+                web = self._web_object(mode) if mode != "off" and local_chat.supports_tools(model) else None
+                if web is not None:
+                    note = websearch.local_note_for(mode)
+                elif mode != "off":                  # search is on, but this model cannot call tools
+                    note = "\n\n" + websearch.NO_TOOLS_NOTE
+                else:
+                    note = ""
+                turn = self.local_chat.turn(text, talk.system_prompt(wake.name()) + note, model,
+                                            memory.context(), web=web, name=wake.name())
+                before = (0, 0)
             else:
-                spoken = f"Background task {name} has finished with an error."
-            await self.say_line("jarvis", f"[{name}] {talk.clean_for_speech(text)}")
-            await self.set_state("speaking")
-            await asyncio.to_thread(self.speak, spoken)
-            await self.set_state("idle")
+                before = (pending.tokens_in, pending.tokens_out)     # already counted when the question opened
+                turn = self.local_chat.resume(pending, approved, self._web_object("ask"))
+        except local_chat.LocalError as error:
+            return None, str(error)
+        finally:
+            self.sessions.set_state(sessions.LOCAL_CONV_ID, "idle")
+        if turn.pending is None:
+            self.last_search_text = turn.search_text      # "" when this reply searched nothing
+        for _ in range(turn.searches):
+            usage_log.record("ollama", model, "search", session="local")       # the count only, never the query
+        usage_log.record("ollama", model, "chat", session="local",
+                         tokens_in=turn.tokens_in - before[0], tokens_out=turn.tokens_out - before[1])
+        return turn, None
+
+    def _ask_claude(self, text, context, search="ask"):
+        """Claude's turn (in a worker thread). Returns (reply, query Claude wanted to search for or None,
+        searches made)."""
+        self.sessions.set_state(sessions.CLAUDE_ID, "working")
+        self.brain.set_model(self.model)
+        reply = self.brain.ask(text, context, search=search)
+        wanted = self.brain.wanted_search if search == "ask" else None
+        return reply, wanted, self.brain.searches
+
+    def _open_ask(self, text, kind, query, context="", pending=None):
+        """Open the yes/no question for a search. Its buttons and the 30 seconds start once it is spoken."""
+        return self.asks.open({"text": text, "kind": kind, "query": query, "context": context, "pending": pending})
+
+    async def _expire_ask(self, ask_id):
+        await asyncio.sleep(websearch.ANSWER_SECONDS)
+        if self.asks.expire(ask_id) is not None:
+            await self.send({"type": "web_question_end", "id": ask_id})
+
+    async def leave_questions(self):
+        """The conversation is switched or started from the HUD: the open search question and the numbered pick
+        belong to the one left, so both end here. A later yes or no must not answer them inside the new one."""
+        self.pick = None
+        self.last_question = ""                  # "ask Claude" with no words must not offer the request of the conversation left
+        self.last_search_text = ""
+        ask = self.asks.current()
+        if ask is not None and self.asks.expire(ask["id"]) is not None:
+            await self.send({"type": "web_question_end", "id": ask["id"]})
+
+    def _prepare_claude_send(self, question):
+        """"ask Claude ...": open the yes or no question that shows exactly what would be sent. Nothing is sent
+        here. An empty question uses the previous request. Returns (spoken, ask_id, shown)."""
+        if not question:
+            question = self.last_question or ""
+        if not question:
+            return "What should I ask Claude?", None, None
+        search_text = self.last_search_text if askclaude.wants_search_text(question) else ""
+        sent = askclaude.message(question, search_text)
+        # "context" holds the question alone (it is what gets stored when the answer comes back)
+        ask_id = self.asks.open({"text": sent, "kind": "send_claude", "query": "", "context": question, "pending": None})
+        return "Send this to Claude?", ask_id, f"Send this to Claude?\n\n{sent}"
+
+    async def _answer_ask(self, asked, answer):
+        """The yes or no to the open search question. Returns (reply, answered_by, shown) where shown is the
+        transcript text (with sources) when it differs from what is spoken."""
+        yes = answer == "yes"
+        if asked["kind"] == "send_claude":
+            if not yes:
+                return "Not sent to Claude.", None, None
+            reply = await asyncio.to_thread(self.brain.ask_once, asked["text"])   # the shown text, nothing else
+            if reply == brain.SORRY:
+                return reply, None, None
+            conversations.exchange(asked["context"], reply, "claude", brain.DEFAULT_MODEL)
+            return reply, local_chat.route_label("claude", brain.DEFAULT_MODEL), None
+        if asked["kind"] == "local":
+            turn, error = await asyncio.to_thread(self._ask_local, None, asked["pending"], yes)
+            if error is not None:
+                return error, None, None
+            label = local_chat.route_label("local", settings.local_model()) + (websearch.SEARCHED_LABEL if turn.searches else "")
+            reply = turn.reply
+            shown = research.transcript_text(reply, turn.sources) if turn.sources else None
+        else:
+            reply, _, searches = await asyncio.to_thread(self._ask_claude, asked["text"], asked["context"],
+                                                         "allow" if yes else "deny")
+            label = local_chat.route_label("claude", self.model) + (websearch.SEARCHED_LABEL if searches else "")
+            shown = None
+        if not yes:
+            reply = websearch.WITHOUT + reply
+            shown = None if shown is None else websearch.WITHOUT + shown
+        return reply, label, shown
+
+    def start_research(self, topic):
+        """Run one research in a thread. The answer is announced when it finishes; the user is not kept waiting."""
+        search, refine = settings.research_search_model(), settings.research_refine_model()
+        label = local_chat.route_label("research", f"{search}|{refine}")   # both models, shown on the result line
+        self.sessions.start_research(search)
+        conv_id = conversations.current()["id"]      # the conversation that asked: the result is stored there
+
+        def record(model, tokens_in, tokens_out):
+            usage_log.record("ollama", model, "research", session="research",
+                             tokens_in=tokens_in, tokens_out=tokens_out)
+
+        def work():
+            try:
+                text, sources = research.run(topic, record=record)
+                self.sessions.finish_research(True)
+                self.loop.call_soon_threadsafe(self._queue_announcement, "Research",
+                                               research.transcript_text(text, sources), True,
+                                               research.speech_text(text), label, conv_id)
+            except research.ResearchError as error:
+                self._research_failed(str(error), conv_id)
+            except Exception as error:
+                log.warning("Research failed: %s", type(error).__name__)   # never the topic or results
+                self._research_failed("Research failed.", conv_id)
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _research_failed(self, message, conv_id=None):
+        self.sessions.finish_research(False)
+        self.loop.call_soon_threadsafe(self._queue_announcement, "Research", message, False, message, None, conv_id)
+
+    async def sessions_loop(self):
+        """Push the Sessions list when it changes. take_update() keeps it to at most 4 a second."""
+        while True:
+            try:
+                items = self.sessions.take_update()
+                if items is not None:
+                    await self.send({"type": "sessions", "items": items})
+            except asyncio.CancelledError:
+                raise
+            except Exception as error:
+                log.error("Sessions update error, carrying on: %s", self._safe(error))
+            await asyncio.sleep(0.1)
+
+    async def announce_loop(self):
+        """Say out loud when a background task finishes. Waits until Friday is idle, so it never talks over you."""
+        while True:
+            try:
+                idle = (self.state == "idle" and not self.busy and not self.stream and not self.wake_recording
+                        and not self.interrupt_pending and not self.hold.is_set())
+                if self.command_line_due and idle:
+                    self.command_line_due = False            # the command card's line: said only if still open
+                    if self.commands.is_open():
+                        self.busy = True
+                        try:
+                            await self.set_state("speaking")
+                            await asyncio.to_thread(self.speak_reply, commandapproval.COMMAND_LINE)
+                        finally:
+                            self.busy = False
+                        await self.set_state("idle")
+                    continue
+                if not self.announcements or not idle:
+                    await asyncio.sleep(0.5)
+                    continue
+                name, text, ok, speak, model, conv_id = self.announcements.pop(0)
+                self.busy = True                                       # a yes/no or a request waits until this is said
+                try:
+                    # the result is stored as the reply to the request that started it (research or task), in the
+                    # conversation that asked, even when another one is current now
+                    conversations.append({"role": "assistant", "text": text if speak is not None else f"[{name}] {text}",
+                                          "engine": "research" if speak is not None else "task", "model": model or ""},
+                                         conv_id=conv_id)
+                    if speak is not None:                              # research: full text shown, the answer alone spoken
+                        spoken = speak
+                        await self.say_line("friday", text, model=model)
+                    else:
+                        if ok:
+                            spoken = f"Background task {name} has finished. {talk.clean_for_speech(text)}"
+                        else:
+                            spoken = f"Background task {name} has finished with an error."
+                        await self.say_line("friday", f"[{name}] {text}")  # full text in the transcript, before speech
+                    await self.set_state("speaking")
+                    await asyncio.to_thread(self.speak_reply, spoken)
+                finally:
+                    self.busy = False
+                await self.set_state("idle")
+            except asyncio.CancelledError:
+                raise
+            except Exception as error:                   # one failed announcement must not stop the rest
+                log.error("Announcement error, carrying on: %s", self._safe(error))
+                await self.set_state("idle")
+                await asyncio.sleep(1)
 
     # ----- brain + voice -------------------------------------------------------
+    async def answer_question(self, text, source, label, route):
+        """A yes or no to the open search question while a turn is still running (usually still speaking):
+        stop the speech if needed, wait for the turn to end, then answer. If it still cannot be answered,
+        the question stays open and its buttons come back."""
+        if route == "stop_and_answer":
+            await self.cancel()                              # stops the speech; the spoken turn ends
+        await self._wait_until_idle(timeout=10.0)
+        if self.busy or self.state != "idle":
+            ask = self.asks.current()
+            if ask is not None:
+                await self.send({"type": "web_question_reopen", "id": ask["id"]})
+            await self.send({"type": "toast", "text": BUSY_NOTICE})
+            return
+        await self.handle(text, source=source, label=label)
+
     async def handle(self, text, source="typed", label=None):
+        self.user_spoke = True                   # the user is talking or typing: the logon greeting is skipped
+        route = websearch.route_answer(self.asks.current() is not None, wake.strip_name(text or ""),
+                                       self.busy, self.state)
+        if route in ("stop_and_answer", "wait_and_answer"):
+            asyncio.create_task(self.answer_question(text, source, label, route))
+            return
         if self.busy:
+            await self.send({"type": "toast", "text": BUSY_NOTICE})
             return
         self.busy = True
+        listen_again = False
+        reopen = False                           # a voice reply that was spoken to the end opens a follow-up window
         try:
-            await self.say_line("you", label or text)
+            if self.stream is not None:          # a follow-up window is open: close it, so the reply is not heard
+                await self.stop_listening(cancel=True)
+            original = text
+            if source == "voice":
+                text = wake.strip_name(text)     # "Friday, what time is it" -> "what time is it"
+            await self.say_line("you", label or original)
             started = time.time()
-            bg = brain.parse_background_command(text)
-            if bg:
+            yes_only = source == "voice" and not text and bool(original.strip())
+            bg = None if yes_only else brain.parse_background_command(text)
+            rcmd = None if yes_only else research.parse_command(text)
+            answered_by = None                   # the label of whichever engine answers this turn
+            store_engine = None                  # "instant", "research" or "task": replies the engines do not store themselves
+            shown = None                         # transcript text when it differs from the spoken reply (sources)
+            ask_id = None                        # the search question this turn opens, if any
+            asked, answer = None, None
+            if not yes_only and self.asks.current() is not None:
+                asked, answer = self.asks.take(text)     # any reply closes the question; only yes or no answers it
+                if asked is not None:
+                    await self.send({"type": "web_question_end", "id": asked["id"]})
+            chosen = None if yes_only else self._take_pick(text)   # a number that answers an open "which one?"
+            conv_cmd = None if yes_only or chosen is not None else conversations.parse_command(text)
+            reload_view = False                  # the Transcript is replaced by the conversation now current
+            # "ask Claude ..." only from the Local engine; with Claude as the engine the words are just a request
+            ask_question = None if yes_only or settings.engine() != "local" else askclaude.parse(text)
+            if ask_question is None and asked is None:
+                self.last_search_text = ""       # "ask Claude" only takes the search of the reply just before it
+            if asked is not None and answer is not None:          # the answer to "Should I search the web?"
+                await self.set_state("working")                   # the search and the answer can take minutes
+                reply, answered_by, shown = await self._answer_ask(asked, answer)
+                tier = 2
+            elif yes_only:                       # only the name: answer, then listen once; no model
+                reply, tier = "Yes?", 1
+                listen_again = True
+            elif rcmd:
+                kind, topic = rcmd
+                if kind == "previous":
+                    topic = self.last_question
+                if settings.web_search() == "off":
+                    reply = "Web search is off, so I can't research that. Turn it on in Settings."
+                elif not topic:
+                    reply = "What should I research?"
+                elif research.busy():
+                    reply = "I'm already researching something. Ask again when it's done."
+                else:
+                    self.start_research(topic)
+                    reply = "Researching that in the background."
+                store_engine = "research"
+                tier = 1
+            elif chosen is not None:             # "two": the number of the conversation read out before
+                conv = await asyncio.to_thread(conversations.open_conversation, chosen[1])
+                reply = (f"Resumed {conv.get('title') or 'that conversation'}." if conv
+                         else "That conversation is no longer there.")
+                reload_view = conv is not None
+                tier = 1
+            elif conv_cmd is not None:           # "list conversations", "resume ...", "archive this conversation"
+                reply, reload_view = await asyncio.to_thread(self._conversation_command, *conv_cmd)
+                tier = 1
+            elif ask_question is not None:       # "ask Claude ...": shown first, sent only after a yes
+                reply, ask_id, shown = await asyncio.to_thread(self._prepare_claude_send, ask_question)
+                tier = 1
+            elif bg:
                 name, prompt = bg
                 if not name:
                     self.task_counter += 1
                     name = f"task {self.task_counter}"
+                self.sessions.start_task(name, model=brain.DEFAULT_MODEL)   # before the task can finish
+                self.task_convs[name] = conversations.current()["id"]        # the conversation that asked for it
                 started_ok = self.brain.start_task(name, prompt, self.on_task_done)
+                if not started_ok:
+                    self.sessions.discard_task(name)
+                    self.task_convs.pop(name, None)
                 reply = (f"Started background task {name}." if started_ok else
                          "I can't start that. Three tasks may already be running, or that name is taken.")
+                store_engine = "task"
                 tier = 1
             elif brain.is_close_command(text):               # "close the conversation": next question starts fresh
+                # One new conversation: the brain's end_conversation creates it, and both engines share the store.
                 self.brain.end_conversation()
                 reply, tier = "Conversation closed. Next time we talk, it starts fresh.", 1
+                reload_view = True                   # the Transcript now shows the new, empty conversation
+                self.voice_lock.end()                # "close the conversation" ends the caller's lock
             else:
+                self.last_question = text            # only a request the router or a model answers can be "ask Claude"ed
                 reply, tier = router.route(text), 1      # Tier 1: answer from the vault, instantly
-                if reply is None:                          # Tier 2: ask Claude, with your context
+                if reply is not None:
+                    answered_by = local_chat.route_label("instant")
+                    store_engine = "instant"
+                else:                                      # Tier 2: the saved engine answers
                     await self.set_state("working")
-                    self.brain.set_model(self.model)
-                    reply = await asyncio.to_thread(self.brain.ask, text, memory.context())
+                    if settings.engine() == "local":       # this computer only: no cloud call, no fallback
+                        label_local = local_chat.route_label("local", settings.local_model())
+                        turn, error = await asyncio.to_thread(self._ask_local, text)
+                        if error is not None:
+                            reply, answered_by = error, None
+                        elif turn.pending is not None:     # ask mode: nothing searched yet, the user is asked first
+                            reply = websearch.question(turn.pending.query)
+                            answered_by = label_local
+                            ask_id = self._open_ask(text, "local", turn.pending.query, pending=turn.pending)
+                        else:
+                            reply = turn.reply
+                            answered_by = label_local + (websearch.SEARCHED_LABEL if turn.searches else "")
+                            shown = research.transcript_text(reply, turn.sources) if turn.sources else None
+                    else:
+                        context = memory.context()
+                        reply, wanted, searches = await asyncio.to_thread(self._ask_claude, text, context, "ask")
+                        if wanted:                         # ask mode: Claude wanted the web; the user decides
+                            reply = websearch.question(wanted)
+                            ask_id = self._open_ask(text, "claude", wanted, context=context)
+                        else:
+                            self.claude_down = reply == brain.SORRY
+                        answered_by = local_chat.route_label("claude", self.model) + (
+                            websearch.SEARCHED_LABEL if searches else "")
                     tier = 2
+            if store_engine is not None:                 # the engines stored their own turns; these replies are stored here
+                conversations.exchange(text, reply, store_engine, answered_by or "", asked_at=started)
             secs = round(time.time() - started, 1)
-            await self.say_line("jarvis", talk.clean_for_speech(reply), secs, tier)
-            self.log(label or text, reply, secs, source, tier)
+            if reload_view:                      # the Transcript now shows the conversation just opened or started
+                self.last_question = ""          # a switch or a new conversation: nothing from the one left is offered
+                self.last_search_text = ""
+                await self.send(conversation_message())
+            await self.say_line("friday", shown or reply, secs, tier, model=answered_by, ask_id=ask_id)   # full text, before speech
+            if rcmd is None:                     # research topics and results are never written to the logs
+                # the proposed search words are never written to disk: only the count is logged, in the Claude/local usage
+                logged = "Asked before searching the web." if ask_id is not None and ask_question is None else reply
+                self.log(label or original, logged, secs, source, tier, answered_by)
             await self.send({"type": "stats", "data": stats()})
             await self.send({"type": "panels", "data": memory.panels()})
             await self.set_state("speaking")
-            await asyncio.to_thread(self.speak, reply)
+            await asyncio.to_thread(self.speak_reply, reply)
+            if self.pick is not None:                # a numbered question this turn opened: its 30 s start after it is read
+                self.pick["at"] = time.monotonic()
+            reopen = (source == "voice" or self.window_wanted) and not yes_only and (
+                not self.stop_speaking or self.window_wanted) and (
+                settings.follow_up() or ask_id is not None)   # a search question always gets a listen for yes or no; Stop and a hold still open it
+            self.follow_pending = reopen and not listen_again     # the follow-up window is due (see the safety net)
+            self._end_turn_lock(keep=reopen or listen_again)     # no window or listen: the lock ends before idle
             await self.set_state("idle")
+            if ask_id is not None:
+                asyncio.create_task(self._expire_ask(ask_id))  # 30 seconds from when the question was spoken
         except Exception as error:
-            print("Error:", error)
-            await self.send({"type": "toast", "text": f"Error: {error}"})
+            safe = self._safe(error)
+            log.error("Request failed: %s", safe)
+            await self.send({"type": "toast", "text": f"Error: {safe}"})
+            self._end_turn_lock(keep=False)
             await self.set_state("error")
             await asyncio.sleep(2)
             await self.set_state("idle")
         finally:
             self.busy = False
+            self.sessions.set_state(sessions.CLAUDE_ID, "idle")
+            self.sessions.set_state(sessions.LOCAL_CONV_ID, "idle")
+            await self.send(self.status_message())
+            await self.send(conversations_message())   # the Conversations list: last used times move with each request
+        if listen_again:
+            await self._start_listening_soon()   # "Yes?" was answered: listen once for the request
+        elif reopen:
+            await self._open_follow_up()         # the reply was spoken: listen for a follow-up without the name
+
+    # ----- the logon greeting ---------------------------------------------------
+    async def logon_greeting(self, now=None):
+        """Once, after a sign-in start (server.py --logon). When a HUD is connected and nothing else holds the
+        microphone or the turn, Friday stores, shows and speaks the time-of-day greeting, then opens the
+        follow-up window the way a voice reply does. Skipped if the user talks or types first. A failure is
+        logged and never stops the server."""
+        try:
+            await self._greet(now or datetime.now())
+        except asyncio.CancelledError:
+            raise
+        except Exception as error:
+            log.error("Logon greeting failed, carrying on: %s", self._safe(error))
+            self.busy = False
+            self.follow_pending = False
+            if self.state != "idle":
+                await self.set_state("idle")
+
+    def request_wake_greeting(self):
+        """The laptop was unlocked or woken: greet as at sign-in, at most once in WAKE_GREET_GAP_SECONDS.
+        True when a greeting was started."""
+        if self.greet_task is not None and not self.greet_task.done():
+            return False
+        if self.last_greet is not None and time.time() - self.last_greet < WAKE_GREET_GAP_SECONDS:
+            return False
+        self.user_spoke = False              # talking earlier in the day must not silence this greeting
+        self.greet_task = asyncio.create_task(self.logon_greeting())
+        return True
+
+    async def _greet(self, now):
+        waited = 0.0
+        while not self.clients and waited < HUD_WAIT_SECONDS:
+            await asyncio.sleep(0.2)
+            waited += 0.2
+        if not self.clients:
+            log.info("logon greeting: no HUD connected after %.0f s, greeting anyway", HUD_WAIT_SECONDS)
+        self.greet_due = True                        # the wake listener steps aside while the greeting waits
+        try:
+            while not self.user_spoke and (self.busy or self.state != "idle" or self.stream is not None
+                                           or self.wake_recording or self.wake_checking or self.talk_requested):
+                await asyncio.sleep(0.2)
+        finally:
+            self.greet_due = False                   # no await between here and self.busy = True below
+        if self.user_spoke:
+            log.info("logon greeting skipped: the user spoke first")
+            return
+        text = greeting.greeting(now)
+        self.last_greet = time.time()
+        self.busy = True
+        try:
+            conversations.append({"role": "assistant", "text": text, "engine": "greeting", "model": ""})
+            await self.say_line("friday", text)
+            await self.set_state("speaking")
+            await asyncio.to_thread(self.speak_reply, text)
+        finally:
+            self.busy = False
+        reopen = settings.follow_up()
+        self.follow_pending = reopen
+        self._end_turn_lock(keep=reopen)
+        await self.set_state("idle")
+        if reopen:
+            await self._open_follow_up()         # the greeting was spoken: listen for an answer without the name
 
     def speak(self, text):
-        """Speak sentence by sentence, sending the voice level to the orb as it goes."""
+        """Speak sentence by sentence, sending the voice level to the orb as it goes. The next sentence is
+        made on the speech worker while this one plays. A pause (settings) comes between sentences. A barge-in
+        sets hold: the sound stops here and this waits until it is released or Friday is stopped.
+        Each Kokoro sentence is written to the usage log with its audio length."""
         self.stop_speaking = False
-        for sentence in re.split(r"(?<=[.!?])\s+", talk.clean_for_speech(text)):
-            if self.stop_speaking or not sentence:
-                break
-            samples, rate = self.kokoro.create(sentence, voice=talk.VOICE, speed=talk.SPEED, lang="en-gb")
+        self.window_wanted = False
+        self.sessions.set_state(sessions.LOCAL_ID, "working")
+        sentences = normalizer.split_sentences(talk.clean_for_speech(text))
+        pause = settings.sentence_pause()
+        try:
+            pending = self.speech_pool.submit(self._make_sentence, sentences[0]) if sentences else None
+            for index, sentence in enumerate(sentences):
+                if self.stop_speaking:
+                    break
+                samples, rate = self._wait_for(pending)
+                if samples is None:
+                    break
+                following = sentences[index + 1] if index + 1 < len(sentences) else None
+                pending = self.speech_pool.submit(self._make_sentence, following) if following else None
+                usage_log.record("kokoro", "local", "speak", audio_seconds=len(samples) / rate)
+                self.previous_sentence, self.current_sentence = self.current_sentence, sentence
+                if not self._play_sentence(samples, rate):
+                    break
+                if following is not None and not self._pause(pause):
+                    break
+            self._check_hold()                            # never return while held
+        finally:
+            self.hold.clear()
+            self._playing = False
+            self._tail_started = time.time()
+            self.sessions.set_state(sessions.LOCAL_ID, "idle")
+        self.send_from_thread({"type": "level", "value": 0})
+
+    def _make_sentence(self, sentence):
+        return talk.synthesize_local(self.kokoro, sentence)
+
+    def _wait_for(self, future):
+        """Waits for a sentence to be made, checking stop. Returns (None, None) when stopped."""
+        while not future.done():
             if self.stop_speaking:
-                break
+                return None, None
+            time.sleep(0.05)
+        return future.result()
+
+    def _play_sentence(self, samples, rate):
+        """Plays one sentence. False when stopped. A sentence cut by a barge-in is played again from its start
+        once the hold is released without a stop."""
+        window = max(1, int(0.1 * rate))
+        while True:
+            first = samples[:window]                      # the first window is known before the sound starts
+            self._levels.append((time.time(), float(np.sqrt(np.mean(np.square(first)))) if len(first) else 0.0))
+            self._playing = True                          # set before sd.play, so the stream's start is "playing"
             sd.play(samples, rate)
             started, length = time.time(), len(samples) / rate
-            while not self.stop_speaking and (elapsed := time.time() - started) < length:
+            cut = False
+            while not self.stop_speaking:
+                elapsed = time.time() - started
+                if elapsed >= length:
+                    break
+                if self.hold.is_set():
+                    cut = True
+                    break
                 i = int(elapsed * rate)
-                window = samples[i:i + 1024]
-                level = float(np.sqrt(np.mean(window ** 2))) if len(window) else 0.0
+                block = samples[i:i + window]
+                level = float(np.sqrt(np.mean(np.square(block)))) if len(block) else 0.0
+                self._levels.append((time.time(), level))
                 self.send_from_thread({"type": "level", "value": min(1.0, level * 6)})
                 time.sleep(0.05)
             sd.stop()
-        self.send_from_thread({"type": "level", "value": 0})
+            self._playing = False
+            self._tail_started = time.time()
+            if self.stop_speaking:
+                return False
+            if not cut:
+                return True
+            if self._check_hold():
+                return False
 
-    async def cancel(self):
+    def _check_hold(self):
+        """In the speak thread: while hold is set, the sound is stopped and this waits, up to HOLD_SECONDS.
+        Returns True when Friday was stopped."""
+        if not self.hold.is_set():
+            return self.stop_speaking
+        sd.stop()
+        started = time.time()
+        while self.hold.is_set() and not self.stop_speaking:
+            if time.time() - started > HOLD_SECONDS:
+                self.hold.clear()                         # self-release: nothing released it in time
+                break
+            time.sleep(0.05)
+        return self.stop_speaking
+
+    def _pause(self, seconds):
+        """The silence between two sentences. False when stopped; a hold during it is waited out here."""
+        end = time.time() + seconds
+        while time.time() < end:
+            if self.stop_speaking:
+                return False
+            if self.hold.is_set() and self._check_hold():
+                return False
+            time.sleep(0.05)
+        return not self.stop_speaking
+
+    def phase(self):
+        """"playing" while a sentence sounds, "tail" for TAIL_SECONDS after, else "quiet"."""
+        if self._playing:
+            return "playing"
+        if time.time() - self._tail_started < TAIL_SECONDS:
+            return "tail"
+        return "quiet"
+
+    def ref(self):
+        """The loudest 0.1 s played in the last LEVEL_WINDOW_SECONDS: the echo the microphone will hear."""
+        cutoff = time.time() - LEVEL_WINDOW_SECONDS
+        while self._levels and self._levels[0][0] < cutoff:
+            self._levels.popleft()
+        return max((level for _, level in list(self._levels)), default=0.0)
+
+    def recent_spoken(self):
+        """The last two sentences spoken, for the barge-in echo check."""
+        return " ".join(s for s in (self.previous_sentence, self.current_sentence) if s)
+
+    async def cancel(self, window=False):
+        """Stop (the button, or Esc) and the Esc key. window=True: the reply stops and the follow-up window opens after it."""
+        log.info("stop pressed")
+        self.barge.abort()
+        self.hold.clear()
         if self.stream:
             await self.stop_listening(cancel=True)
         elif self.state == "speaking":
             self.stop_speaking = True
+            self.window_wanted = window
             sd.stop()
 
     # ----- memory --------------------------------------------------------------
-    def log(self, text, reply, secs, source, tier):
+    # ----- conversations (voice and typed commands, Transcript, Sessions tab) --------
+    def _take_pick(self, text):
+        """The answer to an open 'which one?' question: (action, conversation id), or None. Any reply closes
+        the question, so a longer request is handled as a request."""
+        pick, self.pick = self.pick, None
+        if pick is None or (getattr(self, "state", "") != "speaking" and time.monotonic() - pick["at"] > PICK_SECONDS):
+            return None
+        index = conversations.parse_choice(text)
+        if index is None or index >= len(pick["rows"]):
+            return None
+        return pick["action"], pick["rows"][index]["id"]
+
+    def pick_open(self):
+        """True while a numbered question is open: for PICK_SECONDS after it was read, and all the time it is spoken."""
+        if self.pick is None:
+            return False
+        return getattr(self, "state", "") == "speaking" or time.monotonic() - self.pick["at"] <= PICK_SECONDS
+
+    def _numbered(self, action, rows, prompt):
+        """Open a numbered question about rows and return the reply that reads them out."""
+        self.pick = {"action": action, "rows": rows[:PICK_ROWS], "at": time.monotonic()}
+        titles = [f"{n}, {row.get('title') or 'New conversation'}" for n, row in enumerate(self.pick["rows"], 1)]
+        return f"{prompt} " + ". ".join(titles) + ". Say the number."
+
+    def _other_conversations(self, archived):
+        """Conversations other than the current one that have at least one turn (a title). The current one and
+        empty ones are left out, so 'resume last' and 'list' never offer the conversation already open."""
+        current_id = conversations.current()["id"]
+        return [row for row in conversations.list_conversations(archived=archived)
+                if row["id"] != current_id and row.get("title")]
+
+    def _conversation_command(self, kind, words):
+        """Run a voice or typed conversation command. Returns (reply, reload): reload is True when the
+        Transcript must be replaced by the conversation now current. Nothing here is stored as a turn."""
+        if kind == "list":
+            rows = self._other_conversations(archived=False)[:PICK_ROWS]
+            if not rows:
+                return "There are no other conversations yet.", False
+            return self._numbered("open", rows, "Your conversations."), False
+        if kind == "resume_last":
+            rows = self._other_conversations(archived=False) or self._other_conversations(archived=True)
+            if not rows:
+                return "There is no earlier conversation to resume.", False
+            conv = conversations.open_conversation(rows[0]["id"])
+            return (f"Resumed {rows[0].get('title') or 'the last conversation'}.", True) if conv else (
+                "That conversation is no longer there.", False)
+        if kind == "resume":
+            rows = conversations.find(words)
+            if not rows:
+                return "I couldn't find a conversation with those words.", False
+            if len(rows) == 1:
+                conv = conversations.open_conversation(rows[0]["id"])
+                return (f"Resumed {rows[0].get('title') or 'that conversation'}.", True) if conv else (
+                    "That conversation is no longer there.", False)
+            return self._numbered("open", rows, "More than one conversation matches. Which one?"), False
+        if kind == "archive":
+            current = conversations.current()
+            conversations.archive(current["id"])
+            return "Archived this conversation. The next thing you say starts a new one.", True
+        return "", False
+
+    async def open_by_id(self, conv_id):
+        """Open a conversation chosen in the HUD or by number: make it current, then send its Transcript."""
+        conv = await asyncio.to_thread(conversations.open_conversation, conv_id)
+        if conv is None:
+            await self.send({"type": "toast", "text": "That conversation is no longer there."})
+        await self.send_conversation()
+
+    async def send_conversation(self):
+        """The Transcript and the Conversations list, from the store (the current conversation)."""
+        await self.send(conversation_message())
+        await self.send(conversations_message())
+
+    def log(self, text, reply, secs, source, tier, answered_by=None):
         row = {"ts": datetime.now().isoformat(timespec="seconds"), "tier": tier,
-               "model": self.model if tier == 2 else None,
-               "source": source, "secs": secs, "you": text, "jarvis": reply}
+               "model": answered_by,
+               "source": source, "secs": secs, "you": text, "friday": reply}
         with LOG_FILE.open("a", encoding="utf-8") as f:
             f.write(json.dumps(row) + "\n")
-        memory.log_request(text, reply, tier, secs)        # and a readable copy in today's daily note
+        memory.log_request(text, reply, tier, secs, model=answered_by)   # and a readable copy in today's daily note
 
 
 # ---------------------------------------------------------------------------
 # Live vitals from the request log
 # ---------------------------------------------------------------------------
+def _when(value):
+    """A time as epoch seconds, or None when it is not a time (a made-up time is never shown)."""
+    return value if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+
+
+def _model_label(turn):
+    """The model label shown under a reply, as the live replies show it ('Claude Haiku', 'instant')."""
+    engine, model = str(turn.get("engine") or ""), str(turn.get("model") or "")
+    if not model:
+        return ""
+    if engine == "claude" and model in brain.ALLOWED_MODELS:
+        label = local_chat.route_label("claude", model)
+    elif engine == "local":
+        label = local_chat.route_label("local", model)
+    else:
+        label = model
+    return label + (websearch.SEARCHED_LABEL if turn.get("searched") else "")
+
+
+def _log_rows():
+    """The request log as (time, you, friday) rows, in file order. Unreadable lines are skipped."""
+    try:
+        text = LOG_FILE.read_text(encoding="utf-8")
+    except OSError:
+        text = ""
+    rows = []
+    for line in text.splitlines():
+        try:
+            row = json.loads(line)
+            when = datetime.fromisoformat(str(row["ts"])).timestamp()
+        except (ValueError, KeyError, TypeError):
+            continue
+        you, friday = row.get("you"), row.get("friday")
+        rows.append((when, you if isinstance(you, str) else "", friday if isinstance(friday, str) else ""))
+    return rows
+
+
+def _log_times(turns):
+    """The time of each stored turn. A turn without one (imported) takes the time of a request-log row with the
+    same words. The walk runs from the newest turn back, so each match is the latest row not later than the turn
+    after it, and times stay in order. A turn with a neighbour is matched on the pair (its question and reply);
+    a turn alone is matched only when exactly one row fits. None where nothing fits, so no time is made up."""
+    times = [_when(turn.get("ts")) for turn in turns]
+    if all(when is not None for when in times):
+        return times
+    rows = _log_rows()
+    by_you, by_friday = {}, {}
+    for index, (_when_, you, friday) in enumerate(rows):
+        if you:
+            by_you.setdefault(you, []).append(index)
+        if friday:
+            by_friday.setdefault(friday, []).append(index)
+    upper = float("inf")                         # no untimed turn may get a time later than the next timed turn
+    for index in reversed(range(len(turns))):
+        if times[index] is not None:
+            upper = times[index]
+            continue
+        turn = turns[index]
+        role, text = turn.get("role"), str(turn.get("text", ""))
+        if role not in ("user", "assistant") or not text:
+            continue
+        neighbour = index + 1 if role == "user" else index - 1
+        partner = None
+        if 0 <= neighbour < len(turns) and turns[neighbour].get("role") not in (None, role) \
+                and turns[neighbour].get("role") in ("user", "assistant"):
+            partner = str(turns[neighbour].get("text", "")) or None
+        if role == "user":
+            candidates, partner_field = by_you.get(text, []), 2
+        else:
+            candidates, partner_field = by_friday.get(text, []), 1
+        fits = [c for c in candidates if rows[c][0] <= upper]
+        if partner is not None:
+            pair = [c for c in fits if rows[c][partner_field] == partner]
+            if not pair:
+                continue                         # a pair that does not match is not a time: none is shown
+            chosen = max(pair, key=lambda c: (rows[c][0], c))
+        else:
+            if len(fits) != 1:
+                continue                         # none or ambiguous: no time
+            chosen = fits[0]
+        times[index] = rows[chosen][0]
+        upper = times[index]
+    return times
+
+
+def turn_lines(turns):
+    """The Transcript lines for stored turns: who said it, the text, the model label of a reply, and the time."""
+    lines = []
+    for turn, when in zip(turns, _log_times(turns)):
+        who = "you" if turn.get("role") == "user" else "friday"
+        text = str(turn.get("text", ""))
+        if who == "friday":
+            text = hindi.plain_stops(text)        # replies stored before the change too
+        if turn.get("sources"):                  # shown as the live reply is: the pages read under Sources
+            text = research.transcript_text(text, turn["sources"])
+        line = {"who": who, "text": text, "ts": when}
+        label = _model_label(turn) if who == "friday" else ""
+        if label:
+            line["model"] = label
+        lines.append(line)
+    return lines
+
+
+def conversation_message():
+    """The current conversation's Transcript, from the store. The HUD replaces its lines with these."""
+    conv = conversations.current()
+    return {"type": "conversation", "id": conv["id"], "title": conv.get("title") or "",
+            "lines": turn_lines(conv.get("turns") or [])}
+
+
+def conversations_message():
+    """The Conversations list: the current id, the active conversations, and the archived ones with the date
+    each is deleted (7 days after archiving)."""
+    conv = conversations.current()
+    archived = conversations.list_conversations(archived=True)
+    for row in archived:
+        at = _when(row.get("archived_at"))
+        row["delete_at"] = at + conversations.DELETE_AFTER if at is not None else None
+    return {"type": "conversations", "current": conv["id"], "title": conv.get("title") or "",
+            "active": conversations.list_conversations(archived=False), "archived": archived}
+
+
 def stats():
     """Work out the live vitals from the request log."""
     rows = []
@@ -297,20 +1863,36 @@ def stats():
 # ---------------------------------------------------------------------------
 # Web server
 # ---------------------------------------------------------------------------
-jarvis: Jarvis = None
+friday: Friday = None
 
 
 @asynccontextmanager
 async def lifespan(app):
-    jarvis.loop = asyncio.get_running_loop()
-    jarvis.wake_task = asyncio.create_task(jarvis.wake_loop())
-    jarvis.announce_task = asyncio.create_task(jarvis.announce_loop())
-    threading.Timer(1.0, lambda: webbrowser.open(f"http://localhost:{PORT}")).start()
-    print(f"\nJarvis HUD running at http://localhost:{PORT}  (close this window to stop)\n")
+    friday.loop = asyncio.get_running_loop()
+    friday.wake_task = asyncio.create_task(friday.wake_loop())
+    friday.announce_task = asyncio.create_task(friday.announce_loop())
+    friday.ollama_task = asyncio.create_task(friday.ollama_loop())
+    friday.sessions_task = asyncio.create_task(friday.sessions_loop())
+    friday.sweep_task = asyncio.create_task(friday.sweep_loop())
+    url = f"http://localhost:{PORT}"
+    if friday.logon_start:
+        threading.Timer(1.0, lambda: open_hud(url)).start()          # Chrome, as the sign-in start asks
+        friday.greet_task = asyncio.create_task(friday.logon_greeting())
+    else:
+        threading.Timer(1.0, lambda: webbrowser.open(url)).start()
+    print(f"\nFriday HUD running at {url}  (close this window to stop)\n")
     try:
         yield
     finally:
-        jarvis.brain.stop()                            # keeps the saved conversation for next time
+        if friday.greet_task is not None:
+            friday.greet_task.cancel()
+        friday.sessions_task.cancel()
+        friday.sweep_task.cancel()
+        friday.ollama_task.cancel()
+        friday.quitting.set()                          # the wake listener thread sees this in stop() and ends
+        if friday.wake_task is not None:
+            friday.wake_task.cancel()
+        friday.brain.stop()                            # keeps the saved conversation for next time
 
 
 app = FastAPI(lifespan=lifespan)
@@ -321,35 +1903,184 @@ async def page():
     return FileResponse(HUD_PAGE)
 
 
+async def run_self_test(ws):
+    """The HUD's Test button: checks run as a task, so the socket keeps answering meanwhile."""
+    results = await friday.self_test()
+    await ws.send_json({"type": "self_test", "results": results})
+
+
+@app.post("/wake-greeting")
+async def wake_greeting_request(request: Request):
+    """Called by wake_friday.ps1 on unlock or wake. The header keeps web pages out (they cannot set it on a
+    cross-site request) and the Host check stops another name that points at this computer."""
+    host = request.headers.get("host", "")
+    if request.headers.get("x-friday") != "wake" or host not in (f"127.0.0.1:{PORT}", f"localhost:{PORT}"):
+        return JSONResponse({"greeting": False}, status_code=403)
+    return {"greeting": friday.request_wake_greeting()}
+
+
 @app.websocket("/ws")
-async def socket(ws: WebSocket):
+async def websocket_endpoint(ws: WebSocket):
+    origin = ws.headers.get("origin")          # browsers send Origin on websockets; any other site is refused
+    if origin is not None and not origin_allowed(origin):
+        await ws.close(code=1008)
+        return
     await ws.accept()
-    jarvis.clients.add(ws)
-    await ws.send_json({"type": "hello", "state": jarvis.state, "model": jarvis.model,
-                        "panels": memory.panels(), "stats": stats(), "transcript": jarvis.history})
+    friday.clients.add(ws)
+    await friday.refresh_ollama()             # Ollama's state and chat models, for the engine controls
+    await ws.send_json({"type": "hello", "state": friday.state, "model": friday.model,
+                        "panels": memory.panels(), "stats": stats(),
+                        "transcript": turn_lines(conversations.current().get("turns") or []),   # the current conversation, from the store
+                        "status": friday.status_items(), "wake_name": wake.name(),
+                        "sessions": friday.sessions.items(),
+                        **friday.engine_fields()})
+    await ws.send_json(conversations_message())
+    pending_command = friday.commands.current_message()     # a command question still open is shown to this client too
+    if pending_command is not None:
+        await ws.send_json(pending_command)
+    await ws.send_json(friday.voice_lock_message())         # a new HUD shows the lock state at once
     try:
         while True:
             msg = await ws.receive_json()
             kind = msg.get("type")
             if kind == "talk_start":
-                asyncio.create_task(jarvis.start_listening())
+                asyncio.create_task(friday.start_listening())
             elif kind == "talk_stop":
-                asyncio.create_task(jarvis.stop_listening())
+                friday.end_window_by_user()                   # the Talk button closes a follow-up window, not re-opens it
+                asyncio.create_task(friday.stop_listening())
             elif kind == "cancel":
-                await jarvis.cancel()
+                await friday.cancel(window=True)              # the HUD's Stop button and Esc open the follow-up window
+            elif kind == "voice_reset":
+                await friday.reset_voice_lock()               # releases the caller's voice print; the setting stays on
+            elif kind == "self_test":
+                asyncio.create_task(run_self_test(ws))
             elif kind == "text" and msg.get("text"):
-                asyncio.create_task(jarvis.handle(msg["text"], label=msg.get("label")))
-            elif kind == "model" and msg.get("model") in ("haiku", "sonnet"):
-                jarvis.model = msg["model"]
-                await jarvis.send({"type": "model", "model": jarvis.model})
+                # A typed yes or no answers a command card only when this client was shown that card (command_id,
+                # sent by the HUD only for a card it holds) and no search question is open. Otherwise it is an
+                # ordinary request, so "yes" to a search question still answers that question.
+                if not friday.typed_command_answer(msg["text"], msg.get("command_id")):
+                    asyncio.create_task(friday.typed_request(msg["text"], label=msg.get("label")))
+            elif kind == "command_answer":                             # the Yes / No buttons on a command question
+                friday.commands.answer(msg.get("id"), msg.get("answer") == "yes")
+            elif kind == "model" and msg.get("model") in settings.CLAUDE_MODELS:
+                friday.model = settings.save_claude_model(msg["model"])     # saved; the dropdown follows
+                await friday.send({"type": "model", "model": friday.model})
+                await friday.send(friday.status_message())
+                await friday.send(friday.engine_message())
             elif kind == "directive":
                 memory.toggle_directive(int(msg["index"]))
-                await jarvis.send({"type": "panels", "data": memory.panels()})
+                await friday.send({"type": "panels", "data": memory.panels()})
+            elif kind == "set_engine":
+                try:
+                    await friday.choose_engine(msg.get("engine"))
+                except ValueError as error:
+                    await ws.send_json({"type": "toast", "text": str(error)})
+            elif kind == "set_default_model":
+                try:
+                    await friday.choose_default(msg.get("choice"))
+                except ValueError as error:
+                    await ws.send_json({"type": "toast", "text": str(error)})
+            elif kind == "set_local_model":
+                try:
+                    await friday.set_local_model(msg.get("model", ""))
+                except ValueError as error:
+                    await ws.send_json({"type": "toast", "text": str(error)})
+            elif kind == "list_models":
+                await friday.broadcast_engine(refresh=True)
+            elif kind == "web_answer":                       # the Yes / No buttons on a search question
+                open_ask = friday.asks.current()
+                if open_ask and open_ask["id"] == msg.get("id") and msg.get("answer") in ("yes", "no"):
+                    yes = msg["answer"] == "yes"
+                    asyncio.create_task(friday.handle("yes" if yes else "no", label="Yes" if yes else "No"))
+            elif kind in ("conversation_open", "conversation_new", "conversation_archive"):
+                # the Conversations control and the Sessions tab. While a request is answered, nothing that
+                # changes the conversation it belongs to is allowed (archiving another one still is).
+                target = msg.get("id") if isinstance(msg.get("id"), str) else None
+                current_id = (await asyncio.to_thread(conversations.current))["id"]
+                if friday.busy and (kind != "conversation_archive" or target == current_id):
+                    await ws.send_json({"type": "toast", "text": BUSY_NOTICE})
+                elif kind == "conversation_new":
+                    await friday.leave_questions()
+                    await asyncio.to_thread(conversations.create)
+                    await friday.send_conversation()
+                elif target is not None:
+                    if kind == "conversation_open":
+                        if target != current_id:
+                            await friday.leave_questions()
+                        await friday.open_by_id(target)
+                    else:
+                        if target == current_id:
+                            await friday.leave_questions()
+                        await asyncio.to_thread(conversations.archive, target)
+                        await friday.send_conversation()
+            elif kind == "usage":
+                await ws.send_json(usage_log.usage_message(msg.get("days")))
+            elif kind == "settings_get":
+                await ws.send_json(friday.settings_message())
+            elif kind == "voice_save":
+                try:
+                    if msg.get("local_voice") is not None:
+                        settings.save_local_voice(msg["local_voice"])
+                    if msg.get("voice_effect") is not None:
+                        settings.save_voice_effect(msg["voice_effect"])
+                    if msg.get("speech_speed") is not None:
+                        settings.save_speech_speed(msg["speech_speed"])
+                    if msg.get("listen_language") is not None:
+                        settings.save_listen_language(msg["listen_language"])
+                        hearing.preload()          # Hinglish just turned on: load Gemma now, not on the first clip
+                    if msg.get("follow_up") is not None:
+                        settings.save_follow_up(msg["follow_up"])
+                    if msg.get("sentence_pause") is not None:
+                        settings.save_sentence_pause(msg["sentence_pause"])
+                    if msg.get("talk_interrupt") is not None:
+                        settings.save_talk_interrupt(msg["talk_interrupt"])
+                    if msg.get("web_search") is not None:
+                        mode = settings.save_web_search(msg["web_search"])
+                        await asyncio.to_thread(friday.brain.set_web_mode, mode)   # reconnects Claude next ask
+                    await ws.send_json(friday.settings_message())      # applies at once: read at each call
+                except ValueError as error:
+                    await ws.send_json(friday.settings_message(error=str(error)))
     except WebSocketDisconnect:
-        jarvis.clients.discard(ws)
+        friday.clients.discard(ws)
+        if not friday.clients:
+            friday.commands.deny_all()      # no HUD left to answer: every command question is denied
+
+
+def port_in_use(port):
+    """True when something already listens on 127.0.0.1:port."""
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+        return probe.connect_ex(("127.0.0.1", port)) == 0
+
+
+def setup_logging():
+    """Console and DATA/friday.log. Only in the real server, so the tests keep their own logging."""
+    DATA.mkdir(exist_ok=True)
+    formatter = logging.Formatter("%(asctime)s %(levelname)s %(message)s")
+    file_handler = logging.FileHandler(DATA / "friday.log", encoding="utf-8")
+    file_handler.setFormatter(formatter)
+    console = logging.StreamHandler()
+    console.setFormatter(formatter)
+    log.setLevel(logging.INFO)
+    log.addHandler(file_handler)
+    log.addHandler(console)
+
+
+def main(argv=None):
+    """The real startup: logs, port check, models, then the HUD server. tests\\hud_harness.py starts it this way too.
+    --logon (the sign-in task) opens the HUD in Chrome and has Friday greet once. Off by default."""
+    global friday
+    parser = argparse.ArgumentParser(description="Friday HUD server")
+    parser.add_argument("--logon", action="store_true", help="started at sign-in: open Chrome and greet once")
+    args, _unknown = parser.parse_known_args(argv)
+    setup_logging()
+    if port_in_use(PORT):
+        print(f"Friday is already running at http://localhost:{PORT}. Close it first.")
+        raise SystemExit(1)
+    print("Starting Friday...")
+    friday = Friday()
+    friday.logon_start = args.logon
+    uvicorn.run(app, host="127.0.0.1", port=PORT, log_level="warning")
 
 
 if __name__ == "__main__":
-    print("Starting Jarvis...")
-    jarvis = Jarvis()
-    uvicorn.run(app, host="127.0.0.1", port=PORT, log_level="warning")
+    main()

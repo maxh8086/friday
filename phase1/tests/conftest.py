@@ -1,0 +1,88 @@
+"""
+Shared test setup. Every test gets its own preferences file in a temporary folder, so no test
+reads or writes the user's real data folder.
+"""
+
+import sys
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).parent.parent))
+import brain          # noqa: E402
+import conversations  # noqa: E402
+import local_chat     # noqa: E402
+import settings       # noqa: E402
+import usage_log      # noqa: E402
+import voicelock      # noqa: E402
+import wake           # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def isolated_conversations(tmp_path, monkeypatch):
+    """Conversation files go to a temporary folder, never to phase1\\data\\conversations."""
+    monkeypatch.setattr(conversations, "DIR", tmp_path / "conversations")
+    yield
+
+
+def _no_real_client(options):
+    raise RuntimeError("tests never start the real Claude client")
+
+
+async def _no_real_query(prompt, options=None):
+    raise RuntimeError("tests never run the real Claude query")
+    yield  # pragma: no cover  (makes this an async generator, like the SDK's query)
+
+
+def _no_transcript(session_id, directory=None, limit=None, offset=0):
+    return []
+
+
+def _no_delete(session_id, directory=None):
+    return None
+
+
+@pytest.fixture(autouse=True)
+def isolated_claude(tmp_path, monkeypatch):
+    """No test reads the real saved session, the real Local history or a real Claude transcript, and none
+    starts the real Claude client. The session functions are fakes (empty transcript, delete does nothing)."""
+    monkeypatch.setattr(brain, "DEFAULT_SESSION_FILE", tmp_path / "claude_session.json")
+    monkeypatch.setattr(local_chat, "HISTORY_FILE", tmp_path / "local_history.json")
+    monkeypatch.setattr(brain, "get_session_messages", _no_transcript, raising=False)
+    monkeypatch.setattr(brain, "delete_session", _no_delete, raising=False)
+    monkeypatch.setattr(brain, "ClaudeSDKClient", _no_real_client, raising=False)
+    monkeypatch.setattr(brain, "query", _no_real_query, raising=False)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def isolated_usage_log(tmp_path, monkeypatch):
+    """Usage records go to a temporary folder, never to phase1\\data\\usage."""
+    monkeypatch.setattr(usage_log, "DIR", tmp_path / "usage")
+    yield
+
+
+@pytest.fixture(autouse=True)
+def isolated_preferences(tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "PREFERENCES_FILE", tmp_path / "preferences.json", raising=False)
+    yield
+
+
+def _no_ollama(path, body=None, timeout=10):
+    """Looks like Ollama being down, the same message the app gives, so no test ever reaches a real model."""
+    raise local_chat.LocalError("Ollama isn't running. Start Ollama and try again.")
+
+
+@pytest.fixture(autouse=True)
+def no_speaker_model(monkeypatch):
+    """No test loads the real speaker model: the voice lock has no embedder unless a test gives one (fake clips
+    only). test_voicelock.py keeps the real load_embedder for its own missing-model test."""
+    monkeypatch.setattr(voicelock, "load_embedder", lambda path=None: None)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def no_ollama(monkeypatch):
+    """No test reaches the real Ollama (and so never loads Gemma). A test that needs Ollama replaces request."""
+    monkeypatch.setattr(local_chat, "request", _no_ollama)
+    yield

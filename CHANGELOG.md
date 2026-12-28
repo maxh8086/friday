@@ -1,0 +1,16 @@
+# Changelog
+
+## v0.2.0 (branch `feat/v0.2.0-friday`)
+
+- Renamed the project from Jarvis to Friday. "Friday" is the only wake name.
+- Claude or Local (Ollama) engine, with the model named on every reply.
+- Web search (ask first, automatic or off), research tasks and a usage view.
+- Speech: number, symbol and pronunciation rules (`phase1/pronunciations.json`), speed, sentence pauses and talk-to-interrupt.
+- New HUD layout; PowerShell scripts replace the batch files.
+- Shared conversation history, caller voice lock, Hindi and Hinglish hearing and speech, "ask Claude" from the Local engine, approval for commands, and a greeting at sign-in.
+- The Local engine also works with llama-server (`phase1/llama.py`); requests go to Ollama unchanged while Ollama holds the port. Set `LLAMA_SERVER_URL` to use another address. The screen now says "llama-server".
+- Unit tests: 1019 passed.
+
+## v0.1.0 (branch `feat/v0.1.0-wake-word`)
+
+- Wake word, one long conversation and background tasks on the Claude Agent SDK.

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Jarvis HUD</title>
+<title>Friday - AI Assistant</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@300;400;500&display=swap" rel="stylesheet">
@@ -21,7 +21,7 @@
     --sans: "Space Grotesk", "Segoe UI", system-ui, sans-serif;
   }
   * { box-sizing: border-box; }
-  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); color-scheme: dark; }
   body {
     font-family: var(--mono); font-size: 12px; overflow: hidden;
     background:
@@ -45,9 +45,103 @@
 
   .app {
     position: relative; z-index: 1; height: 100vh;
-    display: grid; grid-template-columns: 300px 1fr 320px; grid-template-rows: 68px 1fr 34px;
-    grid-template-areas: "head head head" "left core right" "foot foot foot";
+    display: grid; grid-template-columns: 300px 1fr clamp(380px, 32vw, 560px); grid-template-rows: 68px auto minmax(0, 1fr) 34px;
+    grid-template-areas: "head head head" "tabs tabs tabs" "left core right" "foot foot foot";
   }
+  [hidden] { display: none !important; }
+
+  /* ---------- tabs: Command, Sessions, Usage ---------- */
+  .tabs { grid-area: tabs; display: flex; gap: 6px; align-items: center; padding: 8px 22px; border-bottom: 1px solid var(--line); }
+  .tabs button, .range button {
+    font: 500 11px var(--mono); color: var(--dim); background: rgba(0,0,0,0.3); border: 1px solid var(--line-strong);
+    padding: 6px 14px; border-radius: 999px; cursor: pointer; letter-spacing: 0.04em;
+  }
+  .tabs button:hover, .range button:hover { color: var(--text); border-color: rgba(var(--accent), 0.7); }
+  .tabs button[aria-selected="true"], .range button[aria-pressed="true"] { background: rgba(255,255,255,0.92); color: #111; border-color: transparent; }
+  .tabs button:focus-visible, .range button:focus-visible, .sess-node:focus-visible, .seg button:focus-visible { outline: 2px solid rgb(var(--accent)); outline-offset: 2px; }
+
+  /* views beside the command screen: one row, spanning all three columns */
+  .view { grid-column: 1 / -1; grid-row: 3; min-height: 0; max-height: 100%; overflow-y: auto; padding: 16px 22px 22px; scrollbar-width: thin; position: relative; z-index: 0; }
+  .view h2 { margin: 0 0 12px; font: 500 11px var(--mono); letter-spacing: 0.2em; text-transform: uppercase; color: var(--dim); }
+  .view .panel { margin-bottom: 14px; }
+  .empty-note { color: var(--faint); font-size: 11px; margin: 6px 0 0; }
+
+  /* Claude | Local segmented control (Connection panel) */
+  .seg { display: flex; padding: 3px; border: 1px solid var(--line-strong); border-radius: 999px; background: rgba(0,0,0,0.3); margin-top: 10px; }
+  .seg button {
+    flex: 1; font: 500 11px var(--mono); color: var(--dim); background: none; border: 0; cursor: pointer;
+    padding: 8px 10px; border-radius: 999px; letter-spacing: 0.04em;
+  }
+  .seg button[aria-pressed="true"], .seg button.selected { background: rgba(255,255,255,0.92); color: #111; }
+  .seg button[data-choice="local"][aria-pressed="true"] { box-shadow: inset 0 0 0 2px #5fd38d; }
+  .local-model { display: block; width: 100%; margin-top: 8px; background: rgba(0,0,0,0.3); color: var(--text); border: 1px solid var(--line-strong); border-radius: 6px; padding: 5px 8px; font: 11px var(--sans); }
+  .local-model[hidden] { display: none; }
+  .seg button[data-choice="claude"][aria-pressed="true"] { box-shadow: inset 0 0 0 2px #e8b44c; }
+  .seg button:disabled { opacity: 0.45; cursor: default; }
+  .pills span.mode-pill[data-mode="claude"] { color: #e8b44c; border-color: #e8b44c; }
+
+  /* voice settings */
+  .voice-row { display: flex; flex-direction: column; gap: 6px; margin-top: 14px; }
+  .voice-row label { font-size: 9.5px; letter-spacing: 0.18em; text-transform: uppercase; color: var(--dim); }
+  .voice-row select {
+    font: 400 12px var(--mono); color: var(--text); background: rgba(0,0,0,0.4); border: 1px solid var(--line-strong); padding: 9px;
+  }
+  .voice-row .check { display: flex; align-items: center; gap: 8px; font-size: 11px; color: var(--text); text-transform: none; letter-spacing: 0; }
+
+  /* Sessions tab: constellation + accessible table */
+  .constellation { width: 100%; max-width: 640px; height: auto; display: block; margin: 0 auto; }
+  .constellation .nl { fill: var(--text); font: 10px var(--mono); }
+  .constellation .nm { fill: var(--dim); font: 9.5px var(--mono); }
+  .constellation .core-label { fill: var(--text); font: 500 13px var(--sans); letter-spacing: 0.12em; }
+  .sess-node { cursor: pointer; outline: none; }
+  .sess-node.idle { opacity: 0.55; }
+  @keyframes pulse { 0%, 100% { opacity: 0.25; } 50% { opacity: 1; } }
+  .sess-node.working .ring, .sess-link.working { animation: pulse 1.4s ease-in-out infinite; }
+  @media (prefers-reduced-motion: reduce) {
+    .sess-node.working .ring, .sess-link.working { animation: none; }
+  }
+  .sess-detail { font-size: 11px; line-height: 1.7; color: var(--dim); margin: 10px 0 0; min-height: 3.4em; }
+  .sess-detail b { color: var(--text); font-weight: 500; }
+  .counters { display: flex; gap: 22px; flex-wrap: wrap; margin-top: 10px; font-size: 10px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--dim); }
+  .counters b { display: block; font: 400 26px/1 var(--sans); color: var(--text); letter-spacing: 0; text-transform: none; }
+  table { width: 100%; border-collapse: collapse; font-size: 10.5px; }
+  caption { text-align: left; font-size: 9.5px; letter-spacing: 0.18em; text-transform: uppercase; color: var(--dim); padding-bottom: 8px; }
+  th, td { text-align: left; padding: 6px 8px; border-top: 1px dashed var(--line); vertical-align: top; }
+  th { font-weight: 500; color: var(--dim); font-size: 9px; letter-spacing: 0.14em; text-transform: uppercase; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  .state-tag[data-state="working"] { color: rgb(var(--accent)); }
+  .state-tag[data-state="done"] { color: #5fd38d; }
+  .state-tag[data-state="failed"] { color: #d9534f; }
+  .table-wrap { overflow-x: auto; }
+
+  /* Usage tab */
+  .range { display: flex; gap: 6px; margin-bottom: 14px; flex-wrap: wrap; }
+  .tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 14px; }
+  .tile { border: 1px solid var(--line); background: var(--panel); padding: 12px; }
+  .tile .k { font-size: 9px; letter-spacing: 0.18em; text-transform: uppercase; color: var(--dim); }
+  .tile .v { font: 400 26px/1.1 var(--sans); margin-top: 6px; }
+  .chart { width: 100%; height: auto; display: block; }
+  .chart text { fill: var(--dim); font: 9px var(--mono); }
+  .legend { display: flex; gap: 14px; font-size: 9.5px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--dim); margin-top: 6px; }
+  .legend i { display: inline-block; width: 9px; height: 9px; margin-right: 6px; vertical-align: -1px; }
+  #u-tok-claude, #u-tok-local { height: 170px; }
+  .tile .sub { margin-top: 6px; font-size: 10px; color: var(--dim); }
+  #u-calls { height: 140px; }
+  .chart .grid { stroke: var(--line); stroke-width: 1; opacity: 0.5; }
+  .chart .base { stroke: var(--line-strong); stroke-width: 1; }
+  .chart .axis { fill: var(--dim); font: 9px var(--mono); }
+  .chart .val { fill: var(--text); font: 9px var(--mono); }
+  .chart [data-i]:focus { outline: none; }
+  .chart [data-i]:focus-visible rect { stroke: rgb(var(--accent)); stroke-width: 1; }
+  .u-tip { min-height: 18px; margin: 8px 0; font-size: 11px; color: var(--text); }
+  #u-table-toggle { margin-bottom: 8px; }
+  #view-usage { padding-bottom: 96px; }   /* clear of the footer at 1024x768 and 1920x960 */
+  .recent { list-style: none; margin: 0; padding: 0; font-size: 10.5px; }
+  .recent li { display: grid; grid-template-columns: 70px 1fr auto auto; gap: 10px; padding: 5px 0; border-top: 1px dashed var(--line); }
+  .recent li .t { color: var(--faint); }
+  .recent li .err { color: #d9534f; }
+  .wake-line { font-size: 10px; color: var(--faint); margin: 0 0 8px; }
+  @media (max-width: 700px) { .tiles { grid-template-columns: 1fr 1fr; } }
 
   /* ---------- header ---------- */
   header {
@@ -56,7 +150,7 @@
   }
   .brand { display: flex; flex-direction: column; gap: 5px; }
   .brand h1 { margin: 0; font: 500 21px/1 var(--sans); letter-spacing: 0.32em; }
-  .brand h1 span { font: 400 10px var(--mono); letter-spacing: 0.1em; color: var(--dim); margin-left: 4px; }
+  .brand h1 span:not(#title-name) { font: 400 10px var(--mono); letter-spacing: 0.1em; color: var(--dim); margin-left: 4px; }
   .brand small { font-size: 9.5px; letter-spacing: 0.24em; color: var(--dim); text-transform: uppercase; }
 
   .engine { display: flex; padding: 3px; border: 1px solid var(--line-strong); border-radius: 999px; background: rgba(0,0,0,0.3); }
@@ -75,7 +169,7 @@
 
   /* ---------- columns + panels ---------- */
   .col { display: flex; flex-direction: column; gap: 12px; padding: 14px; min-height: 0; overflow: hidden; }
-  .left { grid-area: left; border-right: 1px solid var(--line); }
+  .left { grid-area: left; border-right: 1px solid var(--line); overflow-y: auto; scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, 0.18) transparent; color-scheme: dark; }   /* scrolls if Voice, Connection, vitals and study do not fit */
   .right { grid-area: right; border-left: 1px solid var(--line); }
 
   .panel { position: relative; border: 1px solid var(--line); background: var(--panel); padding: 12px 13px; backdrop-filter: blur(4px); }
@@ -112,23 +206,47 @@
   .bar::after { content: ""; position: absolute; inset: 0; background: repeating-linear-gradient(90deg, transparent 0 7px, rgba(0,0,0,0.55) 7px 8px); }
   .ticks { display: flex; justify-content: space-between; font-size: 8.5px; color: var(--faint); }
 
-  /* directives */
-  .directives { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 7px; }
-  .directives li { display: flex; gap: 9px; align-items: flex-start; line-height: 1.45; color: var(--text); cursor: pointer; font-size: 11px; }
-  .directives li .box { flex: none; width: 11px; height: 11px; margin-top: 2px; border: 1px solid var(--line-strong); }
-  .directives li.done { color: var(--faint); text-decoration: line-through; }
-  .directives li.done .box { background: rgb(var(--accent)); border-color: rgb(var(--accent)); box-shadow: 0 0 6px rgba(var(--accent),0.6); }
 
   /* transcript */
-  .transcript { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 9px; font-size: 11px; line-height: 1.5; scrollbar-width: thin; }
-  .transcript .line .who { font-size: 9px; letter-spacing: 0.18em; color: var(--faint); text-transform: uppercase; }
-  .transcript .line.jarvis .who { color: rgb(var(--accent)); }
-  .transcript .line .secs { color: var(--faint); font-size: 9px; margin-left: 6px; }
-  .transcript .line .tier { font-size: 8.5px; letter-spacing: 0.1em; margin-left: 6px; padding: 1px 5px; border: 1px solid var(--line-strong); color: var(--dim); }
+  .transcript { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 16px; font-size: 14.5px; line-height: 1.55; scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, 0.18) transparent; color-scheme: dark; padding-right: 4px; }
+  .transcript .line { padding: 10px 12px; border-left: 2px solid var(--line-strong); background: rgba(255,255,255,0.02); }
+  .transcript .line.you { border-left-color: var(--text); background: rgba(255,255,255,0.06); }   /* your words: tinted, white rule */
+  .transcript .line.friday { border-left-color: rgb(var(--accent)); }
+  .transcript .line .who { font-size: 11px; letter-spacing: 0.04em; color: var(--dim); margin-bottom: 4px; }
+  .transcript .line.friday .who { color: rgb(var(--accent)); }
+  .transcript .line .secs { color: var(--dim); font-size: 11px; margin-left: 6px; }
+  .transcript .line .tier { font-size: 11px; letter-spacing: 0.04em; margin-left: 6px; padding: 1px 5px; border: 1px solid var(--line-strong); color: var(--dim); }
   .transcript .line .tier.t1 { border-color: rgba(var(--accent),0.7); color: rgb(var(--accent)); }
-  .say { margin-top: 9px; font-size: 9.5px; color: var(--faint); line-height: 1.5; }
-  .say em { font-style: normal; color: var(--dim); }
-  .transcript .empty { color: var(--faint); }
+  .say { margin-top: 9px; font-size: 11px; color: var(--dim); line-height: 1.5; }
+  .say em { font-style: normal; color: var(--text); }
+  .transcript .empty { color: var(--dim); }
+  .transcript .body { white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; }   /* full reply: line breaks and code kept, long lines wrap */
+  .transcript .body code, .transcript .body pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; }
+  .transcript .body a { color: rgb(var(--accent)); text-decoration: underline; overflow-wrap: anywhere; }
+  .transcript .ask-btns { display: flex; gap: 8px; margin-top: 10px; }
+  .transcript .ask-btns button { min-height: 36px; padding: 0 16px; font: 500 12px var(--mono); color: var(--text); background: rgba(255,255,255,0.04); border: 1px solid var(--line-strong); cursor: pointer; }
+  .transcript .ask-btns button:disabled { opacity: 0.45; cursor: default; }
+  .cmd-cards { display: flex; flex-direction: column; gap: 10px; padding: 0 4px 8px 0; flex: 0 1 auto; min-height: 0; max-height: 35vh; overflow-y: auto; }
+  /* the message box at the bottom of the Transcript: it never scrolls away, the transcript above it does */
+  .talk-box { flex: 0 0 auto; display: flex; flex-direction: column; gap: 8px; border-top: 1px dashed var(--line); padding-top: 10px; }
+  .talk-box .hint { margin: 0; }
+  .lock-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .lock-row .lock-state { flex: 1 1 180px; min-width: 0; color: var(--dim); }
+  .lock-reset { min-height: 30px; padding: 0 10px; font: 500 10px var(--mono); letter-spacing: 0.12em; text-transform: uppercase; color: var(--text); background: rgba(255,255,255,0.04); border: 1px solid var(--line-strong); cursor: pointer; }
+  .lock-reset:hover:not(:disabled) { border-color: rgba(var(--accent), 0.7); }
+  .lock-reset:disabled { opacity: 0.45; cursor: default; }
+  .cmd-cards .cmd-question { border: 1px solid rgb(var(--accent)); padding: 10px 12px; font-size: 13px; }
+  .cmd-cards .cmd-question button { min-height: 36px; padding: 0 16px; margin-right: 8px; font: 500 12px var(--mono); color: var(--text); background: rgba(255,255,255,0.04); border: 1px solid var(--line-strong); cursor: pointer; }
+  .cmd-cards .cmd-question button:disabled { opacity: 0.45; cursor: default; }
+  .transcript .line .when { color: var(--dim); font-size: 11px; margin-left: 6px; font-variant-numeric: tabular-nums; }   /* the time a turn was said; none when unknown */
+  .conv-bar { display: flex; gap: 8px; align-items: center; padding: 6px 0 10px; font-size: 12px; min-width: 0; }
+  .conv-bar #conv-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
+  .conv-bar select { max-width: 45%; min-height: 32px; font: 12px var(--mono); color: var(--text); background: rgba(255,255,255,0.04); border: 1px solid var(--line-strong); }
+  .conv-bar button, .conv-filter button, .conv-rows button { min-height: 32px; padding: 0 12px; font: 500 12px var(--mono); color: var(--text); background: rgba(255,255,255,0.04); border: 1px solid var(--line-strong); cursor: pointer; }
+  .conv-filter { display: flex; gap: 6px; margin-bottom: 8px; }
+  .conv-filter button[aria-pressed="true"] { background: rgba(255,255,255,0.92); color: #111; border-color: transparent; }
+  .conv-rows td .conv-state { color: var(--dim); }
+  .conv-rows button + button { margin-left: 6px; }
 
   /* ---------- core ---------- */
   .core { grid-area: core; position: relative; min-width: 0; min-height: 0; }
@@ -142,24 +260,45 @@
     border: 1px solid var(--line); color: var(--faint); background: rgba(0,0,0,0.35); transition: all 0.3s;
   }
   .pills span.on { color: #0a0a0a; background: rgb(var(--accent)); border-color: rgb(var(--accent)); box-shadow: 0 0 14px rgba(var(--accent),0.6); }
+  .pills span.mode-pill { color: #e8b44c; border-color: #e8b44c; }  /* Offline: amber */
+  .heard { margin: 6px 0 0; font-size: 12px; }
+  .heard.ok { color: #7fd6a0; }
+  .heard.dim { opacity: 0.55; }
+  .heard[hidden] { display: none; }                 /* Offline: amber */
+  .pills span.mode-pill[data-mode="local"] { color: #5fd38d; border-color: #5fd38d; } /* Online: green */
   .core-status { position: absolute; top: 16px; left: 0; right: 0; text-align: center; font-size: 9.5px; letter-spacing: 0.24em; color: var(--dim); text-transform: uppercase; }
   .core-status em { font-style: normal; color: rgb(var(--accent)); }
+  /* one chip per service, under the status word */
+  .services {
+    position: absolute; top: 38px; left: 0; right: 0; padding: 0 16px;
+    display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 16px;
+    font-size: 9px; letter-spacing: 0.18em; color: var(--dim); text-transform: uppercase;
+  }
+  .svc { display: inline-flex; align-items: center; gap: 6px; cursor: default; }
+  .svc i { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--faint); }
+  .svc[data-state="ok"] i { background: #5fd38d; box-shadow: 0 0 6px #5fd38d; }
+  .svc[data-state="warn"] i { background: #e8b44c; box-shadow: 0 0 6px #e8b44c; }
+  .svc[data-state="down"] i { background: #d9534f; box-shadow: 0 0 6px #d9534f; }
+  .svc[data-state="off"] i { background: var(--faint); }
 
   /* ---------- right column ---------- */
   .actions { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
-  .actions button, .planned span {
+  .actions button {
     font: 500 10px var(--mono); letter-spacing: 0.1em; text-transform: uppercase; text-align: left;
     color: var(--text); background: rgba(255,255,255,0.025); border: 1px solid var(--line); padding: 10px 10px; cursor: pointer;
     transition: border-color 0.2s, background 0.2s;
   }
   .actions button:hover { border-color: rgba(var(--accent), 0.7); background: rgba(var(--accent), 0.08); }
   .actions button:disabled { opacity: 0.4; cursor: default; }
-  .planned { display: none; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 6px; }
-  .planned.open { display: grid; }
-  .planned span { color: var(--faint); cursor: default; border-style: dashed; }
-  .planned span small { display: block; font-size: 8.5px; color: var(--faint); margin-top: 3px; letter-spacing: 0.08em; }
-  .linkish { background: none; border: 0; padding: 0; color: var(--dim); font: inherit; font-size: 9.5px; letter-spacing: 0.14em; text-transform: uppercase; cursor: pointer; margin-top: 9px; }
-  .linkish:hover { color: var(--text); }
+  /* Connection panel: Test, one result line per service */
+  .checks { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-direction: column; gap: 7px; font-size: 10.5px; }
+  .checks li { display: grid; grid-template-columns: 8px 74px 1fr; gap: 8px; align-items: baseline; color: var(--text); }
+  .checks li.note { display: block; color: var(--dim); font-size: 10px; line-height: 1.5; }
+  .checks li i { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--faint); align-self: center; }
+  .checks li[data-state="ok"] i { background: #5fd38d; box-shadow: 0 0 6px #5fd38d; }
+  .checks li[data-state="warn"] i { background: #e8b44c; box-shadow: 0 0 6px #e8b44c; }
+  .checks li[data-state="down"] i { background: #d9534f; box-shadow: 0 0 6px #d9534f; }
+  .checks li span.d { color: var(--dim); font-size: 9.5px; line-height: 1.4; overflow-wrap: anywhere; }
 
   .talk {
     width: 100%; display: flex; align-items: center; justify-content: center; gap: 10px;
@@ -171,35 +310,30 @@
   .talk:hover { background: rgba(var(--accent), 0.18); }
   .talk.live { background: rgb(var(--accent)); color: #0a0a0a; box-shadow: 0 0 26px rgba(var(--accent), 0.6); }
   .talk:disabled { opacity: 0.45; cursor: default; }
+  .talk.off { opacity: 0.45; cursor: not-allowed; }
   .talk svg { width: 15px; height: 15px; }
   .hint { color: var(--faint); font-size: 10px; line-height: 1.5; margin: 0 0 9px; }
   .hint kbd { font: inherit; color: var(--dim); border: 1px solid var(--line-strong); padding: 0 4px; }
   .ask { display: flex; gap: 6px; }
-  .ask input {
-    flex: 1; min-width: 0; font: 400 11.5px var(--mono); color: var(--text); background: rgba(0,0,0,0.4);
+  .ask textarea {
+    flex: 1; min-width: 0; min-height: 76px; max-height: 200px; resize: vertical; overflow-y: auto;
+    font: 400 13px/1.5 var(--mono); color: var(--text); background: rgba(0,0,0,0.4);
     border: 1px solid var(--line-strong); padding: 9px 10px; outline: none;
   }
-  .ask input:focus { border-color: rgba(var(--accent), 0.7); }
+  .ask textarea:focus { border-color: rgba(var(--accent), 0.7); }
   .ask button { font: 500 10px var(--mono); letter-spacing: 0.12em; text-transform: uppercase; color: #0a0a0a; background: var(--text); border: 0; padding: 0 12px; cursor: pointer; }
 
-  .roadmap .now { font: 400 15px/1.35 var(--sans); }
-  .roadmap .pct { display: flex; justify-content: space-between; color: var(--dim); font-size: 9.5px; margin-top: 2px; }
-  .roadmap ol { margin: 10px 0 0; padding: 0; list-style: none; counter-reset: n; }
-  .roadmap li { counter-increment: n; color: var(--dim); font-size: 10.5px; padding: 3px 0; display: flex; gap: 8px; }
-  .roadmap li::before { content: "0" counter(n); color: var(--faint); }
-
-  .wire { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 9px; overflow-y: auto; min-height: 0; flex: 1; scrollbar-width: thin; }
-  .wire li { font-size: 10.5px; line-height: 1.5; color: var(--text); padding-left: 10px; border-left: 1px solid rgba(var(--accent), 0.5); }
-  .wire li span { display: block; font-size: 8.5px; letter-spacing: 0.16em; color: var(--faint); text-transform: uppercase; }
 
   /* ---------- footer ---------- */
   footer {
-    grid-area: foot; display: flex; align-items: center; justify-content: space-between; padding: 0 22px;
+    grid-area: foot; position: relative; z-index: 2; background: var(--bg); min-height: 0;
+    display: flex; align-items: center; justify-content: space-between; padding: 0 22px;
     border-top: 1px solid var(--line); font-size: 9.5px; letter-spacing: 0.16em; color: var(--dim); text-transform: uppercase;
   }
   footer .conn::before { content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%; margin-right: 8px; background: #d9534f; vertical-align: 1px; }
   footer .conn.ok::before { background: #5fd38d; box-shadow: 0 0 6px #5fd38d; }
   footer .conn.demo::before { background: #e8b44c; }
+  footer .conn.warn::before { background: #e8b44c; box-shadow: 0 0 6px #e8b44c; }
 
   .toast {
     position: fixed; top: 80px; left: 50%; transform: translate(-50%, -8px); opacity: 0; z-index: 60;
@@ -208,15 +342,48 @@
   }
   .toast.show { opacity: 1; transform: translate(-50%, 0); }
 
+  /* ---------- header tools + settings ---------- */
+  .head-tools { display: flex; align-items: center; gap: 12px; }
+  #open-settings {
+    font: 500 15px/1 var(--sans); color: var(--dim); background: rgba(0,0,0,0.3); border: 1px solid var(--line-strong);
+    border-radius: 999px; width: 34px; height: 34px; padding: 0; cursor: pointer; display: grid; place-items: center;
+  }
+  #open-settings:hover, #open-settings:focus-visible { color: var(--text); border-color: rgba(var(--accent), 0.7); }
+  .settings {
+    position: fixed; inset: 0; z-index: 70; display: flex; align-items: center; justify-content: center; padding: 20px;
+    background: rgba(3, 4, 6, 0.72); backdrop-filter: blur(6px);
+  }
+  .settings[hidden] { display: none; }
+  .settings-card {
+    width: 100%; max-width: 28rem; padding: 22px; background: rgba(12, 14, 17, 0.96);
+    border: 1px solid var(--line-strong); border-radius: 6px; box-shadow: 0 18px 60px rgba(0,0,0,0.5);
+  }
+  .settings-card h2 { margin: 0 0 12px; font: 500 15px var(--sans); letter-spacing: 0.24em; text-transform: uppercase; }
+  .settings-note { margin: 0 0 16px; color: var(--dim); font-size: 11px; line-height: 1.55; }
+  .settings-card label { display: block; font-size: 9.5px; letter-spacing: 0.18em; text-transform: uppercase; color: var(--dim); margin-bottom: 6px; }
+  .settings-card input {
+    width: 100%; font: 400 12px var(--mono); color: var(--text); background: rgba(0,0,0,0.4);
+    border: 1px solid var(--line-strong); padding: 10px; outline: none;
+  }
+  .settings-card input:focus { border-color: rgba(var(--accent), 0.7); }
+  .settings-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 14px; flex-wrap: wrap; }
+  .settings-actions button {
+    font: 500 10px var(--mono); letter-spacing: 0.12em; text-transform: uppercase; color: var(--text);
+    background: rgba(255,255,255,0.025); border: 1px solid var(--line-strong); padding: 9px 12px; cursor: pointer;
+  }
+  .settings-actions button:hover { border-color: rgba(var(--accent), 0.7); background: rgba(var(--accent), 0.08); }
+
   /* narrow screens: stack and scroll */
   @media (max-width: 1100px) {
     body { overflow: auto; }
-    .app { height: auto; grid-template-columns: 1fr; grid-template-rows: auto 70vh auto auto auto;
-           grid-template-areas: "head" "core" "right" "left" "foot"; }
+    .app { height: auto; grid-template-columns: 1fr; grid-template-rows: auto auto auto 70vh auto auto auto;
+           grid-template-areas: "head" "tabs" "view" "core" "left" "right" "foot"; }
+    .view { grid-area: view; overflow: visible; }
     .left, .right { border: 0; overflow: visible; }
+    .right { min-height: 420px; }                    /* the transcript keeps at least 420 px of height */
     .panel.grow { min-height: 220px; }
     header { padding: 12px 16px; flex-wrap: wrap; gap: 12px; }
-    footer { padding: 12px 16px; flex-wrap: wrap; gap: 8px; }
+    footer { position: static; z-index: auto; padding: 12px 16px; flex-wrap: wrap; gap: 8px; }
   }
 </style>
 </head>
@@ -224,18 +391,40 @@
 <div class="app">
   <header>
     <div class="brand">
-      <h1>JARVIS<span>/ v1</span></h1>
+      <h1><span id="title-name">FRIDAY</span><span>/ v1</span></h1>
       <small>Your command centre</small>
     </div>
-    <div class="engine" role="group" aria-label="Claude model">
-      <button data-model="haiku" class="on"><span class="dot"></span>Haiku · fast</button>
-      <button data-model="sonnet"><span class="dot"></span>Sonnet · smart</button>
+    <div class="head-tools">
+      <div class="engine" role="group" aria-label="Claude model">
+        <button data-model="haiku" class="on"><span class="dot"></span>Haiku · fast</button>
+        <button data-model="sonnet"><span class="dot"></span>Sonnet · smart</button>
+      </div>
+      <button id="open-settings" type="button" aria-label="Settings" title="Settings">&#9881;</button>
     </div>
     <div class="clock"><div class="t" id="time">--:--<sub>--</sub></div><div class="d" id="date"></div></div>
   </header>
 
+  <nav class="tabs" role="tablist" aria-label="Views" id="tabs">
+    <button type="button" role="tab" data-tab="command" aria-selected="true" tabindex="0">Command</button>
+    <button type="button" role="tab" data-tab="sessions" aria-selected="false" tabindex="-1">Sessions</button>
+    <button type="button" role="tab" data-tab="usage" aria-selected="false" tabindex="-1">Usage</button>
+  </nav>
+
   <!-- LEFT -->
   <section class="col left">
+    <div class="panel">
+      <div class="label"><b>Connection</b><i id="conn-tag">server</i></div>
+      <div class="seg" role="group" aria-label="Who answers">
+        <button type="button" data-choice="claude" aria-pressed="false">Claude</button>
+        <button type="button" data-choice="local" aria-pressed="false">Local</button>
+      </div>
+      <select id="local-model" class="local-model" hidden aria-label="Local model"></select>
+      <div class="actions" style="margin-top:8px">
+        <button id="self-test" type="button">Test</button>
+      </div>
+      <ul class="checks" id="checks" aria-live="polite"><li class="note">Press Test to check the microphone, voices, Claude and llama-server.</li></ul>
+    </div>
+
     <div class="panel">
       <div class="label"><b>System vitals</b><i>live</i></div>
       <div class="vital"><div><div class="k">Requests today</div><div class="v" id="v-today">0</div></div><svg id="sp-hourly" viewBox="0 0 92 30"></svg></div>
@@ -252,73 +441,210 @@
       <div class="say">Say <em>"log 45 minutes of Python"</em></div>
     </div>
 
-    <div class="panel">
-      <div class="label"><b>Directives</b><i id="d-count">0 / 0</i></div>
-      <ul class="directives" id="directives"></ul>
-    </div>
-
-    <div class="panel grow">
-      <div class="label"><b>Transcript</b><i>this session</i></div>
-      <div class="transcript" id="transcript"><div class="empty">Nothing yet. Tap to talk or type below.</div></div>
-    </div>
   </section>
 
   <!-- CORE -->
   <section class="core">
     <canvas id="orb" aria-hidden="true"></canvas>
     <div class="core-status">Core · <em id="status-word">ready</em></div>
+    <div class="services" id="services" aria-label="Service status">
+      <span class="svc" data-svc="server"><i></i>Server</span>
+      <span class="svc" data-svc="ollama"><i></i>llama-server</span>
+      <span class="svc" data-svc="whisper"><i></i>Whisper</span>
+      <span class="svc" data-svc="kokoro"><i></i>Kokoro</span>
+      <span class="svc" data-svc="claude"><i></i>Claude</span>
+    </div>
     <div class="core-text">
-      <h2>JARVIS</h2>
-      <p>Personal command core · Claude Code mode</p>
+      <h2 id="core-name">FRIDAY</h2>
+      <p id="core-sub">Personal command core · Claude Code mode</p>
       <div class="pills" id="pills">
-        <span data-s="idle">Idle</span><span data-s="listening">Listening</span><span data-s="working">Working</span><span data-s="speaking">Speaking</span><span data-s="error">Error</span>
+<span id="mode-pill" class="mode-pill" data-mode="offline" title="Server not running">Offline</span><span data-s="idle">Idle</span><span data-s="listening">Listening</span><span data-s="working">Thinking</span><span data-s="speaking">Speaking</span><span data-s="error">Error</span>
       </div>
+      <p class="heard" id="heard" hidden></p>
     </div>
   </section>
 
   <!-- RIGHT -->
   <section class="col right">
-    <div class="panel">
-      <div class="label"><b>Quick actions</b><i>tier 1 + 2</i></div>
-      <div class="actions" id="actions"></div>
-      <button class="linkish" id="toggle-planned">+ Planned skills</button>
-      <div class="planned" id="planned"></div>
-    </div>
-
-    <div class="panel">
-      <div class="label"><b>Voice</b><i>local speech</i></div>
-      <button class="talk" id="talk">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
-        <span id="talk-word">Tap to talk</span>
-      </button>
-      <p class="hint">Tap or press <kbd>Space</kbd> to talk, again to send. <kbd>Esc</kbd> cancels or stops speech.</p>
-      <form class="ask" id="ask"><input id="ask-input" placeholder="Ask or continue…" autocomplete="off"><button>Send</button></form>
-    </div>
-
-    <div class="panel roadmap">
-      <div class="label"><b>Python roadmap</b><i id="r-pct">0%</i></div>
-      <div class="now" id="r-now">—</div>
-      <div class="bar"><div class="fill" id="r-fill" style="width:0%"></div></div>
-      <ol id="r-next"></ol>
-    </div>
-
     <div class="panel grow">
-      <div class="label"><b>AI wire</b><i>intel</i></div>
-      <ul class="wire" id="wire"></ul>
+      <div class="label"><b>Transcript</b><i>this conversation</i></div>
+      <div class="conv-bar" aria-label="Conversations">
+        <span id="conv-title" title="Current conversation">New conversation</span>
+        <select id="conv-pick" aria-label="Switch conversation"></select>
+        <button type="button" id="conv-new">New</button>
+      </div>
+      <div class="transcript" id="transcript"><div class="empty">Nothing yet. Tap to talk or type below.</div></div>
+      <div class="cmd-cards" id="cmd-cards" aria-label="Command approvals"></div>   <!-- outside the transcript: loadTranscript never clears it -->
+      <!-- the message box: voice controls and the text input, always visible at the bottom of the Transcript -->
+      <div class="talk-box" id="talk-box">
+        <button class="talk" id="talk">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
+          <span id="talk-word">Tap to talk</span>
+        </button>
+        <div class="lock-row">
+          <p class="hint lock-state" id="voice-lock" role="status">Voice lock: waiting for someone to say Friday</p>
+          <button type="button" class="lock-reset" id="voice-reset" disabled>Reset voice lock</button>
+        </div>
+        <p class="hint">Tap or press <kbd>Space</kbd> to talk, again to send. <kbd>Esc</kbd> cancels or stops speech.</p>
+        <p class="hint">Say "<span id="hint-name">Friday</span>" to talk, also while it is speaking to interrupt. Headphones work best.</p>
+        <form class="ask" id="ask"><textarea id="ask-input" rows="3" placeholder="Ask or continue… (Enter sends, Shift+Enter for a new line)" autocomplete="off"></textarea><button>Send</button></form>
+      </div>
+    </div>
+  </section>
+
+  <!-- SESSIONS -->
+  <section class="view" id="view-sessions" aria-labelledby="sess-title" hidden>
+    <h2 id="sess-title">Sessions · live</h2>
+    <div class="panel">
+      <svg class="constellation" id="constellation" viewBox="0 0 600 380" role="img" aria-label="Constellation of Friday conversations, tasks and local voice"></svg>
+      <p class="sess-detail" id="sess-detail" aria-live="polite">Select a node to see its calls, tokens and running time.</p>
+      <div class="counters">
+        <div><b id="c-active">0</b>active now</div>
+        <div><b id="c-tasks">0</b>tasks running</div>
+        <div><b id="c-total">0</b>sessions total</div>
+      </div>
+    </div>
+    <div class="panel">
+      <div class="table-wrap">
+        <table id="sess-table">
+          <caption>Same information as the constellation</caption>
+          <thead><tr><th>Name</th><th>Provider</th><th>Model</th><th>State</th><th class="num">Calls</th><th class="num">Tokens in</th><th class="num">Tokens out</th><th class="num">Running</th></tr></thead>
+          <tbody id="sess-rows"></tbody>
+        </table>
+      </div>
+    </div>
+    <!-- CONVERSATIONS, inside the Sessions tab: the stored conversations, open or archive them -->
+    <div class="panel" id="view-conversations-list" aria-labelledby="conv-list-title">
+      <h2 id="conv-list-title">Conversations</h2>
+      <div class="conv-filter" role="group" aria-label="Show">
+        <button type="button" id="conv-f-active" aria-pressed="true">Active</button>
+        <button type="button" id="conv-f-archived" aria-pressed="false">Archived</button>
+      </div>
+      <div class="table-wrap">
+        <table id="conv-table">
+          <caption>Stored conversations, most recently used first</caption>
+          <thead><tr><th>Title</th><th>Last used</th><th>State</th><th>Actions</th></tr></thead>
+          <tbody id="conv-rows" class="conv-rows"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- USAGE -->
+  <section class="view" id="view-usage" aria-labelledby="usage-title" hidden>
+    <h2 id="usage-title">Usage</h2>
+    <div class="range" role="group" aria-label="Range">
+      <button type="button" data-days="1" aria-pressed="false">Today</button>
+      <button type="button" data-days="7" aria-pressed="true">7 days</button>
+      <button type="button" data-days="30" aria-pressed="false">30 days</button>
+      <button type="button" data-days="90" aria-pressed="false">90 days</button>
+    </div>
+    <p class="empty-note" id="u-empty" hidden>No calls logged yet.</p>
+    <div class="tiles" id="u-tiles"></div>
+    <div class="panel">
+      <div class="legend"><span><i style="background:#3987e5"></i>tokens in</span><span><i style="background:#d95926"></i>tokens out</span></div>
+      <div class="label"><b>Tokens · Claude</b><i>in and out</i></div>
+      <svg class="chart" id="u-tok-claude" viewBox="0 0 600 170" role="img" aria-label="Claude tokens in and out per bucket"></svg>
+      <p class="empty-note" id="u-tok-claude-empty" hidden>No calls in this range</p>
+      <div class="label"><b>Tokens · Local</b><i>in and out</i></div>
+      <svg class="chart" id="u-tok-local" viewBox="0 0 600 170" role="img" aria-label="Local tokens in and out per bucket"></svg>
+      <p class="empty-note" id="u-tok-local-empty" hidden>No calls in this range</p>
+      <div class="label"><b>Calls</b><i id="u-calls-sub">per hour</i></div>
+      <div class="legend"><span><i style="background:#9085e9"></i>Claude</span><span><i style="background:#199e70"></i>Local</span><span><i style="background:#6f737c"></i>speech</span><span><i style="background:#4a4d55"></i>other</span></div>
+      <svg class="chart" id="u-calls" viewBox="0 0 600 140" role="img" aria-label="Calls per bucket, stacked by group"></svg>
+      <p class="u-tip" id="u-tip" aria-live="polite"></p>
+      <button type="button" id="u-table-toggle" aria-expanded="false" aria-controls="u-table-wrap">Show as table</button>
+      <div id="u-table-wrap" hidden>
+        <div class="table-wrap">
+          <table>
+            <caption>Calls and tokens per bucket</caption>
+            <thead><tr><th>When</th><th>Claude</th><th>Local</th><th>speech</th><th>other</th><th class="num">Calls</th></tr></thead>
+            <tbody id="u-bucket-body"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+    <div class="panel">
+      <div class="label"><b>By model</b><i id="u-range-tag"></i></div>
+      <div class="table-wrap">
+        <table>
+          <caption>Calls and tokens by model</caption>
+          <thead><tr><th>Provider</th><th>Model</th><th>Kind</th><th class="num">Calls</th><th class="num">Tokens in</th><th class="num">Tokens out</th><th class="num">Errors</th><th class="num">Audio s</th></tr></thead>
+          <tbody id="u-models"></tbody>
+        </table>
+      </div>
+    </div>
+    <div class="panel">
+      <div class="label"><b>Recent calls</b><i>newest first</i></div>
+      <p class="wake-line" id="u-wake"></p>
+      <ul class="recent" id="u-recent"></ul>
     </div>
   </section>
 
   <footer>
     <span class="conn" id="conn">Connecting…</span>
-    <span>Voice local · Whisper + Kokoro</span>
-    <span id="foot-model">Claude Code · haiku</span>
+    <span id="foot-voice">Voice local · Whisper + Kokoro</span>
+    <span id="foot-model">Claude · haiku</span>
   </footer>
 </div>
 <div class="toast" id="toast"></div>
+<div id="settings" class="settings" role="dialog" aria-modal="true" aria-labelledby="settings-title" hidden>
+  <div class="settings-card">
+    <h2 id="settings-title">Settings</h2>
+    <p class="settings-note">Claude answers through Claude Code. Local answers run on llama-server on this computer and never leave it. Whisper and Kokoro handle the voice. Research uses two local models.</p>
+    <p class="settings-note">All changes apply at once.</p>
+    <label for="default-model">Default model</label>
+    <select id="default-model"></select>
+    <div class="voice-row">
+      <label for="local-voice">Local voice</label>
+      <select id="local-voice">
+        <option value="hf_alpha">Indian female 1</option>
+        <option value="hf_beta">Indian female 2</option>
+        <option value="bm_george">British male</option>
+      </select>
+      <label class="check"><input id="voice-autotune" type="checkbox"> Autotune</label>
+    </div>
+    <div class="voice-row">
+      <label for="speech-speed">Speech speed</label>
+      <select id="speech-speed">
+        <option value="1">1.0x</option>
+        <option value="1.25">1.25x</option>
+        <option value="1.5">1.5x</option>
+      </select>
+      <label for="listen-language">Listen in</label>
+      <select id="listen-language">
+        <option value="en+hi">English and Hindi</option>
+        <option value="en">English only</option>
+      </select>
+      <label class="check"><input id="follow-up" type="checkbox"> Follow-up listening</label>
+    </div>
+    <p class="note">With follow-up listening on, anything said in the window after a reply is taken as a request.</p>
+    <div class="voice-row">
+      <label for="sentence-pause">Pause between sentences</label>
+      <select id="sentence-pause">
+        <option value="0.5">0.5 s</option>
+        <option value="0.7">0.7 s</option>
+        <option value="1">1.0 s</option>
+      </select>
+      <label class="check"><input id="talk-interrupt" type="checkbox"> Interrupt by talking</label>
+    </div>
+    <p class="note">Interrupt by talking: speak over a reply to stop it or ask something. Speak up, or use a longer pause, if it misses you.</p>
+    <label for="web-search">Web search</label>
+    <select id="web-search">
+      <option value="ask">Ask me first</option>
+      <option value="auto">Search automatically</option>
+      <option value="off">Off</option>
+    </select>
+    <p class="note">Search words are sent to several search engines through ddgs (DuckDuckGo, Brave, Yahoo, Mojeek, Startpage, Wikipedia, Grokipedia). Pages are fetched from this computer.</p>
+    <div class="settings-actions">
+      <button id="close-settings" type="button">Close</button>
+    </div>
+  </div>
+</div>
 
 <script>
 /* =====================================================================
-   Jarvis HUD
+   Friday HUD
    Talks to server.py over a WebSocket. Opened without the server
    (or with ?demo in the address) it runs a demo with sample data.
    ===================================================================== */
@@ -328,40 +654,111 @@ const params = new URLSearchParams(location.search);
 const S = { state: 'idle', model: 'haiku', panels: null, stats: null, demo: false, level: 0, busy: false };
 
 /* ---------- quick actions (real prompts sent to Claude) ---------- */
-const ACTIONS = [
-  { label: 'Python tip',  prompt: 'Give me one genuinely useful Python tip for a beginner, with a tiny example I can picture.' },
-  { label: 'Quiz me',     prompt: 'Ask me one beginner Python quiz question. Just the question, then wait for my answer.' },
-  { label: 'Plan tonight', prompt: 'I have about two hours tonight to learn Python. Give me a quick plan for the session.' },
-  { label: "What's next", prompt: "what's next on my roadmap" },
-  { label: 'My week', prompt: 'how many hours have I studied this week' },
-  { label: 'Motivate me', prompt: 'I am learning Python in my spare time. Give me a short, honest push to get started tonight.' },
-];
-const PLANNED = [
-  ['/plan-today', 'Phase 4'], ['/ai-intel', 'Phase 4'], ['/study-session', 'Phase 4'], ['/code-review', 'Phase 4'],
-  ['/job-scout', 'Phase 5'], ['/cv-tailor', 'Phase 5'], ['/interview-drill', 'Phase 5'], ['/weekly-review', 'Phase 5'],
-];
 
 /* ---------- connection ---------- */
 let ws = null;
+let retryTimer = null;          // the one pending retry; never two retry loops
+let reconnectAsked = false;     // the Reconnect button was pressed: say "Reconnected" when it opens
+let pendingChoice = null;       // 'claude' or 'local' was picked while the socket was down: send it once it opens
 function connect() {
   if (location.protocol === 'file:' || params.has('demo')) return startDemo();
-  ws = new WebSocket(`ws://${location.host}/ws`);
-  ws.onopen = () => setConn('ok', 'Bridge connected');
-  ws.onmessage = e => onMessage(JSON.parse(e.data));
-  ws.onclose = () => { setConn('', 'Bridge offline · retrying'); setTimeout(connect, 1500); };
+  clearTimeout(retryTimer); retryTimer = null;
+  if (ws) {                       // one socket at a time: detach the old one's handlers, then close it
+    ws.onopen = ws.onmessage = ws.onclose = null;
+    try { ws.close(); } catch (_) { /* already closed */ }
+  }
+  const socket = new WebSocket(`ws://${location.host}/ws`);
+  ws = socket;
+  socket.onopen = () => {
+    setConn('ok', 'Bridge connected'); setSvc('server', 'ok', 'Connected to server.py');
+    if (reconnectAsked) { reconnectAsked = false; toast('Reconnected'); }
+    if (pendingChoice) { send({ type: 'set_engine', engine: pendingChoice }); pendingChoice = null; }
+  };
+  socket.onmessage = e => onMessage(JSON.parse(e.data));
+  socket.onclose = () => {
+    goOffline('Bridge offline · retrying');
+    retryTimer = setTimeout(connect, 1500);
+  };
 }
+function reconnect() {
+  if (S.demo) return toast('Demo mode: there is no server to reconnect to.');
+  reconnectAsked = true;
+  connect();                      // cancels the pending retry and opens one socket now
+}
+// The socket is down (or not opened yet): every piece is unknown, the core says disconnected, colours go amber.
+function goOffline(text) {
+  setConn('warn', text);
+  setSvc('server', 'down', text);
+  serverDown();
+  renderMode('server', 'Server not running');
+}
+// Claude | Local: the answering engine, saved on the server. Server down: the pill says Offline and nothing is lit.
+let engine = { engine: 'claude', claude_model: 'haiku', local_model: '', ollama: { running: false, models: [] } };
+function renderMode(mode) {
+  if (mode !== 'server') return renderEngine();
+  const pill = $('mode-pill');
+  pill.dataset.mode = 'offline'; pill.textContent = 'Offline'; pill.title = 'Server not running';
+  $('foot-voice').textContent = 'Server not running';
+  document.querySelectorAll('.seg button').forEach(b => { b.setAttribute('aria-pressed', 'false'); b.classList.remove('selected'); });
+}
+// Claude or Local: sent to the server, which saves it and tells every HUD. Server down: reconnect first.
+function chooseAnswerer(choice) {
+  if (S.demo) return toast('Demo mode: there is no server to choose with.');
+  if (ws && ws.readyState === 1) return send({ type: 'set_engine', engine: choice });
+  pendingChoice = choice;     // the socket is down: reconnect now, then send the choice once it opens
+  reconnect();
+}
+document.querySelectorAll('.seg button').forEach(b => b.onclick = () => chooseAnswerer(b.dataset.choice));
 function send(msg) {
   if (S.demo) return demoHandle(msg);
   if (ws && ws.readyState === 1) ws.send(JSON.stringify(msg));
-  else toast('Not connected to the Jarvis server');
+  else toast(SERVER_OFFLINE_TEXT);
 }
-function setConn(cls, text) { const c = $('conn'); c.className = 'conn ' + cls; c.textContent = text; }
+const SERVER_OFFLINE_TEXT = 'Friday server is not running. Start run_hud.ps1, then try again.';
+function setConn(cls, text) {
+  const c = $('conn'); c.className = 'conn ' + cls; c.textContent = text;
+  const talk = $('talk');
+  const offline = cls !== 'ok' && cls !== 'demo';
+  talk.classList.toggle('off', offline);
+  $('voice-reset').disabled = offline;               // Reset voice lock needs the socket
+  if (offline) {
+    talk.setAttribute('aria-disabled', 'true');
+    setState('disconnected');                        // amber look, "Server offline" on the talk button
+  } else {
+    talk.removeAttribute('aria-disabled');
+    if (cls === 'ok') setState(S.state === 'disconnected' ? 'idle' : S.state);   // hello message sets the real state
+  }
+}
+
+/* ---------- service status row (under "Core · ready") ---------- */
+function setSvc(id, state, detail) {
+  const chip = document.querySelector(`.svc[data-svc="${id}"]`);
+  if (!chip) return;
+  chip.dataset.state = state;
+  chip.title = detail || '';
+}
+function renderServices(items) {
+  (items || []).forEach(it => setSvc(it.id, it.state, it.detail));
+}
+// Server unreachable: the other pieces cannot be reached through it, so they show grey and the core says offline.
+function serverDown() {
+  ['whisper', 'kokoro', 'claude', 'ollama'].forEach(id => setSvc(id, 'off', 'Server offline'));
+}
 
 function onMessage(m) {
   switch (m.type) {
     case 'hello':
+      if (m.wake_name) applyWakeName(m.wake_name);
       setModel(m.model); S.panels = m.panels; S.stats = m.stats;
-      renderPanels(); renderStats(); (m.transcript || []).forEach(addLine); setState(m.state); break;
+      renderPanels(); renderStats(); loadTranscript(m.transcript || []); setState(m.state);
+      $('cmd-cards').innerHTML = ''; openCommandId = null;   // a new connection: the server resends the open question, if any
+      renderServices(m.status); applyEngine(m);
+      S.sessions = m.sessions || []; renderSessions(); break;
+    case 'conversation': loadTranscript(m.lines || [], m.title); break;
+    case 'conversations': renderConversations(m); break;
+    case 'sessions': S.sessions = m.items || []; renderSessions(); break;
+    case 'usage': if (m.days === usageDays) renderUsage(m); break;
+    case 'status': renderServices(m.items); applyEngine(m); break;
     case 'state': setState(m.state); break;
     case 'level': S.level = m.value; break;
     case 'transcript': addLine(m); break;
@@ -369,26 +766,95 @@ function onMessage(m) {
     case 'stats': S.stats = m.data; renderStats(); break;
     case 'model': setModel(m.model); break;
     case 'toast': toast(m.text); break;
+    case 'web_question_end': endAsk(m.id); break;
+    case 'command_question': showCommandQuestion(m); break;
+    case 'command_question_end': endCommandQuestion(m.id); break;
+    case 'web_question_reopen': document.querySelectorAll(`[data-ask="${m.id}"]`).forEach(b => b.disabled = false); break;
+    case 'settings': showVoice(m); break;
+    case 'engine': applyEngine(m); if (m.error) toast(m.error); break;
+    case 'listen_kind': S.followUp = !!m.follow_up; setState(S.state); break;   // sent just before the listening state
+    case 'wake_heard': showHeard(m.text || '', !!m.matched); break;
+    case 'voice_lock': setVoiceLock(!!m.locked); break;   // locked: Friday follows the voice that called it
+    case 'self_test': renderSelfTest(m.results); break;
   }
 }
 
 /* ---------- state ---------- */
-const STATUS_WORDS = { idle: 'ready', listening: 'listening', working: 'thinking', speaking: 'speaking', error: 'error' };
+const STATUS_WORDS = { disconnected: 'server not running', idle: 'ready', listening: 'listening', working: 'thinking', speaking: 'speaking', error: 'error' };
+const TALK_WORDS = { listening: 'Tap to send', speaking: 'Tap to stop', disconnected: 'Server offline' };
 function setState(s) {
   S.state = s;
+  if (s !== 'listening') S.followUp = false;          // the follow-up flag only lasts for its listen
   document.querySelectorAll('#pills span').forEach(p => p.classList.toggle('on', p.dataset.s === s));
   $('status-word').textContent = STATUS_WORDS[s] || s;
   const talk = $('talk');
   talk.classList.toggle('live', s === 'listening');
-  $('talk-word').textContent = s === 'listening' ? 'Tap to send' : s === 'speaking' ? 'Tap to stop' : 'Tap to talk';
+  $('talk-word').textContent = s === 'listening' && S.followUp ? 'Listening for a follow-up' : (TALK_WORDS[s] || 'Tap to talk');
   talk.disabled = s === 'working';
-  document.querySelectorAll('#actions button').forEach(b => b.disabled = s !== 'idle');
+  if (s === 'disconnected') S.level = 0;           // no voice level from a dead socket
   orb.setState(s);
 }
 function setModel(m) {
   S.model = m;
   document.querySelectorAll('.engine button').forEach(b => b.classList.toggle('on', b.dataset.model === m));
-  $('foot-model').textContent = 'Claude Code · ' + m;
+  engine.claude_model = m;
+  renderEngine();
+}
+// A readable name for an Ollama model: 'hf.co/unsloth/gemma-4-E4B-it-GGUF:Q4_K_M' -> 'Gemma 4 E4B (local)'.
+function localLabel(model) {
+  if (!model) return 'no model';
+  const base = model.split('/').pop().split(':')[0].replace(/-GGUF$/, '').replace(/-it\b/, '').replace(/-/g, ' ').trim();
+  return (base.charAt(0).toUpperCase() + base.slice(1)) + ' (local)';
+}
+// The shown name of a provider: the stored 'ollama' is shown as llama-server (the data keeps its value).
+function providerName(p) { return p === 'ollama' ? 'llama-server' : p; }
+// What answers now: the Claude model, or the Ollama model on this computer.
+function answererLabel() {
+  return engine.engine === 'local' ? 'Local \u00b7 ' + localLabel(engine.local_model) : 'Claude \u00b7 ' + engine.claude_model;
+}
+// Engine info from the status, hello and engine messages.
+function applyEngine(m) {
+  if (m.engine) engine.engine = m.engine;
+  if (m.claude_model) { engine.claude_model = m.claude_model; S.model = m.claude_model; }
+  if (m.local_model) engine.local_model = m.local_model;
+  if (m.ollama) engine.ollama = m.ollama;
+  $('core-sub').textContent = 'Personal command core · ' + (engine.engine === 'local' ? 'Local mode' : 'Claude Code mode');
+  renderEngine();
+}
+function renderEngine() {
+  document.querySelectorAll('.seg button').forEach(b => {
+    const on = b.dataset.choice === engine.engine;
+    b.setAttribute('aria-pressed', String(on));
+    b.classList.toggle('selected', on);
+  });
+  document.querySelectorAll('.engine button').forEach(b => b.classList.toggle('on', b.dataset.model === engine.claude_model));
+  const ollama = engine.ollama || { running: false, models: [] };
+  const names = (ollama.models || []).slice();
+  if (engine.local_model && !names.includes(engine.local_model)) names.unshift(engine.local_model);
+  const local = $('local-model');
+  local.innerHTML = names.length ? names.map(n => `<option value="${esc(n)}">${esc(localLabel(n))}</option>`).join('')
+    : `<option value="">${ollama.running ? 'No chat models installed' : 'llama-server is not running'}</option>`;
+  local.value = engine.local_model || '';
+  local.disabled = !ollama.running;
+  local.hidden = engine.engine !== 'local';
+  const pill = $('mode-pill');
+  pill.dataset.mode = engine.engine === 'local' ? 'local' : 'claude';
+  pill.textContent = engine.engine === 'local' ? 'Local' : 'Claude';
+  pill.title = answererLabel();
+  $('foot-voice').textContent = 'Hearing: Whisper \u00b7 Voice: Kokoro';
+  $('foot-model').textContent = 'Answers: ' + answererLabel();
+  fillDefaultModel();
+}
+// Settings: the Default model dropdown groups Claude (Haiku, Sonnet) and Ollama (local).
+function fillDefaultModel() {
+  const ollama = engine.ollama || { running: false, models: [] };
+  const claude = ['haiku', 'sonnet'].map(m => `<option value="claude:${m}">${m === 'haiku' ? 'Haiku' : 'Sonnet'}</option>`).join('');
+  const local = ollama.running
+    ? ((ollama.models || []).length ? ollama.models.map(n => `<option value="local:${esc(n)}">${esc(localLabel(n))}</option>`).join('')
+        : '<option disabled>No chat models installed</option>')
+    : '<option disabled>llama-server is not running</option>';
+  $('default-model').innerHTML = `<optgroup label="Claude">${claude}</optgroup><optgroup label="llama-server (local)">${local}</optgroup>`;
+  $('default-model').value = engine.engine === 'local' ? 'local:' + engine.local_model : 'claude:' + engine.claude_model;
 }
 
 /* ---------- rendering ---------- */
@@ -435,32 +901,126 @@ function renderPanels() {
   $('g-fill').style.width = Math.min(100, hrs / target * 100) + '%';
   $('g-ticks').innerHTML = [0, .25, .5, .75, 1].map(f => `<span>${Math.round(target * f)}</span>`).join('');
 
-  const dirs = p.directives || [];
-  $('d-count').textContent = `${dirs.filter(d => d.done).length} / ${dirs.length}`;
-  $('directives').innerHTML = dirs.map((d, i) =>
-    `<li class="${d.done ? 'done' : ''}" data-i="${i}"><span class="box"></span><span>${esc(d.text)}</span></li>`).join('');
-
-  const r = p.roadmap || {};
-  $('r-now').textContent = r.current || '—';
-  $('r-pct').textContent = (r.progress || 0) + '%';
-  $('r-fill').style.width = (r.progress || 0) + '%';
-  $('r-next').innerHTML = (r.next || []).slice(0, 3).map(t => `<li>${esc(t)}</li>`).join('');
-
-  $('wire').innerHTML = (p.wire || []).map(w => `<li><span>${esc(w.tag || '')}</span>${esc(w.text)}</li>`).join('');
 }
 
+// When a turn was said, in local time: "27 Dec, 20:59:44". No time (null or unknown) gives an empty string, never a made-up one.
+function fmtWhen(ts) {
+  if (typeof ts !== 'number' || !isFinite(ts)) return '';
+  const d = new Date(ts * 1000), p = n => String(n).padStart(2, '0');
+  return d.getDate() + ' ' + d.toLocaleString('en-GB', { month: 'short' }) + ', ' + p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds());
+}
 function addLine(m) {
   const box = $('transcript');
   box.querySelector('.empty')?.remove();
+  const followNewest = box.scrollHeight - box.scrollTop - box.clientHeight < 40;   // only if the user has not scrolled up to read
   const div = document.createElement('div');
   div.className = 'line ' + m.who;
-  const tier = m.tier ? `<span class="tier t${m.tier}">${m.tier === 1 ? 'T1 · instant' : 'T2 · Claude'}</span>` : '';
+  const tier = m.tier ? `<span class="tier t${m.tier}">${m.tier === 1 ? 'T1 · instant' : 'T2'}</span>` : '';
   const secs = m.secs != null && m.tier !== 1 ? `<span class="secs">${m.secs}s</span>` : '';
-  div.innerHTML = `<div class="who">${m.who === 'you' ? 'You' : 'Jarvis'}${tier}${secs}</div>${esc(m.text)}`;
-  box.appendChild(div);
-  while (box.children.length > 40) box.firstChild.remove();
+  const when = fmtWhen(m.ts);
+  const whenTag = when ? `<span class="when">${esc(when)}</span>` : '';
+  const ask = m.ask_id != null ? `<div class="ask-btns"><button type="button" data-ask="${m.ask_id}" data-answer="yes">Yes</button><button type="button" data-ask="${m.ask_id}" data-answer="no">No</button></div>` : '';
+  div.innerHTML = `<div class="who">${m.who === 'you' ? 'You' : esc(wakeName) + (m.model ? ' \u00b7 ' + esc(m.model) : '')}${tier}${secs}${whenTag}</div><div class="body">${esc(m.text)}</div>${ask}`;
+  box.appendChild(div);   // no cap on the lines: the whole conversation stays on screen (it is read from the store)
+  if (followNewest) box.scrollTop = box.scrollHeight;
+}
+// Replace the Transcript with a conversation's turns (on load, after a restart, and after switching) and scroll to the newest.
+function loadTranscript(lines, title) {
+  const box = $('transcript');
+  box.innerHTML = '<div class="empty">Nothing yet. Tap to talk or type below.</div>';
+  lines.forEach(addLine);
+  box.scrollTop = box.scrollHeight;
+  if (title !== undefined) $('conv-title').textContent = title || 'New conversation';
+}
+
+// Yes / No on a search question: one press answers it; the question ends after 30 seconds (server sends web_question_end).
+function endAsk(id) {
+  document.querySelectorAll(`[data-ask="${id}"]`).forEach(b => b.disabled = true);
+}
+$('transcript').addEventListener('click', e => {
+  const b = e.target.closest('[data-ask]');
+  if (!b || b.disabled) return;
+  endAsk(b.dataset.ask);
+  send({ type: 'web_answer', id: Number(b.dataset.ask), answer: b.dataset.answer });
+});
+
+// A background task wants to run a shell command: the WHOLE command, with Yes and No. Only these buttons, or a
+// typed yes or no, answer it (a spoken yes does nothing). The server denies it after 120 s.
+let openCommandId = null;                            // the command card on screen; a typed yes or no answers only this one
+function showCommandQuestion(m) {
+  const box = $('cmd-cards');
+  if (document.querySelector(`[data-cmd-question="${m.id}"]`)) return;   // already shown (e.g. resent on reconnect)
+  openCommandId = m.id;
+  const card = document.createElement('div');
+  card.className = 'cmd-question';
+  card.dataset.cmdQuestion = m.id;
+  const title = document.createElement('div');
+  title.textContent = `Background task ${m.task} wants to run this command:`;
+  const pre = document.createElement('pre');
+  pre.textContent = m.command;                       // never cut: it wraps and scrolls
+  pre.style.cssText = 'white-space:pre-wrap;word-break:break-all;max-height:40vh;overflow:auto';
+  card.append(title, pre);
+  for (const answer of ['yes', 'no']) {
+    const b = document.createElement('button');
+    b.textContent = answer === 'yes' ? 'Yes' : 'No';
+    b.dataset.cmdId = m.id;
+    b.dataset.cmdAnswer = answer;
+    card.appendChild(b);
+  }
+  box.appendChild(card);
   box.scrollTop = box.scrollHeight;
 }
+function endCommandQuestion(id) {
+  document.querySelectorAll(`[data-cmd-question="${id}"] button`).forEach(b => b.disabled = true);
+  if (openCommandId === id) openCommandId = null;
+}
+$('cmd-cards').addEventListener('click', e => {
+  const b = e.target.closest('[data-cmd-answer]');
+  if (!b || b.disabled) return;
+  endCommandQuestion(b.dataset.cmdId);
+  send({ type: 'command_answer', id: b.dataset.cmdId, answer: b.dataset.cmdAnswer });
+});
+
+/* ---------- Conversations: the Transcript's control, and the list in the Sessions tab ---------- */
+S.conv = { current: '', active: [], archived: [], filter: 'active' };
+const convTitle = r => (r && r.title) ? r.title : 'New conversation';
+function fmtDay(ts) {
+  if (typeof ts !== 'number' || !isFinite(ts)) return '';
+  const d = new Date(ts * 1000);
+  return d.getDate() + ' ' + d.toLocaleString('en-GB', { month: 'short' }) + ' ' + d.getFullYear();
+}
+function renderConversations(m) {
+  S.conv.current = m.current || '';
+  S.conv.active = m.active || [];
+  S.conv.archived = m.archived || [];
+  $('conv-title').textContent = m.title ? m.title : 'New conversation';
+  $('conv-pick').innerHTML = S.conv.active.map(r => `<option value="${esc(r.id)}">${esc(convTitle(r))}</option>`).join('');
+  $('conv-pick').value = S.conv.current;
+  renderConvRows();
+}
+function renderConvRows() {
+  const archived = S.conv.filter === 'archived';
+  $('conv-f-active').setAttribute('aria-pressed', String(!archived));
+  $('conv-f-archived').setAttribute('aria-pressed', String(archived));
+  const rows = archived ? S.conv.archived : S.conv.active;
+  $('conv-rows').innerHTML = rows.length ? rows.map(r => {
+    const state = archived ? 'Archived, deleted ' + (fmtDay(r.delete_at) || 'later')
+      : (r.id === S.conv.current ? 'Current' : 'Active');
+    const archive = archived ? '' : `<button type="button" data-conv-archive="${esc(r.id)}">Archive</button>`;
+    return `<tr><td>${esc(convTitle(r))}</td><td>${esc(fmtWhen(r.last_used) || '—')}</td>` +
+      `<td class="conv-state">${esc(state)}</td>` +
+      `<td><button type="button" data-conv-open="${esc(r.id)}">Open</button>${archive}</td></tr>`;
+  }).join('') : `<tr><td colspan="4">${archived ? 'No archived conversations.' : 'No conversations yet.'}</td></tr>`;
+}
+$('conv-pick').addEventListener('change', e => send({ type: 'conversation_open', id: e.target.value }));
+$('conv-new').addEventListener('click', () => send({ type: 'conversation_new' }));
+$('conv-f-active').addEventListener('click', () => { S.conv.filter = 'active'; renderConvRows(); });
+$('conv-f-archived').addEventListener('click', () => { S.conv.filter = 'archived'; renderConvRows(); });
+$('conv-rows').addEventListener('click', e => {
+  const open = e.target.closest('[data-conv-open]'), archive = e.target.closest('[data-conv-archive]');
+  if (open) send({ type: 'conversation_open', id: open.dataset.convOpen });
+  else if (archive) send({ type: 'conversation_archive', id: archive.dataset.convArchive });
+});
 
 let toastTimer;
 function toast(text) {
@@ -469,40 +1029,111 @@ function toast(text) {
 }
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
+/* ---------- connection panel: Test ---------- */
+let selfTestTimer = null;
+function setTesting(on) {
+  const b = $('self-test');
+  b.disabled = on; b.textContent = on ? 'Testing...' : 'Test';
+}
+function showChecks(html) { $('checks').innerHTML = html; }
+function runSelfTest() {
+  if (S.demo) return showChecks('<li class="note">Demo mode: there is no server to test.</li>');
+  if (!(ws && ws.readyState === 1)) return showChecks('<li class="note">Server not reachable. Start run_hud.ps1.</li>');
+  setTesting(true);
+  showChecks('<li class="note">Testing...</li>');
+  clearTimeout(selfTestTimer);
+  selfTestTimer = setTimeout(() => {            // the server never answered: do not leave the button stuck
+    setTesting(false);
+    showChecks('<li class="note">No answer from the server. Restart run_hud.ps1 and press Test again.</li>');
+  }, 45000);
+  send({ type: 'self_test' });
+}
+function renderSelfTest(results) {
+  clearTimeout(selfTestTimer);
+  setTesting(false);
+  showChecks((results || []).map(r =>
+    `<li data-state="${esc(r.state)}"><i></i><b>${esc(r.label)}</b><span class="d">${esc(r.detail)}</span></li>`).join(''));
+}
+$('self-test').onclick = runSelfTest;
+
 /* ---------- controls ---------- */
 function talkPressed() {
+  if (!S.demo && !(ws && ws.readyState === 1)) return toast(SERVER_OFFLINE_TEXT);
   if (S.state === 'listening') send({ type: 'talk_stop' });
+  else if (S.state === 'working') toast('Still working on the last request.');
   else if (S.state === 'speaking') send({ type: 'cancel' });
   else if (S.state === 'idle' || S.state === 'error') send({ type: 'talk_start' });
 }
 $('talk').onclick = talkPressed;
+// The voice lock line says in words what Friday is doing; Reset voice lock sends voice_reset over the socket.
+function setVoiceLock(locked) {
+  $('voice-lock').textContent = locked ? 'Voice lock: following the caller' : 'Voice lock: waiting for someone to say Friday';
+}
+$('voice-reset').onclick = () => send({ type: 'voice_reset' });
 $('ask').onsubmit = e => {
   e.preventDefault();
   const text = $('ask-input').value.trim();
   if (!text) return;
-  if (S.state !== 'idle') return toast('Hang on, still busy');
-  send({ type: 'text', text }); $('ask-input').value = '';
+  const yesNo = /^(yes|no)$/i.test(text);
+  // Typing works while Friday listens or speaks (the server stops that first); only a reply being worked out waits.
+  if (S.state === 'working' && !(openCommandId && yesNo)) return toast('Still working on the last request.');
+  // A typed yes or no goes with the command card's id while that card is on screen: it answers the card (the server
+  // checks that no search question is open). Anything else is an ordinary request.
+  const msg = { type: 'text', text };
+  if (openCommandId && yesNo) msg.command_id = openCommandId;
+  send(msg); $('ask-input').value = ''; growAsk();
 };
+// The box grows with what you type, up to its limit; Enter sends it.
+function growAsk() {
+  const box = $('ask-input');
+  box.style.height = 'auto';
+  box.style.height = Math.min(200, box.scrollHeight + 2) + 'px';
+}
+$('ask-input').addEventListener('input', growAsk);
+$('ask-input').addEventListener('keydown', e => {
+  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('ask').requestSubmit(); }
+});
 document.addEventListener('keydown', e => {
-  if (e.target.tagName === 'INPUT') { if (e.key === 'Escape') e.target.blur(); return; }
+  if (!$('settings').hidden) {                      // while Settings is open, keys only close it
+    if (e.key === 'Escape') closeSettings();
+    return;
+  }
+  if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') { if (e.key === 'Escape') e.target.blur(); return; }
   if (e.code === 'Space') { e.preventDefault(); talkPressed(); }
   if (e.key === 'Escape') send({ type: 'cancel' });
 });
 document.querySelectorAll('.engine button').forEach(b => b.onclick = () => send({ type: 'model', model: b.dataset.model }));
-$('directives').onclick = e => {
-  const li = e.target.closest('li'); if (!li) return;
-  send({ type: 'directive', index: Number(li.dataset.i) });
-};
-$('actions').innerHTML = ACTIONS.map((a, i) => `<button data-i="${i}">${a.label}</button>`).join('');
-$('actions').onclick = e => {
-  const b = e.target.closest('button'); if (!b || S.state !== 'idle') return;
-  send({ type: 'text', text: ACTIONS[b.dataset.i].prompt, label: ACTIONS[b.dataset.i].label });
-};
-$('planned').innerHTML = PLANNED.map(([n, when]) => `<span>${n}<small>${when}</small></span>`).join('');
-$('toggle-planned').onclick = () => {
-  const open = $('planned').classList.toggle('open');
-  $('toggle-planned').textContent = (open ? '− ' : '+ ') + 'Planned skills';
-};
+
+/* ---------- settings (default model, voice) ---------- */
+const settingsPanel = $('settings');
+function openSettings() { settingsPanel.hidden = false; send({ type: 'settings_get' }); }
+function closeSettings() { settingsPanel.hidden = true; }
+
+/* ---------- wake name (the word that wakes the assistant) ---------- */
+let wakeName = 'Friday';
+function applyWakeName(name) {
+  wakeName = name;
+  $('title-name').textContent = name.toUpperCase();
+  $('core-name').textContent = name.toUpperCase();
+  $('hint-name').textContent = name;
+  document.title = name + ' - AI Assistant';
+}
+
+/* What the wake listener last heard, for 4 seconds (text only, never saved) */
+let heardTimer = null;
+function showHeard(text, matched) {
+  const el = $('heard');
+  el.textContent = 'Heard: "' + text + '"';
+  el.className = 'heard ' + (matched ? 'ok' : 'dim');
+  el.hidden = false;
+  clearTimeout(heardTimer);
+  heardTimer = setTimeout(() => { el.hidden = true; }, 4000);
+}
+$('open-settings').onclick = openSettings;
+$('close-settings').onclick = closeSettings;
+settingsPanel.onclick = e => { if (e.target === settingsPanel) closeSettings(); };
+$('default-model').onchange = e => send({ type: 'set_default_model', choice: e.target.value });
+$('local-model').onchange = e => send({ type: 'set_local_model', model: e.target.value });
 
 /* ---------- clock ---------- */
 function tick() {
@@ -518,8 +1149,10 @@ setInterval(tick, 1000); tick();
    ===================================================================== */
 const orb = (() => {
   const canvas = $('orb'), ctx = canvas.getContext('2d');
-  const COLORS = { idle: [232, 92, 160], listening: [110, 226, 128], working: [242, 188, 84], speaking: [72, 222, 214], error: [255, 78, 66] };
+  // disconnected = amber (232,180,76): it becomes the page accent (--accent), so pills, core word and talk button turn amber too
+  const COLORS = { idle: [232, 92, 160], listening: [110, 226, 128], working: [222, 92, 196], speaking: [72, 222, 214], error: [255, 78, 66], disconnected: [232, 180, 76] };
   const MOTION = {            // spin speed, turbulence, breathing
+    disconnected: [0.0008, 0.010, 0.006],
     idle:      [0.0016, 0.018, 0.020],
     listening: [0.0030, 0.030, 0.010],
     working:   [0.0085, 0.085, 0.030],
@@ -640,7 +1273,61 @@ const orb = (() => {
       ctx.beginPath(); ctx.moveTo(cx + Math.cos(ang) * r1, cy + Math.sin(ang) * r1);
       ctx.lineTo(cx + Math.cos(ang) * r2, cy + Math.sin(ang) * r2); ctx.stroke();
     }
+    drawOrbits(cx, cy, swell);
     requestAnimationFrame(draw);
+  }
+
+  // Thinking: thin tilted orbits with four comets, drawn around the sphere only while the state is 'working'.
+  // Each orbit is [radius factor, tilt]; each comet is [orbit index, speed in rad/s, start angle].
+  const ORBITS = [[1.20, -0.62], [1.26, 0.48], [1.34, -0.12], [1.30, 0.95], [1.38, -1.05]];
+  const COMETS = [[0, 1.30, 0.0], [1, -1.05, 2.1], [2, 0.85, 4.0], [3, -0.70, 5.3]];
+  const glow = document.createElement('canvas'); glow.width = glow.height = 32;   // one sprite for the comet heads
+  (() => {
+    const gc = glow.getContext('2d'), g = gc.createRadialGradient(16, 16, 0, 16, 16, 16);
+    g.addColorStop(0, 'rgba(255,159,232,1)'); g.addColorStop(0.35, 'rgba(255,159,232,0.35)'); g.addColorStop(1, 'rgba(255,159,232,0)');
+    gc.fillStyle = g; gc.fillRect(0, 0, 32, 32);
+  })();
+  const reduceMotion = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  let orbit = 0;                                   // 0 hidden .. 1 shown; moves 1/18 per frame, so about 0.3 s
+  function drawOrbits(cx, cy, swell) {
+    const want = state === 'working' ? 1 : 0;
+    orbit = reduceMotion ? want : Math.min(1, Math.max(0, orbit + Math.sign(want - orbit) / 18));
+    if (orbit <= 0.01) return;
+    const a = orbit, clock = reduceMotion ? 0 : t;  // reduced motion: the orbits and comets stay still
+    const pos = (o, th) => {
+      const [k, tilt] = ORBITS[o], rx = R * k * swell, ry = rx * 0.38;
+      const x = Math.cos(th) * rx, y = Math.sin(th) * ry;
+      return [cx + x * Math.cos(tilt) - y * Math.sin(tilt), cy + x * Math.sin(tilt) + y * Math.cos(tilt)];
+    };
+    ctx.save();
+    ctx.globalCompositeOperation = 'source-over';
+    // each orbit is drawn twice: a wide faint glow, then a thin bright line
+    ORBITS.forEach(([k, tilt]) => {
+      ctx.beginPath(); ctx.ellipse(cx, cy, R * k * swell, R * k * 0.38 * swell, tilt, 0, Math.PI * 2);
+      ctx.lineWidth = 6; ctx.strokeStyle = `rgba(199,125,255,${(0.14 * a).toFixed(3)})`; ctx.stroke();
+      ctx.lineWidth = 1.4; ctx.strokeStyle = `rgba(214,150,255,${(0.85 * a).toFixed(3)})`; ctx.stroke();
+    });
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.lineCap = 'round'; ctx.lineWidth = 3.2;
+    const gs = R * 0.28 * swell;
+    COMETS.forEach(([o, spd, ph]) => {
+      const dir = Math.sign(spd), head = ph + clock * spd;
+      for (let s = 0; s < 10; s++) {                // fading trail: ten segments behind the head
+        const p0 = pos(o, head - dir * s * 0.12), p1 = pos(o, head - dir * (s + 1) * 0.12);
+        ctx.strokeStyle = `rgba(255,159,232,${(0.95 * (1 - s / 10) * a).toFixed(3)})`;
+        ctx.beginPath(); ctx.moveTo(p0[0], p0[1]); ctx.lineTo(p1[0], p1[1]); ctx.stroke();
+      }
+      const h = pos(o, head);
+      ctx.globalAlpha = 0.9 * a;
+      ctx.drawImage(glow, h[0] - gs / 2, h[1] - gs / 2, gs, gs);
+      ctx.globalAlpha = a; ctx.fillStyle = '#ffffff'; ctx.fillRect(h[0] - 1, h[1] - 1, 2, 2);
+      for (let j = 0; j < 2; j++) {                 // two sparks flicking off the head
+        const sp = pos(o, head - dir * (0.05 + j * 0.09) + Math.sin(clock * 11 + j * 3 + ph) * 0.04);
+        ctx.globalAlpha = a * (0.5 + 0.5 * Math.sin(clock * 13 + j + ph));
+        ctx.fillStyle = '#ff9fe8'; ctx.fillRect(sp[0], sp[1], 1.5, 1.5);
+      }
+    });
+    ctx.restore();
   }
 
   resize(); paintSprite(color.map(Math.round)); requestAnimationFrame(draw);
@@ -656,29 +1343,21 @@ const orb = (() => {
 const DEMO_PANELS = {
   streak_days: 4, study_last_7: [1.5, 2, 0, 2, 1.5, 2, 0.5], study_hours_week: 6.5, study_target_hours: 14,
   pipeline: { found: 12, applied: 3, interview: 1, offer: 0 },
-  directives: [
-    { text: 'Run Jarvis Phase 1 and test the voice loop', done: true },
-    { text: 'Push Jarvis to GitHub', done: false },
-    { text: '45 min Python: lists and dictionaries', done: false },
-  ],
-  roadmap: { current: 'Lists, dictionaries and loops', progress: 8, next: ['Functions and scope', 'Files with pathlib', 'Errors and try/except'] },
   shift: 'backshift',
-  wire: [
-    { tag: 'Demo data', text: 'This is sample data. Run run_hud.bat for the real thing.' },
-    { tag: 'Phase 4', text: '/ai-intel will fill this panel with GitHub trending and AI news.' },
-  ],
 };
 let demoTimer = null;
 function startDemo() {
   S.demo = true; setConn('demo', 'Demo mode · no server');
+  setSvc('server', 'off', 'Demo mode');
+  ['whisper', 'kokoro', 'claude', 'ollama'].forEach(id => setSvc(id, 'off', 'Demo mode'));
   S.panels = DEMO_PANELS; S.stats = { today: 7, instant: 3, avg: 4.6, hourly: [0,0,0,0,0,0,0,1,2,0,0,0,0,0,1,3,0,0,0,0,0,0,0,0], recent: [5.1, 4.2, 6.0, 3.8, 4.4, 4.9, 4.0] };
   renderPanels(); renderStats();
   const forced = params.get('state');
   if (forced) {
     addLine({ who: 'you', text: "What's the difference between a list and a tuple?" });
-    addLine({ who: 'jarvis', text: 'A list can change after you make it; a tuple is locked once created. Use tuples for things that should never move, like coordinates.', secs: 4.1, tier: 2 });
+    addLine({ who: 'friday', text: 'A list can change after you make it; a tuple is locked once created. Use tuples for things that should never move, like coordinates.', secs: 4.1, tier: 2 });
     addLine({ who: 'you', text: 'Log 45 minutes of Python' });
-    addLine({ who: 'jarvis', text: "Logged 45 minutes. That's 6.5 hours this week and a 4-day streak.", secs: 0, tier: 1 });
+    addLine({ who: 'friday', text: "Logged 45 minutes. That's 6.5 hours this week and a 4-day streak.", secs: 0, tier: 1 });
     setState(forced); orb.snap();
     if (forced === 'listening' || forced === 'speaking') setInterval(() => S.level = 0.35 + Math.random() * 0.5, 80);
   } else setState('idle');
@@ -687,7 +1366,7 @@ function demoHandle(m) {
   const say = text => {
     setState('working');
     setTimeout(() => {
-      addLine({ who: 'jarvis', text, secs: 3.9, tier: 2 });
+      addLine({ who: 'friday', text, secs: 3.9, tier: 2 });
       setState('speaking');
       demoTimer = setInterval(() => S.level = 0.2 + Math.random() * 0.6, 90);
       setTimeout(() => { clearInterval(demoTimer); setState('idle'); }, 3500);
@@ -698,9 +1377,319 @@ function demoHandle(m) {
   if (m.type === 'text') { addLine({ who: 'you', text: m.label || m.text }); say('Demo mode, so this is a canned reply. Run the real server and Claude answers here.'); }
   if (m.type === 'cancel') { clearInterval(demoTimer); setState('idle'); }
   if (m.type === 'model') setModel(m.model);
-  if (m.type === 'directive') { const d = S.panels.directives[m.index]; d.done = !d.done; renderPanels(); }
 }
 
+/* =====================================================================
+   TABS: Command (the core), Sessions (live constellation), Usage
+   ===================================================================== */
+let activeTab = 'command';
+function showTab(name) {
+  activeTab = name;
+  document.querySelectorAll('#tabs [role="tab"]').forEach(b => {
+    const on = b.dataset.tab === name;
+    b.setAttribute('aria-selected', String(on));
+    b.tabIndex = on ? 0 : -1;
+  });
+  ['.left', '.core', '.right'].forEach(sel => { document.querySelector(sel).hidden = name !== 'command'; });
+  // The Transcript sits in the .right column, which was hidden while another tab was shown: scroll once it is visible.
+  if (name === 'command') $('transcript').scrollTop = $('transcript').scrollHeight;
+  $('view-sessions').hidden = name !== 'sessions';
+  $('view-usage').hidden = name !== 'usage';
+  if (name === 'sessions') renderSessions();
+  if (name === 'usage') requestUsage();
+}
+document.querySelectorAll('#tabs [role="tab"]').forEach(b => {
+  b.onclick = () => showTab(b.dataset.tab);
+  b.onkeydown = e => {                       // arrow keys move between tabs
+    if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+    const all = [...document.querySelectorAll('#tabs [role="tab"]')];
+    const next = all[(all.indexOf(b) + (e.key === 'ArrowRight' ? 1 : all.length - 1)) % all.length];
+    next.focus(); showTab(next.dataset.tab); e.preventDefault();
+  };
+});
+
+/* ---------- Sessions tab (live) ---------- */
+S.sessions = [];
+S.selectedNode = null;
+const STATE_COLOR = { working: 'rgb(var(--accent))', done: '#5fd38d', failed: '#d9534f', idle: 'var(--faint)' };
+const nowSecs = () => Date.now() / 1000;
+const runningSecs = it => (it.ended || nowSecs()) - it.started;
+function fmtDur(secs) {
+  secs = Math.max(0, Math.round(secs));
+  if (secs < 60) return secs + ' s';
+  if (secs < 3600) return Math.floor(secs / 60) + ' m ' + (secs % 60) + ' s';
+  return Math.floor(secs / 3600) + ' h ' + Math.floor((secs % 3600) / 60) + ' m';
+}
+const shortName = s => (String(s).length > 22 ? String(s).slice(0, 21) + '…' : String(s));
+let sessionsKey = '';
+function renderSessions() {
+  const items = S.sessions || [];
+  const key = JSON.stringify(items.map(i => [i.id, i.state, i.calls, i.tokens_in, i.tokens_out, i.model]));
+  if (key !== sessionsKey) { sessionsKey = key; drawConstellation(items); drawSessionTable(items); }
+  $('c-active').textContent = items.filter(i => i.state === 'working').length;
+  $('c-tasks').textContent = items.filter(i => i.kind === 'task' && i.state === 'working').length;
+  $('c-total').textContent = items.length;
+  renderSessionDetail();
+}
+function drawConstellation(items) {
+  const cx = 300, cy = 190, rx = 230, ry = 120, n = Math.max(1, items.length);
+  const nodes = items.map((it, i) => {
+    const a = -Math.PI / 2 + i * 2 * Math.PI / n;
+    return { it, x: cx + rx * Math.cos(a), y: cy + ry * Math.sin(a) };
+  });
+  const links = nodes.map(p => {
+    const col = STATE_COLOR[p.it.state] || 'var(--faint)';
+    return `<line class="sess-link ${esc(p.it.state)}" x1="${cx}" y1="${cy}" x2="${p.x.toFixed(1)}" y2="${p.y.toFixed(1)}" style="stroke:${col}" stroke-width="1.3" opacity="0.5"/>`;
+  }).join('');
+  const dots = nodes.map(p => {
+    const st = esc(p.it.state), col = STATE_COLOR[p.it.state] || 'var(--faint)';
+    const pressed = S.selectedNode === p.it.id ? ' aria-pressed="true"' : '';
+    return `<g class="sess-node ${st}" data-id="${esc(p.it.id)}" tabindex="0" role="button"${pressed} aria-label="${esc(p.it.name)}, ${st}">` +
+      `<circle class="ring" cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="22" fill="none" style="stroke:${col}" stroke-width="1.5"/>` +
+      `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="12" style="fill:${col};fill-opacity:0.85"/>` +
+      `<text class="nl" x="${p.x.toFixed(1)}" y="${(p.y + 38).toFixed(1)}" text-anchor="middle">${esc(shortName(p.it.name))}</text>` +
+      `<text class="nm" x="${p.x.toFixed(1)}" y="${(p.y + 52).toFixed(1)}" text-anchor="middle">${esc(p.it.model || '—')} · ${st}</text>` +
+      `</g>`;
+  }).join('');
+  const centre = `<circle cx="${cx}" cy="${cy}" r="40" style="fill:rgba(var(--accent),0.18);stroke:rgb(var(--accent))" stroke-width="1.5"/>` +
+    `<text class="core-label" x="${cx}" y="${cy + 5}" text-anchor="middle">${esc(String(wakeName).toUpperCase())}</text>`;
+  $('constellation').innerHTML = links + centre + dots;
+}
+function drawSessionTable(items) {
+  $('sess-rows').innerHTML = items.map(it => `<tr>` +
+    `<td>${esc(it.name)}</td><td>${esc(providerName(it.provider))}</td><td>${esc(it.model || '—')}</td>` +
+    `<td class="state-tag" data-state="${esc(it.state)}">${esc(it.state)}</td>` +
+    `<td class="num">${Number(it.calls) || 0}</td><td class="num">${Number(it.tokens_in) || 0}</td>` +
+    `<td class="num">${Number(it.tokens_out) || 0}</td>` +
+    `<td class="num" data-run="${esc(it.id)}">${fmtDur(runningSecs(it))}</td></tr>`).join('');
+}
+function renderSessionDetail() {
+  const it = (S.sessions || []).find(i => i.id === S.selectedNode);
+  $('sess-detail').innerHTML = it
+    ? `<b>${esc(it.name)}</b> · ${esc(it.model || '—')} · ${esc(it.state)}<br>` +
+      `Calls ${Number(it.calls) || 0} · tokens in ${Number(it.tokens_in) || 0} · out ${Number(it.tokens_out) || 0} · running ${fmtDur(runningSecs(it))}`
+    : 'Select a node to see its calls, tokens and running time.';
+  document.querySelectorAll('[data-run]').forEach(td => {
+    const it2 = (S.sessions || []).find(i => i.id === td.dataset.run);
+    if (it2) td.textContent = fmtDur(runningSecs(it2));
+  });
+}
+function selectNode(g) {
+  if (!g) return;
+  S.selectedNode = g.dataset.id;
+  document.querySelectorAll('.sess-node').forEach(n => n.setAttribute('aria-pressed', String(n === g)));
+  renderSessionDetail();
+}
+$('constellation').addEventListener('click', e => selectNode(e.target.closest('.sess-node')));
+$('constellation').addEventListener('focusin', e => selectNode(e.target.closest('.sess-node')));
+$('constellation').addEventListener('keydown', e => {
+  if (e.key !== 'Enter' && e.key !== ' ') return;
+  const g = e.target.closest('.sess-node'); if (!g) return;
+  e.preventDefault(); selectNode(g);
+});
+setInterval(() => { if (activeTab === 'sessions') renderSessionDetail(); }, 1000);
+
+/* ---------- Usage tab ---------- */
+let usageDays = 7;
+function requestUsage() {
+  document.querySelectorAll('.range button').forEach(b => b.setAttribute('aria-pressed', String(Number(b.dataset.days) === usageDays)));
+  if (S.demo) return renderUsage(null, 'Demo mode: no server, so no usage is logged.');
+  if (ws && ws.readyState === 1) return send({ type: 'usage', days: usageDays });
+  renderUsage(null, 'Server not reachable. Start run_hud.ps1.');
+}
+document.querySelectorAll('.range button').forEach(b => b.onclick = () => { usageDays = Number(b.dataset.days); requestUsage(); });
+setInterval(() => { if (activeTab === 'usage') requestUsage(); }, 10000);
+window.addEventListener('resize', () => { if (activeTab === 'usage' && lastUsage.m !== undefined) renderUsage(lastUsage.m, lastUsage.note); });
+// Usage charts: fixed colours (not the theme accent), one x position per bucket shared by both charts.
+const USAGE_COLORS = { tokensIn: '#3987e5', tokensOut: '#d95926' };
+const GROUP_KEYS = ['claude', 'local', 'speech', 'other'];
+const GROUP_NAMES = { claude: 'Claude', local: 'Local', speech: 'speech', other: 'other' };
+const GROUP_COLORS = { claude: '#9085e9', local: '#199e70', speech: '#6f737c', other: '#4a4d55' };
+const gv = (item, key) => (item.g && item.g[key]) || { calls: 0, tokens_in: 0, tokens_out: 0 };
+let U_W = 600;                     // the drawing width: the measured panel width, so the bars spread across it
+const U_LEFT = 44, U_RIGHT = 10;
+let lastUsage = { m: null, note: undefined };
+const fmtN = n => Number(n || 0).toLocaleString('en-GB');
+let usageItems = [];
+let usageTable = false;
+// Today: hours 00 up to the current hour. 7, 30, 90 days: one bucket per day.
+function usageItemsFor(m) {
+  if (!m) return [];
+  if (usageDays === 1) {
+    const nowHour = new Date().getHours();
+    return (m.by_hour || []).slice(0, nowHour + 1).map(h => {
+      const when = String(h.hour).padStart(2, '0') + ':00';
+      return { label: when, when, g: h.groups || {}, calls: Number(h.calls) || 0, tin: Number(h.tokens_in) || 0, tout: Number(h.tokens_out) || 0 };
+    });
+  }
+  return (m.by_day || []).map(d => ({ label: String(d.date).slice(5), when: d.date, g: d.groups || {},
+    calls: Number(d.calls) || 0, tin: Number(d.tokens_in) || 0, tout: Number(d.tokens_out) || 0 }));
+}
+function usageSlot(n) { return n ? (U_W - U_LEFT - U_RIGHT) / n : 1; }
+// A bar with rounded top corners (4 px) and a square baseline.
+function barPath(x, y, w, h, r) {
+  if (h <= 0) return '';
+  const rr = Math.min(r, w / 2, h);
+  return `M${x},${y + h}V${y + rr}Q${x},${y} ${x + rr},${y}H${x + w - rr}Q${x + w},${y} ${x + w},${y + rr}V${y + h}Z`;
+}
+// Three faint gridlines, each with its value.
+function gridlines(max, base, top) {
+  let out = '';
+  for (let k = 1; k <= 3; k++) {
+    const v = max * k / 3, y = base - (base - top) * k / 3;
+    out += `<line class="grid" x1="${U_LEFT}" y1="${y.toFixed(1)}" x2="${U_W - U_RIGHT}" y2="${y.toFixed(1)}"/>` +
+      `<text class="axis" x="${U_LEFT - 6}" y="${(y + 3).toFixed(1)}" text-anchor="end">${fmtN(Math.round(v))}</text>`;
+  }
+  return out + `<line class="base" x1="${U_LEFT}" y1="${base}" x2="${U_W - U_RIGHT}" y2="${base}"/>`;
+}
+// Two token charts, Claude and Local, one above the other: the same y scale and the same x positions.
+function renderTokenCharts(items, totals) {
+  const top = 14, base = 150;                               // 170 px high
+  const keys = ['claude', 'local'];
+  const max = Math.max(1, ...items.flatMap(it => keys.flatMap(k => [gv(it, k).tokens_in, gv(it, k).tokens_out])));
+  const slot = usageSlot(items.length), inner = slot - 2;
+  const bw = Math.max(1, Math.min(28, (inner - 2) / 2));
+  keys.forEach(key => {
+    const svg = $(key === 'claude' ? 'u-tok-claude' : 'u-tok-local');
+    const has = ((totals.groups || {})[key] || {}).calls > 0;
+    svg.style.display = has ? '' : 'none';
+    $(svg.id + '-empty').hidden = has;
+    if (!has) { svg.innerHTML = ''; return; }
+    const bars = items.map((it, i) => {
+      const v = gv(it, key);
+      const x0 = U_LEFT + i * slot + 1 + (inner - (2 * bw + 2)) / 2;
+      const hi = v.tokens_in / max * (base - top), ho = v.tokens_out / max * (base - top);
+      return `<g tabindex="0" role="img" data-i="${i}" aria-label="${esc(it.when)}: ${GROUP_NAMES[key]} ${fmtN(v.tokens_in)} tokens in, ${fmtN(v.tokens_out)} out, ${v.calls} calls">` +
+        `<path d="${barPath(x0, base - hi, bw, hi, 4)}" fill="${USAGE_COLORS.tokensIn}"/>` +
+        `<path d="${barPath(x0 + bw + 2, base - ho, bw, ho, 4)}" fill="${USAGE_COLORS.tokensOut}"/>` +
+        `<rect x="${(U_LEFT + i * slot).toFixed(1)}" y="${top}" width="${slot.toFixed(1)}" height="${base - top}" fill="transparent"/></g>`;
+    }).join('');
+    svg.innerHTML = gridlines(max, base, top) + bars;
+  });
+}
+// One stacked bar per bucket: Claude at the bottom, then Local, speech, other; 2 px gap between segments.
+function renderCallsChart(items) {
+  const top = 14, base = 104;
+  const max = Math.max(1, ...items.map(it => it.calls));
+  const slot = usageSlot(items.length);
+  const bw = Math.max(1, Math.min(28, (slot - 2) * 0.6));
+  const step = Math.max(1, Math.ceil(items.length / 12));      // at most about 12 x labels, never colliding
+  const totalsOn = items.length <= 24;                        // totals above the bars only when few bars
+  const bars = items.map((it, i) => {
+    const cx = U_LEFT + i * slot + slot / 2;
+    let yb = base, segs = '';
+    GROUP_KEYS.forEach(key => {
+      const c = gv(it, key).calls;
+      if (!c) return;
+      const hs = c / max * (base - top);
+      segs += `<path d="${barPath(cx - bw / 2, yb - hs + 1, bw, Math.max(0, hs - 2), 4)}" fill="${GROUP_COLORS[key]}"/>`;
+      yb -= hs;
+    });
+    const total = totalsOn && it.calls ? `<text class="val" x="${cx.toFixed(1)}" y="${(yb - 4).toFixed(1)}" text-anchor="middle">${it.calls}</text>` : '';
+    const x = i % step === 0 ? `<text class="axis" x="${cx.toFixed(1)}" y="${base + 14}" text-anchor="middle">${esc(it.label)}</text>` : '';
+    return `<g tabindex="0" role="img" data-i="${i}" aria-label="${esc(it.when)}: ${it.calls} calls">${segs}` +
+      `<rect x="${(U_LEFT + i * slot).toFixed(1)}" y="${top}" width="${slot.toFixed(1)}" height="${base - top}" fill="transparent"/></g>` + total + x;
+  }).join('');
+  $('u-calls').innerHTML = gridlines(max, base, top) + bars;
+}
+function renderUsageTable(items) {
+  const cell = v => `${v.calls} calls · ${fmtN(v.tokens_in)} in · ${fmtN(v.tokens_out)} out`;
+  $('u-bucket-body').innerHTML = items.length ? items.map(it =>
+    `<tr><td>${esc(it.when)}</td>` + GROUP_KEYS.map(k => `<td class="num">${cell(gv(it, k))}</td>`).join('') +
+    `<td class="num">${it.calls}</td></tr>`).join('')
+    : '<tr><td colspan="6" class="empty-note">Nothing in this range.</td></tr>';
+}
+function showUsageTip(i) {
+  const it = usageItems[i];
+  if (it) $('u-tip').textContent = `${it.when}: ${it.calls} calls. ` + GROUP_KEYS.map(k => {
+    const v = gv(it, k);
+    return `${GROUP_NAMES[k]} ${v.calls} calls, ${fmtN(v.tokens_in)} in, ${fmtN(v.tokens_out)} out`;
+  }).join('. ');
+}
+['u-tok-claude', 'u-tok-local', 'u-calls'].forEach(id => {
+  const pick = e => { const g = e.target.closest('[data-i]'); if (g) showUsageTip(Number(g.dataset.i)); };
+  $(id).addEventListener('mouseover', pick);
+  $(id).addEventListener('focusin', pick);
+});
+$('u-table-toggle').onclick = () => {
+  usageTable = !usageTable;
+  $('u-table-wrap').hidden = !usageTable;
+  $('u-table-toggle').textContent = usageTable ? 'Hide table' : 'Show as table';
+  $('u-table-toggle').setAttribute('aria-expanded', String(usageTable));
+};
+function renderUsage(m, note) {
+  const t = (m && m.totals) || { calls: 0, tokens_in: 0, tokens_out: 0, errors: 0 };
+  const fmt = n => Number(n || 0).toLocaleString('en-GB');
+  const show = !!note || !m || (Number(t.calls) || 0) === 0;
+  $('u-empty').hidden = !show;
+  $('u-empty').textContent = note || 'No calls logged yet.';
+  const g = t.groups || {};
+  const gcalls = key => (g[key] && g[key].calls) || 0;
+  const gtok = (key, field) => fmt((g[key] && g[key][field]) || 0);
+  const callsSub = `${gcalls('claude')} Claude · ${gcalls('local')} Local · ${gcalls('speech')} speech` +
+    (gcalls('other') ? ` · ${gcalls('other')} other` : '');
+  const tokSub = field => `Claude ${gtok('claude', field)} · Local ${gtok('local', field)}`;
+  $('u-tiles').innerHTML = [
+    ['Calls', fmt(t.calls), callsSub], ['Tokens in', fmt(t.tokens_in), tokSub('tokens_in')],
+    ['Tokens out', fmt(t.tokens_out), tokSub('tokens_out')], ['Errors', fmt(t.errors), '']]
+    .map(([k, v, sub]) => `<div class="tile"><div class="k">${k}</div><div class="v">${v}</div>` +
+      (sub ? `<div class="sub">${esc(sub)}</div>` : '') + '</div>').join('');
+
+  lastUsage = { m, note };
+  const measured = Math.round($('u-calls').clientWidth);
+  if (measured > 200) U_W = measured;                       // draw across the full panel width
+  $('u-tok-claude').setAttribute('viewBox', `0 0 ${U_W} 170`);
+  $('u-tok-local').setAttribute('viewBox', `0 0 ${U_W} 170`);
+  $('u-calls').setAttribute('viewBox', `0 0 ${U_W} 140`);
+  $('u-calls-sub').textContent = usageDays === 1 ? 'per hour' : 'per day';
+  usageItems = usageItemsFor(m);
+  renderTokenCharts(usageItems, t);
+  renderCallsChart(usageItems);
+  renderUsageTable(usageItems);
+  $('u-tip').textContent = '';
+
+  const models = (m && m.by_model) || [];
+  $('u-models').innerHTML = models.length ? models.map(r =>
+    `<tr><td>${esc(providerName(r.provider))}</td><td>${esc(r.model)}</td><td>${esc(r.kind)}</td><td class="num">${Number(r.calls) || 0}</td>` +
+    `<td class="num">${fmt(r.tokens_in)}</td><td class="num">${fmt(r.tokens_out)}</td><td class="num">${Number(r.errors) || 0}</td>` +
+    `<td class="num">${r.audio_seconds ? Number(r.audio_seconds).toFixed(1) : '—'}</td></tr>`).join('')
+    : '<tr><td colspan="8" class="empty-note">Nothing in this range.</td></tr>';
+
+  const recent = (m && m.recent) || [];
+  $('u-recent').innerHTML = recent.map(r => {
+    const amount = (Number(r.tokens_in) || Number(r.tokens_out))
+      ? `${Number(r.tokens_in) || 0} in / ${Number(r.tokens_out) || 0} out`
+      : (r.audio_seconds ? Number(r.audio_seconds).toFixed(1) + ' s audio' : '');
+    const err = r.ok ? '' : `<span class="err">${esc(r.error || 'error')}</span>`;
+    return `<li><span class="t">${esc(String(r.ts || '').slice(11, 19))}</span>` +
+      `<span>${esc(providerName(r.provider))} · ${esc(r.model)} · ${esc(r.kind)}</span><span>${esc(amount)}</span>${err}</li>`;
+  }).join('');
+  $('u-wake').textContent = m ? `Wake listener: ${Number(m.wake_calls) || 0} checks in this range (counted apart; the words are never kept).` : '';
+  $('u-range-tag').textContent = usageDays === 1 ? 'today' : 'last ' + usageDays + ' days';
+}
+
+/* ---------- local voice (settings) ---------- */
+function showVoice(m) {
+  if (m.local_voice) $('local-voice').value = m.local_voice;
+  if (m.voice_effect) $('voice-autotune').checked = m.voice_effect === 'autotune';
+  if (m.speech_speed) $('speech-speed').value = String(m.speech_speed);
+  if (m.listen_language) $('listen-language').value = m.listen_language;
+  if (typeof m.follow_up === 'boolean') $('follow-up').checked = m.follow_up;
+  if (m.sentence_pause) $('sentence-pause').value = String(m.sentence_pause);
+  if (typeof m.talk_interrupt === 'boolean') $('talk-interrupt').checked = m.talk_interrupt;
+  if (m.web_search) $('web-search').value = m.web_search;
+}
+$('sentence-pause').onchange = e => send({ type: 'voice_save', sentence_pause: parseFloat(e.target.value) });
+$('talk-interrupt').onchange = e => send({ type: 'voice_save', talk_interrupt: e.target.checked });
+$('web-search').onchange = e => send({ type: 'voice_save', web_search: e.target.value });
+$('speech-speed').onchange = e => send({ type: 'voice_save', speech_speed: parseFloat(e.target.value) });
+$('listen-language').onchange = e => send({ type: 'voice_save', listen_language: e.target.value });
+$('follow-up').onchange = e => send({ type: 'voice_save', follow_up: e.target.checked });
+$('local-voice').onchange = e => send({ type: 'voice_save', local_voice: e.target.value });
+$('voice-autotune').onchange = e => send({ type: 'voice_save', voice_effect: e.target.checked ? 'autotune' : 'off' });
+
+goOffline('Connecting…');                              // until the socket opens, nothing is known to be up
+setSvc('server', 'off', 'Connecting to server.py');
 connect();
 </script>
 </body>

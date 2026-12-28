@@ -1,0 +1,250 @@
+"""
+Friday preferences, saved in data\\preferences.json on this computer. Nothing here holds a key or a password.
+
+The chat engine is Claude or Local (Ollama on this computer). Whisper and Kokoro handle the voice.
+Every function reads the file at call time, so a change applies at once.
+"""
+
+import json
+from pathlib import Path
+
+import wake   # the wake name (always Friday)
+
+HERE = Path(__file__).parent
+PREFERENCES_FILE = HERE / "data" / "preferences.json"   # read at call time; never a key
+
+
+def _read_preferences():
+    try:
+        data = json.loads(Path(PREFERENCES_FILE).read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _save_preference(key, value):
+    data = _read_preferences()                 # keeps every other preference
+    data[key] = value
+    Path(PREFERENCES_FILE).parent.mkdir(parents=True, exist_ok=True)
+    Path(PREFERENCES_FILE).write_text(json.dumps(data, indent=2), encoding="utf-8")
+
+
+def wake_name():
+    """The wake name. It is always Friday; a saved wake_name preference is ignored."""
+    return wake.name()
+
+
+RESEARCH_SEARCH_KEY = "research_search_model"     # Ollama model that calls web_search
+RESEARCH_REFINE_KEY = "research_refine_model"     # Ollama model that checks and tightens the draft
+DEFAULT_RESEARCH_SEARCH_MODEL = "hf.co/unsloth/gemma-4-E4B-it-GGUF:Q4_K_M"
+DEFAULT_RESEARCH_REFINE_MODEL = "hf.co/unsloth/Qwen3.5-9B-GGUF:Q4_K_M"
+
+
+def _research_model(key, default):
+    value = _read_preferences().get(key)
+    return value.strip() if isinstance(value, str) and value.strip() else default
+
+
+def research_search_model():
+    return _research_model(RESEARCH_SEARCH_KEY, DEFAULT_RESEARCH_SEARCH_MODEL)
+
+
+def research_refine_model():
+    return _research_model(RESEARCH_REFINE_KEY, DEFAULT_RESEARCH_REFINE_MODEL)
+
+
+ENGINE_KEY = "engine"                        # "claude" | "local": who answers the conversation
+ENGINES = ("claude", "local")
+DEFAULT_ENGINE = "claude"
+LOCAL_MODEL_KEY = "local_model"              # the Ollama chat model used by the Local engine
+DEFAULT_LOCAL_MODEL = "hf.co/unsloth/gemma-4-E4B-it-GGUF:Q4_K_M"
+CLAUDE_MODEL_KEY = "claude_model"            # the Claude model for Claude answers: haiku or sonnet
+CLAUDE_MODELS = ("haiku", "sonnet")
+DEFAULT_CLAUDE_MODEL = "haiku"
+
+
+def engine():
+    """'claude' or 'local'. Claude when unset, unknown, or a value from the removed Gemini engine."""
+    value = _read_preferences().get(ENGINE_KEY)
+    return value if value in ENGINES else DEFAULT_ENGINE
+
+
+def save_engine(name):
+    if name not in ENGINES:
+        raise ValueError("Pick one of: " + ", ".join(ENGINES) + ".")
+    _save_preference(ENGINE_KEY, name)
+    return name
+
+
+def claude_model():
+    """The saved Claude model (Haiku | Sonnet). Haiku when unset or unknown."""
+    value = _read_preferences().get(CLAUDE_MODEL_KEY)
+    return value if value in CLAUDE_MODELS else DEFAULT_CLAUDE_MODEL
+
+
+def save_claude_model(name):
+    if name not in CLAUDE_MODELS:
+        raise ValueError("Pick one of: " + ", ".join(CLAUDE_MODELS) + ".")
+    _save_preference(CLAUDE_MODEL_KEY, name)
+    return name
+
+
+def local_model():
+    return _research_model(LOCAL_MODEL_KEY, DEFAULT_LOCAL_MODEL)
+
+
+def save_local_model(name):
+    chosen = (name or "").strip()
+    if not chosen:
+        raise ValueError("Pick a model.")
+    _save_preference(LOCAL_MODEL_KEY, chosen)
+    return chosen
+
+
+LOCAL_VOICES = ("hf_alpha", "hf_beta", "bm_george")   # Indian female 1, Indian female 2, British male
+DEFAULT_LOCAL_VOICE = "hf_alpha"
+VOICE_KEY = "local_voice"
+EFFECTS = ("autotune", "off")
+DEFAULT_EFFECT = "off"
+EFFECT_KEY = "voice_effect"
+
+
+def local_voice():
+    """The Kokoro voice that speaks locally. hf_alpha when unset or unknown."""
+    value = _read_preferences().get(VOICE_KEY)
+    return value if value in LOCAL_VOICES else DEFAULT_LOCAL_VOICE
+
+
+def save_local_voice(voice):
+    if voice not in LOCAL_VOICES:
+        raise ValueError("Pick one of: " + ", ".join(LOCAL_VOICES) + ".")
+    _save_preference(VOICE_KEY, voice)
+    return voice
+
+
+def voice_effect():
+    """'autotune' or 'off'. off when unset or unknown."""
+    value = _read_preferences().get(EFFECT_KEY)
+    return value if value in EFFECTS else DEFAULT_EFFECT
+
+
+def save_voice_effect(effect):
+    if effect not in EFFECTS:
+        raise ValueError("Pick one of: " + ", ".join(EFFECTS) + ".")
+    _save_preference(EFFECT_KEY, effect)
+    return effect
+
+
+WEB_SEARCH_KEY = "web_search"
+WEB_SEARCH_MODES = ("ask", "auto", "off")   # ask first (default), search automatically, or never
+DEFAULT_WEB_SEARCH = "ask"
+
+
+def web_search():
+    """'ask' (default), 'auto' or 'off'. 'ask' when unset or unknown."""
+    value = _read_preferences().get(WEB_SEARCH_KEY)
+    return value if value in WEB_SEARCH_MODES else DEFAULT_WEB_SEARCH
+
+
+def save_web_search(mode):
+    if mode not in WEB_SEARCH_MODES:
+        raise ValueError("Pick one of: " + ", ".join(WEB_SEARCH_MODES) + ".")
+    _save_preference(WEB_SEARCH_KEY, mode)
+    return mode
+
+
+FOLLOW_UP_KEY = "follow_up"
+SPEED_KEY = "speech_speed"
+SPEECH_SPEEDS = (1.0, 1.25, 1.5)
+DEFAULT_SPEECH_SPEED = 1.25
+
+
+def follow_up():
+    """True (default) when Friday listens for a follow-up for a few seconds after a voice reply."""
+    return _read_preferences().get(FOLLOW_UP_KEY) is not False
+
+
+def save_follow_up(flag):
+    _save_preference(FOLLOW_UP_KEY, bool(flag))
+    return bool(flag)
+
+
+SENTENCE_PAUSE_KEY = "sentence_pause"
+SENTENCE_PAUSES = (0.5, 0.7, 1.0)          # seconds between sentences of a reply
+DEFAULT_SENTENCE_PAUSE = 0.7
+TALK_INTERRUPT_KEY = "talk_interrupt"
+
+
+def sentence_pause():
+    """0.5, 0.7 or 1.0 seconds between sentences. 0.7 when unset or unknown."""
+    value = _read_preferences().get(SENTENCE_PAUSE_KEY)
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return DEFAULT_SENTENCE_PAUSE
+    return float(value) if float(value) in SENTENCE_PAUSES else DEFAULT_SENTENCE_PAUSE
+
+
+def save_sentence_pause(seconds):
+    if isinstance(seconds, bool) or not isinstance(seconds, (int, float)) or seconds not in SENTENCE_PAUSES:
+        raise ValueError("Pick one of: " + ", ".join(str(s) for s in SENTENCE_PAUSES) + ".")
+    _save_preference(SENTENCE_PAUSE_KEY, float(seconds))
+    return float(seconds)
+
+
+def talk_interrupt():
+    """True (default) when Friday listens while speaking, so you can talk over it to stop or ask."""
+    return _read_preferences().get(TALK_INTERRUPT_KEY) is not False
+
+
+def save_talk_interrupt(flag):
+    _save_preference(TALK_INTERRUPT_KEY, bool(flag))
+
+
+VOICE_LOCK_KEY = "voice_lock"
+
+
+def voice_lock():
+    """True (default) when Friday ignores follow-ups, talk-over and wake words from a voice other than the caller's."""
+    return _read_preferences().get(VOICE_LOCK_KEY) is not False
+
+
+def save_voice_lock(flag):
+    _save_preference(VOICE_LOCK_KEY, bool(flag))
+    return bool(flag)
+    return bool(flag)
+
+
+def speech_speed():
+    """1.0, 1.25 or 1.5: multiplies the speaking speed. 1.25 when unset or unknown."""
+    value = _read_preferences().get(SPEED_KEY)
+    return value if value in SPEECH_SPEEDS and not isinstance(value, bool) else DEFAULT_SPEECH_SPEED
+
+
+def save_speech_speed(speed):
+    if isinstance(speed, bool) or speed not in SPEECH_SPEEDS:
+        raise ValueError("Pick one of: " + ", ".join(str(s) for s in SPEECH_SPEEDS) + ".")
+    _save_preference(SPEED_KEY, float(speed))
+    return float(speed)
+
+
+LISTEN_LANGUAGE_KEY = "listen_language"
+LISTEN_LANGUAGES = ("en+hi", "en")          # English and Hindi (Urdu counts as Hindi), or English only
+DEFAULT_LISTEN_LANGUAGE = "en+hi"
+
+
+def listen_language():
+    """'en+hi' (default) or 'en'. 'en+hi' when unset or unknown."""
+    value = _read_preferences().get(LISTEN_LANGUAGE_KEY)
+    return value if value in LISTEN_LANGUAGES else DEFAULT_LISTEN_LANGUAGE
+
+
+def save_listen_language(language):
+    if language not in LISTEN_LANGUAGES:
+        raise ValueError("Pick one of: " + ", ".join(LISTEN_LANGUAGES) + ".")
+    _save_preference(LISTEN_LANGUAGE_KEY, language)
+    return language
+
+
+def keeps_for_hearing(model):
+    """True when model is the Gemma that hears Hinglish: it stays in Ollama's memory while listening is English
+    and Hindi, so no unload (engine switch, model change, research) may drop it."""
+    return listen_language() == "en+hi" and model == DEFAULT_LOCAL_MODEL

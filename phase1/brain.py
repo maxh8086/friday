@@ -1,10 +1,13 @@
 """
-One long-lived Claude conversation for Jarvis, on the Claude Agent SDK.
+One long-lived Claude conversation for Friday, on the Claude Agent SDK.
 
 A single ClaudeSDKClient stays connected, so the conversation and its MCP
-servers start once instead of once per question. The conversation id is saved
-to a file, so the next start resumes it. Saying "close the conversation" (or
-"new conversation") ends it. Quitting Jarvis keeps it.
+servers start once instead of once per question. The conversation itself is kept
+in the conversation store (conversations.py); the Claude session id and how many
+turns it has seen are stored with it, so the next start resumes it. Turns made by
+the Local engine are sent to Claude as an "earlier in this conversation" block.
+Saying "close the conversation" (or "new conversation") starts a new one and
+deletes nothing. Quitting Friday keeps it.
 
 Named background tasks run with the SDK's one-shot query(); when one finishes,
 on_done(name, text, ok) is called.
@@ -14,19 +17,45 @@ import asyncio
 import json
 import re
 import threading
+import time
 from pathlib import Path
 
-from claude_agent_sdk import ClaudeAgentOptions, ClaudeSDKClient, query
+from claude_agent_sdk import (ClaudeAgentOptions, ClaudeSDKClient, HookMatcher, PermissionResultDeny,
+                              delete_session, get_session_messages, query)
+import askclaude
+import commandapproval
+import conversations
+import hindi
+import usage_log
+import websearch
 
 HERE = Path(__file__).parent
-DEFAULT_SESSION_FILE = HERE / "data" / "claude_session.json"
+DATA_DIR = HERE / "data"
+DEFAULT_SESSION_FILE = DATA_DIR / "claude_session.json"   # read once, by the first-start import only
+SEED_EXCHANGES = 20                      # unseen turns sent to Claude: the newest 20 exchanges ...
+SEED_CHARS = 12000                       # ... and at most this many characters
+NO_SESSION = re.compile(r"no such (conversation|session)|no conversation found|(session|conversation)\b.*not found",
+                        re.IGNORECASE)   # the CLI's "cannot resume" errors (a new session is started)
+DEFAULT_MODEL = "haiku"
+ALLOWED_MODELS = ("haiku", "sonnet")     # never "opus"
+WEB_MODES = ("ask", "auto", "off")       # web search preference (settings.web_search)
+WEB_TOOLS = ["WebSearch"]                # the only extra tool, and only when search is on
+CHAT_TOOLS = ["Read", "Grep", "Glob"]    # the whole tool set for chat turns (plus WebSearch per the web setting)
+BACKGROUND_TOOLS = ["Read", "Grep", "Glob", "Edit", "Write", "Bash"]   # the whole set for background tasks
+# Background tasks get no tool pre-approved. Edit and Write run with acceptEdits (inside cwd only), and the
+# hook refuses any write under DATA_DIR. Each Bash command waits for the owner's Yes or No (commandapproval.py).
 TIMEOUT_SECONDS = 180            # one answer
 TASK_TIMEOUT_SECONDS = 900       # one background task
+COMMAND_WAIT_SECONDS = commandapproval.MAX_WAIT_SECONDS   # the owner's clock (commandapproval) covers the queue ahead
+HOOK_TIMEOUT_SECONDS = COMMAND_WAIT_SECONDS + 30         # the CLI drops a hook after 60 s by default; this is longer than the wait
 SETTING_SOURCES = ["user", "project", "local"]
 SORRY = "Sorry, Claude had a problem with that. Check the terminal."
 
 CLOSE_PATTERN = re.compile(
-    r"\b(close|end|new|start a new)\s+(the\s+)?(conversation|chat)\b|\bnew conversation\b",
+    # English: the whole request only ("how do I end a chat politely" is not a close)
+    r"^\s*(please\s+)?((close|end|new|start a new)\s+(the\s+|a\s+)?(conversation|chat)|new conversation)(\s+please)?[\s.!?]*$"
+    # Hindi: only as the whole request, optionally with a conversation word ("लाइट बंद करो" is not a close)
+    r"|^\s*(?:(?:ये|यह|conversation|chat|बातचीत)\s+)?(?:band\s+karo|बंद\s+करो)[\s।.!?]*$",
     re.IGNORECASE,
 )
 BACKGROUND_PATTERN = re.compile(
@@ -36,9 +65,23 @@ BACKGROUND_PATTERN = re.compile(
 )
 
 
+async def _deny_every_tool(hook_input, tool_use_id, context):
+    """PreToolUse for the one-off question: no tool is ever allowed."""
+    return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
+                                   "permissionDecisionReason": "No tools are available for this question."}}
+
+
 def build_message(text, context=""):
     """Prefix the user's words with the current context, if there is any."""
     return f"[Where things stand: {context}]\n{text}" if context else text
+
+
+def _under_data(file_path):
+    """True when a file path is inside Friday's data folder (or cannot be checked: then it counts as inside)."""
+    try:
+        return Path(str(file_path)).resolve().is_relative_to(DATA_DIR.resolve())
+    except (OSError, ValueError, RuntimeError):
+        return True
 
 
 def is_close_command(text):
@@ -54,63 +97,249 @@ def parse_background_command(text):
     return match.group(1), match.group(2)
 
 
+def clean_model(model):
+    """Only the 'haiku' and 'sonnet' aliases are allowed; anything else becomes haiku."""
+    return model if model in ALLOWED_MODELS else DEFAULT_MODEL
+
+
+def catch_up(turns, seen):
+    """A labelled block of the conversation turns that the Claude session has not seen yet (those made by
+    the Local engine, or all of them for a new session): the newest 20 exchanges and 12,000 characters at
+    most, and it says when older turns were left out. "" when nothing is unseen."""
+    unseen = list(turns or [])[max(0, int(seen or 0)):]
+    if not unseen:
+        return ""
+    kept, size = [], 0
+    for turn in reversed(unseen[-2 * SEED_EXCHANGES:]):
+        line = f"{'User' if turn.get('role') == 'user' else 'Friday'}: {turn.get('text', '')}"
+        if size + len(line) > SEED_CHARS:
+            break
+        kept.append(line)
+        size += len(line)
+    kept.reverse()
+    left_out = len(unseen) - len(kept)
+    note = f" {left_out} older turn(s) were left out." if left_out else ""
+    return "[Earlier in this conversation, which you have not seen yet:" + note + "\n" + "\n".join(kept) + "]"
+
+
+PREFIX = re.compile(r"^\[Where things stand: .*?\]\n", re.DOTALL)   # the context build_message adds to a question
+
+
+def _text_of(message):
+    """The text of a transcript message: its text blocks, joined. Tool results and other blocks give ''."""
+    content = message.get("content") if isinstance(message, dict) else None
+    if isinstance(content, str):
+        return content
+    if not isinstance(content, list):
+        return ""
+    return "\n".join(str(block.get("text", "")) for block in content
+                     if isinstance(block, dict) and block.get("type") == "text")
+
+
+def _claude_turns(session_id, reader=None):
+    """The turns of a saved Claude session as {'role', 'text'} dicts, read with the SDK's transcript reader
+    (or the injected reader). Tool results are skipped and the context prefix is stripped. Returns None when
+    the transcript cannot be read or holds no turns, so no marker is written and the next start retries."""
+    read = reader or get_session_messages
+    try:
+        messages = read(session_id)
+    except Exception:
+        return None
+    turns = []
+    for item in messages or []:
+        if getattr(item, "type", None) not in ("user", "assistant"):
+            continue
+        text = _text_of(getattr(item, "message", None))
+        text = PREFIX.sub("", text, count=1)
+        if text.startswith("[Earlier in this conversation") and "]\n\n" in text:
+            text = text.split("]\n\n", 1)[1]           # the catch-up block sent with an unseen turn
+        if text.strip():
+            turns.append({"role": item.type, "text": text})
+    return turns or None
+
+
+def delete_claude_session(session_id):
+    """Delete a Claude transcript. A transcript already gone counts as deleted."""
+    try:
+        delete_session(session_id)
+    except FileNotFoundError:
+        pass
+
+
+def sweep_store():
+    """Archive idle conversations and delete old archived ones (startup, and hourly in the server).
+    Returns the counts from conversations.sweep."""
+    return conversations.sweep(delete_claude=delete_claude_session)
+
+
+def import_first_start(session_file=None, local_history_file=None, transcript_reader=None):
+    """First start only: import the saved Claude session and the Local history into the conversation store.
+    The marker written by the store stops a second import. Returns True when the import ran."""
+    path = Path(session_file) if session_file else DEFAULT_SESSION_FILE
+    try:
+        sid = json.loads(path.read_text(encoding="utf-8")).get("id")
+    except (OSError, ValueError, AttributeError):
+        sid = None
+    sid = sid if isinstance(sid, str) and sid else None
+    turns = _claude_turns(sid, transcript_reader) if sid else None
+    return conversations.import_first_start(sid, turns, local_history_file or DATA_DIR / "local_history.json")
+
+
+def record_claude_usage(result, model, session, kind="chat", duration_ms=0, ok=True, error=""):
+    """Write one Claude call to the usage log: input (cache included) and output tokens. Never raises."""
+    usage = getattr(result, "usage", None)
+    if not isinstance(usage, dict):
+        usage = {}
+    tokens_in = sum(int(usage.get(key) or 0) for key in
+                    ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"))
+    usage_log.record("claude", model or "", kind, session=session, tokens_in=tokens_in,
+                     tokens_out=int(usage.get("output_tokens") or 0), duration_ms=duration_ms,
+                     ok=ok, error=error)
+
+
 class Brain:
     def __init__(self, model="haiku", system_prompt="", cwd=None, session_file=None,
-                 client_factory=None, query_fn=None, max_tasks=3):
-        self.model = model
+                 client_factory=None, query_fn=None, max_tasks=3, web_mode="off", command_approver=None):
+        self.model = clean_model(model)
+        # (task name, command) -> concurrent.futures.Future of True (run) or False (deny). None denies every command.
+        self.command_approver = command_approver
         self.system_prompt = system_prompt
         self.cwd = Path(cwd) if cwd else None
         self.session_file = Path(session_file) if session_file else DEFAULT_SESSION_FILE
         self.client_factory = client_factory or (lambda options: ClaudeSDKClient(options=options))
         self.query_fn = query_fn or query
         self.max_tasks = max_tasks
-        self.session_id = self._load_id()
+        self.web_mode = web_mode if web_mode in WEB_MODES else "off"
+        self.wanted_search = None    # the query Claude wanted to search for, when ask mode denied it
+        self.searches = 0            # WebSearch calls made in the last answer (only when allowed)
+        self.last_reply = ""         # the last chat reply, for the Hindi reminder (never stored or shown)
+        self._turn_search = "ask"    # the search policy of the turn in progress
         self.client = None
         self.client_model = None
+        self.client_key = None
         self.loop = asyncio.new_event_loop()
         threading.Thread(target=self.loop.run_forever, daemon=True).start()
         self._answer_lock = None     # created on the loop at first use
         self._tasks = {}
         self._tasks_lock = threading.Lock()
 
-    # -- saved conversation id ------------------------------------------------
-    def _load_id(self):
-        try:
-            data = json.loads(self.session_file.read_text(encoding="utf-8"))
-            sid = data.get("id")
-        except (OSError, ValueError, AttributeError):
-            return None
-        return sid if isinstance(sid, str) and sid else None
-
-    def _save_id(self, session_id):
-        self.session_file.parent.mkdir(parents=True, exist_ok=True)
-        self.session_file.write_text(
-            json.dumps({"id": session_id, "model": self.model}), encoding="utf-8")
-
-    def _clear_id(self):
-        try:
-            self.session_file.unlink()
-        except FileNotFoundError:
-            pass
-
     # -- SDK client -------------------------------------------------------------
-    def _options(self, resume=None):
+    def _policy(self, search):
+        """(allowed tools, whether a permission callback is set) for one turn. Web search is never
+        allowed for background tasks, and in ask mode only for a turn the user said yes to."""
+        if self.web_mode == "off":
+            return [], False
+        if self.web_mode == "auto" or search == "allow":
+            return list(WEB_TOOLS), False
+        return [], True                                   # ask mode: deny, and report what Claude wanted
+
+    async def _can_use_tool(self, tool_name, tool_input, context):
+        """Ask mode: WebSearch is denied and its query kept for the permission question. Other tools are
+        denied too, as they were before (no prompt is available)."""
+        if tool_name == "WebSearch":
+            if self._turn_search == "ask":
+                self.wanted_search = str((tool_input or {}).get("query", ""))[:200]
+            return PermissionResultDeny(message="Web search needs the user's permission.")
+        return PermissionResultDeny(message="This tool is not allowed here.")
+
+    def _web_verdict(self, tool, search, background=False, query=""):
+        """'allow' or 'deny' for one web call. WebFetch is always denied, background tasks get no web
+        tools, and "off" or a "no" answer deny. Ask mode (no answer yet) keeps the query and denies."""
+        if background or tool != "WebSearch" or self.web_mode == "off" or search == "deny":
+            return "deny"
+        if self.web_mode == "auto" or search == "allow":
+            return "allow"
+        if search == "ask":
+            self.wanted_search = str(query or "")[:200]   # the query, for the permission question only
+        return "deny"
+
+    def _tools(self, background=False):
+        """The only tools a turn may use (the SDK's tools list). Chat: read-only tools, plus WebSearch when
+        search is on. Background tasks: read, edit, write and Bash. No MCP servers, messaging or scheduling."""
+        if background:
+            return list(BACKGROUND_TOOLS)
+        return list(CHAT_TOOLS) + (list(WEB_TOOLS) if self.web_mode != "off" else [])
+
+    def _hook_output(self, hook_input, background=False):
+        """PreToolUse decision for every tool. Settings allow rules cannot bypass it: a tool outside the
+        allow-list is denied, and web calls follow the web search policy."""
+        data = hook_input or {}
+        tool = data.get("tool_name", "")
+        if tool not in self._tools(background):
+            return {"hookSpecificOutput": {"hookEventName": "PreToolUse",
+                                           "permissionDecision": "deny",
+                                           "permissionDecisionReason": "This tool is not available to Friday."}}
+        if background and tool in ("Edit", "Write") and _under_data((data.get("tool_input") or {}).get("file_path", "")):
+            return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
+                                           "permissionDecisionReason": "Background tasks may not change Friday's data."}}
+        if tool not in ("WebSearch", "WebFetch"):
+            return {}
+        query = (data.get("tool_input") or {}).get("query", "")
+        verdict = self._web_verdict(tool, self._turn_search, background, query)
+        reason = ("Allowed by the web search setting." if verdict == "allow"
+                  else "Web access is not allowed for this turn.")
+        return {"hookSpecificOutput": {"hookEventName": "PreToolUse",
+                                       "permissionDecision": verdict,
+                                       "permissionDecisionReason": reason}}
+
+    async def _approve_command(self, task_name, hook_input):
+        """A background task's Bash command: the owner says yes or no (commandapproval.py). No approver, a no,
+        or no answer in time is a deny. Awaited here on the Brain's loop, so the server's loop is not held."""
+        command = str(((hook_input or {}).get("tool_input") or {}).get("command", ""))
+        yes = False
+        if self.command_approver is not None:
+            try:
+                future = self.command_approver(task_name, command)
+                yes = bool(await asyncio.wait_for(asyncio.wrap_future(future), COMMAND_WAIT_SECONDS))
+            except Exception:
+                yes = False
+        reason = "The owner approved this command." if yes else "The owner did not approve this command."
+        return {"hookSpecificOutput": {"hookEventName": "PreToolUse",
+                                       "permissionDecision": "allow" if yes else "deny",
+                                       "permissionDecisionReason": reason}}
+
+    def _hook(self, background=False, task_name=""):
+        async def callback(hook_input, tool_use_id, context):
+            if background and (hook_input or {}).get("tool_name") == "Bash":
+                return await self._approve_command(task_name, hook_input)
+            return self._hook_output(hook_input, background)
+        return callback
+
+    def _options(self, resume=None, model=None, allowed=(), can_use=False, note=True, background=False, task_name=""):
+        # The background hook waits for the owner, so it gets a longer timeout than the SDK's 60 s default.
+        # A background hook that fails (raises, times out) blocks the call: it must never fall through to the
+        # normal permission flow, where a settings allow rule or acceptEdits could run a command unasked.
+        matcher = HookMatcher(matcher=None, hooks=[self._hook(background, task_name)],
+                              timeout=HOOK_TIMEOUT_SECONDS if background else None,
+                              on_failure="block" if background else None)
         kwargs = {
-            "model": self.model,
+            "model": model or self.model,
             "cwd": self.cwd,
             "setting_sources": SETTING_SOURCES,
-            "permission_mode": "default",
+            "permission_mode": "acceptEdits" if background else "default",   # edits inside cwd only; no pre-approved tools
             "resume": resume,
+            "tools": self._tools(background),
+            "strict_mcp_config": True,
+            "allowed_tools": list(allowed),
+            "hooks": {"PreToolUse": [matcher]},
         }
-        if self.system_prompt:
-            kwargs["system_prompt"] = {"type": "preset", "preset": "claude_code",
-                                       "append": self.system_prompt}
+        if can_use:
+            kwargs["can_use_tool"] = self._can_use_tool
+        append = "\n\n".join(part for part in (
+            self.system_prompt,
+            websearch.CLAUDE_NOTE if note and self.web_mode != "off" else "") if part)
+        if append and background:
+            kwargs["system_prompt"] = {"type": "preset", "preset": "claude_code", "append": append}
+        elif append:
+            # Chat replies use only Friday's own prompt, not Claude Code's built-in guidance.
+            kwargs["system_prompt"] = {"type": "custom", "prompt": append, "snapshot": False}
         return ClaudeAgentOptions(**kwargs)
 
-    async def _connect(self, resume):
-        self.client = self.client_factory(self._options(resume))
+    async def _connect(self, resume, allowed=(), can_use=False):
+        self.client = self.client_factory(self._options(resume, allowed=allowed, can_use=can_use))
         await self.client.connect()
         self.client_model = self.model
+        self.client_key = (self.model, tuple(allowed), can_use)
 
     async def _disconnect(self):
         client, self.client = self.client, None
@@ -120,61 +349,134 @@ class Brain:
             except Exception:
                 pass
 
-    async def _ask_async(self, text, context):
+    async def _run_query(self, text, context, conv, session, seen, allowed, can_use):
+        """One query on the client for this conversation. Returns the ResultMessage, or None."""
+        key = (self.model, tuple(allowed), can_use, conv["id"])
+        if self.client is None or self.client_key != key:
+            await self._disconnect()
+            await self._connect(session, allowed, can_use)   # resumes the Claude session of the conversation
+            self.client_key = key
+        message = build_message(text, context) + hindi.reminder(text, self.last_reply)
+        block = catch_up(conv.get("turns"), seen)
+        if block:
+            message = block + "\n\n" + message
+        await self.client.query(message)
+        result = None
+        async for msg in self.client.receive_response():
+            if type(msg).__name__ == "AssistantMessage":
+                for part in getattr(msg, "content", None) or []:
+                    if type(part).__name__ == "ToolUseBlock" and part.name == "WebSearch":
+                        self.searches += 1
+            if type(msg).__name__ == "ResultMessage":
+                result = msg
+        return result
+
+    async def _ask_async(self, text, context, search="ask"):
         if self._answer_lock is None:
             self._answer_lock = asyncio.Lock()
         async with self._answer_lock:
-            resumed = False
+            asked_at = time.time()                       # the request's time: when it was asked, not when answered
+            allowed, can_use = self._policy(search)
+            self._turn_search = search
+            self.wanted_search = None
+            self.searches = 0
+            conv = conversations.current()
+            conv_id = conv["id"]
+            session, seen = conv.get("claude_session"), int(conv.get("claude_seen") or 0)
             result = None
-            try:
-                if self.client is None or self.client_model != self.model:
+            for attempt in range(2):
+                try:
+                    result = await self._run_query(text, context, conv, session, seen, allowed, can_use)
+                    break
+                except Exception as error:
+                    record_claude_usage(None, self.model, "main", ok=False, error=error)
                     await self._disconnect()
-                    resumed = bool(self.session_id)
-                    await self._connect(self.session_id)
-                await self.client.query(build_message(text, context))
-                async for msg in self.client.receive_response():
-                    if type(msg).__name__ == "ResultMessage":
-                        result = msg
-                        if result.session_id and result.session_id != self.session_id:
-                            self.session_id = result.session_id
-                            self._save_id(self.session_id)
-            except Exception:
-                await self._disconnect()
-                if resumed:
-                    # The resume failed: start a fresh conversation next time.
-                    self._clear_id()
-                    self.session_id = None
+                    if attempt == 0 and session and NO_SESSION.search(str(error)):
+                        # The saved session cannot be resumed: start a new one, seeded with every turn.
+                        session, seen = None, 0
+                        conversations.set_claude(conv_id, None, 0)
+                        continue
+                    return SORRY                             # any other error keeps the session id
+            new_session = (result.session_id if result is not None and result.session_id else None) or session
+            if result is not None:
+                record_claude_usage(result, self.model, "main", ok=not result.is_error)
+            for _ in range(self.searches):                 # the number of searches only, never the query
+                usage_log.record("claude", self.model, "search", session="main")
+            reply = (result.result or "").strip() if result is not None and not result.is_error else ""
+            reply = hindi.plain_stops(reply)
+            if search == "ask" and self.wanted_search:
+                # The permission question is not stored: the server asks it, and the yes or no stores the
+                # question once. The session has seen this turn, so it is not sent again.
+                conversations.set_claude(conv_id, new_session, len(conv["turns"]))
+                return reply
+            if not reply:
+                conversations.set_claude(conv_id, new_session, seen)
                 return SORRY
-            if result is None or result.is_error:
-                return SORRY
-            return (result.result or "").strip() or SORRY
+            conversations.append({"role": "user", "text": text, "engine": "claude", "model": self.model},
+                                 now=asked_at, conv_id=conv_id)
+            stored = conversations.append({"role": "assistant", "text": reply, "engine": "claude",
+                                           "model": self.model, "searched": bool(self.searches)}, conv_id=conv_id)
+            conversations.set_claude(conv_id, new_session, len(stored["turns"]))   # the session has now seen all
+            return reply
 
-    async def _timed_ask(self, text, context):
+    async def _timed_ask(self, text, context, search="ask"):
         try:
-            return await asyncio.wait_for(self._ask_async(text, context), TIMEOUT_SECONDS)
+            return await asyncio.wait_for(self._ask_async(text, context, search), TIMEOUT_SECONDS)
         except asyncio.TimeoutError:
             # Keep the saved id: a slow answer must not forget the conversation.
             await self._disconnect()
             return SORRY
 
     async def _set_model(self, model):
+        model = clean_model(model)
         if model != self.model:
             self.model = model
             await self._disconnect()   # the next ask resumes the same conversation
 
+    async def _set_web_mode(self, mode):
+        # No disconnect: a Claude answer in flight keeps its client. The next ask sees the changed
+        # tool policy in its client key and reconnects then.
+        self.web_mode = mode if mode in WEB_MODES else "off"
+
+    async def _set_system_prompt(self, prompt):
+        if prompt != self.system_prompt:
+            self.system_prompt = prompt
+            await self._disconnect()   # the next ask resumes the same conversation with the new prompt
+
     async def _end(self):
+        # A new conversation becomes current. The old one is kept (it is archived later, never deleted here).
         await self._disconnect()
-        self.session_id = None
-        self._clear_id()
+        conversations.create()
+
+    async def _once(self, text):
+        """One question with no tools and no conversation (Ask Claude from the Local engine). Never raises."""
+        reply, ok = "", False
+        try:
+            options = ClaudeAgentOptions(
+                model=DEFAULT_MODEL, tools=[], strict_mcp_config=True, permission_mode="default",
+                setting_sources=[], cwd=self.cwd,   # no user, project or local settings, CLAUDE.md, hooks or plugins
+                system_prompt={"type": "custom", "prompt": askclaude.SYSTEM, "snapshot": False},
+                hooks={"PreToolUse": [HookMatcher(matcher=None, hooks=[_deny_every_tool])]})
+            async with asyncio.timeout(TIMEOUT_SECONDS):
+                async for msg in self.query_fn(prompt=text, options=options):
+                    if type(msg).__name__ == "ResultMessage":
+                        ok = not msg.is_error
+                        reply = (msg.result or "").strip()
+                        record_claude_usage(msg, DEFAULT_MODEL, "ask", kind="ask", ok=ok)
+        except Exception:
+            ok = False
+        return reply if ok and reply else SORRY
 
     async def _run_task(self, name, prompt, on_done):
         text, ok = SORRY, False
         try:
             async with asyncio.timeout(TASK_TIMEOUT_SECONDS):
-                async for msg in self.query_fn(prompt=prompt, options=self._options(resume=None)):
+                async for msg in self.query_fn(prompt=prompt, options=self._options(
+                        resume=None, model=DEFAULT_MODEL, note=False, background=True, task_name=name)):
                     if type(msg).__name__ == "ResultMessage":
                         text = (msg.result or "").strip() or SORRY
                         ok = not msg.is_error
+                        record_claude_usage(msg, DEFAULT_MODEL, name, kind="task", ok=ok)
         except Exception:
             text, ok = SORRY, False
         finally:
@@ -186,11 +488,22 @@ class Brain:
             print("Background task callback failed:", error)
 
     # -- public API -------------------------------------------------------------
-    def ask(self, text, context=""):
-        """Blocking. Call it from a worker thread, not from the GUI or audio thread."""
+    def ask(self, text, context="", search="ask"):
+        """Blocking. Call it from a worker thread, not from the GUI or audio thread.
+        search: "ask" (deny, and report wanted_search), "allow" (WebSearch for this turn), "deny" (no search)."""
         try:
-            return asyncio.run_coroutine_threadsafe(
-                self._timed_ask(text, context), self.loop).result()
+            reply = asyncio.run_coroutine_threadsafe(
+                self._timed_ask(text, context, search), self.loop).result()
+        except Exception:
+            return SORRY
+        self.last_reply = reply
+        return reply
+
+    def ask_once(self, text):
+        """Blocking. One question to Claude (Haiku) with no tools and no conversation; the saved session is not
+        touched. Returns the reply, or SORRY. Call it from a worker thread."""
+        try:
+            return asyncio.run_coroutine_threadsafe(self._once(text), self.loop).result()
         except Exception:
             return SORRY
 
@@ -198,8 +511,16 @@ class Brain:
         """Switch model. The conversation continues on the new model."""
         asyncio.run_coroutine_threadsafe(self._set_model(model), self.loop).result()
 
+    def set_web_mode(self, mode):
+        """Switch the web search preference (ask, auto, off). The conversation continues."""
+        asyncio.run_coroutine_threadsafe(self._set_web_mode(mode), self.loop).result()
+
+    def set_system_prompt(self, prompt):
+        """Change the instructions (e.g. the name). The conversation continues with the new prompt."""
+        asyncio.run_coroutine_threadsafe(self._set_system_prompt(prompt), self.loop).result()
+
     def stop(self):
-        """Stop the connection when Jarvis quits. The saved id is kept."""
+        """Stop the connection when Friday quits. The saved id is kept."""
         asyncio.run_coroutine_threadsafe(self._disconnect(), self.loop).result()
 
     def end_conversation(self):
