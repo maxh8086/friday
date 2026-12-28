@@ -382,6 +382,11 @@
   .google-bar-row label { display: inline; margin: 0; font-size: 11px; letter-spacing: 0; text-transform: none; }
   .google-bar-row button, .google-bar-row select, .google-filters button { font-size: 11px; }
   .google-confirm { color: var(--text); }
+  .google-bar-row button, .google-bar-row select { min-height: 30px; padding: 0 10px; font: 500 11px var(--mono); color: var(--text); background: rgba(255,255,255,0.04); border: 1px solid var(--line-strong); cursor: pointer; }
+  .google-bar-row select option, .google-table td select option { background: #101216; }
+  .google-table td select { color: var(--text); background: rgba(255,255,255,0.04); border: 1px solid var(--line-strong); }
+  .google-bar-row button:hover:not(:disabled) { border-color: rgba(var(--accent), 0.7); background: rgba(var(--accent), 0.08); }
+  .google-bar-row button:disabled { opacity: 0.45; cursor: default; }
   .settings-card input.google-search { width: 15em; padding: 6px 8px; font-size: 11px; }
   .google-status { min-height: 1.5em; margin: 10px 0 0; }
   .settings-card label { display: block; font-size: 9.5px; letter-spacing: 0.18em; text-transform: uppercase; color: var(--dim); margin-bottom: 6px; }
@@ -734,7 +739,7 @@
       <button type="button" id="google-stop" hidden>Stop</button>
       <button type="button" id="google-undo" hidden>Undo</button>
     </div>
-    <p class="note" id="google-more" hidden>Only the first 50 are shown.</p>
+    <p class="note" id="google-more" hidden>There are more. Use Next 50 to see them.</p>
     <div class="settings-actions">
       <button id="google-next" type="button" hidden>Next 50</button>
       <button id="google-summary-btn" type="button">Today's summary</button>
