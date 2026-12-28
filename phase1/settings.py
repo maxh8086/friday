@@ -229,6 +229,18 @@ def save_sounds(flag):
     _save_preference(SOUNDS_KEY, bool(flag))
 
 
+STREAM_REPLIES_KEY = "stream_replies"
+
+
+def stream_replies():
+    """True (default) when the Local engine's reply is spoken while it is written. False: spoken once it is complete."""
+    return _read_preferences().get(STREAM_REPLIES_KEY) is not False
+
+
+def save_stream_replies(flag):
+    _save_preference(STREAM_REPLIES_KEY, bool(flag))
+
+
 ONE_BREATH_KEY = "one_breath"
 
 

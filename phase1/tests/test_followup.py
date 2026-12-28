@@ -37,6 +37,8 @@ def prefs_file(tmp_path, monkeypatch):
 def follow_on(env, monkeypatch):
     """The follow-up window is on (the env fixture turns it off for the Talk-only tests)."""
     monkeypatch.setattr(server.settings, "follow_up", REAL_FOLLOW_UP)
+    # a Local reply is spoken by its streaming worker, which makes sentences with the speech maker: silent here
+    monkeypatch.setattr(server.talk, "synthesize_local", lambda kokoro, text: (np.zeros(1600, np.float32), 16000))
     return env
 
 

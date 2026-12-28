@@ -19,6 +19,7 @@ import conversations
 import hearing     # hearing.generating marks Gemma busy while a reply is written (hearing.py)
 import hindi
 import llama
+import normalizer
 import settings
 import websearch
 
@@ -119,12 +120,23 @@ class Turn:
     tokens_in: int = 0
     tokens_out: int = 0
     search_text: str = ""         # the web search text this reply used (kept in memory only, for "ask Claude")
+    streamed_chars: int = 0       # characters of reply already passed to on_sentence; None when that text is not
+                                  # the start of the reply after post-processing
 
 
 def request(path, body=None, timeout=10):
     """GET when there is no body, otherwise POST JSON to llama-server. Errors become LocalError."""
+    return _mapped(lambda: llama.call(path, body, timeout=timeout), body)
+
+
+def _stream(body, on_delta, cancel):
+    """A streamed chat request (llama.stream_chat) with the same error messages as request()."""
+    return _mapped(lambda: llama.stream_chat(body, TIMEOUT_SECONDS, on_delta=on_delta, cancel=cancel), body)
+
+
+def _mapped(call, body):
     try:
-        return llama.call(path, body, timeout=timeout)
+        return call()
     except urllib.error.HTTPError as error:
         model = (body or {}).get("model", "")
         if error.code == 404 and model:
@@ -204,6 +216,61 @@ def _messages(conv):
             for turn in (conv.get("turns") or [])[-2 * TURNS:]]
 
 
+def _blocks_stream(text):
+    """True once a round can no longer pass its text on: it starts like a tool call, mentions one, or has a code fence."""
+    compact = re.sub(r"\s+", "", text)
+    return (compact[:1] in ("<", "{", "[") or "web_search" in compact or "tool_call" in text
+            or "```" in text or "<|" in text)
+
+
+class _Sentences:
+    """Hands out the complete sentences of one round as they are streamed (LocalChat.turn, on_sentence).
+    A sentence is complete when another has started, or when the stream has ended (end())."""
+
+    def __init__(self, on_sentence):
+        self.on_sentence = on_sentence
+        self.text = ""        # the content streamed so far
+        self.done = 0         # text[:done] has been handed out
+        self.passed = []      # the pieces handed out
+        self.open = True      # False once the round can no longer pass text (a tool call, a fence, a tool delta)
+
+    def delta(self, delta):
+        """One streamed delta dict (choices[0].delta)."""
+        if delta.get("tool_calls"):
+            self.open = False
+            return
+        if not self.open or not delta.get("content"):
+            return
+        self.text += delta["content"]
+        if _blocks_stream(self.text):
+            self.open = False
+            return
+        rest = self.text[self.done:]
+        parts = normalizer.split_sentences(rest)
+        if len(parts) < 2:
+            return
+        start = rest.index(parts[0])
+        cut = rest.index(parts[1], start + len(parts[0]))
+        self._pass(rest[:cut])
+        self.done += cut
+
+    def end(self):
+        """The stream has ended and this round is the answer: the last sentence is complete now."""
+        if self.open and self.text[self.done:].strip():
+            self._pass(self.text[self.done:])
+            self.done = len(self.text)
+
+    def _pass(self, piece):
+        text = piece.strip()
+        if text:
+            self.passed.append(text)
+            self.on_sentence(text)
+
+    def consumed(self):
+        """The text handed out, as it reads at the start of the reply (no surrounding spaces)."""
+        return self.text[:self.done].strip()
+
+
 class LocalChat:
     def __init__(self):
         self.loaded_model = None
@@ -232,10 +299,12 @@ class LocalChat:
         turn = self.turn(text, system_prompt, model, context, name=name)
         return turn.reply, turn.tokens_in, turn.tokens_out
 
-    def turn(self, text, system_prompt, model, context="", web=None, name=""):
+    def turn(self, text, system_prompt, model, context="", web=None, name="", on_sentence=None, cancel=None):
         """One question. With web (a Web), the model may call web_search. In "ask" mode the first call stops
         here as a Turn with a pending question; nothing is searched until resume(..., approved=True).
-        name: the wake name, removed from a leading 'Name:' in the reply."""
+        name: the wake name, removed from a leading 'Name:' in the reply.
+        on_sentence(text): each complete sentence of the reply, as it is written (streamed; not for Hindi or
+        Hinglish, nor for a round that is a tool call). cancel: a threading.Event that ends a streamed reply early."""
         self.switch_to(model)
         conv = conversations.current()
         raw = _messages(conv)
@@ -257,18 +326,18 @@ class LocalChat:
             system = system_prompt + where
         messages = [{"role": "system", "content": system}] + history + [{"role": "user", "content": text}]
         return self._advance(Pending(text=text, model=model, messages=messages, name=name, conv_id=conv["id"],
-                                     asked_at=time.time(), hinglish=hinglish), web)
+                                     asked_at=time.time(), hinglish=hinglish), web, on_sentence, cancel)
 
-    def resume(self, pending, approved, web):
+    def resume(self, pending, approved, web, on_sentence=None, cancel=None):
         """The answer to the permission question: yes runs the waiting search, no answers without search."""
         if approved:
             pending.approved = True
         else:
             pending.declined = True
         self._answer(pending, web, pending.message, allowed=approved)
-        return self._advance(pending, web)
+        return self._advance(pending, web, on_sentence, cancel)
 
-    def _advance(self, state, web):
+    def _advance(self, state, web, on_sentence=None, cancel=None):
         for _ in range(MAX_CALLS):
             tools = None if (web is None or state.declined or state.failed or state.rounds >= WEB_ROUNDS) else [WEB_TOOL]
             if tools is None and state.messages and state.messages[0].get("role") == "system":
@@ -279,10 +348,10 @@ class LocalChat:
                     "chat_template_kwargs": {"enable_thinking": False}}
             if tools:
                 body["tools"] = tools
+            streamer = _Sentences(on_sentence) if on_sentence is not None and not state.hinglish else None
             with hearing.generating(state.model):
-                raw = request("/v1/chat/completions", body, timeout=TIMEOUT_SECONDS)
+                reply = self._round(body, streamer, cancel)
             self.loaded_model = state.model
-            reply = llama.reply(raw)
             state.tokens_in += reply["tokens_in"]
             state.tokens_out += reply["tokens_out"]
             content, calls = reply["content"], reply["tool_calls"]
@@ -292,7 +361,9 @@ class LocalChat:
                 content = ""
             message = llama.assistant_message(content, calls)
             if not calls or tools is None:
-                return self._finish(state, content)
+                if streamer is not None:
+                    streamer.end()
+                return self._finish(state, content, streamer.consumed() if streamer is not None else "")
             searches = [query for _, name, query in _calls_of(message) if name == "web_search"]
             if web.mode == "ask" and not state.approved and searches:
                 state.message, state.query = message, searches[0]
@@ -300,6 +371,19 @@ class LocalChat:
                             tokens_in=state.tokens_in, tokens_out=state.tokens_out)
             self._answer(state, web, message, allowed=True)
         raise LocalError("The local model gave no answer. Try again.")
+
+    @staticmethod
+    def _round(body, streamer, cancel):
+        """One model call, as a plain reply dict (llama.reply's shape). Streamed when there is a streamer. A stream
+        that fails before any sentence was handed out falls back to the plain request; after one, it raises."""
+        if streamer is None:
+            return llama.reply(request("/v1/chat/completions", body, timeout=TIMEOUT_SECONDS))
+        try:
+            return _stream(body, streamer.delta, cancel)
+        except LocalError:
+            if streamer.passed:
+                raise
+            return llama.reply(request("/v1/chat/completions", body, timeout=TIMEOUT_SECONDS))
 
     def _answer(self, state, web, message, allowed):
         """Answer every tool call in the reply, in order, with one tool message per call id. A search runs only
@@ -332,7 +416,7 @@ class LocalChat:
         state.sources += [url for url in urls if url not in state.sources]
         return text
 
-    def _finish(self, state, content):
+    def _finish(self, state, content, passed=""):
         raw = (content or "").strip()
         if not raw:
             raise LocalError("The local model gave no answer. Try again.")
@@ -354,8 +438,15 @@ class LocalChat:
         if state.searches:
             search_text = "\n\n".join(str(m.get("content", "")) for m in state.messages
                                       if m.get("role") == "tool" and m.get("name") == "web_search")
+        if not passed:
+            streamed = 0
+        elif content.startswith(passed):
+            streamed = len(passed)
+        else:                                     # post-processing changed the start: the caller cannot rely on it
+            streamed = None
         return Turn(reply=content, pending=None, sources=list(state.sources), searches=state.searches,
-                    tokens_in=state.tokens_in, tokens_out=state.tokens_out, search_text=search_text)
+                    tokens_in=state.tokens_in, tokens_out=state.tokens_out, search_text=search_text,
+                    streamed_chars=streamed)
 
     def _rewrite(self, state, text):
         """Second call, only for a Hinglish reply with romanised Hindi: Gemma writes the same text in Devanagari.
