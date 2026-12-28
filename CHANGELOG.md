@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.2.16 (branch `fix/v0.2.16-log-expiry`)
+
+- Rows older than 90 days are removed from `data\\log.jsonl` at startup and hourly. Rows without a readable time are kept.
+- Unit tests: 1162 passed.
+
 ## v0.2.15 (branch `build/v0.2.15-pinned-setup`)
 
 - Pinned packages: `phase1/requirements.txt` pins every runtime package with `==`; pytest moved to the new `phase1/requirements-dev.txt` (`-r requirements.txt` plus `pytest==9.2.0`). CI installs the dev file.
