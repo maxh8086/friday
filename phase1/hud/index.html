@@ -627,6 +627,8 @@
         <option value="1">1.0 s</option>
       </select>
       <label class="check"><input id="talk-interrupt" type="checkbox"> Interrupt by talking</label>
+      <label class="check"><input id="set-sounds" type="checkbox"> Listening sounds</label>
+      <label class="check"><input id="set-one-breath" type="checkbox"> Say the request with the name</label>
     </div>
     <p class="note">Interrupt by talking: speak over a reply to stop it or ask something. Speak up, or use a longer pause, if it misses you.</p>
     <label for="web-search">Web search</label>
@@ -1700,10 +1702,14 @@ function showVoice(m) {
   if (typeof m.follow_up === 'boolean') $('follow-up').checked = m.follow_up;
   if (m.sentence_pause) $('sentence-pause').value = String(m.sentence_pause);
   if (typeof m.talk_interrupt === 'boolean') $('talk-interrupt').checked = m.talk_interrupt;
+  if (typeof m.sounds === 'boolean') $('set-sounds').checked = m.sounds;
+  if (typeof m.one_breath === 'boolean') $('set-one-breath').checked = m.one_breath;
   if (m.web_search) $('web-search').value = m.web_search;
 }
 $('sentence-pause').onchange = e => send({ type: 'voice_save', sentence_pause: parseFloat(e.target.value) });
 $('talk-interrupt').onchange = e => send({ type: 'voice_save', talk_interrupt: e.target.checked });
+$('set-sounds').onchange = e => send({ type: 'voice_save', sounds: e.target.checked });
+$('set-one-breath').onchange = e => send({ type: 'voice_save', one_breath: e.target.checked });
 $('web-search').onchange = e => send({ type: 'voice_save', web_search: e.target.value });
 $('speech-speed').onchange = e => send({ type: 'voice_save', speech_speed: parseFloat(e.target.value) });
 $('listen-language').onchange = e => send({ type: 'voice_save', listen_language: e.target.value });

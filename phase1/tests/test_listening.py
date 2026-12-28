@@ -81,8 +81,10 @@ class FakeSD:
     def __init__(self, env):
         self.env = env
 
-    def InputStream(self, samplerate, channels, dtype, callback):
-        return FakeInputStream(self.env, samplerate, channels, dtype, callback)
+    def InputStream(self, samplerate, channels, dtype, callback, **_):
+        stream = FakeInputStream(self.env, samplerate, channels, dtype, callback)
+        self.env.streams.append(stream)           # every stream opened, in order (one-breath tests count them)
+        return stream
 
     def play(self, samples, rate):
         pass
@@ -147,7 +149,7 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setattr(server.settings, "speech_speed", lambda: 1.0)  # keep Kokoro's speed at talk.SPEED here
 
     state =SimpleNamespace(blocks=[], transcribe_calls=[], transcribe_error=None, transcribe_result="",
-                            sent=[], j=None)
+                            sent=[], j=None, streams=[])
     state.transcribe_impl = None
 
     def fake_transcribe(whisper, audio, kind="hear", english=False):
@@ -162,6 +164,7 @@ def env(tmp_path, monkeypatch):
     # the voice detector, judged by loudness here: the test sounds are tones and noise, not voices
     monkeypatch.setattr(server.hearing, "has_speech", lambda audio: float(np.abs(audio).max()) > 0.1)
     monkeypatch.setattr(server, "sd", FakeSD(state))
+    monkeypatch.setattr(wake, "sd", FakeSD(state))      # the wake listener's own microphone stream (wake.MicStream)
 
     j = server.Friday()
 
@@ -286,7 +289,7 @@ def fake_listener(utterances, monkeypatch):
     """Replaces wake.listen_for_utterance: hands out the given utterances, then waits in silence."""
     queue = list(utterances)
 
-    def listen(samplerate, stop, detector):
+    def listen(samplerate, stop, detector, mic=None):
         if queue:
             return queue.pop(0)
         deadline = time.monotonic() + 1.0      # bounded: a test must never hang on a silent listener
@@ -358,7 +361,7 @@ def test_talk_starts_while_wake_loop_hears_silence(env, monkeypatch):
 # g3: the wake loop listens while idle and while the assistant is speaking
 # ---------------------------------------------------------------------------
 def _recording_start(j, events):
-    async def start():
+    async def start(seed=None):
         events.append(("listen", j.stop_speaking, j.busy))
     j.start_listening = start
 
@@ -428,7 +431,7 @@ def test_wake_listener_keeps_running_during_a_reply_and_barges_in(env, monkeypat
     env.transcribe_impl = lambda n: next(texts)
     events = []
 
-    def listener(samplerate, stop, detector):
+    def listener(samplerate, stop, detector, mic=None):
         if not events:                         # the first name: heard at once
             return loud
         deadline = time.monotonic() + 1.0      # bounded: a test must never hang on a silent listener
@@ -438,7 +441,7 @@ def test_wake_listener_keeps_running_during_a_reply_and_barges_in(env, monkeypat
 
     monkeypatch.setattr(wake, "listen_for_utterance", listener)
 
-    async def start():                         # one listening round: listen, handle the request, speak
+    async def start(seed=None):                         # one listening round: listen, handle the request, speak
         events.append(("listen", j.stop_speaking))
         j.stream = object()
         await j.set_state("listening")
@@ -479,7 +482,7 @@ def test_a_voice_name_alone_answers_yes_without_calling_a_model(env, monkeypatch
     j.brain.ask = lambda *a, **k: model_calls.append(a) or "should not be used"
     started = []
 
-    async def start():
+    async def start(seed=None):
         started.append(1)
     j.start_listening = start
 
@@ -600,18 +603,18 @@ class NoSharedStreamSD:
     def wait(*args, **kwargs):
         raise AssertionError("wake listener must not call sd.wait")
 
-    class InputStream:
+    class InputStream:                        # callback style, as wake.MicStream opens it; no blocks come
         def __init__(self, *args, **kwargs):
+            self.callback = kwargs.get("callback")
+
+        def start(self):
             pass
 
-        def __enter__(self):
-            return self
+        def stop(self):
+            pass
 
-        def __exit__(self, *exc):
-            return False
-
-        def read(self, n):
-            return np.zeros((n, 1), np.float32), False
+        def close(self):
+            pass
 
 
 def test_wake_listener_does_not_use_the_shared_stream(monkeypatch):

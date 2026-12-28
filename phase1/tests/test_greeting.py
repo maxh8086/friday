@@ -181,7 +181,7 @@ def test_wake_loop_steps_aside_so_the_greeting_is_said_at_a_quiet_sign_in(hud, m
     """The real wake loop with a listener that only lets go when told to: the greeting must still be said."""
     j = hud.j
 
-    def listen(samplerate, stop, detector):      # hears nothing; returns only when stop() is true (bounded)
+    def listen(samplerate, stop, detector, mic=None):      # hears nothing; returns only when stop() is true (bounded)
         deadline = time.monotonic() + 10.0
         while not stop() and time.monotonic() < deadline:
             time.sleep(0.01)

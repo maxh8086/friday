@@ -219,7 +219,7 @@ def _barge_listener(env, monkeypatch, prepare):
     passes hear nothing and return at once."""
     calls = []
 
-    def listen(samplerate, stop, ear):
+    def listen(samplerate, stop, ear, mic=None):
         if not calls:
             calls.append(1)
             prepare(env.j)

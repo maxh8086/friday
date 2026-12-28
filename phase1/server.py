@@ -13,6 +13,7 @@ import asyncio
 import collections
 import json
 import logging
+import logging.handlers
 import os
 import re
 import secrets
@@ -40,7 +41,9 @@ import talk     # the ears, brain and voice from Phase 1
 import brain    # one long-lived Claude conversation
 import wake     # the wake word: hears 'Friday' while idle
 import settings # preferences: engine, models, voice (no keys)
+import sounds   # the listening sounds: ready to listen, and done (sounds.py)
 import usage_log     # 90-day log of model calls (tokens, audio seconds, errors)
+import turnlog       # one record per turn: codes and timings only (turnlog.py)
 import sessions      # live list of conversations, tasks and the local voice (Sessions tab)
 import research      # "research <topic>": local models search the web in the background (research.py)
 import conversations  # the shared conversation store: router, research and task replies are stored here
@@ -176,7 +179,26 @@ def resample_to_16k(samples, rate):
 # ---------------------------------------------------------------------------
 # Friday: holds the models and the current state
 # ---------------------------------------------------------------------------
+def _drop_seed(seed):
+    """A seeded round that does not start: its microphone stream is closed."""
+    if seed is not None:
+        seed.mic.close()
+
+
+def _blocks_of(audio):
+    """The clip as blocks of the wake listener's size, shaped like the microphone's (n, 1)."""
+    size = max(1, int(talk.SAMPLE_RATE * wake.CHUNK_SECONDS))
+    return [audio[i:i + size].reshape(-1, 1) for i in range(0, len(audio), size)]
+
+
 class Friday:
+    turn = None                    # the open turn record (turnlog.py)
+    _next_trigger = None           # the trigger for the next turn, when it is not typed or a Talk press
+    hear_info = ("", "whisper")   # (fallback, engine) of the last clip
+    synth_ms = {}                  # sentence -> how long Kokoro took to make it (usage row)
+    block_levels = []
+    longest_gap = 0
+
     def __init__(self):
         self.clients = set()
         self.loop = None
@@ -185,7 +207,12 @@ class Friday:
         self.busy = False
         self.stream = None
         self.wake_recording = False   # True while the wake listener holds the microphone
+        self.wake_mic = None          # the wake listener's microphone stream (wake.MicStream), open while it listens
+        self.clip_samples = 0         # samples at the start of self.chunks that are the wake clip (not this round's speech)
+        self.one_breath_round = False # True for a round that took the wake clip and its words (one-breath)
+        self._wake_spoke_last = False # True when the last wake pass ended while Friday was speaking
         self.talk_requested = False   # True while a Talk press (or Test) waits for the microphone; the wake listener steps aside
+        self.opening = False          # True while the ready tone plays for a Talk press; a second press does nothing
         self.wake_task = None
         self.quitting = threading.Event()   # set on quit: the wake listener thread's stop() then ends its loop
         self.chunks = []
@@ -237,6 +264,7 @@ class Friday:
                                  web_mode=settings.web_search(), command_approver=self.commands.request)
         self.asks = websearch.Asks()                # the open "Should I search the web?" question, if any
         usage_log.maybe_prune()                    # keep 90 days of usage records
+        turnlog.maybe_prune()                      # keep 90 days of turn records
         self.sessions = sessions.Registry()        # Sessions tab: fed by usage records and task start/finish
         usage_log.add_listener(self.sessions.on_usage)
         self.announcements = []      # (name, text, ok, speak, model, conv_id) waiting to be spoken; speak is None for tasks
@@ -322,7 +350,10 @@ class Friday:
         self.peak = max(self.peak, level)
         self.listen_samples += frames
         threshold = max(wake.SPEECH_RMS, 0.15 * self.peak)   # quiet rooms and noisy rooms both work
+        self.block_levels.append(level)
         if level >= threshold:
+            if self.heard_speech:
+                self.longest_gap = max(self.longest_gap, self.quiet_samples)   # the quiet gap just ended
             self.heard_speech = True
             self.quiet_samples = 0
         else:
@@ -337,25 +368,61 @@ class Friday:
         elif total >= MAX_LISTEN_SECONDS:
             self.end_reason = "limit"
 
-    async def _open_microphone(self):
-        """Open the microphone for a Talk press. Returns False when listening cannot start.
-        talk_requested tells the wake listener to step aside, so the wait below is short."""
+    async def _open_microphone(self, ready_tone=False, seed=None):
+        """Open the microphone for a Talk press or a wake round. Returns False when listening cannot start.
+        talk_requested tells the wake listener to step aside, so the wait below is short.
+        ready_tone plays the ready sound once the open is sure to go ahead, before the microphone opens.
+        seed (wake.Seed): a wake match that already holds the microphone stream. The round adopts it, so only
+        one stream is ever open: the clip and the queued blocks go in order. A name alone plays the ready tone
+        first and drops the blocks captured while it plays; the clip stays in the recording but is not speech."""
+        if self.opening:
+            _drop_seed(seed)
+            return False                          # a press is already playing its ready tone: this one does nothing
         self.talk_requested = True
         try:
             while self.wake_recording:
                 await asyncio.sleep(0.05)
             if self.busy:
                 await self.send({"type": "toast", "text": BUSY_NOTICE})
+                _drop_seed(seed)
                 return False
             if self.stream:
+                _drop_seed(seed)
                 return False
+            if seed is None:
+                self._close_wake_mic()            # one stream at a time: the wake listener's stream closes first
+            if (seed is None and ready_tone) or (seed is not None and seed.name_only):
+                self.opening = True
+                try:
+                    await asyncio.to_thread(sounds.ready)    # not recorded: the microphone is still closed
+                finally:
+                    self.opening = False
+                if seed is not None:
+                    seed.mic.discard()                       # blocks captured while the tone played are dropped
+                if self.stream or self.busy:
+                    _drop_seed(seed)
+                    return False
             self.chunks = []
             self.listen_samples = 0
             self.quiet_samples = 0
             self.peak = 0.0
             self.heard_speech = False
             self.end_reason = None
+            self.block_levels = []
+            self.longest_gap = 0
             self.last_audio = time.monotonic()
+            self.clip_samples = 0
+            self.one_breath_round = seed is not None
+            if seed is not None:
+                self.stream = seed.mic
+                if seed.name_only:
+                    self.chunks = [seed.clip.reshape(-1, 1)]     # kept in the recording; not counted as speech
+                    self.clip_samples = len(seed.clip)
+                    seed.mic.attach(self._on_audio_block)
+                else:
+                    seed.mic.attach(self._on_audio_block, prefix=_blocks_of(seed.clip))
+                hearing.preload()
+                return True
             try:
                 self.stream = sd.InputStream(samplerate=talk.SAMPLE_RATE, channels=1,
                                              dtype="float32", callback=self._on_audio)
@@ -373,6 +440,40 @@ class Friday:
         finally:
             self.talk_requested = False           # the stream is open (or failed): the wake listener may run again
 
+    def _on_audio_block(self, block):
+        """A block from the shared microphone stream (wake.MicStream): the same path as any other block."""
+        self._on_audio(block, len(block), None, None)
+
+    def _wake_mic_ready(self):
+        """The wake listener's microphone stream, opened once and kept open while it listens."""
+        if self.wake_mic is None:
+            self.wake_mic = wake.MicStream(talk.SAMPLE_RATE)
+        if not self.wake_mic.is_open:
+            self.wake_mic.open()
+        return self.wake_mic
+
+    def _drop_wake_backlog(self):
+        """Talk-over: while a reply is spoken, or the last pass ended so, the microphone backlog is old audio
+        (the reply's own echo, and what was captured during a transcription). It is dropped, as it was before
+        the shared stream; the barge-in Ear hears only what arrives in real time. Idle keeps the backlog."""
+        if (self.state == "speaking" or self._wake_spoke_last) and self.wake_mic is not None:
+            self.wake_mic.discard()
+
+    def _close_wake_mic(self):
+        """Give up the wake listener's microphone stream (Talk, a round, yield or quit)."""
+        mic, self.wake_mic = self.wake_mic, None
+        if mic is not None:
+            mic.close()
+
+    def _one_breath_seed(self, utterance, text):
+        """The round that a wake match starts with the request already in it, or None (today's flow)."""
+        if self.wake_mic is None or not settings.one_breath():
+            return None
+        rest = wake.addressed_rest(text)
+        if rest is None:                          # the name is in the middle of a sentence: the clip is dropped
+            return None
+        return wake.Seed(clip=utterance, mic=self.wake_mic, rest=rest, words=len(rest.split()), name_only=(rest == ""))
+
     async def _check_talking(self, talked):
         """Whether you are still talking, judged by the voice detector and not by loudness, so room noise cannot
         hold the microphone open. Returns (talked so far, why listening should end, or None). Talking moves the
@@ -381,7 +482,10 @@ class Friday:
         pause = FOLLOWUP_PAUSE_SECONDS if follow else SILENCE_SECONDS
         if not self.chunks:
             return talked, None
-        audio = np.concatenate(list(self.chunks)).ravel()[-int(pause * talk.SAMPLE_RATE):]
+        audio = np.concatenate(list(self.chunks)).ravel()[self.clip_samples:]   # the wake clip is not this round's speech
+        if audio.size == 0:
+            return talked, None
+        audio = audio[-int(pause * talk.SAMPLE_RATE):]
         try:
             speaking = await asyncio.to_thread(hearing.has_speech, audio)
         except Exception as error:                   # no detector: the loudness rules alone decide
@@ -396,14 +500,23 @@ class Friday:
         budget = self.follow_budget if follow else NO_SPEECH_SECONDS
         return False, "nothing" if self.listen_samples / talk.SAMPLE_RATE >= budget else None
 
-    async def start_listening(self):
+    async def start_listening(self, seed=None):
         self.user_spoke = True                 # Talk or the wake name: the logon greeting is skipped
         follow = self.follow_up_round          # read before any await: this round is the follow-up window
         self.follow_up_round = False
+        if seed is not None:
+            follow = False                     # a one-breath round is never a follow-up window
         self.listen_follow = follow
         self.follow_budget = self._window_left() if follow else FOLLOWUP_SECONDS   # what is left of the 20 s window
-        if not await self._open_microphone():
+        trigger = "wake_one_breath" if seed is not None else (self._next_trigger or ("follow_up" if follow else "talk"))
+        self._next_trigger = None
+        if not await self._open_microphone(ready_tone=not follow, seed=seed):
+            refused_busy = self.busy or self.stream is not None or self.opening   # a round is open or opening
+            turnlog.Turn(trigger).finish("busy" if refused_busy else "error")   # refused: no open turn is touched
             return
+        turn = self._new_turn(trigger)
+        if seed is not None:
+            turn.set(words_after_name=seed.words)
         await self.send({"type": "listen_kind", "follow_up": follow})
         await self.set_state("listening")
         stream = self.stream
@@ -424,12 +537,18 @@ class Friday:
             return                                # the Talk button ended it; stop_listening already ran
         reason = reason or self.end_reason
         log.info("listening ended: %s", reason)
+        self._listen_stats(turn, {"silence": "silence", "nothing": "nothing", "limit": "limit",
+                                  "dead microphone": "dead_mic"}.get(reason, ""))
+        turn.stage_start("first_audio")       # the reply's first sound is timed from here
         if reason == "dead microphone":
+            self._finish_turn("error", error="dead_mic", turn=turn)
             await self.send({"type": "toast", "text": "The microphone is not sending any audio"})
             await self.stop_listening(cancel=True)
         elif reason == "nothing" and follow:
+            self._finish_turn("nothing_heard", turn=turn)
             await self.stop_listening(cancel=True)            # the window just closes: no toast, no model
         elif reason == "nothing":
+            self._finish_turn("nothing_heard", turn=turn)
             await self.send({"type": "toast", "text": "Didn't hear anything"})
             await self.stop_listening(cancel=True)
         else:                                     # "silence" or "limit": send what was heard
@@ -442,17 +561,27 @@ class Friday:
         self.stream.close()
         self.stream = None
         by_hand, self.sent_by_hand = self.sent_by_hand, False
+        stopped = self.turn or turnlog.Turn("talk")
+        self._listen_stats(stopped, "hand" if by_hand else ("cancel" if cancel else ""))
         if cancel:
             self.voice_lock.end()                 # back to idle: the caller's lock ends
             await self.set_state("idle")
             return
         audio = np.concatenate(self.chunks)[:, 0] if self.chunks else np.zeros(0, np.float32)
+        turn = self.turn or turnlog.Turn("talk")
         self.busy = True
         try:
+            # cancel returned above, so the round is being sent: the done tone plays while the state is still
+            # listening (the wake listener stays off), before "working" and before the hear timing starts
+            await asyncio.to_thread(sounds.done)
             await self.set_state("working")
+            turn.stage_start("hear")
             text = await self.hear(audio)
+            turn.stage_end("hear")
+            turn.set(hear_engine=self.hear_info[1], hear_fallback=self.hear_info[0])
         except Exception as error:
             log.error("Hearing failed: %s", self._safe(error))
+            self._finish_turn("error", error=error, turn=turn)
             await self.send({"type": "toast", "text": f"Error: {self._safe(error)}"})
             self._end_turn_lock(keep=False)
             await self.set_state("error")
@@ -461,11 +590,17 @@ class Friday:
             return
         finally:
             self.busy = False
+        if self.one_breath_round and text:
+            rest = wake.addressed_rest(text)      # "Friday what time is it" -> "what time is it" (no name left: "Yes?")
+            if rest:
+                text = rest
+                turn.set(script=wake.script_of(rest))
         if self.listen_follow and not by_hand:
             await self._followup_heard(text, audio)
             return
         if not text:
             await self.send({"type": "toast", "text": "Didn't catch that"})
+            self._finish_turn("nothing_heard", turn=turn)
             self.voice_lock.end()                # nothing heard: back to idle, the caller's lock ends
             await self.set_state("idle")
             return
@@ -478,11 +613,13 @@ class Friday:
         a one-word transcript that is not a command is noise; anything else is a normal request.
         In a locked conversation a clip from another voice closes the window silently (it does not extend it)."""
         if not text or not text.strip():
+            self._finish_turn("nothing_heard")
             await self._listen_again_in_window("nothing transcribed")   # noise: the window stays open
             return
         if (audio is not None and self.voice_lock.locked and not is_closing(text)
                 and bargein.classify(text, "", False, False) != "stop"
                 and not self.voice_lock.accepts(audio, talk.SAMPLE_RATE, names_friday=wake.heard_wake_word(text))):
+            self._finish_turn("other_voice")
             await self._listen_again_in_window("another voice")  # ignored, nothing shown; the window stays open
             return
         if self.asks.current() is not None and websearch.answer_kind(wake.strip_name(text)):
@@ -491,6 +628,7 @@ class Friday:
         if is_closing(text):
             await self.say_line("you", text)
             self.voice_lock.end()
+            self._finish_turn("ok")
             await self.set_state("idle")
             return
         request = wake.strip_name(text)
@@ -498,9 +636,11 @@ class Friday:
                    or conversations.parse_command(request)
                    or (self.pick_open() and conversations.parse_choice(request) is not None))   # a number answers "which one?"
         if not command and bargein.is_reply_echo(text, self.recent_spoken()):
+            self._finish_turn("noise")
             await self._listen_again_in_window("echo of the reply")   # the reply's own last words, heard again: not a request
             return
         if len(request.split()) < FOLLOWUP_MIN_WORDS and not command:
+            self._finish_turn("noise")
             await self._listen_again_in_window("one-word noise")   # ignored, nothing shown; the window stays open
             return
         await self.handle(text, source="voice")
@@ -575,6 +715,55 @@ class Friday:
             self.follow_pending = False
             self.window_wanted = False
 
+    def _new_turn(self, trigger):
+        """A new turn. The previous open turn is finished first (outcome cancelled)."""
+        turn = turnlog.Turn(trigger)
+        turnlog.begin(turn)
+        self.turn = turn
+        return turn
+
+    def _trigger_for(self, source):
+        trigger = self._next_trigger or ("typed" if source == "typed" else "talk")
+        self._next_trigger = None
+        return trigger
+
+    def _turn_for(self, source):
+        """The turn a request belongs to: the open listen or follow-up turn for a voice request, else a new turn."""
+        turn = self.turn
+        if source == "voice" and turn is not None and not turn.done:
+            return turn
+        trigger = self._trigger_for(source)
+        turn = self._new_turn(trigger)
+        if trigger == "typed":
+            turn.stage_start("first_audio")   # a typed request: timed from the start of the request
+        return turn
+
+    def _listen_stats(self, turn, listen_end=""):
+        """The listening numbers for a turn record. listen_end is set only when the record does not have one yet."""
+        if listen_end and not turn.has("listen_end"):
+            turn.set(listen_end=listen_end)
+        turn.set(audio_s=self.listen_samples / talk.SAMPLE_RATE, end_wait_s=self.quiet_samples / talk.SAMPLE_RATE,
+                 max_pause_s=self.longest_gap / talk.SAMPLE_RATE, peak_rms=self.peak,
+                 noise_rms=float(np.percentile(self.block_levels, 10)) if self.block_levels else 0.0)
+
+    def _finish_turn(self, outcome, error="", turn=None):
+        """Write the turn's record once. Never raises."""
+        turn = turn or self.turn
+        if turn is None:
+            return
+        if self.turn is turn:
+            self.turn = None
+        turn.finish(outcome, error=error)
+
+    def _route_code(self, store_engine, ask_id, tier):
+        if ask_id is not None:
+            return "search_question"
+        if store_engine in ("instant", "research", "task"):
+            return store_engine
+        if tier == 1:
+            return "command"
+        return "local" if settings.engine() == "local" else "claude"
+
     def _end_turn_lock(self, keep):
         """A turn is over. The caller's lock ends unless a follow-up or a listen is coming (keep), or an interrupt's
         request or listen will follow (keep_lock, which this consumes)."""
@@ -614,11 +803,11 @@ class Friday:
             await asyncio.sleep(0.05)
             waited += 0.05
 
-    async def _start_listening_soon(self):
+    async def _start_listening_soon(self, seed=None):
         """Start a listening round without waiting for it: the round (listen, handle, speak) runs on
         as its own task, so the wake listener keeps going. Returns once the microphone is taken,
         or the start was refused, so the wake listener never reopens the microphone meanwhile."""
-        task = asyncio.create_task(self.start_listening())
+        task = asyncio.create_task(self.start_listening(seed) if seed is not None else self.start_listening())
         self._listen_task = task                  # keeps a reference until the round ends
 
         def report_failure(done):
@@ -631,22 +820,28 @@ class Friday:
     async def wake_loop(self):
         """Always listening for the wake name, while idle and while speaking. Continuous: utterances are
         found by the detector, so a name is never cut at a boundary. Hearing the name starts listening;
-        hearing it while speaking stops the speech first (barge-in)."""
+        hearing it while speaking stops the speech first (barge-in). While it runs it owns the microphone
+        stream (wake.MicStream) and closes it when it must yield. A name with its request in the same breath
+        hands the open stream and its queue to the round (one-breath)."""
         detector = wake.UtteranceDetector(talk.SAMPLE_RATE)
         while True:
             try:
                 if self._wake_must_yield():
+                    self._close_wake_mic()                 # yields: the microphone is let go
                     detector = wake.UtteranceDetector(talk.SAMPLE_RATE)
                     await asyncio.sleep(0.3)
                     continue
+                self._drop_wake_backlog()
                 switch = settings.talk_interrupt()        # read once per pass
                 ear = bargein.Ear(detector, self.barge,
                                   lambda: switch and self.state == "speaking" and self.false_alarms < 2)
                 self.wake_recording = True
                 try:
+                    mic = self._wake_mic_ready()
                     utterance = await asyncio.to_thread(
-                        wake.listen_for_utterance, talk.SAMPLE_RATE, self._wake_must_yield, ear)
+                        wake.listen_for_utterance, talk.SAMPLE_RATE, self._wake_must_yield, ear, mic)
                 except Exception as error:               # no microphone: keep the HUD working
+                    self._close_wake_mic()
                     self.hold.clear()
                     self.barge.abort()
                     log.warning("Wake word off for now: %s", self._safe(error))
@@ -655,6 +850,7 @@ class Friday:
                 finally:
                     self.wake_recording = False
                 self.wake_checking = True                 # the logon greeting waits until this utterance is handled
+                heard_idle = False
                 try:
                     if self._end_stale_lock():                # Friday went idle with a lock nothing will end
                         await self.send(self.voice_lock_message())
@@ -674,6 +870,7 @@ class Friday:
                         if not await self._heard_during_reply(text, utterance):
                             continue                      # ignored, or cut without a listen: the reply goes on or stops
                     else:
+                        heard_idle = True
                         if not matched:
                             level = float(np.sqrt(np.mean(np.square(utterance))))
                             log.info("wake check: speech, no match (level %.3f)", level)
@@ -688,7 +885,13 @@ class Friday:
                         log.info("wake word heard")
                     if self.state == "idle" and not self.busy:
                         detector = wake.UtteranceDetector(talk.SAMPLE_RATE)
-                        await self._start_listening_soon()    # the round runs on; this loop keeps listening
+                        seed = self._one_breath_seed(utterance, text) if heard_idle else None
+                        if seed is not None:
+                            self.wake_mic = None          # the round takes the open stream and its queue over
+                            await self._start_listening_soon(seed)
+                        else:
+                            self._next_trigger = "wake"
+                            await self._start_listening_soon()    # the round runs on; this loop keeps listening
                 finally:
                     self.wake_checking = False                # a matched name has set user_spoke by now
             except asyncio.CancelledError:
@@ -701,6 +904,8 @@ class Friday:
                 self.wake_recording = False
                 log.error("Wake loop error, carrying on: %s", self._safe(error))
                 await asyncio.sleep(1)
+            finally:
+                self._wake_spoke_last = self.state == "speaking"   # how this pass ended, for the next pass
 
     async def _handle_barge(self, utterance, gen):
         """Someone talked over the reply. What they said is sorted by bargein.classify: ignored (the reply goes on),
@@ -765,6 +970,8 @@ class Friday:
         self.stop_speaking = True
         self.window_wanted = window
         self.hold.clear()
+        if self.state == "speaking" and self.turn is not None:   # a talk-over: the reply's record keeps its speech
+            self.turn.set(cut="talk_over")
         sd.stop()
 
     def _interrupt_with(self, core):
@@ -810,6 +1017,8 @@ class Friday:
             await self._wait_until_idle(timeout=10.0)
             self.keep_lock = False                    # the interrupted reply has ended; this request ends the lock itself
             self.interrupt_pending = False            # cleared before the answer, so its reply can open the window
+            self.turn = None                          # the reply's record is its own; this request gets a new one
+            self._next_trigger = "barge"
             await self.handle(core, source="voice")
         finally:
             self.interrupt_pending = False
@@ -871,6 +1080,7 @@ class Friday:
                 before = self.ollama_info
                 await self.refresh_ollama()
                 usage_log.maybe_prune()           # once a day: drop usage files older than 90 days
+                turnlog.maybe_prune()
                 if self.ollama_info != before:
                     await self.broadcast_engine()
             except asyncio.CancelledError:
@@ -884,7 +1094,7 @@ class Friday:
                    "speech_speed": settings.speech_speed(), "listen_language": settings.listen_language(),
                    "follow_up": settings.follow_up(),
                    "sentence_pause": settings.sentence_pause(), "talk_interrupt": settings.talk_interrupt(),
-                   "web_search": settings.web_search()}
+                   "sounds": settings.sounds(), "one_breath": settings.one_breath(), "web_search": settings.web_search()}
         if error:
             message["error"] = error
         return message
@@ -937,6 +1147,7 @@ class Friday:
         try:
             while self.wake_recording:
                 await asyncio.sleep(0.05)
+            self._close_wake_mic()
 
             def read_one_second():
                 with sd.InputStream(samplerate=talk.SAMPLE_RATE, channels=1, dtype="float32") as stream:
@@ -990,13 +1201,23 @@ class Friday:
         return {"label": "llama-server", "state": "ok", "detail": f"Running with {count} chat model{'s' if count != 1 else ''}. No chat request sent"}
 
     # ----- voice ---------------------------------------------------------------
+    def _heard(self, audio):
+        """In the worker thread: the text, and (fallback, engine) for the turn record."""
+        hearing.take_fallback()
+        hearing.take_engine()
+        text = talk.transcribe(self.whisper, audio)
+        fallback = hearing.take_fallback()
+        return text, (fallback, hearing.take_engine())
+
     async def hear(self, audio):
         """Turn your speech into text. Hearing is always local: Whisper."""
+        self.hear_info = ("", "whisper")
         if len(audio) < talk.SAMPLE_RATE * 0.5:
             return ""
         self.sessions.set_state(sessions.LOCAL_ID, "working")
         try:
-            return await asyncio.to_thread(talk.transcribe, self.whisper, audio)
+            text, self.hear_info = await asyncio.to_thread(self._heard, audio)
+            return text
         finally:
             self.sessions.set_state(sessions.LOCAL_ID, "idle")
 
@@ -1059,6 +1280,7 @@ class Friday:
         """The Local engine's turn, from this computer. Returns (turn, error): error is the short message to
         say when Ollama or the model fails (turn None); nothing falls back to a cloud model. A turn with
         turn.pending is a question for the user, not a reply yet. Resumes a pending turn when given one."""
+        started = time.monotonic()
         if self.local_chat is None:
             self.local_chat = local_chat.LocalChat()
         model = settings.local_model()
@@ -1089,7 +1311,8 @@ class Friday:
         for _ in range(turn.searches):
             usage_log.record("ollama", model, "search", session="local")       # the count only, never the query
         usage_log.record("ollama", model, "chat", session="local",
-                         tokens_in=turn.tokens_in - before[0], tokens_out=turn.tokens_out - before[1])
+                         tokens_in=turn.tokens_in - before[0], tokens_out=turn.tokens_out - before[1],
+                         duration_ms=int((time.monotonic() - started) * 1000))
         return turn, None
 
     def _ask_claude(self, text, context, search="ask"):
@@ -1278,8 +1501,10 @@ class Friday:
             asyncio.create_task(self.answer_question(text, source, label, route))
             return
         if self.busy:
+            turnlog.Turn(self._trigger_for(source)).finish("busy")   # refused: the open turn is untouched
             await self.send({"type": "toast", "text": BUSY_NOTICE})
             return
+        rec = self._turn_for(source)
         self.busy = True
         listen_again = False
         reopen = False                           # a voice reply that was spoken to the end opens a follow-up window
@@ -1295,6 +1520,7 @@ class Friday:
             bg = None if yes_only else brain.parse_background_command(text)
             rcmd = None if yes_only else research.parse_command(text)
             answered_by = None                   # the label of whichever engine answers this turn
+            searches_made = 0                    # searches this turn made, for the turn record
             store_engine = None                  # "instant", "research" or "task": replies the engines do not store themselves
             shown = None                         # transcript text when it differs from the spoken reply (sources)
             ask_id = None                        # the search question this turn opens, if any
@@ -1384,11 +1610,13 @@ class Friday:
                             ask_id = self._open_ask(text, "local", turn.pending.query, pending=turn.pending)
                         else:
                             reply = turn.reply
+                            searches_made = turn.searches
                             answered_by = label_local + (websearch.SEARCHED_LABEL if turn.searches else "")
                             shown = research.transcript_text(reply, turn.sources) if turn.sources else None
                     else:
                         context = memory.context()
                         reply, wanted, searches = await asyncio.to_thread(self._ask_claude, text, context, "ask")
+                        searches_made = searches
                         if wanted:                         # ask mode: Claude wanted the web; the user decides
                             reply = websearch.question(wanted)
                             ask_id = self._open_ask(text, "claude", wanted, context=context)
@@ -1412,7 +1640,15 @@ class Friday:
             await self.send({"type": "stats", "data": stats()})
             await self.send({"type": "panels", "data": memory.panels()})
             await self.set_state("speaking")
+            speak_started = time.monotonic()
             await asyncio.to_thread(self.speak_reply, reply)
+            rec.set(route=self._route_code(store_engine, ask_id, tier), answer_ms=int(secs * 1000),
+                    speak_ms=int((time.monotonic() - speak_started) * 1000),
+                    engine=settings.engine() if tier == 2 else "",
+                    model=(settings.local_model() if settings.engine() == "local" else self.model) if tier == 2 else "",
+                    searches=searches_made,
+                    cut="stop" if self.stop_speaking and not rec.has("cut") else "")
+            self._finish_turn("ok", turn=rec)
             if self.pick is not None:                # a numbered question this turn opened: its 30 s start after it is read
                 self.pick["at"] = time.monotonic()
             reopen = (source == "voice" or self.window_wanted) and not yes_only and (
@@ -1426,6 +1662,7 @@ class Friday:
         except Exception as error:
             safe = self._safe(error)
             log.error("Request failed: %s", safe)
+            self._finish_turn("error", error=error, turn=rec)
             await self.send({"type": "toast", "text": f"Error: {safe}"})
             self._end_turn_lock(keep=False)
             await self.set_state("error")
@@ -1514,17 +1751,22 @@ class Friday:
         self.sessions.set_state(sessions.LOCAL_ID, "working")
         sentences = normalizer.split_sentences(talk.clean_for_speech(text))
         pause = settings.sentence_pause()
+        speak_started = time.monotonic()
         try:
             pending = self.speech_pool.submit(self._make_sentence, sentences[0]) if sentences else None
             for index, sentence in enumerate(sentences):
                 if self.stop_speaking:
                     break
                 samples, rate = self._wait_for(pending)
+                if index == 0 and self.turn is not None:
+                    self.turn.set(tts_first_ms=int((time.monotonic() - speak_started) * 1000))
                 if samples is None:
                     break
                 following = sentences[index + 1] if index + 1 < len(sentences) else None
                 pending = self.speech_pool.submit(self._make_sentence, following) if following else None
-                usage_log.record("kokoro", "local", "speak", audio_seconds=len(samples) / rate)
+                usage_log.record("kokoro", "local", "speak", audio_seconds=len(samples) / rate,
+                                 duration_ms=self.synth_ms.pop(sentence, 0),
+                                 turn=self.turn.id if self.turn is not None else "")
                 self.previous_sentence, self.current_sentence = self.current_sentence, sentence
                 if not self._play_sentence(samples, rate):
                     break
@@ -1539,7 +1781,10 @@ class Friday:
         self.send_from_thread({"type": "level", "value": 0})
 
     def _make_sentence(self, sentence):
-        return talk.synthesize_local(self.kokoro, sentence)
+        started = time.monotonic()
+        samples, rate = talk.synthesize_local(self.kokoro, sentence)
+        self.synth_ms[sentence] = int((time.monotonic() - started) * 1000)
+        return samples, rate
 
     def _wait_for(self, future):
         """Waits for a sentence to be made, checking stop. Returns (None, None) when stopped."""
@@ -1558,6 +1803,9 @@ class Friday:
             self._levels.append((time.time(), float(np.sqrt(np.mean(np.square(first)))) if len(first) else 0.0))
             self._playing = True                          # set before sd.play, so the stream's start is "playing"
             sd.play(samples, rate)
+            current = self.turn
+            if current is not None:
+                current.stage_end("first_audio")
             started, length = time.time(), len(samples) / rate
             cut = False
             while not self.stop_speaking:
@@ -1634,9 +1882,12 @@ class Friday:
         self.hold.clear()
         if self.stream:
             await self.stop_listening(cancel=True)
+            self._finish_turn("cancelled")
         elif self.state == "speaking":
             self.stop_speaking = True
             self.window_wanted = window
+            if self.turn is not None:
+                self.turn.set(cut="stop")
             sd.stop()
 
     # ----- memory --------------------------------------------------------------
@@ -1897,6 +2148,7 @@ async def lifespan(app):
         friday.sweep_task.cancel()
         friday.ollama_task.cancel()
         friday.quitting.set()                          # the wake listener thread sees this in stop() and ends
+        friday._close_wake_mic()                       # and its microphone stream is closed
         if friday.wake_task is not None:
             friday.wake_task.cancel()
         friday.brain.stop()                            # keeps the saved conversation for next time
@@ -2045,6 +2297,10 @@ async def websocket_endpoint(ws: WebSocket):
                         settings.save_sentence_pause(msg["sentence_pause"])
                     if msg.get("talk_interrupt") is not None:
                         settings.save_talk_interrupt(msg["talk_interrupt"])
+                    if msg.get("sounds") is not None:
+                        settings.save_sounds(msg["sounds"])
+                    if msg.get("one_breath") is not None:
+                        settings.save_one_breath(msg["one_breath"])
                     if msg.get("web_search") is not None:
                         mode = settings.save_web_search(msg["web_search"])
                         await asyncio.to_thread(friday.brain.set_web_mode, mode)   # reconnects Claude next ask
@@ -2067,7 +2323,8 @@ def setup_logging():
     """Console and DATA/friday.log. Only in the real server, so the tests keep their own logging."""
     DATA.mkdir(exist_ok=True)
     formatter = logging.Formatter("%(asctime)s %(levelname)s %(message)s")
-    file_handler = logging.FileHandler(DATA / "friday.log", encoding="utf-8")
+    file_handler = logging.handlers.RotatingFileHandler(DATA / "friday.log", maxBytes=5 * 1024 * 1024,
+                                                        backupCount=5, encoding="utf-8")
     file_handler.setFormatter(formatter)
     console = logging.StreamHandler()
     console.setFormatter(formatter)

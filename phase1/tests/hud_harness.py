@@ -35,6 +35,7 @@ import conversations  # noqa: E402
 import local_chat   # noqa: E402
 import memory       # noqa: E402
 import server       # noqa: E402
+import sounds       # noqa: E402
 import settings     # noqa: E402
 import talk         # noqa: E402
 import usage_log    # noqa: E402
@@ -126,6 +127,45 @@ class FakeWakeStream:
         return silence(n), False
 
 
+class FakeWakeFeed:
+    """The wake listener's stream (wake.MicStream opens it with a callback): the same blocks, in real time."""
+
+    def __init__(self, wake_audio, state, callback):
+        self.inner = FakeWakeStream(wake_audio, state)
+        self.callback = callback
+        self.stop_event = threading.Event()
+
+    def start(self):
+        threading.Thread(target=self._run, daemon=True).start()
+
+    def _run(self):
+        while not self.stop_event.is_set():
+            block, _overflowed = self.inner.read(BLOCK)     # sleeps one block: real time
+            self.callback(block, BLOCK, None, None)
+
+    def stop(self):
+        self.stop_event.set()
+
+    def close(self):
+        self.stop()
+
+
+class SilentOutput:
+    """Stands in for sd.OutputStream: the listening sounds are written to nothing."""
+
+    def start(self):
+        pass
+
+    def write(self, samples):
+        pass
+
+    def stop(self):
+        pass
+
+    def close(self):
+        pass
+
+
 class FakeSoundDevice:
     """Replaces the sounddevice module used by server and wake. Speakers are silent."""
 
@@ -135,9 +175,14 @@ class FakeSoundDevice:
         self.wake_audio = wake_audio
 
     def InputStream(self, samplerate=None, channels=None, dtype=None, callback=None, **_):
-        if callback is not None:
+        if callback is not None and getattr(callback, "__name__", "") != "_callback":
             return FakeFeed(self.phrase, callback)      # the Talk button
-        return FakeWakeStream(self.wake_audio, self.state)   # the wake listener
+        if callback is not None:
+            return FakeWakeFeed(self.wake_audio, self.state, callback)   # the wake listener (wake.MicStream)
+        return FakeWakeStream(self.wake_audio, self.state)
+
+    def OutputStream(self, samplerate=None, channels=None, dtype=None, **_):
+        return SilentOutput()
 
     def play(self, samples, rate):
         pass
@@ -261,6 +306,7 @@ def main():
     fake_sd = FakeSoundDevice(phrase, wake_audio, wake_first=args.wake, barge=args.barge)
     server.sd = fake_sd
     wake.sd = fake_sd
+    sounds.sd = fake_sd          # the listening sounds play to nothing
 
     print(f"Open http://127.0.0.1:{server.PORT}/#key={server.WS_TOKEN} in your browser. Press Ctrl+C to stop.")
     server.main()                                      # the real startup path: builds Friday and serves the HUD
