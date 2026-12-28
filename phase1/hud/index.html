@@ -660,6 +660,22 @@ let ws = null;
 let retryTimer = null;          // the one pending retry; never two retry loops
 let reconnectAsked = false;     // the Reconnect button was pressed: say "Reconnected" when it opens
 let pendingChoice = null;       // 'claude' or 'local' was picked while the socket was down: send it once it opens
+let hudKey = '';                // the key from the link, kept here in case localStorage is not available
+// The link Friday opens carries the run's key in its #fragment. Save it, then remove it from the address bar.
+function takeKeyFromHash() {
+  const m = /(?:^#|&)key=([^&]+)/.exec(location.hash);
+  if (!m) return;
+  let key = m[1];
+  try { key = decodeURIComponent(m[1]); } catch (_) { /* keep the raw text */ }
+  hudKey = key;
+  try { localStorage.setItem('friday-key', key); } catch (_) { /* no storage: the variable above is used */ }
+  history.replaceState(null, '', location.pathname + location.search);
+}
+// Read on every attempt, so a tab left open from an earlier run recovers once a newer tab stores the new key.
+function currentKey() {
+  try { const saved = localStorage.getItem('friday-key'); if (saved) return saved; } catch (_) { /* fall through */ }
+  return hudKey;
+}
 function connect() {
   if (location.protocol === 'file:' || params.has('demo')) return startDemo();
   clearTimeout(retryTimer); retryTimer = null;
@@ -667,7 +683,7 @@ function connect() {
     ws.onopen = ws.onmessage = ws.onclose = null;
     try { ws.close(); } catch (_) { /* already closed */ }
   }
-  const socket = new WebSocket(`ws://${location.host}/ws`);
+  const socket = new WebSocket(`ws://${location.host}/ws?key=${encodeURIComponent(currentKey())}`);
   ws = socket;
   socket.onopen = () => {
     setConn('ok', 'Bridge connected'); setSvc('server', 'ok', 'Connected to server.py');
@@ -675,11 +691,18 @@ function connect() {
     if (pendingChoice) { send({ type: 'set_engine', engine: pendingChoice }); pendingChoice = null; }
   };
   socket.onmessage = e => onMessage(JSON.parse(e.data));
-  socket.onclose = () => {
-    goOffline('Bridge offline · retrying');
+  socket.onclose = e => {
+    // 4401: the server refused the key (an old tab, or a program without the link). Keep retrying as usual.
+    goOffline(e.code === 4401 ? 'Open Friday from the link it opens at start' : 'Bridge offline · retrying');
     retryTimer = setTimeout(connect, 1500);
   };
 }
+// The user pasted the new link into this open tab: take its key and reconnect with it.
+window.addEventListener('hashchange', () => {
+  if (!/(?:^#|&)key=/.test(location.hash)) return;
+  takeKeyFromHash();
+  if (!S.demo) reconnect();
+});
 function reconnect() {
   if (S.demo) return toast('Demo mode: there is no server to reconnect to.');
   reconnectAsked = true;
@@ -1688,6 +1711,7 @@ $('follow-up').onchange = e => send({ type: 'voice_save', follow_up: e.target.ch
 $('local-voice').onchange = e => send({ type: 'voice_save', local_voice: e.target.value });
 $('voice-autotune').onchange = e => send({ type: 'voice_save', voice_effect: e.target.checked ? 'autotune' : 'off' });
 
+takeKeyFromHash();                                     // the key from the link, before the first connect
 goOffline('Connecting…');                              // until the socket opens, nothing is known to be up
 setSvc('server', 'off', 'Connecting to server.py');
 connect();

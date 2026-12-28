@@ -262,7 +262,7 @@ def main():
     server.sd = fake_sd
     wake.sd = fake_sd
 
-    print(f"Open http://127.0.0.1:{server.PORT} in your browser. Press Ctrl+C to stop.")
+    print(f"Open http://127.0.0.1:{server.PORT}/#key={server.WS_TOKEN} in your browser. Press Ctrl+C to stop.")
     server.main()                                      # the real startup path: builds Friday and serves the HUD
 
 
