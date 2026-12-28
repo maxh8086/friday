@@ -315,7 +315,8 @@ class Brain:
         kwargs = {
             "model": model or self.model,
             "cwd": self.cwd,
-            "setting_sources": SETTING_SOURCES,
+            # Chat turns load no user, project or local settings; background tasks keep them.
+            "setting_sources": SETTING_SOURCES if background else [],
             "permission_mode": "acceptEdits" if background else "default",   # edits inside cwd only; no pre-approved tools
             "resume": resume,
             "tools": self._tools(background),

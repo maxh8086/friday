@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.2.17 (branch `fix/v0.2.17-chat-settings`)
+
+- Claude chat turns load no user, project or local settings, so global rules no longer reach Friday. Background tasks are unchanged.
+- Unit tests: 1163 passed.
+
 ## v0.2.16 (branch `fix/v0.2.16-log-expiry`)
 
 - Rows older than 90 days are removed from `data\\log.jsonl` at startup and hourly. Rows without a readable time are kept.
