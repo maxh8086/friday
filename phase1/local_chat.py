@@ -20,6 +20,7 @@ import hearing     # hearing.generating marks Gemma busy while a reply is writte
 import hindi
 import llama
 import normalizer
+import recall      # questions about earlier chat: the saved record goes into the system prompt (recall.py)
 import settings
 from sentence_stream import Sentences as _Sentences, blocks_stream as _blocks_stream
 import websearch
@@ -282,6 +283,10 @@ class LocalChat:
             system += where + "\n\n" + hindi.HINGLISH_RULES
         else:
             system = system_prompt + where
+        if recall.wants(text):                    # a question about earlier talk: the saved chat record is added
+            system += "\n\n" + recall.block(conversations.timed_turns(), text, time.time())
+        if recall.wants(text) and recall.names_time(text):
+            history = []        # the recent exchanges have no times; the model took them for the time asked about
         messages = [{"role": "system", "content": system}] + history + [{"role": "user", "content": text}]
         return self._advance(Pending(text=text, model=model, messages=messages, name=name, conv_id=conv["id"],
                                      asked_at=time.time(), hinglish=hinglish), web, on_sentence, cancel)
