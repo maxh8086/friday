@@ -296,7 +296,7 @@ def _start_main(monkeypatch, argv):
     monkeypatch.setattr(server, "port_in_use", lambda port: False)
     monkeypatch.setattr(server, "Friday", FakeFriday)
     served = []
-    monkeypatch.setattr(server.uvicorn, "run", lambda app, **kwargs: served.append(kwargs))
+    monkeypatch.setattr(server, "serve", lambda app: served.append(app))
     server.main(argv)
     return server.friday, served
 

@@ -310,7 +310,7 @@ def main():
     sounds.sd = fake_sd          # the listening sounds play to nothing
 
     print(f"Open http://127.0.0.1:{server.PORT}/#key={server.WS_TOKEN} in your browser. Press Ctrl+C to stop.")
-    server.main()                                      # the real startup path: builds Friday and serves the HUD
+    server.main(["--no-tray"])                         # the real startup path: builds Friday and serves the HUD (no tray in tests)
 
 
 if __name__ == "__main__":

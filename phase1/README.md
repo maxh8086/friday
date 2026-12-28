@@ -33,6 +33,10 @@ The first run downloads the voice model (about 350 MB) and Whisper (about 500 MB
 - Or type a message and press Enter.
 - Type **q** to quit.
 
+## Tray icon and hotkey
+
+While the HUD server runs, Friday has a tray icon (`tray.py`). Right-click it for **Talk** (also **Ctrl+Alt+F**, the same as the HUD's Talk button), **Stop**, **Open Friday** and **Quit**. Double-click opens the HUD. Quit stops the server and leaves Friday off until you start it again. If another program already uses Ctrl+Alt+F, the icon still works and the hotkey is left off. To turn the tray and the hotkey off, set `"tray": false` in `data\preferences.json`; `--no-tray` does the same for one run.
+
 ## Web search
 
 Settings > Web search: Ask me first (default), Search automatically, or Off.

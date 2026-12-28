@@ -161,6 +161,8 @@ class _LifeFriday:
         self.logon_start = logon_start
         self.loop = None
         self.greet_task = None
+        self.tray_wanted = False      # no tray icon in this test (lifespan reads these two)
+        self.tray = None
         self.quitting = threading.Event()
         self.brain = self
         self.stopped = False

@@ -40,7 +40,7 @@ def startup(tmp_path, monkeypatch, restore_logging):
     recorded = []
     StubFriday.built = 0
     monkeypatch.setattr(server, "Friday", StubFriday)
-    monkeypatch.setattr(server.uvicorn, "run", lambda *args, **kwargs: recorded.append((args, kwargs)))
+    monkeypatch.setattr(server, "serve", lambda app: recorded.append(((app,), {})))
     monkeypatch.setattr(server, "DATA", tmp_path / "data")
     return recorded
 
@@ -70,9 +70,32 @@ def test_main_reaches_uvicorn_run(startup, monkeypatch):
     server.main()
     assert StubFriday.built == 1
     assert len(startup) == 1
-    _args, kwargs = startup[0]
-    assert kwargs["host"] == "127.0.0.1"
-    assert kwargs["port"] == server.PORT
+
+
+def test_serve_listens_on_the_local_port_only(monkeypatch):
+    # Moved from test_main_reaches_uvicorn_run: serve() now builds the uvicorn Config (host and port live there).
+    built = {}
+
+    class FakeConfig:
+        def __init__(self, app, **kwargs):
+            built["config"] = kwargs
+
+    class FakeServer:
+        started = True
+
+        def __init__(self, config):
+            self.config = config
+
+        def run(self):
+            built["ran"] = True
+
+    monkeypatch.setattr(server, "PORT", free_port())
+    monkeypatch.setattr(server.uvicorn, "Config", FakeConfig)
+    monkeypatch.setattr(server.uvicorn, "Server", FakeServer)
+    server.serve(object())
+    assert built["config"]["host"] == "127.0.0.1"
+    assert built["config"]["port"] == server.PORT
+    assert built["ran"] is True
 
 
 def test_main_exits_when_the_port_is_taken(startup, monkeypatch):

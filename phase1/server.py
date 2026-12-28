@@ -56,6 +56,7 @@ import voicelock     # caller voice lock: follow-ups, talk-over and wake words m
 import askclaude     # "ask Claude ..." from the Local engine: shown first, sent only after a yes (askclaude.py)
 import commandapproval  # a background task's shell command: the owner's Yes or No on the HUD (commandapproval.py)
 import reminders       # reminders and timers: "remind me ...", "set a timer ..." (reminders.py)
+import tray            # the tray icon, its menu and the Ctrl+Alt+F hotkey (tray.py)
 import greeting         # the logon greeting: good morning, afternoon or evening, then the Hindi question (greeting.py)
 
 HERE = Path(__file__).parent
@@ -304,6 +305,8 @@ class ReplyStream:
 
 
 class Friday:
+    tray_wanted = False            # main() sets it (False with --no-tray); lifespan starts the tray only when True
+    tray = None                    # the running tray icon (tray.py), stopped when the server stops
     turn = None                    # the open turn record (turnlog.py)
     reminder_due = False            # a reminder is due and waiting for Friday to be idle
     _next_trigger = None           # the trigger for the next turn, when it is not typed or a Talk press
@@ -2126,6 +2129,39 @@ class Friday:
             sd.stop()
 
     # ----- memory --------------------------------------------------------------
+    # ----- the tray icon and Ctrl+Alt+F (tray.py): the same as the HUD's Talk and Stop buttons -----
+    async def tray_talk(self):
+        """Ctrl+Alt+F and the tray's Talk item: exactly what the HUD's Talk button does."""
+        if self.state == "listening":
+            self.end_window_by_user()
+            await self.stop_listening()
+        elif self.state == "working":
+            await self.send({"type": "toast", "text": BUSY_NOTICE})
+        elif self.state == "speaking":
+            await self.cancel(window=True)
+        else:                                                   # idle or error
+            await self.start_listening()
+
+    def tray_actions(self):
+        """The tray's four actions. The tray thread calls them; Talk and Stop run on Friday's loop."""
+        def on_loop(coro):
+            future = asyncio.run_coroutine_threadsafe(coro, self.loop)
+            future.add_done_callback(_log_tray_failure)
+            return future
+
+        def quit_friday():
+            DATA.mkdir(exist_ok=True)
+            (DATA / "stopped").write_text("stopped by the tray's Quit\n", encoding="utf-8")   # an unlock must not restart it
+            if web_server is not None:
+                web_server.should_exit = True                   # serve() returns; main() ends with code 0
+
+        return {
+            "talk": lambda: on_loop(self.tray_talk()),
+            "stop": lambda: on_loop(self.cancel(window=True)),
+            "open": lambda: open_hud(hud_url()),
+            "quit": quit_friday,
+        }
+
     # ----- conversations (voice and typed commands, Transcript, Sessions tab) --------
     def _take_pick(self, text):
         """The answer to an open 'which one?' question: (action, conversation id), or None. Any reply closes
@@ -2395,6 +2431,37 @@ def stats():
 friday: Friday = None
 
 
+web_server = None      # the uvicorn server, kept so the tray's Quit can ask it to exit
+
+
+def _log_tray_failure(future):
+    """A tray action that raised on Friday's loop is logged; nothing else waits for it."""
+    if not future.cancelled() and future.exception() is not None:
+        log.error("Tray action failed: %s", future.exception())
+
+
+def maybe_start_tray(friday_obj):
+    """Starts the tray icon when main() wants it and the preference allows it. Returns the Tray, or None."""
+    if not friday_obj.tray_wanted or not settings.tray():
+        return None
+    icon = tray.Tray(friday_obj.tray_actions())
+    icon.start()                     # never raises; a machine without the icon just runs without it
+    return icon
+
+
+def serve(app):
+    """Runs the HUD server until it is asked to exit (the tray's Quit). Returns, so the process ends with code 0."""
+    global web_server
+    web_server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=PORT, log_level="warning",
+                                               timeout_graceful_shutdown=5))
+    try:
+        web_server.run()
+    except KeyboardInterrupt:             # Ctrl+C, as uvicorn.run does
+        pass
+    if not web_server.started:            # startup failed: not code 0, so restart.ps1 tries again
+        raise SystemExit(3)
+
+
 @asynccontextmanager
 async def lifespan(app):
     friday.loop = asyncio.get_running_loop()
@@ -2403,6 +2470,7 @@ async def lifespan(app):
     friday.ollama_task = asyncio.create_task(friday.ollama_loop())
     friday.sessions_task = asyncio.create_task(friday.sessions_loop())
     friday.sweep_task = asyncio.create_task(friday.sweep_loop())
+    friday.tray = maybe_start_tray(friday)
     url = hud_url()
     if friday.logon_start:
         threading.Timer(1.0, lambda: open_hud(url)).start()          # Chrome, as the sign-in start asks
@@ -2413,6 +2481,8 @@ async def lifespan(app):
     try:
         yield
     finally:
+        if friday.tray is not None:
+            friday.tray.stop()                         # removes the icon and the hotkey, ends the tray thread
         if friday.greet_task is not None:
             friday.greet_task.cancel()
         friday.sessions_task.cancel()
@@ -2614,6 +2684,7 @@ def main(argv=None):
     global friday
     parser = argparse.ArgumentParser(description="Friday HUD server")
     parser.add_argument("--logon", action="store_true", help="started at sign-in: open Chrome and greet once")
+    parser.add_argument("--no-tray", action="store_true", help="no tray icon and no Ctrl+Alt+F hotkey")
     args, _unknown = parser.parse_known_args(argv)
     setup_logging()
     if port_in_use(PORT):
@@ -2622,7 +2693,8 @@ def main(argv=None):
     print("Starting Friday...")
     friday = Friday()
     friday.logon_start = args.logon
-    uvicorn.run(app, host="127.0.0.1", port=PORT, log_level="warning")
+    friday.tray_wanted = not args.no_tray
+    serve(app)
 
 
 if __name__ == "__main__":
