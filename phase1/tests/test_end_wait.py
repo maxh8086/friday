@@ -23,6 +23,9 @@ SERVER = Path(__file__).parent.parent / "server.py"
 README = Path(__file__).parent.parent.parent / "README.md"
 
 
+REAL_SILENCE = server.SILENCE_SECONDS       # captured before the env fixture patches it
+
+
 def _ends_after(env, quiet_seconds, follow=False):
     """Two seconds of speech, then this much quiet: the end reason, or None when the round is still open."""
     _fresh_listen(env.j, follow)
@@ -76,11 +79,15 @@ def test_unset_wait_uses_the_constant(env, monkeypatch):
     assert _ends_after(env, 5.3) == "silence"
 
 
-def test_the_follow_up_pause_does_not_change(env):
-    settings.save_end_wait(1.5)
-    assert server.FOLLOWUP_PAUSE_SECONDS == 5.0
-    assert _ends_after(env, 4.5, follow=True) is None
-    assert _ends_after(env, 5.3, follow=True) == "silence"
+def test_the_default_wait_is_two_seconds():
+    assert REAL_SILENCE == 2.0
+
+
+@pytest.mark.parametrize("wait", [1.5, 3, 5])
+def test_a_follow_up_ends_at_the_same_wait(env, wait):
+    settings.save_end_wait(wait)
+    assert _ends_after(env, wait - 0.3, follow=True) is None
+    assert _ends_after(env, wait + 0.3, follow=True) == "silence"
 
 
 # ---------------------------------------------------------------------------
@@ -107,9 +114,9 @@ def test_hud_has_the_end_wait_select_and_is_wired():
     assert '<label for="set-end-wait">End my turn after quiet of</label>' in text
     assert '<select id="set-end-wait">' in text
     assert '<option value="1.5">1.5 s</option>' in text
-    assert '<option value="2">2 s</option>' in text
+    assert '<option value="2">2 s (default)</option>' in text
     assert '<option value="3">3 s</option>' in text
-    assert '<option value="5">5 s (default)</option>' in text
+    assert '<option value="5">5 s</option>' in text
     assert "if (m.end_wait) $('set-end-wait').value = String(m.end_wait);" in text
     assert "$('set-end-wait').onchange = e => send({ type: 'voice_save', end_wait: parseFloat(e.target.value) });" in text
 

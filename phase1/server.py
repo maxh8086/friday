@@ -134,12 +134,11 @@ def hud_url():
     """The private link Friday opens: the key sits in the #fragment, so it is never sent to the server."""
     return f"http://localhost:{PORT}/#key={WS_TOKEN}"
 BUSY_NOTICE = "Still working on the last request."
-SILENCE_SECONDS = 5.0        # listening ends after this much quiet, once you have spoken (the owner's choice)
-FOLLOWUP_PAUSE_SECONDS = 5.0 # inside a follow-up window, this much quiet after your words ends your turn
+SILENCE_SECONDS = 2.0        # your turn ends after this much quiet, once you have spoken (setting end_wait)
 
 
 def end_wait_seconds():
-    """The quiet that ends a listening round (Talk or a wake round): the saved setting, else SILENCE_SECONDS."""
+    """The quiet that ends your turn (Talk, a wake round or a follow-up): the saved setting, else SILENCE_SECONDS."""
     saved = settings.end_wait()
     return SILENCE_SECONDS if saved is None else saved
 NO_SPEECH_SECONDS = 8.0      # listening gives up if nothing is heard for this long
@@ -474,7 +473,7 @@ class Friday:
             self.quiet_samples += frames
         total = self.listen_samples / talk.SAMPLE_RATE
         quiet = self.quiet_samples / talk.SAMPLE_RATE
-        pause = FOLLOWUP_PAUSE_SECONDS if self.listen_follow else end_wait_seconds()
+        pause = end_wait_seconds()
         if self.heard_speech and quiet >= pause:
             self.end_reason = "silence"
         elif not self.heard_speech and total >= (self.follow_budget if self.listen_follow else NO_SPEECH_SECONDS):
@@ -593,7 +592,7 @@ class Friday:
         hold the microphone open. Returns (talked so far, why listening should end, or None). Talking moves the
         follow-up window on; the window closes on nothing only while you have not said anything."""
         follow = self.listen_follow
-        pause = FOLLOWUP_PAUSE_SECONDS if follow else end_wait_seconds()
+        pause = end_wait_seconds()
         if not self.chunks:
             return talked, None
         audio = np.concatenate(list(self.chunks)).ravel()[self.clip_samples:]   # the wake clip is not this round's speech
