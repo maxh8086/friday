@@ -161,12 +161,12 @@ def fake_status():
 
 def fake_request(path, body=None, timeout=10):
     """Stands in for local_chat.request: unload is a no-op, a chat gets a fixed reply with token counts."""
-    if path == "/api/generate":
-        return {"done": True}
-    if path == "/api/chat":
+    if path == "/models/unload":
+        return {}
+    if path == "/v1/chat/completions":
         model = body["model"]
-        return {"message": {"role": "assistant", "content": f"Fake local answer from {model}. The harness has no Ollama."},
-                "prompt_eval_count": 12, "eval_count": 9}
+        return {"choices": [{"message": {"role": "assistant", "content": f"Fake local answer from {model}. The harness has no Ollama."}}],
+                "usage": {"prompt_tokens": 12, "completion_tokens": 9}}
     raise local_chat.LocalError("The harness fakes Ollama; start with --ollama to use the real one.")
 
 

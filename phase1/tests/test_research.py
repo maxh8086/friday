@@ -167,7 +167,7 @@ def test_ollama_not_running_is_a_clear_error(monkeypatch):
         raise urllib.error.URLError(ConnectionRefusedError("refused"))
     monkeypatch.setattr(research.urllib.request, "urlopen", refuse)
     with pytest.raises(research.ResearchError, match="llama-server isn't running"):
-        research.post("/api/chat", {"model": "m"}, 5)
+        research.post("/v1/chat/completions", {"model": "m"}, 5)
 
 
 def test_model_not_installed_is_a_clear_error(monkeypatch):
@@ -175,7 +175,7 @@ def test_model_not_installed_is_a_clear_error(monkeypatch):
         raise urllib.error.HTTPError(req.full_url, 404, "Not Found", {}, None)
     monkeypatch.setattr(research.urllib.request, "urlopen", missing)
     with pytest.raises(research.ResearchError, match="isn't available"):
-        research.post("/api/chat", {"model": "some-model"}, 5)
+        research.post("/v1/chat/completions", {"model": "some-model"}, 5)
 
 
 # ---------------------------------------------------------------------------
@@ -202,15 +202,15 @@ class FakeOllama:
         self.searches = []
 
     def __call__(self, path, body, timeout=300):
-        if path == "/api/generate":
+        if path == "/models/unload":
             self.unloads.append(body["model"])
-            return {"done": True}
+            return {}
         self.chats.append(body)
         if body["model"] == SEARCH:
             message = self.search_replies.pop(0) if self.search_replies else answer("")
-            return {"message": message, "prompt_eval_count": 10, "eval_count": 5}
-        return {"message": {"role": "assistant", "content": self.refine_reply},
-                "prompt_eval_count": 20, "eval_count": 7}
+            return {"choices": [{"message": message}], "usage": {"prompt_tokens": 10, "completion_tokens": 5}}
+        return {"choices": [{"message": {"role": "assistant", "content": self.refine_reply}}],
+                "usage": {"prompt_tokens": 20, "completion_tokens": 7}}
 
     def search(self, query):
         self.searches.append(query)
@@ -235,14 +235,15 @@ def test_run_searches_then_refines_and_unloads_both_models(ollama):
     assert sources == ["https://example.com/a"]
     search_call = ollama.chats[0]
     assert search_call["model"] == SEARCH
-    assert search_call["think"] is False
+    assert search_call["chat_template_kwargs"] == {"enable_thinking": False}
+    assert search_call["temperature"] == 0.2
     assert search_call["tools"][0]["function"]["name"] == "web_search"
     refine_call = ollama.chats[-1]
     assert refine_call["model"] == REFINE
     assert "tools" not in refine_call
-    assert refine_call["think"] is False
-    assert refine_call["options"]["num_predict"] == -1
-    assert refine_call["options"]["num_ctx"] == 16384
+    assert refine_call["chat_template_kwargs"] == {"enable_thinking": False}
+    assert refine_call["temperature"] == 0.2
+    assert "options" not in refine_call
     prompt = refine_call["messages"][0]["content"]
     assert "transformer attention designs" in prompt
     assert "Draft says X." in prompt

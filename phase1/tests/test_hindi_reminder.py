@@ -25,12 +25,10 @@ class Ollama:
         self.bodies = []
 
     def __call__(self, path, body=None, timeout=10):
-        if path == "/api/show":
-            return {"capabilities": ["completion"]}
-        if path == "/api/generate":
-            return {"done": True}
+        if path in ("/models/load", "/models/unload"):
+            return {}
         self.bodies.append(body)
-        return {"message": self.replies.pop(0), "prompt_eval_count": 1, "eval_count": 1}
+        return {"choices": [{"message": self.replies.pop(0)}], "usage": {"prompt_tokens": 1, "completion_tokens": 1}}
 
 
 def say(text):
@@ -144,7 +142,7 @@ def test_a_romanised_hinglish_reply_is_rewritten_in_devanagari(ollama):
 
     assert turn.reply == "मौसम साफ़ है."
     assert fake.bodies[1]["messages"] == [{"role": "user", "content": hindi.REWRITE + "mausam saaf hai."}]
-    assert fake.bodies[1]["options"]["temperature"] == 0
+    assert fake.bodies[1]["temperature"] == 0
     assert conversations.current()["turns"][1]["text"] == "मौसम साफ़ है."
 
 
@@ -152,11 +150,11 @@ def test_a_failed_rewrite_keeps_the_original_reply(monkeypatch):
     replies = [say("mausam saaf hai.")]
 
     def request(path, body=None, timeout=10):
-        if path == "/api/generate":
-            return {"done": True}
+        if path in ("/models/load", "/models/unload"):
+            return {}
         if not replies:
             raise local_chat.LocalError("Ollama took too long to answer.")
-        return {"message": replies.pop(0), "prompt_eval_count": 1, "eval_count": 1}
+        return {"choices": [{"message": replies.pop(0)}], "usage": {"prompt_tokens": 1, "completion_tokens": 1}}
     monkeypatch.setattr(local_chat, "request", request)
 
     assert local_chat.LocalChat().turn("आज मौसम कैसा है?", "sys", GEMMA).reply == "mausam saaf hai."

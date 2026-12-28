@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.2.1 (branch `refactor/v0.2.1-llama-v1-calls`)
+
+- Friday calls llama-server's `/v1` API directly: chat, `/v1/models`, `/models/load` and `/models/unload`. `phase1/llama.py` is now a small client, with no Ollama API paths and no server probe.
+- Unit tests: 1015 passed.
+
 ## v0.2.0 (branch `feat/v0.2.0-friday`)
 
 - Renamed the project from Jarvis to Friday. "Friday" is the only wake name.

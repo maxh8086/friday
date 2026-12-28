@@ -1,8 +1,8 @@
 """
-The Local engine: the conversation runs on a model in Ollama on this computer (no Claude call, no cloud call).
+The Local engine: the conversation runs on a model in llama-server on this computer (no Claude call, no cloud call).
 Also the names shown on each reply, and the list of chat models offered in the HUD.
 
-Speech is still Whisper and Kokoro. If Ollama or the model fails, LocalError says so; nothing falls
+Speech is still Whisper and Kokoro. If llama-server or the model fails, LocalError says so; nothing falls
 back to a cloud model.
 """
 
@@ -25,8 +25,6 @@ import websearch
 HERE = Path(__file__).parent
 HISTORY_FILE = HERE / "data" / "local_history.json"   # the old history: read once, by the first-start import only
 TURNS = 20                                            # the last 20 exchanges are kept
-NUM_CTX = 16384
-KEEP_ALIVE = "10m"
 TIMEOUT_SECONDS = 180
 WEB_ROUNDS = websearch.ROUNDS                         # searches per question
 MAX_CALLS = WEB_ROUNDS + 3                            # model calls per question, so a loop always ends
@@ -124,7 +122,7 @@ class Turn:
 
 
 def request(path, body=None, timeout=10):
-    """GET when there is no body, otherwise POST JSON to Ollama. Errors become LocalError."""
+    """GET when there is no body, otherwise POST JSON to llama-server. Errors become LocalError."""
     try:
         return llama.call(path, body, timeout=timeout)
     except urllib.error.HTTPError as error:
@@ -156,17 +154,15 @@ def usable_models(names, capabilities, remote=()):
 
 
 def list_models():
-    """The chat models Ollama has installed, on this computer only."""
-    tags = request("/api/tags")
-    names = [m.get("name", "") for m in tags.get("models", []) if m.get("name")]
-    shows = {name: request("/api/show", {"model": name}) for name in names}
-    capabilities = {name: show.get("capabilities") or [] for name, show in shows.items()}
-    remote = {name for name, show in shows.items() if show.get("remote_host") or show.get("remote_model")}
-    return usable_models(names, capabilities, remote=remote)
+    """The chat models llama-server lists, on this computer only (one request: /v1/models)."""
+    entries = request("/v1/models").get("data") or []
+    names = [llama.model_name(entry) for entry in entries if llama.model_name(entry)]
+    capabilities = {llama.model_name(entry): llama.capabilities(entry) for entry in entries}
+    return usable_models(names, capabilities)
 
 
 def status():
-    """Ollama's state for the HUD: whether it runs, and its chat models. Never raises."""
+    """llama-server's state for the HUD: whether it runs, and its chat models. Never raises."""
     try:
         return {"running": True, "models": list_models(), "message": ""}
     except LocalError as error:
@@ -209,7 +205,7 @@ class LocalChat:
         if settings.keeps_for_hearing(model):     # Gemma hears Hinglish: it stays loaded
             return
         try:
-            request("/api/generate", {"model": model, "keep_alive": 0}, timeout=30)
+            request("/models/unload", {"model": model}, timeout=30)
         except LocalError:
             pass
 
@@ -262,9 +258,9 @@ class LocalChat:
             pending.approved = True
             return self._search(pending, web, pending.message, pending.query)
         pending.declined = True
-        pending.messages += [pending.message, {"role": "tool", "tool_name": "web_search",
-                                               "content": "The user did not allow a web search. "
-                                                          "Answer from your own knowledge, without searching."}]
+        pending.messages += [pending.message, llama.tool_message(
+            pending.message["tool_calls"][0]["id"], "web_search",
+            "The user did not allow a web search. Answer from your own knowledge, without searching.")]
         return self._advance(pending, web)
 
     def _advance(self, state, web):
@@ -274,27 +270,28 @@ class LocalChat:
                 # no search for this answer: the model must not be told it can search
                 state.messages[0] = {"role": "system", "content": state.messages[0]["content"].replace(
                     websearch.TOOL_RULES, websearch.NO_TOOLS_NOTE)}
-            body = {"model": state.model, "messages": state.messages, "stream": False, "think": False,
-                    "keep_alive": KEEP_ALIVE, "options": {"num_ctx": NUM_CTX, "num_predict": -1}}
+            body = {"model": state.model, "messages": state.messages, "stream": False,
+                    "chat_template_kwargs": {"enable_thinking": False}}
             if tools:
                 body["tools"] = tools
             with hearing.generating(state.model):
-                reply = request("/api/chat", body, timeout=TIMEOUT_SECONDS)
+                raw = request("/v1/chat/completions", body, timeout=TIMEOUT_SECONDS)
             self.loaded_model = state.model
-            state.tokens_in += int(reply.get("prompt_eval_count") or 0)
-            state.tokens_out += int(reply.get("eval_count") or 0)
-            message = reply.get("message") or {}
-            calls = message.get("tool_calls") or []
-            written = text_search_query(message.get("content")) if tools and not calls else ""
+            reply = llama.reply(raw)
+            state.tokens_in += reply["tokens_in"]
+            state.tokens_out += reply["tokens_out"]
+            content, calls = reply["content"], reply["tool_calls"]
+            written = text_search_query(content) if tools and not calls else ""
             if written:                       # the model wrote the call as text: treat it as the call it meant
-                calls = [{"function": {"name": "web_search", "arguments": {"query": written}}}]
-                message = {"role": "assistant", "content": "", "tool_calls": calls}
+                calls = [{"id": "call_text", "function": {"name": "web_search", "arguments": {"query": written}}}]
+                content = ""
+            message = llama.assistant_message(content, calls)
             if not calls or tools is None:
-                return self._finish(state, message.get("content") or "")
-            function = calls[0].get("function") or {}
+                return self._finish(state, content)
+            function = calls[0]["function"]
             if function.get("name") != "web_search":
-                state.messages += [message, {"role": "tool", "tool_name": str(function.get("name", "")),
-                                             "content": "Only web_search is available."}]
+                state.messages += [message, llama.tool_message(calls[0]["id"], function.get("name", ""),
+                                                               "Only web_search is available.")]
                 continue
             query = str((function.get("arguments") or {}).get("query", ""))[:200]
             if web.mode == "ask" and not state.approved:
@@ -317,7 +314,7 @@ class LocalChat:
         else:
             state.searches += 1
             state.sources += [url for url in urls if url not in state.sources]
-        state.messages.append({"role": "tool", "tool_name": "web_search", "content": text})
+        state.messages.append(llama.tool_message(message["tool_calls"][0]["id"], "web_search", text))
         return self._advance(state, web)
 
     def _finish(self, state, content):
@@ -341,25 +338,25 @@ class LocalChat:
         search_text = ""
         if state.searches:
             search_text = "\n\n".join(str(m.get("content", "")) for m in state.messages
-                                      if m.get("role") == "tool" and m.get("tool_name") == "web_search")
+                                      if m.get("role") == "tool" and m.get("name") == "web_search")
         return Turn(reply=content, pending=None, sources=list(state.sources), searches=state.searches,
                     tokens_in=state.tokens_in, tokens_out=state.tokens_out, search_text=search_text)
 
     def _rewrite(self, state, text):
         """Second call, only for a Hinglish reply with romanised Hindi: Gemma writes the same text in Devanagari.
         Costs about 1.5-5 s on a turn that needs it. Its tokens count toward the turn. The rewrite is used only
-        if it passes rewrite_ok; otherwise, or if Ollama fails, the reply is kept as it was."""
+        if it passes rewrite_ok; otherwise, or if llama-server fails, the reply is kept as it was."""
         body = {"model": state.model, "messages": [{"role": "user", "content": hindi.REWRITE + text}], "stream": False,
-                "think": False, "keep_alive": KEEP_ALIVE,
-                "options": {"num_ctx": NUM_CTX, "temperature": 0, "num_predict": -1}}
+                "chat_template_kwargs": {"enable_thinking": False}, "temperature": 0}
         try:
             with hearing.generating(state.model):
-                reply = request("/api/chat", body, timeout=TIMEOUT_SECONDS)
+                raw = request("/v1/chat/completions", body, timeout=TIMEOUT_SECONDS)
         except LocalError:
             return text
-        state.tokens_in += int(reply.get("prompt_eval_count") or 0)
-        state.tokens_out += int(reply.get("eval_count") or 0)
-        new = strip_tool_markup((reply.get("message") or {}).get("content"))
+        reply = llama.reply(raw)
+        state.tokens_in += reply["tokens_in"]
+        state.tokens_out += reply["tokens_out"]
+        new = strip_tool_markup(reply["content"])
         if not rewrite_ok(text, new):
             return text
         return hindi.strip_preamble(new)
@@ -379,8 +376,11 @@ def rewrite_ok(original, new):
 
 
 def supports_tools(model):
-    """True when Ollama says the model can call tools. False when Ollama cannot be asked."""
+    """True when llama-server lists the model with tools among its capabilities. False when it is not listed
+    or llama-server cannot be asked."""
     try:
-        return "tools" in (request("/api/show", {"model": model}).get("capabilities") or [])
+        entries = request("/v1/models").get("data") or []
     except LocalError:
         return False
+    entry = next((e for e in entries if model == e.get("id") or model in (e.get("aliases") or [])), None)
+    return entry is not None and "tools" in llama.capabilities(entry)
