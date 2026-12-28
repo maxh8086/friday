@@ -5,7 +5,11 @@ The name is always Friday. It uses the Whisper model that is already loaded for 
 No speaker check is done: anyone who says the name wakes the assistant. "Hey Friday" also counts.
 """
 
+import collections
 import re
+import threading
+import time
+from typing import NamedTuple
 
 import numpy as np
 import sounddevice as sd
@@ -19,6 +23,7 @@ END_QUIET_SECONDS = 0.4   # this much quiet ends an utterance
 MAX_UTTERANCE_SECONDS = 3.0   # a longer utterance is cut here
 CARRY_SECONDS = 0.5       # after a cut, the next utterance starts with this much of the cut audio
 MIN_SPEECH_SECONDS = 0.2  # an utterance with less sound than this (a click) is dropped
+MAX_QUEUE_SECONDS = 10.0  # blocks the microphone gave while nobody read them: the oldest go past this
 
 
 def name() -> str:
@@ -56,6 +61,129 @@ def strip_name(text: str) -> str:
     if match.group("greet") or match.group("punct") or not rest.strip():
         return rest.lstrip(" \t,.!?:;").strip()
     return text.strip()
+
+
+_ADDRESS = (r"^\s*(?:(?:hey|ok|okay|hi)\b[\s,]*)?(?:" + re.escape(WAKE_NAME) + "|" + _HINDI_NAME_RE + r")"
+            r"(?![\w'\u2019\u0900-\u097F])")
+
+
+def addressed_rest(text):
+    """The words after the address when the transcript starts with it ("Friday, what time is it" ->
+    "what time is it"; "Hey Friday." -> ""). None when it does not start with it ("see you on Friday",
+    "Friday's plan"). Unlike strip_name, a name in the middle of a sentence is never an address."""
+    match = re.match(_ADDRESS + r"(?P<rest>.*)$", text or "", re.IGNORECASE | re.DOTALL)
+    if match is None:
+        return None
+    return match.group("rest").strip(" \t\r\n,.!?:;\u0964")
+
+
+def script_of(text) -> str:
+    """'latin', 'devanagari' or 'mixed': the script the words are written in. Never the words themselves."""
+    text = text or ""
+    devanagari = re.search(r"[\u0900-\u097F]", text) is not None
+    latin = re.search(r"[A-Za-z]", text) is not None
+    if devanagari and latin:
+        return "mixed"
+    return "devanagari" if devanagari else "latin"
+
+
+class Seed(NamedTuple):
+    """A wake match that starts a listening round with the microphone the wake listener already holds.
+    clip: the wake clip (1-D float32); rest: the words after the name ("" for the name alone);
+    words: how many words came after the name in the wake transcript; name_only: rest is empty."""
+    clip: object
+    mic: object
+    rest: str
+    words: int
+    name_only: bool
+
+
+class MicStream:
+    """The one microphone stream of the wake listener and of a listening round (one owner at a time).
+
+    Blocks go to a queue (at most MAX_QUEUE_SECONDS; the oldest are dropped and counted) until a sink is
+    attached. attach() hands over the queue, in order, under the same lock the callback uses, so nothing
+    is lost or repeated while the owner changes. take() reads the queue for the wake listener."""
+
+    def __init__(self, samplerate: int, open_stream=None):
+        self.rate = samplerate
+        self._open_stream = open_stream or (
+            lambda callback: sd.InputStream(samplerate=samplerate, channels=1, dtype="float32",
+                                            blocksize=int(CHUNK_SECONDS * samplerate), callback=callback))
+        self._lock = threading.Lock()
+        self._queue = collections.deque()
+        self._queued = 0          # samples in the queue
+        self._sink = None
+        self._stream = None
+        self.dropped = 0          # blocks dropped because the queue was full
+
+    @property
+    def is_open(self) -> bool:
+        return self._stream is not None
+
+    @property
+    def queued(self) -> int:
+        """Blocks waiting in the queue (no sink attached yet)."""
+        with self._lock:
+            return len(self._queue)
+
+    def open(self):
+        if self._stream is not None:
+            return
+        stream = self._open_stream(self._callback)
+        stream.start()
+        self._stream = stream
+
+    def _callback(self, indata, frames, time_info, status):
+        block = np.array(indata, dtype=np.float32, copy=True)
+        with self._lock:
+            if self._sink is not None:
+                self._sink(block)
+                return
+            self._queue.append(block)
+            self._queued += len(block)
+            limit = int(MAX_QUEUE_SECONDS * self.rate)
+            while self._queue and self._queued > limit:
+                self._queued -= len(self._queue.popleft())
+                self.dropped += 1
+
+    def take(self):
+        """The next queued block, or None when there is none (the wake listener polls)."""
+        with self._lock:
+            if not self._queue:
+                return None
+            block = self._queue.popleft()
+            self._queued -= len(block)
+            return block
+
+    def discard(self):
+        """Drop what is queued (the blocks captured while a ready tone played)."""
+        with self._lock:
+            self._queue.clear()
+            self._queued = 0
+
+    def attach(self, sink, prefix=()):
+        """Give the blocks to sink from now on: the prefix first, then the queue in order, then new blocks."""
+        with self._lock:
+            for block in prefix:
+                sink(block)
+            while self._queue:
+                block = self._queue.popleft()
+                self._queued -= len(block)
+                sink(block)
+            self._sink = sink
+
+    def close(self):
+        stream, self._stream = self._stream, None
+        with self._lock:
+            self._sink = None
+            self._queue.clear()
+            self._queued = 0
+        if stream is not None:
+            stream.stop()
+            stream.close()
+
+    stop = close
 
 
 def has_speech(audio) -> bool:
@@ -131,15 +259,27 @@ class UtteranceDetector:
         return audio
 
 
-def listen_for_utterance(samplerate: int, stop, detector: UtteranceDetector):
-    """Blocking. Reads from its own input stream until the detector finishes an utterance (returned),
-    or stop() is true (returns None). Never uses sd.rec / sd.play, which share the speaker's stream."""
-    chunk = max(1, int(CHUNK_SECONDS * samplerate))
-    with sd.InputStream(samplerate=samplerate, channels=1, dtype="float32") as stream:
+def listen_for_utterance(samplerate: int, stop, detector, mic=None):
+    """Blocking. Reads the microphone's queue in order into the detector (or the talk-over Ear) until it
+    finishes an utterance (returned), or stop() is true or the microphone is closed (returns None).
+    With no mic given, opens one for this call. Never uses sd.rec / sd.play, which share the speaker's stream."""
+    owned = mic is None
+    if owned:
+        mic = MicStream(samplerate)
+        mic.open()
+    try:
         while True:
             if stop is not None and stop():
                 return None
-            audio, _overflowed = stream.read(chunk)
-            utterance = detector.feed(audio[:, 0])
+            if not mic.is_open:
+                return None
+            block = mic.take()
+            if block is None:
+                time.sleep(0.01)
+                continue
+            utterance = detector.feed(block[:, 0])
             if utterance is not None:
                 return utterance
+    finally:
+        if owned:
+            mic.close()

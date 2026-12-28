@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.2.11 (branch `feat/v0.2.5-one-breath`)
+
+- One-breath commands: "Friday, what time is it" is answered in one go. The wake listener's microphone stream is handed to the listening round with its queue, so no audio is lost while the clip is checked. The request after the name goes to the assistant without the name. Name alone: the ready sound plays and the round waits up to 8 s. Mid-sentence names ("see you on Friday") are unchanged.
+- Setting `one_breath` (default on): "Say the request with the name" in the HUD settings.
+- `wake.MicStream`: one microphone stream owner (wake listener, listening round); queue of at most 10 s, the oldest dropped and counted.
+- Turn log: trigger `wake_one_breath`, `words_after_name` and `script` (never words). Version 0.2.5.
+
 ## v0.2.10 (branch `feat/v0.2.4-sounds`)
 
 - Listening sounds: a short rising pair when Friday starts to listen (a Talk press, or the wake name with nothing after it, and not a follow-up window), and one low tone when a round is sent (silence, limit, or Talk button). None when a round ends with nothing heard, is cancelled, or the microphone is dead.
@@ -12,7 +19,7 @@
 - Usage rows for Kokoro, Claude and the local model carry the real call duration (`duration_ms`) and the turn id.
 - `data\friday.log` rotates at 5 MB, keeping 5 files.
 - `usage_log._short_error` is renamed `usage_log.short_error`.
-- Unit tests: 1085 passed.
+- Unit tests: 1123 passed.
 
 ## v0.2.8 (branch `feat/v0.2.8-local-default`)
 

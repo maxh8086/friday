@@ -166,19 +166,22 @@ class FakeInput:
     blocks = []
 
     class InputStream:
+        """Callback style, as wake.MicStream opens it: start() delivers the given blocks, then silence on stop()."""
         def __init__(self, *args, **kwargs):
             FakeInput.opened += 1
+            self.callback = kwargs["callback"]
             self.pending = list(FakeInput.blocks)
 
-        def __enter__(self):
-            return self
+        def start(self):
+            for block in self.pending:
+                self.callback(block.reshape(-1, 1), len(block), None, None)
+            self.pending = []
 
-        def __exit__(self, *exc):
-            return False
+        def stop(self):
+            pass
 
-        def read(self, n):
-            block = self.pending.pop(0) if self.pending else quiet_block()
-            return block.reshape(-1, 1), False
+        def close(self):
+            pass
 
     @staticmethod
     def rec(*args, **kwargs):
