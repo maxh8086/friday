@@ -16,6 +16,7 @@ import logging
 import logging.handlers
 import os
 import re
+import secrets
 import socket
 import subprocess
 import threading
@@ -61,6 +62,7 @@ DATA = HERE / "data"
 LOG_FILE = DATA / "log.jsonl"      # one line per request: the HUD's vitals come from here
 OLD_PANELS = DATA / "hud.json"     # Phase 1's panel file; its to-do list moves into the vault once
 PORT = 8765
+WS_TOKEN = secrets.token_urlsafe(32)   # new each run; never logged, never written to a file, never served. The HUD gets it from the link's #fragment
 
 
 WAKE_GREET_GAP_SECONDS = 600     # an unlock or wake greets again only this long after the last greeting
@@ -123,6 +125,11 @@ def open_hud(url, find=None, launch=None, fallback=None):
 def origin_allowed(origin):
     """True for the HUD's own pages. Built from PORT at each call, so a changed PORT (tests) is honoured."""
     return origin in {f"http://localhost:{PORT}", f"http://127.0.0.1:{PORT}"}
+
+
+def hud_url():
+    """The private link Friday opens: the key sits in the #fragment, so it is never sent to the server."""
+    return f"http://localhost:{PORT}/#key={WS_TOKEN}"
 BUSY_NOTICE = "Still working on the last request."
 SILENCE_SECONDS = 5.0        # listening ends after this much quiet, once you have spoken (the owner's choice)
 FOLLOWUP_PAUSE_SECONDS = 5.0 # inside a follow-up window, this much quiet after your words ends your turn
@@ -2125,7 +2132,7 @@ async def lifespan(app):
     friday.ollama_task = asyncio.create_task(friday.ollama_loop())
     friday.sessions_task = asyncio.create_task(friday.sessions_loop())
     friday.sweep_task = asyncio.create_task(friday.sweep_loop())
-    url = f"http://localhost:{PORT}"
+    url = hud_url()
     if friday.logon_start:
         threading.Timer(1.0, lambda: open_hud(url)).start()          # Chrome, as the sign-in start asks
         friday.greet_task = asyncio.create_task(friday.logon_greeting())
@@ -2173,11 +2180,15 @@ async def wake_greeting_request(request: Request):
 
 @app.websocket("/ws")
 async def websocket_endpoint(ws: WebSocket):
-    origin = ws.headers.get("origin")          # browsers send Origin on websockets; any other site is refused
-    if origin is not None and not origin_allowed(origin):
+    origin = ws.headers.get("origin")          # browsers send Origin on websockets; a missing or other origin is refused
+    if origin is None or not origin_allowed(origin):
         await ws.close(code=1008)
         return
     await ws.accept()
+    key = ws.query_params.get("key", "")       # the per-run key from the HUD's link; a program without it gets no answers
+    if not secrets.compare_digest(key.encode("utf-8"), WS_TOKEN.encode("utf-8")):
+        await ws.close(code=4401)
+        return
     friday.clients.add(ws)
     await friday.refresh_ollama()             # Ollama's state and chat models, for the engine controls
     await ws.send_json({"type": "hello", "state": friday.state, "model": friday.model,

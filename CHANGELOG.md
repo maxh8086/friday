@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.2.12 (branch `fix/v0.2.7-ws-token`)
+
+- The HUD socket (`/ws`) now needs a good `Origin` and a per-run key. A missing or other `Origin` is refused (1008). A good `Origin` without the right `key` is closed with 4401 before any message is sent, and the client is never added to the clients list, so it cannot answer a command.
+- The key is random at each start (`WS_TOKEN`). Friday opens the HUD with a private link (`http://localhost:8765/#key=...`); the key is in the `#fragment`, which the browser never sends to the server. The HUD saves it in `localStorage`, removes it from the address bar, and reconnects when a new link is pasted into an open tab.
+- Typing `http://localhost:8765` works only in a browser that has already opened Friday's link during this run. Friday never logs the key, writes it to a file, or serves it in a page.
+- Unit tests: 1137 passed.
+
 ## v0.2.11 (branch `feat/v0.2.5-one-breath`)
 
 - One-breath commands: "Friday, what time is it" is answered in one go. The wake listener's microphone stream is handed to the listening round with its queue, so no audio is lost while the clip is checked. The request after the name goes to the assistant without the name. Name alone: the ready sound plays and the round waits up to 8 s. Mid-sentence names ("see you on Friday") are unchanged.

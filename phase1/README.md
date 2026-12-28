@@ -104,7 +104,7 @@ replacements, with one warning in the log. The text on screen and in the transcr
 ## The HUD (interface)
 
 Run **run_hud.ps1** (right-click it and choose "Run with PowerShell", or run it from a PowerShell window; if Windows blocks it, run `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` once). It installs the extra packages the first time, starts the server and opens
-http://localhost:8765 in your browser.
+the HUD in your browser with a private link (`http://localhost:8765/#key=...`, made new each run). Typing `http://localhost:8765` alone works only in a browser that has already opened that link during this run.
 
 - Tap the **Tap to talk** button (or press **Space**), speak. Listening ends by itself when you stop talking, or tap again to send right away. **Esc** cancels or stops speech.
 - The Quick actions, Python roadmap, AI wire and Directives panels were removed. The transcript fills the right column; Voice, Connection, System vitals and Study are on the left.

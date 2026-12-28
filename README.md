@@ -21,7 +21,7 @@ Based on [iTzDovit92x/jarvis](https://github.com/iTzDovit92x/jarvis) (MIT). The 
 - **Whisper on the GPU**, with CPU fallback.
 - **Status chips, a Test button**, and an amber screen when the server is down.
 - **Layout:** Voice, Connection, System vitals and Study on the left; the Transcript on the right. Quick actions, the Python roadmap, AI wire and Directives are removed.
-- **Web search Off** blocks searches for every turn and background task, and "research" is refused with a notice. Web pages from other sites cannot open the HUD's socket (only localhost).
+- **Web search Off** blocks searches for every turn and background task, and "research" is refused with a notice. The HUD's socket accepts only the HUD's own pages (localhost) that also carry the key from Friday's private link; other sites and programs without the key are refused.
 - **PowerShell scripts**: `setup.ps1`, `run_hud.ps1` and `run_friday.ps1`.
 - **Log file** at `phase1\data\friday.log`.
 
@@ -29,7 +29,7 @@ Based on [iTzDovit92x/jarvis](https://github.com/iTzDovit92x/jarvis) (MIT). The 
 
 Microphone -> Gemma or Whisper (speech to text) -> Claude or llama-server (the brain) -> Kokoro (voice).
 
-You can use the browser HUD at http://localhost:8765 or the terminal version.
+Friday opens the browser HUD for you with a private link. You can use the browser HUD or the terminal version.
 
 ## How the brains are split
 
