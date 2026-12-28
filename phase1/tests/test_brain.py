@@ -133,7 +133,8 @@ def test_options_and_saved_id(tmp_path):
     assert isinstance(options, ClaudeAgentOptions)
     assert options.model == "haiku"
     assert options.resume is None
-    assert "user" in options.setting_sources
+    assert options.setting_sources == []   # chat turns load no user, project or local settings
+    assert "PreToolUse" in options.hooks   # the tool hook still applies to chat turns
     assert isinstance(options.system_prompt, dict)
     assert options.system_prompt == {"type": "custom", "prompt": "SYS", "snapshot": False}
     assert conversations.current()["claude_session"] == "sid-1"   # kept in the conversation store
@@ -190,6 +191,13 @@ def test_background_keeps_the_preset_with_append(tmp_path):
     b = make_brain(tmp_path, log)
     options = b._options(background=True)
     assert options.system_prompt == {"type": "preset", "preset": "claude_code", "append": "SYS"}
+
+
+def test_background_task_keeps_setting_sources(tmp_path):
+    log = []
+    b = make_brain(tmp_path, log)
+    assert b._options(background=True).setting_sources == brain.SETTING_SOURCES
+    assert b._options(background=False).setting_sources == []
 
 
 def test_end_conversation_starts_a_new_one_and_keeps_the_old(tmp_path):
