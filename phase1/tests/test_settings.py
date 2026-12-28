@@ -37,9 +37,14 @@ def test_old_wake_name_preference_is_ignored():
 # ---------------------------------------------------------------------------
 # Engine, Claude model and Local model
 # ---------------------------------------------------------------------------
-def test_engine_is_claude_by_default_and_an_old_value_is_ignored():
-    assert settings.engine() == "claude"
+def test_engine_is_local_by_default_and_an_old_value_is_ignored():
+    assert settings.engine() == "local"
     settings.PREFERENCES_FILE.write_text(json.dumps({"engine": "gemini"}), encoding="utf-8")
+    assert settings.engine() == "local"
+
+
+def test_saved_claude_engine_is_kept():
+    settings.save_engine("claude")
     assert settings.engine() == "claude"
 
 

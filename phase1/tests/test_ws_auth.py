@@ -176,6 +176,9 @@ class _LifeFriday:
     def stop(self):
         self.stopped = True
 
+    def _close_wake_mic(self):   # shutdown calls this once one-breath listening is merged
+        pass
+
 
 class _FakeTimer:
     started = []

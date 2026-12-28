@@ -1,11 +1,17 @@
 # Changelog
 
-## v0.2.7 (branch `fix/v0.2.7-ws-token`)
+## v0.2.9 (branch `fix/v0.2.7-ws-token`)
 
 - The HUD socket (`/ws`) now needs a good `Origin` and a per-run key. A missing or other `Origin` is refused (1008). A good `Origin` without the right `key` is closed with 4401 before any message is sent, and the client is never added to the clients list, so it cannot answer a command.
 - The key is random at each start (`WS_TOKEN`). Friday opens the HUD with a private link (`http://localhost:8765/#key=...`); the key is in the `#fragment`, which the browser never sends to the server. The HUD saves it in `localStorage`, removes it from the address bar, and reconnects when a new link is pasted into an open tab.
 - Typing `http://localhost:8765` works only in a browser that has already opened Friday's link during this run. Friday never logs the key, writes it to a file, or serves it in a page.
 - Unit tests: 1036 passed.
+
+## v0.2.8 (branch `feat/v0.2.8-local-default`)
+
+- Local is now the default engine for new installs; a saved choice is unchanged.
+- Without llama-server, pick Claude in the Connection panel.
+- Unit tests: 1023 passed.
 
 ## v0.2.2 (branch `fix/v0.2.2-answer-all-tool-calls`)
 
