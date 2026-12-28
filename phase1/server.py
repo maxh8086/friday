@@ -1445,12 +1445,15 @@ class Friday:
                          duration_ms=int((time.monotonic() - started) * 1000))
         return turn, None
 
-    def _ask_claude(self, text, context, search="ask"):
+    def _ask_claude(self, text, context, search="ask", on_sentence=None, cancel=None):
         """Claude's turn (in a worker thread). Returns (reply, query Claude wanted to search for or None,
-        searches made)."""
+        searches made). on_sentence and cancel: see brain.Brain.ask (a reply spoken while it is written)."""
         self.sessions.set_state(sessions.CLAUDE_ID, "working")
         self.brain.set_model(self.model)
-        reply = self.brain.ask(text, context, search=search)
+        if on_sentence is None:
+            reply = self.brain.ask(text, context, search=search)
+        else:
+            reply = self.brain.ask(text, context, search=search, on_sentence=on_sentence, cancel=cancel)
         wanted = self.brain.wanted_search if search == "ask" else None
         return reply, wanted, self.brain.searches
 
@@ -1755,7 +1758,17 @@ class Friday:
                             shown = research.transcript_text(reply, turn.sources) if turn.sources else None
                     else:
                         context = memory.context()
-                        reply, wanted, searches = await asyncio.to_thread(self._ask_claude, text, context, "ask")
+                        if settings.stream_replies() and brain.streams(settings.web_search(), text, conversations.current()):
+                            stream = ReplyStream(self)        # the Claude reply is spoken while it is written
+                            stream.start()
+                            reply, wanted, searches = await asyncio.to_thread(
+                                self._ask_claude, text, context, "ask", stream.push, stream.cancel)
+                            streamed = self.brain.streamed_chars    # None: the spoken text is not the reply's start
+                            errored = reply == brain.SORRY          # an error after speech began is abandoned
+                            if errored and stream.cancel.is_set():  # Stop or a talk-over, not a fault in Claude
+                                reply = "Stopped."
+                        else:
+                            reply, wanted, searches = await asyncio.to_thread(self._ask_claude, text, context, "ask")
                         searches_made = searches
                         if wanted:                         # ask mode: Claude wanted the web; the user decides
                             reply = websearch.question(wanted)

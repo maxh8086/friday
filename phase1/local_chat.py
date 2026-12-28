@@ -21,6 +21,7 @@ import hindi
 import llama
 import normalizer
 import settings
+from sentence_stream import Sentences as _Sentences, blocks_stream as _blocks_stream
 import websearch
 
 HERE = Path(__file__).parent
@@ -214,61 +215,6 @@ def _messages(conv):
     """The last 20 exchanges of a conversation as chat messages, for the model."""
     return [{"role": turn.get("role"), "content": turn.get("text", "")}
             for turn in (conv.get("turns") or [])[-2 * TURNS:]]
-
-
-def _blocks_stream(text):
-    """True once a round can no longer pass its text on: it starts like a tool call, mentions one, or has a code fence."""
-    compact = re.sub(r"\s+", "", text)
-    return (compact[:1] in ("<", "{", "[") or "web_search" in compact or "tool_call" in text
-            or "```" in text or "<|" in text)
-
-
-class _Sentences:
-    """Hands out the complete sentences of one round as they are streamed (LocalChat.turn, on_sentence).
-    A sentence is complete when another has started, or when the stream has ended (end())."""
-
-    def __init__(self, on_sentence):
-        self.on_sentence = on_sentence
-        self.text = ""        # the content streamed so far
-        self.done = 0         # text[:done] has been handed out
-        self.passed = []      # the pieces handed out
-        self.open = True      # False once the round can no longer pass text (a tool call, a fence, a tool delta)
-
-    def delta(self, delta):
-        """One streamed delta dict (choices[0].delta)."""
-        if delta.get("tool_calls"):
-            self.open = False
-            return
-        if not self.open or not delta.get("content"):
-            return
-        self.text += delta["content"]
-        if _blocks_stream(self.text):
-            self.open = False
-            return
-        rest = self.text[self.done:]
-        parts = normalizer.split_sentences(rest)
-        if len(parts) < 2:
-            return
-        start = rest.index(parts[0])
-        cut = rest.index(parts[1], start + len(parts[0]))
-        self._pass(rest[:cut])
-        self.done += cut
-
-    def end(self):
-        """The stream has ended and this round is the answer: the last sentence is complete now."""
-        if self.open and self.text[self.done:].strip():
-            self._pass(self.text[self.done:])
-            self.done = len(self.text)
-
-    def _pass(self, piece):
-        text = piece.strip()
-        if text:
-            self.passed.append(text)
-            self.on_sentence(text)
-
-    def consumed(self):
-        """The text handed out, as it reads at the start of the reply (no surrounding spaces)."""
-        return self.text[:self.done].strip()
 
 
 class LocalChat:
