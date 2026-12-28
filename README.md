@@ -11,9 +11,9 @@ Based on [iTzDovit92x/jarvis](https://github.com/iTzDovit92x/jarvis) (MIT). The 
 
 - **Wake word: Friday.** Friday is an everyday word, so it can wake the assistant by accident.
 - **Local hearing.** Whisper always hears you on this computer. Your voice is never sent to a cloud service.
-- **Two engines for conversation.** Claude answers with Claude. Local answers with a model on Ollama on this computer, so nothing leaves the computer.
+- **Two engines for conversation.** Claude answers with Claude. Local answers with a model served by llama-server on this computer, so nothing leaves the computer.
 - **Model name on every reply.** Each answer shows who wrote it, for example "Friday · Claude Haiku" or "Friday · Gemma 4 E4B (local)".
-- **Usage log.** Every Claude, Ollama, Whisper and Kokoro call is written to `data\usage\usage-YYYY-MM-DD.jsonl` (tokens in and out, audio seconds, timing, short error codes). No prompts, answers or keys are stored, and files older than 90 days are deleted.
+- **Usage log.** Every Claude, llama-server, Whisper and Kokoro call is written to `data\usage\usage-YYYY-MM-DD.jsonl` (tokens in and out, audio seconds, timing, short error codes). No prompts, answers or keys are stored, and files older than 90 days are deleted.
 - **Listening ends by itself** when you go quiet.
 - **One long conversation**, kept across restarts.
 - **Named background tasks** that run alongside the conversation.
@@ -27,15 +27,200 @@ Based on [iTzDovit92x/jarvis](https://github.com/iTzDovit92x/jarvis) (MIT). The 
 
 ## How it works
 
-Microphone -> Whisper (speech to text) -> Claude or Ollama (the brain) -> Kokoro (voice).
+Microphone -> Gemma or Whisper (speech to text) -> Claude or llama-server (the brain) -> Kokoro (voice).
 
 You can use the browser HUD at http://localhost:8765 or the terminal version.
 
 ## How the brains are split
 
-Conversation runs on Claude (through the Claude Agent SDK, using your Claude Code login) or on a local model in Ollama. Claude runs on Haiku, and Sonnet only when you pick it; Opus is never used.
+Conversation runs on Claude (through the Claude Agent SDK, using your Claude Code login) or on a local model served by llama-server. Claude runs on Haiku, and Sonnet only when you pick it; Opus is never used.
 
-Background system tasks and code changes run on Claude. Research runs on two local models in Ollama.
+Background system tasks and code changes run on Claude. Research runs on two local models in llama-server.
+
+## Architecture (current)
+
+How the pieces fit as of v0.2.2 (`main`). Diagrams are Mermaid and render on GitHub. Local models run in `llama-server` on this computer; the only cloud calls are to Claude, through the Claude Agent SDK.
+
+### Components and processes
+
+```mermaid
+flowchart LR
+  subgraph PC["This computer"]
+    HUD["Browser HUD<br/>hud/index.html<br/>http://localhost:8765"]
+    SRV["server.py<br/>FastAPI + Friday class<br/>one turn at a time"]
+    MIC["Microphone<br/>sounddevice"]
+    WAKE["wake.py<br/>wake word, small.en Whisper"]
+    HEAR["hearing.py<br/>Gemma clips, small.en fallback"]
+    VL["voicelock.py + bargein.py<br/>speaker check, talk-over"]
+    ROUTER["router.py<br/>Tier 1: instant vault answers"]
+    LOCAL["local_chat.py + websearch.py<br/>Local engine"]
+    RES["research.py<br/>background thread"]
+    LLAMA["llama.py<br/>OpenAI-style /v1 client"]
+    RS["llama-server<br/>127.0.0.1:11434<br/>models.ini presets"]
+    VOICE["Kokoro voice<br/>talk.py, hindi.py, normalizer.py"]
+    STORE[("data/<br/>conversations, preferences,<br/>usage, log, vault")]
+  end
+  CLAUDE["Claude<br/>brain.py via Claude Agent SDK<br/>Haiku or Sonnet (never Opus)"]
+  SPK["Speakers"]
+
+  MIC --> WAKE
+  MIC --> HEAR
+  MIC --> VL
+  HUD <-->|"WebSocket /ws"| SRV
+  WAKE --> SRV
+  HEAR --> SRV
+  SRV --> ROUTER
+  SRV -->|"engine = claude"| CLAUDE
+  SRV -->|"engine = local"| LOCAL
+  SRV --> RES
+  LOCAL --> LLAMA
+  RES --> LLAMA
+  HEAR --> LLAMA
+  LLAMA -->|"HTTP"| RS
+  SRV --> VOICE --> SPK
+  SRV --> STORE
+  LOCAL --> STORE
+  CLAUDE --> STORE
+```
+
+| Process or service | Where | Notes |
+| --- | --- | --- |
+| `server.py` | Python, started by `run_hud.ps1` or the sign-in task | Serves the HUD on port 8765. Only localhost origins may open its socket. |
+| HUD | Browser tab (Chrome is preferred) | Sends typed text, button taps and settings; shows state, transcript and panels. |
+| `llama-server` | Started outside this repo (`AI\start_llama_server.bat`), port 11434 | Router mode: one preset per model in `AI\models.ini`. Loads a model on first use and unloads it after idle time. |
+| Claude | Cloud, through the Claude Agent SDK and the user's Claude Code login | Runs Claude's own tools only (see the tools section). No Claude call is made by the Local engine. |
+| Task Scheduler | "Friday at logon" and "Friday on unlock" | Installed by `install_logon_task.ps1`; `stop_friday.ps1` stops it until the next sign-in. |
+
+### One voice turn
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant U as You
+  participant H as HUD
+  participant S as server.py
+  participant R as router.py
+  participant M as Claude or llama-server
+  participant V as Kokoro
+
+  U->>H: say "Friday, ..." (or type, or Tap to talk)
+  H->>S: text or audio result over WebSocket
+  S->>S: strip the name, stop any open follow-up window
+  S->>R: route(text)
+  alt instant answer (vault, time, tasks, study log)
+    R-->>S: reply, no model used
+  else model answer
+    S->>M: question + "where things stand" context
+    opt model wants web search and setting is Ask first
+      M-->>S: search wanted (query)
+      S->>H: "Should I search the web for ...?" Yes / No, 30 s
+      U->>H: Yes
+      S->>M: search results, then the answer
+    end
+    M-->>S: reply
+  end
+  S->>H: transcript line with the model that answered
+  S->>V: speak sentence by sentence
+  V-->>U: spoken reply (talk-over can cut it)
+  S->>H: state idle; follow-up window opens after a voice reply
+```
+
+### Listening states
+
+```mermaid
+stateDiagram-v2
+  [*] --> Idle
+  Idle --> Listening: "Friday" heard, Talk button or Space
+  Listening --> Working: 5 s of quiet after your words, Tap to send, or typed text
+  Listening --> Idle: nothing heard for 8 s, or 120 s limit
+  Working --> Speaking: reply ready
+  Speaking --> Listening: "Friday" or a talk-over captured
+  Speaking --> Idle: reply finished, no follow-up
+  Speaking --> FollowUp: voice reply and follow-up is on
+  FollowUp --> Working: words heard, then 5 s of quiet (no name needed)
+  FollowUp --> Idle: nothing said for 8 s, or the 20 s window ends
+```
+
+### How a request is answered
+
+1. **Tier 1, `router.py`.** Instant rules answer from the vault with no model. A new rule is a small function in `RULES`.
+2. **Commands** handled before any model: conversation commands (list, resume, archive, close), background tasks, research, numbered choices, and the "yes or no" answer to a search question.
+3. **Tier 2, the saved engine.** `Claude` goes to `brain.py`; `Local` goes to `local_chat.py`, which calls `llama-server` and can run one `web_search` tool (at most 2 searches, 2 pages each).
+4. **Web search** has three settings: Ask first (default, nothing is sent until you say yes), Search automatically, or Off (blocks searches in every turn and background task).
+5. **Speech.** Sentences are normalised (`normalizer.py`, `pronunciations.json`), Hindi text uses Hindi phonemes (`hindi.py`), then Kokoro speaks them. The transcript keeps the text as written.
+
+### Background research
+
+```mermaid
+flowchart LR
+  T["say: research + topic<br/>Friday answers at once"] --> Q["Search model<br/>Gemma by default<br/>web_search, up to 3 rounds"]
+  Q --> P["Read the top 3 public pages<br/>3,500 characters each"]
+  P --> F["Refine model<br/>Qwen3.5 9B by default<br/>checks and tightens the draft"]
+  F --> A["Spoken answer + sources<br/>in the transcript"]
+```
+
+Research runs one at a time in its own thread, with a six-minute limit. Only public http(s) pages are fetched; web text is treated as data, never as instructions.
+
+### Models
+
+| Job | Model (llama-server preset) | Used by |
+| --- | --- | --- |
+| Local conversation, web search tool | `gemma-4-e4b-friday` (Gemma 4 E4B, with the audio projector) | `local_chat.py` |
+| Hinglish hearing | the same Gemma preset, sent audio clips (8 s limit) | `hearing.py` |
+| Research search | Gemma by default (`research_search_model`) | `research.py` |
+| Research refine | Qwen3.5 9B by default (`research_refine_model`) | `research.py` |
+| Claude conversation | Haiku by default, Sonnet when chosen | `brain.py` |
+| Wake word and English fallback | Whisper `small.en` on the GPU, CPU fallback | `wake.py`, `talk.py` |
+| Voice | Kokoro (`hf_alpha`, `hf_beta`, `bm_george`) | `talk.py` |
+| Caller voice check | sherpa-onnx speaker model (`models\speaker`) | `voicelock.py` |
+
+A large model can evict Gemma from GPU memory; the next listen reloads it, and a clip that arrives too early falls back to small.en.
+
+### Where data lives
+
+| Path (under `phase1\`) | Holds | Kept |
+| --- | --- | --- |
+| `data\conversations\` | one file per conversation (Claude and Local turns) | archived after 3 days unused, deleted 7 days after archiving |
+| `data\claude_session.json` | the old Claude session id, read once by the first-start import | legacy; no longer written |
+| `data\preferences.json` | settings: engine, models, voice, web search, follow-up | forever; never holds a key |
+| `data\usage\usage-YYYY-MM-DD.jsonl` | calls, tokens, audio seconds, error codes (no text, no keys) | 90 days |
+| `data\log.jsonl`, `data\friday.log` | request log for the panels; the run log | kept |
+| `data\vault\` | directives, study log, roadmap, jobs, daily notes (markdown) | yours to edit |
+
+Only the search count is logged for web search; search words and research topics are not written to disk. Voice prints live in memory only.
+
+### Notes and known gaps
+
+- **Limits that keep turns finishing:** Claude answers in 180 s, a background task in 900 s; Local answers in 180 s; the local model gets at most `ROUNDS + 3` calls per question; research has a six-minute cap.
+- **Background tasks** get Read, Grep, Glob, Edit, Write and Bash. A hook refuses writes under `data\` and asks the owner before each shell command. Chat turns get Read, Grep, Glob and WebSearch only, and no MCP servers.
+- **Talk-over and voice lock are noise filters, not security.** They do not identify who is speaking reliably and do not protect against a recording.
+- **Not in the repo:** `llama-server`, its `models.ini`, and the GGUF files live in `Downloads\Projects\AI`. Friday assumes they are running at `LLAMA_SERVER_URL` (default `http://127.0.0.1:11434`).
+
+## Workflow
+
+Each step of a voice turn sits where it does for one of three reasons: cheap checks run before expensive ones; decisions that must not wait for a model are made before the model; and anything that leaves the computer, or that you can hear, comes last and only after you have allowed it. The order below is the order in `server.py` (`handle()`, `wake_loop()`) and the listening code.
+
+| # | Step (component) | Why it sits here |
+| --- | --- | --- |
+| 1 | **Wake word** (`wake.py`, small.en) | Runs all the time while idle, so it uses the smallest model that already loads. Nothing is transcribed until the name is heard. |
+| 2 | **Find speech** (voice-activity check in `hearing.py`, `wake.SPEECH_RMS`) | Silence is removed before any transcription. Gemma never gets silence to invent text from, and the wake listener does not wake on noise. |
+| 3 | **Voice lock check** (`voicelock.py`) | Before a clip is acted on, so follow-ups, talk-over and wake words from a different voice are dropped. Skipped when the lock is off. |
+| 4 | **Transcribe** (Gemma via `llama-server`, 8 s limit; small.en fallback) | Routing needs text. Gemma is used because it measured better on Hinglish. The 8 s limit and the fallback keep a reply coming when Gemma is slow, unloaded or down. |
+| 5 | **Clean the text** (strip "Friday", Hindi stop and yes/no words) | Done before routing, so "Friday, what time is it" routes the same as "what time is it". |
+| 6 | **Urgent words first** (`websearch.route_answer`) | "stop", and a yes or no to an open search question, are checked before the busy refusal. Friday must stop talking when told, even while it is still busy. |
+| 7 | **Commands** (conversations, background tasks, research, numbered choices, "close the conversation") | These change state: which conversation is open, which task runs, whether research starts. They are checked before the router, and a sentence that is only a statement ("research methods are hard") is not taken as a command. |
+| 8 | **Tier 1 router** (`router.py`) | Vault and time answers need no model, cost nothing and work when `llama-server` or Claude is down. Anything it does not match goes on to a model. |
+| 9 | **Tier 2 engine** (`brain.py` for Claude, `local_chat.py` for Local) | One engine answers, chosen in Settings. Local never falls back to Claude, so a Local answer makes no cloud call. Claude gets the memory context. In "Ask first" mode the model may want the web, but the question is spoken first and the search runs only after a yes. |
+| 10 | **Show, then log** (`say_line`, `log`, usage log) | The full text goes to the transcript before speech, so the screen is complete even if the voice is cut off. The log is written before speech for the same reason. |
+| 11 | **Speak** (`normalizer.py`, `hindi.py`, Kokoro, `bargein.py`) | Speech is the slowest step and the only one you can cut, so it comes last. Sentences play as they are ready. Friday's own voice is measured as echo, so it is not taken as you talking over it. |
+| 12 | **Follow-up window** (`server.py`, 0.6 s delay) | Opens only after a voice reply, after a short pause so Friday does not hear the tail of its own voice. A typed reply does not open it. |
+| 13 | **Idle, status to the HUD** | Stats and panels are sent just before speech. The idle state is set after the reply has been spoken or cut off, and the follow-up window opens only then. |
+
+Why not other orders:
+
+- **A model first would be slower and wrong for commands.** Stop, yes/no and "close the conversation" would wait for a model, and a model could answer a command as a request.
+- **Speech last, not first.** The transcript and the log do not depend on audio, and talk-over needs the voice running to measure echo.
+- **Routing before the model.** Vault answers are instant and free, and the model is only used for what the router does not know.
 
 ## What's new in this version
 
@@ -47,11 +232,11 @@ Limitation: words said in the same breath after the wake name are not captured a
 
 ### Claude, Local and the default model
 
-The Connection panel has a **Claude | Local** choice. Claude answers with Claude. Local answers with the Ollama model you pick next to it, and no cloud call is made for that answer. The choice is kept across restarts.
+The Connection panel has a **Claude | Local** choice. Claude answers with Claude. Local answers with the llama-server model you pick next to it, and no cloud call is made for that answer. The choice is kept across restarts.
 
-Settings has a **Default model** list: Claude (Haiku, Sonnet) and Ollama (local), taken from the chat models Ollama has installed. The pill, the footer and the Connection panel always show the engine and model in use. If Ollama is not running, the list says so.
+Settings has a **Default model** list: Claude (Haiku, Sonnet) and local models, taken from the chat models llama-server has loaded as presets. The pill, the footer and the Connection panel always show the engine and model in use. If llama-server is not running, the list says so.
 
-Test checks the microphone, Kokoro, Whisper, Claude and Ollama, and reports each in one line. It does not send a request to Claude or to a model.
+Test checks the microphone, Kokoro, Whisper, Claude and llama-server, and reports each in one line. It does not send a request to Claude or to a model.
 
 ### Sessions and Usage tabs
 
@@ -76,13 +261,13 @@ Background tasks are HUD-only. The terminal version does not run them. They can 
 
 ## Background research
 
-Say "research <topic>", "research on <topic>", "research this: <topic>", or "research this" (the previous request). Friday answers at once, researches in the background, then speaks the answer and lists the sources in the transcript. The result line names the two models used. A local model (Ollama) searches, and a second one checks the draft. The topic is sent to several search engines (through ddgs), and the pages are fetched from this computer. Only public web pages are read.
+Say "research <topic>", "research on <topic>", "research this: <topic>", or "research this" (the previous request). Friday answers at once, researches in the background, then speaks the answer and lists the sources in the transcript. The result line names the two models used. A local model (served by llama-server) searches, and a second one checks the draft. The topic is sent to several search engines (through ddgs), and the pages are fetched from this computer. Only public web pages are read.
 
 ## Setup
 
 1. Use Windows, with Python 3.10+ on your PATH. Setup installs Python 3.12 for the speech libraries via uv.
 2. Install Claude Code and sign in. Run `claude` once and log in.
-3. Optional, for the Local engine and research: install Ollama and pull a chat model, for example `ollama pull hf.co/unsloth/gemma-4-E4B-it-GGUF:Q4_K_M`.
+3. Optional, for the Local engine and research: run `llama-server` on port 11434 with the models in its `models.ini` (the Gemma preset is `gemma-4-e4b-friday`). Friday connects to `LLAMA_SERVER_URL`, which defaults to `http://127.0.0.1:11434`. The repo does not install llama-server or the model files.
 4. In `phase1\`, run `setup.ps1` once (right-click it and choose "Run with PowerShell", or run it from a PowerShell window; if Windows blocks it, run `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` once).
 5. Run `phase1\run_hud.ps1` for the HUD, or `phase1\run_friday.ps1` for the terminal version (same way as setup).
 
