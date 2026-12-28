@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.2.2 (branch `fix/v0.2.2-answer-all-tool-calls`)
+
+- When a reply from the local model holds several tool calls, Friday now answers every one, not only the first.
+- Unit tests: 1022 passed.
+
 ## v0.2.1 (branch `refactor/v0.2.1-llama-v1-calls`)
 
 - Friday calls llama-server's `/v1` API directly: chat, `/v1/models`, `/models/load` and `/models/unload`. `phase1/llama.py` is now a small client, with no Ollama API paths and no server probe.

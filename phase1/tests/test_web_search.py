@@ -388,3 +388,129 @@ def test_talking_about_the_search_tool_is_not_a_search(ollama):
     turn = local_chat.LocalChat().turn("what is it", "sys", GEMMA, web=ask_web(web))
 
     assert turn.pending is None and turn.reply.startswith("The web_search tool")
+
+
+# ---------------------------------------------------------------------------
+# Every tool call in one reply gets its own answer (one tool message per call id, in order)
+# ---------------------------------------------------------------------------
+NOT_ALLOWED = "The user did not allow a web search. Answer from your own knowledge, without searching."
+ONLY_SEARCH = "Only web_search is available."
+LIMIT = "No more searches for this question. Answer from what you have."
+
+
+def many(*calls):
+    """One reply holding several tool calls: calls are (name, query) pairs, ids c0, c1, ..."""
+    return {"role": "assistant", "content": "", "tool_calls": [
+        {"id": f"c{n}", "function": {"name": name, "arguments": {"query": query}}}
+        for n, (name, query) in enumerate(calls)]}
+
+
+def search_calls(*queries):
+    return many(*[("web_search", query) for query in queries])
+
+
+def answers_after(messages, index):
+    """The tool messages that follow the assistant message at index, in order."""
+    return [m for m in messages[index + 1:] if m.get("role") == "tool"]
+
+
+def assert_every_call_answered_once(fake):
+    """In every model call sent: each tool_calls id of an assistant message has exactly one tool message."""
+    for body in fake.bodies:
+        messages = body["messages"]
+        for index, message in enumerate(messages):
+            for tool_call in message.get("tool_calls") or []:
+                matches = [m for m in answers_after(messages, index) if m.get("tool_call_id") == tool_call["id"]]
+                assert len(matches) == 1, f"call {tool_call['id']} answered {len(matches)} times"
+
+
+def last_answers(fake):
+    """The tool messages of the reply that was sent to the model last, with their ids."""
+    messages = fake.bodies[-1]["messages"]
+    index = max(i for i, m in enumerate(messages) if m.get("tool_calls"))
+    return [(m["tool_call_id"], m["content"]) for m in answers_after(messages, index)]
+
+
+def test_two_searches_in_one_reply_both_run_in_auto_mode(ollama):
+    web = FakeWeb()
+    fake = ollama([search_calls("first", "second"), say("done")])
+    turn = local_chat.LocalChat().turn("q", "sys", GEMMA, web=auto_web(web))
+    assert web.searches == ["first", "second"]
+    assert turn.searches == 2 and turn.reply == "done"
+    assert last_answers(fake) == [("c0", "[1] result for first\nPAGE TEXT from " + SOURCE + ": some words"),
+                                  ("c1", "[1] result for second\nPAGE TEXT from " + SOURCE + ": some words")]
+    assert_every_call_answered_once(fake)
+
+
+def test_a_non_search_call_and_a_search_call_in_one_reply(ollama):
+    web = FakeWeb()
+    fake = ollama([many(("open_file", "x"), ("web_search", "news")), say("done")])
+    turn = local_chat.LocalChat().turn("q", "sys", GEMMA, web=auto_web(web))
+    assert web.searches == ["news"] and turn.reply == "done"
+    ids_and_text = last_answers(fake)
+    assert [i for i, _ in ids_and_text] == ["c0", "c1"]
+    assert ids_and_text[0][1] == ONLY_SEARCH
+    assert ids_and_text[1][1].startswith("[1] result for news")
+    assert_every_call_answered_once(fake)
+
+
+def test_ask_mode_asks_once_and_yes_runs_both_searches(ollama):
+    web = FakeWeb()
+    fake = ollama([search_calls("first", "second"), say("done")])
+    chat = local_chat.LocalChat()
+    turn = chat.turn("q", "sys", GEMMA, web=ask_web(web))
+    assert web.searches == [] and turn.reply is None
+    assert turn.pending.query == "first"
+    done = chat.resume(turn.pending, approved=True, web=ask_web(web))
+    assert web.searches == ["first", "second"]
+    assert done.reply == "done" and done.searches == 2
+    assert [i for i, _ in last_answers(fake)] == ["c0", "c1"]
+    assert_every_call_answered_once(fake)
+
+
+def test_ask_mode_no_gives_every_search_the_decline_and_searches_nothing(ollama):
+    web = FakeWeb()
+    fake = ollama([search_calls("first", "second"), say("From my own knowledge.")])
+    chat = local_chat.LocalChat()
+    turn = chat.turn("q", "sys", GEMMA, web=ask_web(web))
+    done = chat.resume(turn.pending, approved=False, web=ask_web(web))
+    assert web.searches == [] and done.reply == "From my own knowledge."
+    assert last_answers(fake) == [("c0", NOT_ALLOWED), ("c1", NOT_ALLOWED)]
+    assert_every_call_answered_once(fake)
+
+
+def test_three_searches_in_one_reply_only_the_round_limit_runs(ollama):
+    web = FakeWeb()
+    queries = [f"q{n}" for n in range(local_chat.WEB_ROUNDS + 1)]
+    fake = ollama([search_calls(*queries), say("done")])
+    turn = local_chat.LocalChat().turn("q", "sys", GEMMA, web=auto_web(web))
+    assert web.searches == queries[:local_chat.WEB_ROUNDS]
+    assert turn.searches == local_chat.WEB_ROUNDS and turn.reply == "done"
+    answers = last_answers(fake)
+    assert answers[-1] == (f"c{local_chat.WEB_ROUNDS}", LIMIT)
+    assert "tools" not in fake.bodies[-1]
+    assert_every_call_answered_once(fake)
+
+
+def test_first_search_fails_and_the_second_in_the_reply_is_not_run(ollama):
+    web = FakeWeb(fail=True)
+    fake = ollama([search_calls("first", "second"), say("from my own knowledge")])
+    turn = local_chat.LocalChat().turn("q", "sys", GEMMA, web=auto_web(web))
+    assert web.searches == ["first"]
+    assert turn.searches == 0 and turn.reply.startswith(websearch.FAILED)
+    failure = "The web search failed. Answer from your own knowledge."
+    assert last_answers(fake) == [("c0", failure), ("c1", failure)]
+    assert_every_call_answered_once(fake)
+
+
+def test_ask_mode_a_non_search_first_still_asks_about_the_second_calls_query(ollama):
+    web = FakeWeb()
+    fake = ollama([many(("open_file", "x"), ("web_search", "second query")), say("done")])
+    chat = local_chat.LocalChat()
+    turn = chat.turn("q", "sys", GEMMA, web=ask_web(web))
+    assert web.searches == [] and turn.reply is None
+    assert turn.pending.query == "second query"
+    done = chat.resume(turn.pending, approved=True, web=ask_web(web))
+    assert web.searches == ["second query"] and done.reply == "done"
+    assert last_answers(fake)[0] == ("c0", ONLY_SEARCH)
+    assert_every_call_answered_once(fake)
