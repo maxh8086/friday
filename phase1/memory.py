@@ -42,9 +42,13 @@ use_vault(Path(__file__).parent / "data" / "vault")
 # ---------------------------------------------------------------------------
 # Setup
 # ---------------------------------------------------------------------------
+STARTER_TASKS = ("Push Friday to GitHub", "45 min Python: lists and dictionaries")   # examples written on first start
+OLD_STARTER_TASKS = ("Push Jarvis to GitHub",)                                        # an earlier name of the first
+
+
 def starter_files():
     return {
-        DIRECTIVES: "# Directives\n\n- [ ] Push Friday to GitHub\n- [ ] 45 min Python: lists and dictionaries\n",
+        DIRECTIVES: "# Directives\n\n" + "".join(f"- [ ] {task}\n" for task in STARTER_TASKS),
         SHIFT: "# Shift\n\nshift: not set\nweek_of: \n",
         WIRE: "# AI wire\n\n- [Phase 4] /ai-intel will fill this with GitHub trending and AI news.\n",
         STUDY_LOG: "# Study log\n\nOne line per session: date time | minutes | topic\n\n",
@@ -329,4 +333,9 @@ def context(today=None):
     ]
     if todo:
         parts.append("Open tasks: " + "; ".join(todo) + ".")
+        # Say where they come from, so a model that is asked does not invent a source.
+        parts.append("These tasks are read from the to-do list file data\\vault\\directives.md, not from past conversations.")
+        examples = [task for task in todo if task in STARTER_TASKS + OLD_STARTER_TASKS]
+        if examples:
+            parts.append("Friday added these itself, as examples written on first start: " + "; ".join(examples) + ".")
     return " ".join(parts)

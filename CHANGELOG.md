@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.2.23 (branch `fix/v0.2.23-task-source`)
+
+- Asked where your tasks came from, the local model invented a source ("set from your earlier conversations") and offered a reset that does not exist. The context given to the models now names the file (`data\vault\directives.md`) and marks the two example tasks written on first start.
+- Unit tests: 1245 passed, 4 skipped (new `phase1/tests/test_task_source.py`, 3 tests).
+
 ## v0.2.22 (branch `feat/v0.2.22-shorter-wait`)
 
 - Your turn now ends after 2 s of quiet by default (was 5 s), also inside a follow-up, which used a fixed 5 s before. Settings, "End my turn after quiet of", still offers 1.5, 2, 3 and 5 s. A pause longer than the setting now ends your turn: choose 3 or 5 s if you think aloud. A value already saved is kept.
