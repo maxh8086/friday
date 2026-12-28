@@ -90,12 +90,14 @@ def script_of(text) -> str:
 class Seed(NamedTuple):
     """A wake match that starts a listening round with the microphone the wake listener already holds.
     clip: the wake clip (1-D float32); rest: the words after the name ("" for the name alone);
-    words: how many words came after the name in the wake transcript; name_only: rest is empty."""
+    words: how many words came after the name in the wake transcript; name_only: rest is empty.
+    spoken: for a talk-over round, the words of the reply being spoken (their echo is removed from what is heard)."""
     clip: object
     mic: object
     rest: str
     words: int
     name_only: bool
+    spoken: object = None
 
 
 class MicStream:

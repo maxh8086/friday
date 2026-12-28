@@ -252,6 +252,33 @@ def request_text(text, spoken, echo_possible):
     return (text or "")[spans[start][0]:].strip()
 
 
+def strip_echo(text, spoken):
+    """The text after the reply's own words at its start: a run of two or more words that appears, in order, in the
+    spoken words. One shared leading word is not an echo and stays. Returns the text, stripped."""
+    spans = _tokens(text)
+    words = [normalize(text[start:end])[0] for start, end in spans]
+    run = _contiguous_prefix(words, normalize(spoken))
+    if run < 2:
+        return (text or "").strip()
+    if run >= len(spans):
+        return ""
+    return (text or "")[spans[run][0]:].strip()
+
+
+def interruption(text, spoken):
+    """What a talk-over said that may be a request: the text after any echo of the reply. "" when it is noise, when
+    fewer than two words are left, or when most of its words are copied from the reply just spoken."""
+    if " ".join(normalize(text)) in NOISE:
+        return ""
+    core = strip_echo(text, spoken)
+    words = normalize(core)
+    if len(words) < 2:
+        return ""
+    if _copied_share(words, normalize(spoken)) >= ECHO_SHARE:
+        return ""
+    return core
+
+
 def _stop_match(words, spoken_words, named=False):
     """True when the words end with a stop phrase and the words before it are the reply's own. A stop phrase whose
     words are all copied from the reply just spoken is an echo of the reply, not a stop, unless the wake name was

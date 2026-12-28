@@ -326,6 +326,7 @@ class Friday:
         self.wake_mic = None          # the wake listener's microphone stream (wake.MicStream), open while it listens
         self.clip_samples = 0         # samples at the start of self.chunks that are the wake clip (not this round's speech)
         self.one_breath_round = False # True for a round that took the wake clip and its words (one-breath)
+        self.round_spoken = None      # the reply's words for a talk-over round (its echo is removed from what is heard)
         self._wake_spoke_last = False # True when the last wake pass ended while Friday was speaking
         self.talk_requested = False   # True while a Talk press (or Test) waits for the microphone; the wake listener steps aside
         self.opening = False          # True while the ready tone plays for a Talk press; a second press does nothing
@@ -531,6 +532,7 @@ class Friday:
             self.last_audio = time.monotonic()
             self.clip_samples = 0
             self.one_breath_round = seed is not None
+            self.round_spoken = seed.spoken if seed is not None else None
             if seed is not None:
                 self.stream = seed.mic
                 if seed.name_only:
@@ -626,7 +628,7 @@ class Friday:
             follow = False                     # a one-breath round is never a follow-up window
         self.listen_follow = follow
         self.follow_budget = self._window_left() if follow else FOLLOWUP_SECONDS   # what is left of the 20 s window
-        trigger = "wake_one_breath" if seed is not None else (self._next_trigger or ("follow_up" if follow else "talk"))
+        trigger = self._next_trigger or ("wake_one_breath" if seed is not None else ("follow_up" if follow else "talk"))
         self._next_trigger = None
         if not await self._open_microphone(ready_tone=not follow, seed=seed):
             refused_busy = self.busy or self.stream is not None or self.opening   # a round is open or opening
@@ -639,7 +641,7 @@ class Friday:
         await self.set_state("listening")
         stream = self.stream
         reason = None
-        talked, checked = False, 0
+        talked, checked = (seed is not None and seed.spoken is not None), 0   # a talk-over round's captured words are speech
         while self.stream is stream and self.end_reason is None:   # feed the orb your voice level
             if time.monotonic() - self.last_audio > NO_AUDIO_SECONDS:
                 reason = "dead microphone"
@@ -708,6 +710,8 @@ class Friday:
             return
         finally:
             self.busy = False
+        if self.round_spoken is not None and text:
+            text = bargein.strip_echo(text, self.round_spoken)     # the reply's own words, heard again, are not the request
         if self.one_breath_round and text:
             rest = wake.addressed_rest(text)      # "Friday what time is it" -> "what time is it" (no name left: "Yes?")
             if rest:
@@ -1061,6 +1065,18 @@ class Friday:
             self.hold.clear()
             return
         if kind == "ignore":
+            if " ".join(bargein.normalize(text)) not in bargein.NOISE:
+                # heard again with the full hearing (Hindi included): a request said over the reply stops it and listens
+                full = await asyncio.to_thread(talk.transcribe, self.whisper, utterance)
+                if self.barge.aborts != gen:
+                    self.hold.clear()
+                    return
+                core = bargein.interruption(full or "", spoken)
+                if core:
+                    log.info("barge-in: a request over the reply, %d words; the reply stops and listening starts",
+                             len(core.split()))   # never the words
+                    await self._listen_after_barge(utterance, spoken, core)
+                    return
             self.barge.reject()
             if self.barge.trigger_phase == "playing":     # two noises in a pause do not disable talk-over
                 self.false_alarms += 1
@@ -1082,6 +1098,27 @@ class Friday:
                 await self._start_listening_soon()
             return
         self._interrupt_with(core)                        # yes_no or request: answered once the reply has ended
+
+    async def _listen_after_barge(self, utterance, spoken, core):
+        """A request talked over the reply: the reply stops and Friday listens, keeping the words already said. The round
+        takes the wake listener's open microphone (and its clip) when it holds one. The caller's lock is kept, and
+        interrupt_pending holds the follow-up window back until the round has started."""
+        self.interrupt_pending = True
+        self.keep_lock = True
+        try:
+            self._cut_reply(window=False)
+            await self._wait_until_idle(timeout=10.0)
+            self.keep_lock = False
+            if self.state == "idle" and not self.busy:
+                self._next_trigger = "barge"
+                seed = None
+                if self.wake_mic is not None:
+                    mic, self.wake_mic = self.wake_mic, None
+                    seed = wake.Seed(clip=utterance, mic=mic, rest="", words=len(core.split()), name_only=False,
+                                     spoken=spoken)
+                await self._start_listening_soon(seed)
+        finally:
+            self.interrupt_pending = False
 
     def _cut_reply(self, window=False):
         """The reply stops now. window: the follow-up window still opens after it (a hold, or a caller's lock that goes on)."""
