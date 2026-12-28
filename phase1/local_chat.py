@@ -34,6 +34,17 @@ WEB_TOOL = {"type": "function", "function": {
     "name": "web_search", "description": "Search the web and read the top pages.",
     "parameters": {"type": "object", "properties": {"query": {"type": "string", "description": "short keywords"}},
                    "required": ["query"]}}}
+# This engine only talks (and searches). Without being told, the model said it had reset, deleted and sent things.
+# Not in talk.system_prompt: the Claude engine shares that and can edit files.
+LIMITS = (
+    "What you cannot do, and this is strict: you have no tool that changes anything. You cannot delete, reset, edit, "
+    "send or create tasks, files, emails or messages. When asked to, say first that you cannot, in the user's language. "
+    "Never say or imply that it is done, is being done or will be done. If an earlier reply in this chat said so, that "
+    "reply was wrong and nothing changed: the open tasks are the ones under 'Where things stand'. Tasks are stored only in the file data\\vault\\directives.md, not in any "
+    "memory: to change or remove one, the user edits that file, so every answer about changing tasks or the list names it, "
+    "like this: 'I cannot do that. You can change your tasks in data\\vault\\directives.md.' Do not name that file "
+    "for emails or messages. The app itself handles the spoken commands "
+    "'add a task ...' and 'tick off ...' before they reach you. Writing text for the user to copy is fine.")
 
 
 class LocalError(Exception):
@@ -258,6 +269,7 @@ class LocalChat:
         history = hindi.clean_history(raw)
         hinglish = hindi.wants_hinglish(text, last_reply)
         where = f"\n\nWhere things stand: {context}" if context else ""
+        where += "\n\n" + (hindi.LIMITS if hinglish else LIMITS)      # what this engine cannot do
         if hinglish:
             system = hindi.HINGLISH_PROMPT.format(name=name or "Friday")
             about = HERE / "about_me.txt"
