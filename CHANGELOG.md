@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.2.13 (branch `ci/v0.2.13-tests-restart`)
+
+- Restart after a crash: `phase1\restart.ps1` (`Invoke-FridayWithRestart`) is used by `run_hud.ps1` on both the `-AtLogon` and normal paths. A non-zero exit restarts Friday, at most 5 times in 10 minutes. No restart after a clean exit, Ctrl+C, a `data\stopped` file, or when port 8765 is already in use. One line is written per restart and one when giving up.
+- CI: `.github/workflows/tests.yml` runs the unit tests on pull requests and on pushes to `main` (Windows, Python 3.12, 20 minute limit, read-only token).
+- Release tags: `.github/workflows/tag.yml` tags `main` with the first `## vX.Y.Z` heading of this file when that tag does not exist yet. Existing tags are never moved or deleted.
+- Unit tests: 1146 passed.
+
 ## v0.2.12 (branch `fix/v0.2.7-ws-token`)
 
 - The HUD socket (`/ws`) now needs a good `Origin` and a per-run key. A missing or other `Origin` is refused (1008). A good `Origin` without the right `key` is closed with 4401 before any message is sent, and the client is never added to the clients list, so it cannot answer a command.

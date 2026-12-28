@@ -5,6 +5,7 @@
 param([switch]$AtLogon)
 
 Set-Location $PSScriptRoot
+. (Join-Path $PSScriptRoot 'restart.ps1')
 Remove-Item -LiteralPath (Join-Path $PSScriptRoot 'data\stopped') -ErrorAction SilentlyContinue
 Write-Host "Checking packages..."
 python -m uv pip install --quiet --python .venv\Scripts\python.exe -r requirements.txt
@@ -16,9 +17,10 @@ if ($LASTEXITCODE -ne 0) {
     }
     Write-Host "Starting anyway."
 }
+$dataDir = Join-Path $PSScriptRoot 'data'
 if ($AtLogon) {
-    .venv\Scripts\python.exe server.py --logon
+    Invoke-FridayWithRestart -DataDir $dataDir -Command { .venv\Scripts\python.exe server.py --logon }
 } else {
-    .venv\Scripts\python.exe server.py
+    Invoke-FridayWithRestart -DataDir $dataDir -Command { .venv\Scripts\python.exe server.py }
     Read-Host "Press Enter to close"
 }
