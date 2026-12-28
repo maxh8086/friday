@@ -40,6 +40,7 @@ import talk     # the ears, brain and voice from Phase 1
 import brain    # one long-lived Claude conversation
 import wake     # the wake word: hears 'Friday' while idle
 import settings # preferences: engine, models, voice (no keys)
+import sounds   # the listening sounds: ready to listen, and done (sounds.py)
 import usage_log     # 90-day log of model calls (tokens, audio seconds, errors)
 import turnlog       # one record per turn: codes and timings only (turnlog.py)
 import sessions      # live list of conversations, tasks and the local voice (Sessions tab)
@@ -188,6 +189,7 @@ class Friday:
         self.stream = None
         self.wake_recording = False   # True while the wake listener holds the microphone
         self.talk_requested = False   # True while a Talk press (or Test) waits for the microphone; the wake listener steps aside
+        self.opening = False          # True while the ready tone plays for a Talk press; a second press does nothing
         self.wake_task = None
         self.quitting = threading.Event()   # set on quit: the wake listener thread's stop() then ends its loop
         self.chunks = []
@@ -343,9 +345,12 @@ class Friday:
         elif total >= MAX_LISTEN_SECONDS:
             self.end_reason = "limit"
 
-    async def _open_microphone(self):
+    async def _open_microphone(self, ready_tone=False):
         """Open the microphone for a Talk press. Returns False when listening cannot start.
-        talk_requested tells the wake listener to step aside, so the wait below is short."""
+        talk_requested tells the wake listener to step aside, so the wait below is short.
+        ready_tone plays the ready sound once the open is sure to go ahead, before the microphone opens."""
+        if self.opening:
+            return False                          # a press is already playing its ready tone: this one does nothing
         self.talk_requested = True
         try:
             while self.wake_recording:
@@ -355,6 +360,14 @@ class Friday:
                 return False
             if self.stream:
                 return False
+            if ready_tone:
+                self.opening = True
+                try:
+                    await asyncio.to_thread(sounds.ready)    # not recorded: the microphone is still closed
+                finally:
+                    self.opening = False
+                if self.stream or self.busy:
+                    return False
             self.chunks = []
             self.listen_samples = 0
             self.quiet_samples = 0
@@ -412,7 +425,7 @@ class Friday:
         self.follow_budget = self._window_left() if follow else FOLLOWUP_SECONDS   # what is left of the 20 s window
         trigger = self._next_trigger or ("follow_up" if follow else "talk")
         self._next_trigger = None
-        if not await self._open_microphone():
+        if not await self._open_microphone(ready_tone=not follow):
             turnlog.Turn(trigger).finish("busy" if self.busy else "error")   # refused: no open turn is touched
             return
         turn = self._new_turn(trigger)
@@ -470,6 +483,9 @@ class Friday:
         turn = self.turn or turnlog.Turn("talk")
         self.busy = True
         try:
+            # cancel returned above, so the round is being sent: the done tone plays while the state is still
+            # listening (the wake listener stays off), before "working" and before the hear timing starts
+            await asyncio.to_thread(sounds.done)
             await self.set_state("working")
             turn.stage_start("hear")
             text = await self.hear(audio)
@@ -970,7 +986,7 @@ class Friday:
                    "speech_speed": settings.speech_speed(), "listen_language": settings.listen_language(),
                    "follow_up": settings.follow_up(),
                    "sentence_pause": settings.sentence_pause(), "talk_interrupt": settings.talk_interrupt(),
-                   "web_search": settings.web_search()}
+                   "sounds": settings.sounds(), "web_search": settings.web_search()}
         if error:
             message["error"] = error
         return message
@@ -2167,6 +2183,8 @@ async def websocket_endpoint(ws: WebSocket):
                         settings.save_sentence_pause(msg["sentence_pause"])
                     if msg.get("talk_interrupt") is not None:
                         settings.save_talk_interrupt(msg["talk_interrupt"])
+                    if msg.get("sounds") is not None:
+                        settings.save_sounds(msg["sounds"])
                     if msg.get("web_search") is not None:
                         mode = settings.save_web_search(msg["web_search"])
                         await asyncio.to_thread(friday.brain.set_web_mode, mode)   # reconnects Claude next ask

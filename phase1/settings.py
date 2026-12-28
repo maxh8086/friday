@@ -199,6 +199,18 @@ def save_talk_interrupt(flag):
     _save_preference(TALK_INTERRUPT_KEY, bool(flag))
 
 
+SOUNDS_KEY = "sounds"
+
+
+def sounds():
+    """True (default) when Friday plays the short listening sounds: ready to listen, and done."""
+    return _read_preferences().get(SOUNDS_KEY) is not False
+
+
+def save_sounds(flag):
+    _save_preference(SOUNDS_KEY, bool(flag))
+
+
 VOICE_LOCK_KEY = "voice_lock"
 
 
