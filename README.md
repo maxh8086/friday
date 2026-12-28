@@ -267,7 +267,7 @@ Say "research <topic>", "research on <topic>", "research this: <topic>", or "res
 
 1. Use Windows, with Python 3.10+ on your PATH. Setup installs Python 3.12 for the speech libraries via uv.
 2. Install Claude Code and sign in. Run `claude` once and log in.
-3. Needed for the Local engine (the default) and research: run `llama-server` on port 11434 with the models in its `models.ini` (the Gemma preset is `gemma-4-e4b-friday`). Friday connects to `LLAMA_SERVER_URL`, which defaults to `http://127.0.0.1:11434`. The repo does not install llama-server or the model files. Without llama-server, pick Claude in the Connection panel.
+3. Needed for the Local engine (the default) and research: run `llama-server` on port 11434 with the models in its `models.ini` (the Gemma preset is `gemma-4-e4b-friday`). Friday connects to `LLAMA_SERVER_URL`, which defaults to `http://127.0.0.1:11434`. The repo does not install llama-server or the model files. For its `models.ini`, start from `phase1\models.sample.ini` (replace the `C:/path/to/models/` paths). Without llama-server, pick Claude in the Connection panel.
 4. In `phase1\`, run `setup.ps1` once (right-click it and choose "Run with PowerShell", or run it from a PowerShell window; if Windows blocks it, run `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` once).
 5. Run `phase1\run_hud.ps1` for the HUD, or `phase1\run_friday.ps1` for the terminal version (same way as setup).
 
@@ -297,11 +297,13 @@ No API keys, tokens or passwords are stored in this repository or by the app. Yo
 
 ## Tests
 
+Install the test packages once (`requirements-dev.txt` adds pytest to the runtime pins), then run:
+
 ```
 cd phase1
+.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
 .venv\Scripts\python.exe -m pytest
 ```
-
 ## Licence
 
 MIT. See [LICENSE](LICENSE).

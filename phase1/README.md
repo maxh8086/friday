@@ -152,4 +152,4 @@ Your memory lives in `data/vault/` as plain markdown. Open that folder in Obsidi
 
 `router.py` holds the instant-answer rules. Each rule is a small function; add your own to the `RULES` list.
 
-Run the tests: `.venv\Scripts\python.exe -m pytest`
+Run the tests: `.venv\Scripts\python.exe -m pip install -r requirements-dev.txt`, then `.venv\Scripts\python.exe -m pytest`
