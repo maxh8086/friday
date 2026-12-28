@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.2.22 (branch `feat/v0.2.22-shorter-wait`)
+
+- Your turn now ends after 2 s of quiet by default (was 5 s), also inside a follow-up, which used a fixed 5 s before. Settings, "End my turn after quiet of", still offers 1.5, 2, 3 and 5 s. A pause longer than the setting now ends your turn: choose 3 or 5 s if you think aloud. A value already saved is kept.
+- README: says that Claude replies are also spoken while written, and that the name and the request can be said in one breath.
+- Unit tests: 1242 passed, 4 skipped. Changed existing tests: two long-pause tests in `test_listen_until_quiet.py` now save the 5 s setting first, and the follow-up test in `test_end_wait.py` now expects the follow-up to follow the setting.
+
 ## v0.2.21 (branch `feat/v0.2.21-stream-claude`)
 
 - Claude engine: the reply is spoken while Claude writes it, under the same "Speak while the reply is written" setting. Each complete sentence of the top-level text is spoken as it arrives (partial messages from the SDK); sub-agent text and tool input are never spoken. Only the live voice or typed turn streams, and only when the web search mode is "auto" or "off" (never "ask") and the request is not Hindi or Hinglish. Stop or a talk-over interrupts the query and nothing more is spoken; the query is still drained so the client stays usable. The stream option is part of the client key, so the client reconnects when it changes and resumes the same conversation. If a tool call came between two messages, the answer (the last message) is still spoken in full.

@@ -17,7 +17,7 @@ Based on [iTzDovit92x/jarvis](https://github.com/iTzDovit92x/jarvis) (MIT). The 
 - **Listening ends by itself** when you go quiet.
 - **One long conversation**, kept across restarts.
 - **Named background tasks** that run alongside the conversation.
-- **Settings screen** for the default model, the local voice, speech speed (1.0x / 1.25x default / 1.5x) and follow-up listening (on by default: after a voice reply it listens for 8 s without the name; anything said then is taken as a request), and **End my turn after quiet of** (1.5, 2, 3 or 5 s; 5 s by default) for how long silence must last, once you have spoken, before listening ends. **Speak while the reply is written** (on by default; Local engine) speaks each sentence as the model writes it; turn it off to hear the whole reply once it is complete. All changes apply at once.
+- **Settings screen** for the default model, the local voice, speech speed (1.0x / 1.25x default / 1.5x) and follow-up listening (on by default: after a voice reply it listens for 8 s without the name; anything said then is taken as a request), and **End my turn after quiet of** (1.5, 2, 3 or 5 s; 2 s by default) for how long silence must last, once you have spoken, before your turn ends, also in a follow-up. **Speak while the reply is written** (on by default; Local and Claude) speaks each sentence as the model writes it (with Claude only when web search is Search automatically or Off, and never for a Hindi or Hinglish request); turn it off to hear the whole reply once it is complete. All changes apply at once.
 - **Whisper on the GPU**, with CPU fallback.
 - **Status chips, a Test button**, and an amber screen when the server is down.
 - **Layout:** Voice, Connection, System vitals and Study on the left; the Transcript on the right. Quick actions, the Python roadmap, AI wire and Directives are removed.
@@ -131,13 +131,13 @@ sequenceDiagram
 stateDiagram-v2
   [*] --> Idle
   Idle --> Listening: "Friday" heard, Talk button or Space
-  Listening --> Working: 5 s of quiet after your words, Tap to send, or typed text
+  Listening --> Working: 2 s of quiet after your words (a setting), Tap to send, or typed text
   Listening --> Idle: nothing heard for 8 s, or 120 s limit
   Working --> Speaking: reply ready
   Speaking --> Listening: "Friday" or a talk-over captured
   Speaking --> Idle: reply finished, no follow-up
   Speaking --> FollowUp: voice reply and follow-up is on
-  FollowUp --> Working: words heard, then 5 s of quiet (no name needed)
+  FollowUp --> Working: words heard, then the same quiet (no name needed)
   FollowUp --> Idle: nothing said for 8 s, or the 20 s window ends
 ```
 
@@ -228,7 +228,7 @@ Why not other orders:
 
 While the HUD is idle, the assistant listens in short clips and starts listening when it hears its wake name. The wake name is always Friday. It is an everyday word and may wake it by accident. "Hey Friday" also works. It uses the Whisper model that is already loaded, so there is no extra model and no voice check. Anyone who says the name will wake it. It listens all the time, also while the assistant is speaking: saying the name then stops the speech and listens (headphones work best). To turn it off, set `ENABLED = False` in `phase1\wake.py`.
 
-Limitation: words said in the same breath after the wake name are not captured as a command. Say the command after the assistant starts listening.
+You can say the name and the request in one breath ("Friday, what time is it"), or the name alone, then the request after the ready sound. The setting "Say the request with the name" turns one-breath requests off.
 
 ### Claude, Local and the default model
 

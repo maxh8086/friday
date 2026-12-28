@@ -34,13 +34,14 @@ def _feed(j, blocks):
 
 
 def test_a_thinking_pause_does_not_end_your_turn(env):
+    server.settings.save_end_wait(5)               # with the 5 s setting, a 4 s pause is only thinking
     for follow in (True, False):
-        server.SILENCE_SECONDS = REAL_SILENCE      # the fixture's monkeypatch puts it back afterwards
         _fresh_listen(env.j, follow)
         assert _feed(env.j, speech(2.0) + silence(4.0) + speech(2.0) + silence(4.0)) is None
 
 
 def test_five_seconds_of_silence_ends_your_turn(env):
+    server.settings.save_end_wait(5)
     _fresh_listen(env.j)
     assert _feed(env.j, speech(2.0) + silence(5.2)) == "silence"
 
@@ -49,7 +50,7 @@ def test_a_long_statement_is_not_cut_at_thirty_seconds(env, monkeypatch):
     monkeypatch.setattr(server, "MAX_LISTEN_SECONDS", 120.0)
     _fresh_listen(env.j)
     assert _feed(env.j, speech(60.0)) is None
-    assert server.FOLLOWUP_PAUSE_SECONDS == REAL_SILENCE == 5.0
+    assert REAL_SILENCE == 2.0
 
 
 def _check(env, blocks, talked, follow=True):
