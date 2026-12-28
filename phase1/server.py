@@ -61,6 +61,8 @@ import greeting         # the logon greeting: good morning, afternoon or evening
 import google_auth     # Google sign-in for the calendar and mail reads (google_auth.py)
 import calendar_read   # today's calendar from Google, spoken as counts and times (calendar_read.py)
 import mail            # today's mail from Google, spoken as counts (mail.py)
+import kb_commands     # "remember ...", "forget ...", "what do you know about ..." (kb_commands.py)
+import kb_search       # the Known facts text put into the Local and Claude prompts (kb_search.py)
 
 HERE = Path(__file__).parent
 HUD_PAGE = HERE / "hud" / "index.html"
@@ -408,6 +410,7 @@ class Friday:
         self.last_question = ""      # the most recent request, for "research this"
         self.last_search_text = ""   # the web search text of the last Local reply, for "ask Claude" summaries (memory only)
         self.local_chat = None       # the Local engine's conversation, made on first use
+        self.memory_book = kb_commands.Memory(local_chat.request, settings.local_model)   # the memory's spoken commands
         self.task_counter = 0
         self.announce_task = None
         self.logon_start = False     # True when started by the sign-in task (server.py --logon): Chrome and the greeting
@@ -763,6 +766,9 @@ class Friday:
             return
         if self.asks.current() is not None and websearch.answer_kind(wake.strip_name(text)):
             await self.handle(text, source="voice")              # "yes" / "no" to the open search question
+            return
+        if self.memory_book.answers(wake.strip_name(text)):
+            await self.handle(text, source="voice")              # "yes" / "no" to "Forget this?": not an echo of it
             return
         if is_closing(text):
             await self.say_line("you", text)
@@ -1513,6 +1519,18 @@ class Friday:
         asyncio.run_coroutine_threadsafe(self.say_line("friday", websearch.CHECKING), self.loop)
         self.speak_reply(websearch.CHECKING)
 
+    def _context_for(self, text, open_only=False):
+        """The prompt's memory context for this request: memory.context(), then the Known facts about it (kb_search).
+        open_only leaves out the private facts (mail and calendar), for Claude. Nothing is added when no fact is
+        relevant. A memory problem never stops the reply: then only memory.context() is used."""
+        context = memory.context()
+        try:
+            facts = kb_search.known_facts(text, open_only=open_only)
+        except Exception as error:               # the reply goes on without the facts
+            log.warning("Known facts skipped (%s)", type(error).__name__)
+            facts = ""
+        return context + "\n\n" + facts if facts else context
+
     def _ask_local(self, text, pending=None, approved=False, on_sentence=None, cancel=None):
         """The Local engine's turn, from this computer. Returns (turn, error): error is the short message to
         say when llama-server or the model fails (turn None); nothing falls back to a cloud model. A turn with
@@ -1535,7 +1553,7 @@ class Friday:
                 else:
                     note = ""
                 turn = self.local_chat.turn(text, talk.system_prompt(wake.name()) + note, model,
-                                            memory.context(), web=web, name=wake.name(),
+                                            self._context_for(text), web=web, name=wake.name(),
                                             on_sentence=on_sentence, cancel=cancel)
                 before = (0, 0)
             else:
@@ -1581,6 +1599,7 @@ class Friday:
         self.pick = None
         self.last_question = ""                  # "ask Claude" with no words must not offer the request of the conversation left
         self.last_search_text = ""
+        self.memory_book.clear()                 # an open forget question and the last fact belong to the one left
         ask = self.asks.current()
         if ask is not None and self.asks.expire(ask["id"]) is not None:
             await self.send({"type": "web_question_end", "id": ask["id"]})
@@ -1812,6 +1831,10 @@ class Friday:
                 asked, answer = self.asks.take(text)     # any reply closes the question; only yes or no answers it
                 if asked is not None:
                     await self.send({"type": "web_question_end", "id": asked["id"]})
+            # a memory request ("remember ...", "forget ...", yes or no to a forget question): kb_commands answers it
+            memory_here = not yes_only and asked is None and self.memory_book.matches(text)
+            if not memory_here:
+                self.memory_book.drop_pending()  # any other request ends an open forget question
             chosen = None if yes_only else self._take_pick(text)   # a number that answers an open "which one?"
             conv_cmd = None if yes_only or chosen is not None else conversations.parse_command(text)
             reload_view = False                  # the Transcript is replaced by the conversation now current
@@ -1839,6 +1862,12 @@ class Friday:
                     await self.send(view)
             elif not yes_only and (reminder := reminders.handle(text)) is not None:
                 reply = reminder                 # "remind me ...", "set a timer ...", list and cancel: no model
+                answered_by = local_chat.route_label("instant")
+                store_engine = "instant"
+                tier = 1
+            elif memory_here:                    # "remember ...", "forget ...", "what do you know about ...": no model
+                await self.set_state("working")  # the fact is written by a short model call, the word search is quick
+                reply = await asyncio.to_thread(self.memory_book.handle, text)
                 answered_by = local_chat.route_label("instant")
                 store_engine = "instant"
                 tier = 1
@@ -1887,6 +1916,7 @@ class Friday:
             elif brain.is_close_command(text):               # "close the conversation": next question starts fresh
                 # One new conversation: the brain's end_conversation creates it, and both engines share the store.
                 self.brain.end_conversation()
+                self.memory_book.clear()         # an open forget question and the last fact belong to the old one
                 reply, tier = "Conversation closed. Next time we talk, it starts fresh.", 1
                 reload_view = True                   # the Transcript now shows the new, empty conversation
                 self.voice_lock.end()                # "close the conversation" ends the caller's lock
@@ -1921,7 +1951,7 @@ class Friday:
                             answered_by = label_local + (websearch.SEARCHED_LABEL if turn.searches else "")
                             shown = research.transcript_text(reply, turn.sources) if turn.sources else None
                     else:
-                        context = memory.context()
+                        context = await asyncio.to_thread(self._context_for, text, True)   # no private facts to Claude
                         if settings.stream_replies() and brain.streams(settings.web_search(), text, conversations.current()):
                             stream = ReplyStream(self)        # the Claude reply is spoken while it is written
                             stream.start()
