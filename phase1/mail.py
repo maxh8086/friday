@@ -21,7 +21,8 @@ FILTERS = ("today", "all", "unread", "linkedin", "social", "search")
 SEARCH_LIMIT = 100
 PROTECTED_SUBJECT = re.compile(r"receipt|invoice|payment|bank|statement|\btax\b|security|password|verification|"
                                r"one-time|\botp\b", re.I)
-PROTECTED_LINKEDIN = re.compile(r"comment|repl(?:y|ies)|mention|message|connection request|invitation", re.I)
+PROTECTED_LINKEDIN = re.compile(r"comment|repl(?:y|ies)|mention|message|connect|invit", re.I)
+PROTECTED_LINKEDIN_SENDER = re.compile(r"invitations|messaging|inmail|hit-reply", re.I)
 
 _DAY = r"(?: (?:for )?(?P<day>today|tomorrow|yesterday|this week|next week))?"
 _REVIEW = [re.compile(p) for p in (
@@ -113,9 +114,6 @@ def fetch(mail_id):
     }
 
 
-_fetch = fetch   # the name the earlier code used
-
-
 def _midnight_epoch(now):
     now = google_auth.naive_local(now) if now is not None else datetime.now()
     midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
@@ -203,7 +201,10 @@ def protected(mail_row, replied):
     subject = mail_row.get("subject") or ""
     if PROTECTED_SUBJECT.search(subject):
         return True
-    return bool(mail_row.get("linkedin") and PROTECTED_LINKEDIN.search(subject))
+    if not mail_row.get("linkedin"):
+        return False
+    local_part = (mail_row.get("address") or "").partition("@")[0]
+    return bool(PROTECTED_LINKEDIN.search(subject) or PROTECTED_LINKEDIN_SENDER.search(local_part))
 
 
 def today(now=None):

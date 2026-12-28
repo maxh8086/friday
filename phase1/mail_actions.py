@@ -179,9 +179,31 @@ def _revert(entry):
         return "fail"
 
 
-def undo(scope):
-    """Puts back the newest batch ("last") or every batch since local midnight ("today"), newest first.
-    Returns (count undone, count failed). Undone entries leave the list; failed ones stay."""
+UNDO_CHUNK = 50   # mails put back between two saves of the list and two progress reports
+
+
+def _revert_mail(entries):
+    """Puts one mail back, its entries newest first; stops at the first failure. (reverted entries, outcome)."""
+    reverted = []
+    for entry in entries:
+        outcome = _revert(entry)
+        if outcome != "ok":
+            return reverted, outcome
+        reverted.append(entry)
+    return reverted, "ok"
+
+
+def _forget(entries):
+    keys = {(e["at"], e["id"], e["action"], e["batch"]) for e in entries}
+    with _lock:
+        _save([e for e in _load() if (e["at"], e["id"], e["action"], e["batch"]) not in keys])
+
+
+def undo(scope, on_progress=None, should_stop=None):
+    """Puts back the newest batch ("last") or every batch since local midnight ("today").
+    Works up to WORKERS mails at a time, each mail's own entries newest first. Returns (mails put back, mails that
+    failed). Undone entries leave the list every UNDO_CHUNK mails; failed ones stay. on_progress(done, total) is
+    called after each chunk; should_stop() is checked before each chunk."""
     if scope not in ("last", "today"):
         raise ValueError("unknown undo scope")
     with _lock:
@@ -195,22 +217,32 @@ def undo(scope):
         midnight = _midnight()
         chosen = [e for e in entries if e["at"] >= midnight]
     chosen.sort(key=lambda e: e["at"], reverse=True)
-    undone, failed, stopped = [], 0, False
-    for entry in chosen:
-        if stopped:
-            failed += 1
-            continue
-        outcome = _revert(entry)
-        if outcome == "ok":
-            undone.append(entry)
-        else:
-            failed += 1
-            stopped = outcome == "stop"
-    if undone:
-        keys = {(e["at"], e["id"], e["action"], e["batch"]) for e in undone}
-        with _lock:
-            _save([e for e in _load() if (e["at"], e["id"], e["action"], e["batch"]) not in keys])
-    return len(undone), failed
+    groups = {}
+    for entry in chosen:                  # newest first inside each mail
+        groups.setdefault(entry["id"], []).append(entry)
+    mail_ids = list(groups)
+    total, done, failed = len(mail_ids), 0, 0
+    for start in range(0, total, UNDO_CHUNK):
+        if should_stop and should_stop():
+            break
+        block = mail_ids[start:start + UNDO_CHUNK]
+        with ThreadPoolExecutor(max_workers=WORKERS) as pool:
+            results = list(pool.map(lambda mid: _revert_mail(groups[mid]), block))
+        reverted_all, stop = [], False
+        for reverted, outcome in results:
+            reverted_all.extend(reverted)
+            if outcome == "ok":
+                done += 1
+            else:
+                failed += 1
+                stop = stop or outcome == "stop"
+        if reverted_all:
+            _forget(reverted_all)
+        if on_progress:
+            on_progress(start + len(block), total)
+        if stop:                          # no sign-in that can change mail: the rest stays on the list
+            break
+    return done, failed
 
 
 def ours(since):

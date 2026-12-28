@@ -140,10 +140,10 @@ def test_review_social_opens_the_promotions_filter(env, mailbox, no_model, text)
 
 def test_undo_request_offers_the_button_and_changes_nothing(env, mailbox, no_model):
     ask(env, "undo today's cleanup")
-    assert friday_lines(env) == ["Press Undo on the screen to put them back."]
+    assert friday_lines(env) == ["Press Undo today, below the table, to put them back."]
     result = last_result(env)
-    assert result == {"type": "google_result", "message": "Undo is ready.", "undo": True, "removed": [],
-                      "changed": {}, "finished": True}
+    assert result == {"type": "google_result", "message": "Press Undo today, below the table, to put them back.",
+                      "undo": False, "removed": [], "changed": {}, "finished": True}
     assert posts(mailbox) == []
 
 

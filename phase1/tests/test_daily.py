@@ -76,7 +76,7 @@ def test_other_requests_are_not_summaries(text):
 def test_the_spoken_summary_counts_only(day):
     spoken, view = daily.build(datetime.now())
     assert spoken == ("Today you have 1 event and 3 mails in your inbox, 1 unread. "
-                      "With Friday you moved 2 to Trash and archived 1. Details are on the screen.")
+                      "With Friday you moved 2 to Trash, archived 1 and marked 1 read. Details are on the screen.")
     assert SENTINEL not in spoken and "Lunch" not in spoken and "Sam" not in spoken
 
 
@@ -84,7 +84,7 @@ def test_the_view_lists_events_then_main_mail_only(day):
     spoken, view = daily.build(datetime.now())
     assert view["type"] == "google_view" and view["kind"] == "summary" and view["title"] == "Today"
     assert view["more"] is False
-    assert view["note"] == "With Friday you moved 2 to Trash and archived 1."
+    assert view["note"] == "With Friday you moved 2 to Trash, archived 1 and marked 1 read."
     assert [row["sub"] for row in view["rows"]] == ["Event", "Mail"]
     assert view["rows"][0]["main"] == f"Design review {SENTINEL}"
     assert view["rows"][1] == {"left": "Sam", "main": f"Lunch {SENTINEL}", "sub": "Mail",

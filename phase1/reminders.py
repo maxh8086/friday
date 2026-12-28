@@ -17,12 +17,11 @@ import threading
 import time
 import base64
 import uuid
-
-import google_auth
 from datetime import datetime, time as dtime, timedelta
 from pathlib import Path
 
 import router
+import google_auth
 
 HERE = Path(__file__).parent
 PATH = HERE / "data" / "reminders.json"

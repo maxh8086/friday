@@ -16,6 +16,13 @@ from pathlib import Path
 PAGE = Path(__file__).parent.parent / "hud" / "index.html"
 
 
+def test_the_filter_buttons_also_show_on_the_summary_view():
+    """The summary view has no table, but the filter buttons are the way back to the mail."""
+    page = PAGE.read_text(encoding="utf-8")
+    assert "$('google-filters').hidden = !(mail || m.kind === 'summary');" in page
+    assert "$('google-filters').hidden = !mail;" not in page
+
+
 def page_text():
     return PAGE.read_text(encoding="utf-8")
 

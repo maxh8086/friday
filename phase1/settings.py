@@ -166,6 +166,7 @@ def follow_up():
 
 def save_follow_up(flag):
     _save_preference(FOLLOW_UP_KEY, bool(flag))
+    return bool(flag)
 
 
 DAILY_SUMMARY_KEY = "daily_summary"

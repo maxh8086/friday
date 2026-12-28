@@ -22,6 +22,8 @@ _REQUESTS = [re.compile(p) for p in (
     r"(?:summary|summarise|summarize) of (?:my|the) day",
     r"(?:summarise|summarize) my day",
     r"my day summary",
+    r"today'?s summary",
+    r"summary for today",
     r"aaj ka (?:summary|saar|saara)",
     r"आज का सार(?: बताओ| दिखाओ)?",
 )]
@@ -61,14 +63,19 @@ def build(now=None):
         unread = sum(1 for m in mail_list if m["unread"])
         mail_part = f"{_counts(mail_list, 'mail')} in your inbox, {unread or 'none'} unread"
 
-    trashed = sum(1 for _, action, _ in actions if action == "trash")
-    archived = sum(1 for _, action, _ in actions if action == "archive")
+    counts = {action: sum(1 for _, done, _ in actions if done == action)
+              for action in ("trash", "archive", "read", "unread")}
     parts = []
-    if trashed:
-        parts.append(f"moved {trashed} to Trash")
-    if archived:
-        parts.append(f"archived {archived}")
-    note = ("With Friday you " + " and ".join(parts) + ".") if parts else ""
+    if counts["trash"]:
+        parts.append(f"moved {counts['trash']} to Trash")
+    if counts["archive"]:
+        parts.append(f"archived {counts['archive']}")
+    if counts["read"]:
+        parts.append(f"marked {counts['read']} read")
+    if counts["unread"]:
+        parts.append(f"marked {counts['unread']} unread")
+    joined = (", ".join(parts[:-1]) + " and " + parts[-1]) if len(parts) > 1 else (parts[0] if parts else "")
+    note = ("With Friday you " + joined + ".") if parts else ""
     spoken = f"Today you have {event_part} and {mail_part}. " + (note + " " if note else "") + \
         "Details are on the screen."
 

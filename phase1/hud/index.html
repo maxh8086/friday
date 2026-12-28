@@ -1460,7 +1460,7 @@ function renderGoogle(m) {
   $('google-popup-title').textContent = m.title || 'Google';
   const mail = m.kind === 'mail';
   const canChange = googleCanChange();
-  $('google-filters').hidden = !mail;
+  $('google-filters').hidden = !(mail || m.kind === 'summary');
   $('google-bar').hidden = !canChange;
   $('google-readonly').hidden = !mail || canChange;
   $('google-search').value = m.filter === 'search' ? (m.query || '') : '';

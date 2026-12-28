@@ -230,6 +230,8 @@ REVIEW_LINE = ("Here is your mail. Tick the mails and pick an action, or act on 
                "Nothing changes until you press a button, and you can skip.")
 MAIL_TITLES = {"today": "Mail today", "all": "Mail", "unread": "Unread mail", "linkedin": "LinkedIn mail",
                "social": "Promotions and social", "search": "Mail search"}
+UNDO_LINES = {"undo_last": "Press Undo to put the last action back.",
+              "undo_today": "Press Undo today, below the table, to put them back."}
 MAIL_MESSAGES = ("google_list", "google_action", "google_confirm_yes", "google_stop", "google_undo", "google_summary")
 CHANGE_LIMIT = 10                                  # mails a reminder can be made for at once
 CONFIRM_CHUNK = 50                                 # "all in this filter" is changed this many mails at a time
@@ -951,8 +953,9 @@ class Friday:
                 view = {"type": "google_view", "kind": "calendar", "title": "Calendar today", "rows": rows,
                         "more": bool(result["more"])}
                 return reply, view
-            if kind in ("undo_today", "undo_last"):
-                return "Press Undo on the screen to put them back.", None
+            if kind in UNDO_LINES:
+                view, _, _ = self._mail_open("all")    # the Undo button is on the table
+                return UNDO_LINES[kind], view
             if kind == "review":
                 view, _, _ = self._mail_open("all")
                 return REVIEW_LINE, view
@@ -1071,11 +1074,20 @@ class Friday:
         elif kind == "google_confirm_yes":
             self._job_confirm(msg, emit)
         elif kind == "google_undo":
-            count, failed = mail_actions.undo(msg.get("scope") if msg.get("scope") == "today" else "last")
+            if not google_auth.can_change_mail():
+                emit(self._mail_result(google_auth.CHANGE_TEXT))
+                return
+
+            def progress(done, total):
+                emit({"type": "google_progress", "done": done, "total": total})
+            scope = "today" if msg.get("scope") == "today" else "last"
+            count, failed = mail_actions.undo(scope, on_progress=progress, should_stop=self.mail_stop.is_set)
             if count == 0 and failed == 0:
                 text = "Nothing to put back."
             else:
                 text = f"Put back {counted(count, 'mail')}." + (f" {failed} could not be put back." if failed else "")
+            if self.mail_stop.is_set():
+                text += " Stopped."
             emit(self._mail_result(text))
         elif kind == "google_summary":
             _, view = daily.build(datetime.now())
@@ -1105,6 +1117,9 @@ class Friday:
             return
         action = msg.get("action")
         if action not in ("trash", "archive", "read", "unread", "remind"):
+            return
+        if action != "remind" and not google_auth.can_change_mail():
+            emit(self._mail_result(google_auth.CHANGE_TEXT))   # a read-only sign-in: nothing is attempted
             return
         keys = msg.get("keys") if isinstance(msg.get("keys"), list) else []
         if action == "remind" and len(keys) > CHANGE_LIMIT:
@@ -1177,6 +1192,9 @@ class Friday:
             return list(pool.map(one, mail_ids))
 
     def _job_confirm(self, msg, emit):
+        if not google_auth.can_change_mail():
+            emit(self._mail_result(google_auth.CHANGE_TEXT))
+            return
         pending, state = self.mail_confirm, self.mail_view
         if (pending is None or msg.get("token") != pending["token"] or state is None
                 or state["id"] != pending["view"]):
@@ -2132,8 +2150,8 @@ class Friday:
                 reply, view = await asyncio.to_thread(self._google_reply, *google)
                 if view is not None:
                     await self.send(view)
-                if google[1] in ("undo_today", "undo_last"):   # the Undo button on the screen does the undo
-                    await self.send(self._mail_result("Undo is ready.", undo=True))
+                if google[1] in UNDO_LINES and view is not None:   # the Undo button on the table does the undo
+                    await self.send(self._mail_result(reply, undo=google[1] == "undo_last"))
             elif not yes_only and (reminder := reminders.handle(text)) is not None:
                 reply = reminder                 # "remind me ...", "set a timer ...", list and cancel: no model
                 answered_by = local_chat.route_label("instant")

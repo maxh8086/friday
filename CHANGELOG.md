@@ -9,7 +9,7 @@
 - Daily summary: "daily summary" or the first greeting of the day gives today's event and mail counts, and what Friday did to the mail today (`phase1/daily.py`). A setting turns the greeting part off.
 - Google asks for `gmail.modify` (was `gmail.readonly`). A sign-in saved before this stays read-only until Connect Google is pressed again; the HUD says so.
 - Retries on rate limits and server errors (1, 2, 4 seconds).
-- Unit tests: 1709 passed, 1 failed, 4 skipped. The failure is the HUD wording check in `test_google_server.py` (`test_the_pop_up_and_settings_have_their_ids`), which waits for the HUD change. New `test_mail_actions.py`, `test_daily.py`, `test_google_actions_server.py`. Changed existing tests: the scope check in `test_google_auth.py`, the LinkedIn wording and row keys in `test_mail.py` and `test_google_server.py`, and the two version asserts (`0.2.32`).
+- Unit tests: 1733 passed, 4 skipped (baseline 1568 passed, 4 skipped). New `test_mail_actions.py`, `test_daily.py`, `test_google_actions_server.py`, `test_mail_fixes.py`, `test_settings_return.py`. Changed existing tests: the scope check in `test_google_auth.py`, the LinkedIn wording and row keys in `test_mail.py` and `test_google_server.py`, and the two version asserts (`0.2.32`).
 
 ## v0.2.31 (branch `fix/v0.2.31-mail-read-only`)
 
