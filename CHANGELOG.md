@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.2.19 (branch `feat/v0.2.19-end-wait`)
+
+- Setting "End my turn after quiet of" (Settings, HUD): 1.5, 2, 3 or 5 s; 5 s when unset. It is saved as `end_wait` in `data\preferences.json`; listening rounds end after that much quiet once you have spoken. The follow-up pause, the 8 s no-speech limit and the 120 s limit are unchanged.
+- Unit tests: 1191 passed, 4 skipped (new `phase1/tests/test_end_wait.py`, 14 tests; 14 failed before the change).
+
 ## v0.2.18 (branch `test/v0.2.18-e2e-voice`)
 
 - End-to-end voice tests in `tests\e2e`: real Kokoro speaks three requests, real Whisper hears them (WER 0.34 or less), Gemma hears one when llama-server runs. Skipped unless `FRIDAY_E2E=1`.
