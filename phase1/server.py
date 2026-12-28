@@ -13,6 +13,7 @@ import asyncio
 import collections
 import json
 import logging
+import logging.handlers
 import os
 import re
 import socket
@@ -40,6 +41,7 @@ import brain    # one long-lived Claude conversation
 import wake     # the wake word: hears 'Friday' while idle
 import settings # preferences: engine, models, voice (no keys)
 import usage_log     # 90-day log of model calls (tokens, audio seconds, errors)
+import turnlog       # one record per turn: codes and timings only (turnlog.py)
 import sessions      # live list of conversations, tasks and the local voice (Sessions tab)
 import research      # "research <topic>": local models search the web in the background (research.py)
 import conversations  # the shared conversation store: router, research and task replies are stored here
@@ -170,6 +172,13 @@ def resample_to_16k(samples, rate):
 # Friday: holds the models and the current state
 # ---------------------------------------------------------------------------
 class Friday:
+    turn = None                    # the open turn record (turnlog.py)
+    _next_trigger = None           # the trigger for the next turn, when it is not typed or a Talk press
+    hear_info = ("", "whisper")   # (fallback, engine) of the last clip
+    synth_ms = {}                  # sentence -> how long Kokoro took to make it (usage row)
+    block_levels = []
+    longest_gap = 0
+
     def __init__(self):
         self.clients = set()
         self.loop = None
@@ -230,6 +239,7 @@ class Friday:
                                  web_mode=settings.web_search(), command_approver=self.commands.request)
         self.asks = websearch.Asks()                # the open "Should I search the web?" question, if any
         usage_log.maybe_prune()                    # keep 90 days of usage records
+        turnlog.maybe_prune()                      # keep 90 days of turn records
         self.sessions = sessions.Registry()        # Sessions tab: fed by usage records and task start/finish
         usage_log.add_listener(self.sessions.on_usage)
         self.announcements = []      # (name, text, ok, speak, model, conv_id) waiting to be spoken; speak is None for tasks
@@ -315,7 +325,10 @@ class Friday:
         self.peak = max(self.peak, level)
         self.listen_samples += frames
         threshold = max(wake.SPEECH_RMS, 0.15 * self.peak)   # quiet rooms and noisy rooms both work
+        self.block_levels.append(level)
         if level >= threshold:
+            if self.heard_speech:
+                self.longest_gap = max(self.longest_gap, self.quiet_samples)   # the quiet gap just ended
             self.heard_speech = True
             self.quiet_samples = 0
         else:
@@ -348,6 +361,8 @@ class Friday:
             self.peak = 0.0
             self.heard_speech = False
             self.end_reason = None
+            self.block_levels = []
+            self.longest_gap = 0
             self.last_audio = time.monotonic()
             try:
                 self.stream = sd.InputStream(samplerate=talk.SAMPLE_RATE, channels=1,
@@ -395,8 +410,12 @@ class Friday:
         self.follow_up_round = False
         self.listen_follow = follow
         self.follow_budget = self._window_left() if follow else FOLLOWUP_SECONDS   # what is left of the 20 s window
+        trigger = self._next_trigger or ("follow_up" if follow else "talk")
+        self._next_trigger = None
         if not await self._open_microphone():
+            turnlog.Turn(trigger).finish("busy" if self.busy else "error")   # refused: no open turn is touched
             return
+        turn = self._new_turn(trigger)
         await self.send({"type": "listen_kind", "follow_up": follow})
         await self.set_state("listening")
         stream = self.stream
@@ -417,12 +436,18 @@ class Friday:
             return                                # the Talk button ended it; stop_listening already ran
         reason = reason or self.end_reason
         log.info("listening ended: %s", reason)
+        self._listen_stats(turn, {"silence": "silence", "nothing": "nothing", "limit": "limit",
+                                  "dead microphone": "dead_mic"}.get(reason, ""))
+        turn.stage_start("first_audio")       # the reply's first sound is timed from here
         if reason == "dead microphone":
+            self._finish_turn("error", error="dead_mic", turn=turn)
             await self.send({"type": "toast", "text": "The microphone is not sending any audio"})
             await self.stop_listening(cancel=True)
         elif reason == "nothing" and follow:
+            self._finish_turn("nothing_heard", turn=turn)
             await self.stop_listening(cancel=True)            # the window just closes: no toast, no model
         elif reason == "nothing":
+            self._finish_turn("nothing_heard", turn=turn)
             await self.send({"type": "toast", "text": "Didn't hear anything"})
             await self.stop_listening(cancel=True)
         else:                                     # "silence" or "limit": send what was heard
@@ -435,17 +460,24 @@ class Friday:
         self.stream.close()
         self.stream = None
         by_hand, self.sent_by_hand = self.sent_by_hand, False
+        stopped = self.turn or turnlog.Turn("talk")
+        self._listen_stats(stopped, "hand" if by_hand else ("cancel" if cancel else ""))
         if cancel:
             self.voice_lock.end()                 # back to idle: the caller's lock ends
             await self.set_state("idle")
             return
         audio = np.concatenate(self.chunks)[:, 0] if self.chunks else np.zeros(0, np.float32)
+        turn = self.turn or turnlog.Turn("talk")
         self.busy = True
         try:
             await self.set_state("working")
+            turn.stage_start("hear")
             text = await self.hear(audio)
+            turn.stage_end("hear")
+            turn.set(hear_engine=self.hear_info[1], hear_fallback=self.hear_info[0])
         except Exception as error:
             log.error("Hearing failed: %s", self._safe(error))
+            self._finish_turn("error", error=error, turn=turn)
             await self.send({"type": "toast", "text": f"Error: {self._safe(error)}"})
             self._end_turn_lock(keep=False)
             await self.set_state("error")
@@ -459,6 +491,7 @@ class Friday:
             return
         if not text:
             await self.send({"type": "toast", "text": "Didn't catch that"})
+            self._finish_turn("nothing_heard", turn=turn)
             self.voice_lock.end()                # nothing heard: back to idle, the caller's lock ends
             await self.set_state("idle")
             return
@@ -471,11 +504,13 @@ class Friday:
         a one-word transcript that is not a command is noise; anything else is a normal request.
         In a locked conversation a clip from another voice closes the window silently (it does not extend it)."""
         if not text or not text.strip():
+            self._finish_turn("nothing_heard")
             await self._listen_again_in_window("nothing transcribed")   # noise: the window stays open
             return
         if (audio is not None and self.voice_lock.locked and not is_closing(text)
                 and bargein.classify(text, "", False, False) != "stop"
                 and not self.voice_lock.accepts(audio, talk.SAMPLE_RATE, names_friday=wake.heard_wake_word(text))):
+            self._finish_turn("other_voice")
             await self._listen_again_in_window("another voice")  # ignored, nothing shown; the window stays open
             return
         if self.asks.current() is not None and websearch.answer_kind(wake.strip_name(text)):
@@ -484,6 +519,7 @@ class Friday:
         if is_closing(text):
             await self.say_line("you", text)
             self.voice_lock.end()
+            self._finish_turn("ok")
             await self.set_state("idle")
             return
         request = wake.strip_name(text)
@@ -491,9 +527,11 @@ class Friday:
                    or conversations.parse_command(request)
                    or (self.pick_open() and conversations.parse_choice(request) is not None))   # a number answers "which one?"
         if not command and bargein.is_reply_echo(text, self.recent_spoken()):
+            self._finish_turn("noise")
             await self._listen_again_in_window("echo of the reply")   # the reply's own last words, heard again: not a request
             return
         if len(request.split()) < FOLLOWUP_MIN_WORDS and not command:
+            self._finish_turn("noise")
             await self._listen_again_in_window("one-word noise")   # ignored, nothing shown; the window stays open
             return
         await self.handle(text, source="voice")
@@ -567,6 +605,55 @@ class Friday:
         finally:
             self.follow_pending = False
             self.window_wanted = False
+
+    def _new_turn(self, trigger):
+        """A new turn. The previous open turn is finished first (outcome cancelled)."""
+        turn = turnlog.Turn(trigger)
+        turnlog.begin(turn)
+        self.turn = turn
+        return turn
+
+    def _trigger_for(self, source):
+        trigger = self._next_trigger or ("typed" if source == "typed" else "talk")
+        self._next_trigger = None
+        return trigger
+
+    def _turn_for(self, source):
+        """The turn a request belongs to: the open listen or follow-up turn for a voice request, else a new turn."""
+        turn = self.turn
+        if source == "voice" and turn is not None and not turn.done:
+            return turn
+        trigger = self._trigger_for(source)
+        turn = self._new_turn(trigger)
+        if trigger == "typed":
+            turn.stage_start("first_audio")   # a typed request: timed from the start of the request
+        return turn
+
+    def _listen_stats(self, turn, listen_end=""):
+        """The listening numbers for a turn record. listen_end is set only when the record does not have one yet."""
+        if listen_end and not turn.has("listen_end"):
+            turn.set(listen_end=listen_end)
+        turn.set(audio_s=self.listen_samples / talk.SAMPLE_RATE, end_wait_s=self.quiet_samples / talk.SAMPLE_RATE,
+                 max_pause_s=self.longest_gap / talk.SAMPLE_RATE, peak_rms=self.peak,
+                 noise_rms=float(np.percentile(self.block_levels, 10)) if self.block_levels else 0.0)
+
+    def _finish_turn(self, outcome, error="", turn=None):
+        """Write the turn's record once. Never raises."""
+        turn = turn or self.turn
+        if turn is None:
+            return
+        if self.turn is turn:
+            self.turn = None
+        turn.finish(outcome, error=error)
+
+    def _route_code(self, store_engine, ask_id, tier):
+        if ask_id is not None:
+            return "search_question"
+        if store_engine in ("instant", "research", "task"):
+            return store_engine
+        if tier == 1:
+            return "command"
+        return "local" if settings.engine() == "local" else "claude"
 
     def _end_turn_lock(self, keep):
         """A turn is over. The caller's lock ends unless a follow-up or a listen is coming (keep), or an interrupt's
@@ -681,6 +768,7 @@ class Friday:
                         log.info("wake word heard")
                     if self.state == "idle" and not self.busy:
                         detector = wake.UtteranceDetector(talk.SAMPLE_RATE)
+                        self._next_trigger = "wake"
                         await self._start_listening_soon()    # the round runs on; this loop keeps listening
                 finally:
                     self.wake_checking = False                # a matched name has set user_spoke by now
@@ -758,6 +846,8 @@ class Friday:
         self.stop_speaking = True
         self.window_wanted = window
         self.hold.clear()
+        if self.state == "speaking" and self.turn is not None:   # a talk-over: the reply's record keeps its speech
+            self.turn.set(cut="talk_over")
         sd.stop()
 
     def _interrupt_with(self, core):
@@ -803,6 +893,8 @@ class Friday:
             await self._wait_until_idle(timeout=10.0)
             self.keep_lock = False                    # the interrupted reply has ended; this request ends the lock itself
             self.interrupt_pending = False            # cleared before the answer, so its reply can open the window
+            self.turn = None                          # the reply's record is its own; this request gets a new one
+            self._next_trigger = "barge"
             await self.handle(core, source="voice")
         finally:
             self.interrupt_pending = False
@@ -864,6 +956,7 @@ class Friday:
                 before = self.ollama_info
                 await self.refresh_ollama()
                 usage_log.maybe_prune()           # once a day: drop usage files older than 90 days
+                turnlog.maybe_prune()
                 if self.ollama_info != before:
                     await self.broadcast_engine()
             except asyncio.CancelledError:
@@ -983,13 +1076,23 @@ class Friday:
         return {"label": "llama-server", "state": "ok", "detail": f"Running with {count} chat model{'s' if count != 1 else ''}. No chat request sent"}
 
     # ----- voice ---------------------------------------------------------------
+    def _heard(self, audio):
+        """In the worker thread: the text, and (fallback, engine) for the turn record."""
+        hearing.take_fallback()
+        hearing.take_engine()
+        text = talk.transcribe(self.whisper, audio)
+        fallback = hearing.take_fallback()
+        return text, (fallback, hearing.take_engine())
+
     async def hear(self, audio):
         """Turn your speech into text. Hearing is always local: Whisper."""
+        self.hear_info = ("", "whisper")
         if len(audio) < talk.SAMPLE_RATE * 0.5:
             return ""
         self.sessions.set_state(sessions.LOCAL_ID, "working")
         try:
-            return await asyncio.to_thread(talk.transcribe, self.whisper, audio)
+            text, self.hear_info = await asyncio.to_thread(self._heard, audio)
+            return text
         finally:
             self.sessions.set_state(sessions.LOCAL_ID, "idle")
 
@@ -1052,6 +1155,7 @@ class Friday:
         """The Local engine's turn, from this computer. Returns (turn, error): error is the short message to
         say when Ollama or the model fails (turn None); nothing falls back to a cloud model. A turn with
         turn.pending is a question for the user, not a reply yet. Resumes a pending turn when given one."""
+        started = time.monotonic()
         if self.local_chat is None:
             self.local_chat = local_chat.LocalChat()
         model = settings.local_model()
@@ -1082,7 +1186,8 @@ class Friday:
         for _ in range(turn.searches):
             usage_log.record("ollama", model, "search", session="local")       # the count only, never the query
         usage_log.record("ollama", model, "chat", session="local",
-                         tokens_in=turn.tokens_in - before[0], tokens_out=turn.tokens_out - before[1])
+                         tokens_in=turn.tokens_in - before[0], tokens_out=turn.tokens_out - before[1],
+                         duration_ms=int((time.monotonic() - started) * 1000))
         return turn, None
 
     def _ask_claude(self, text, context, search="ask"):
@@ -1271,8 +1376,10 @@ class Friday:
             asyncio.create_task(self.answer_question(text, source, label, route))
             return
         if self.busy:
+            turnlog.Turn(self._trigger_for(source)).finish("busy")   # refused: the open turn is untouched
             await self.send({"type": "toast", "text": BUSY_NOTICE})
             return
+        rec = self._turn_for(source)
         self.busy = True
         listen_again = False
         reopen = False                           # a voice reply that was spoken to the end opens a follow-up window
@@ -1288,6 +1395,7 @@ class Friday:
             bg = None if yes_only else brain.parse_background_command(text)
             rcmd = None if yes_only else research.parse_command(text)
             answered_by = None                   # the label of whichever engine answers this turn
+            searches_made = 0                    # searches this turn made, for the turn record
             store_engine = None                  # "instant", "research" or "task": replies the engines do not store themselves
             shown = None                         # transcript text when it differs from the spoken reply (sources)
             ask_id = None                        # the search question this turn opens, if any
@@ -1377,11 +1485,13 @@ class Friday:
                             ask_id = self._open_ask(text, "local", turn.pending.query, pending=turn.pending)
                         else:
                             reply = turn.reply
+                            searches_made = turn.searches
                             answered_by = label_local + (websearch.SEARCHED_LABEL if turn.searches else "")
                             shown = research.transcript_text(reply, turn.sources) if turn.sources else None
                     else:
                         context = memory.context()
                         reply, wanted, searches = await asyncio.to_thread(self._ask_claude, text, context, "ask")
+                        searches_made = searches
                         if wanted:                         # ask mode: Claude wanted the web; the user decides
                             reply = websearch.question(wanted)
                             ask_id = self._open_ask(text, "claude", wanted, context=context)
@@ -1405,7 +1515,15 @@ class Friday:
             await self.send({"type": "stats", "data": stats()})
             await self.send({"type": "panels", "data": memory.panels()})
             await self.set_state("speaking")
+            speak_started = time.monotonic()
             await asyncio.to_thread(self.speak_reply, reply)
+            rec.set(route=self._route_code(store_engine, ask_id, tier), answer_ms=int(secs * 1000),
+                    speak_ms=int((time.monotonic() - speak_started) * 1000),
+                    engine=settings.engine() if tier == 2 else "",
+                    model=(settings.local_model() if settings.engine() == "local" else self.model) if tier == 2 else "",
+                    searches=searches_made,
+                    cut="stop" if self.stop_speaking and not rec.has("cut") else "")
+            self._finish_turn("ok", turn=rec)
             if self.pick is not None:                # a numbered question this turn opened: its 30 s start after it is read
                 self.pick["at"] = time.monotonic()
             reopen = (source == "voice" or self.window_wanted) and not yes_only and (
@@ -1419,6 +1537,7 @@ class Friday:
         except Exception as error:
             safe = self._safe(error)
             log.error("Request failed: %s", safe)
+            self._finish_turn("error", error=error, turn=rec)
             await self.send({"type": "toast", "text": f"Error: {safe}"})
             self._end_turn_lock(keep=False)
             await self.set_state("error")
@@ -1507,17 +1626,22 @@ class Friday:
         self.sessions.set_state(sessions.LOCAL_ID, "working")
         sentences = normalizer.split_sentences(talk.clean_for_speech(text))
         pause = settings.sentence_pause()
+        speak_started = time.monotonic()
         try:
             pending = self.speech_pool.submit(self._make_sentence, sentences[0]) if sentences else None
             for index, sentence in enumerate(sentences):
                 if self.stop_speaking:
                     break
                 samples, rate = self._wait_for(pending)
+                if index == 0 and self.turn is not None:
+                    self.turn.set(tts_first_ms=int((time.monotonic() - speak_started) * 1000))
                 if samples is None:
                     break
                 following = sentences[index + 1] if index + 1 < len(sentences) else None
                 pending = self.speech_pool.submit(self._make_sentence, following) if following else None
-                usage_log.record("kokoro", "local", "speak", audio_seconds=len(samples) / rate)
+                usage_log.record("kokoro", "local", "speak", audio_seconds=len(samples) / rate,
+                                 duration_ms=self.synth_ms.pop(sentence, 0),
+                                 turn=self.turn.id if self.turn is not None else "")
                 self.previous_sentence, self.current_sentence = self.current_sentence, sentence
                 if not self._play_sentence(samples, rate):
                     break
@@ -1532,7 +1656,10 @@ class Friday:
         self.send_from_thread({"type": "level", "value": 0})
 
     def _make_sentence(self, sentence):
-        return talk.synthesize_local(self.kokoro, sentence)
+        started = time.monotonic()
+        samples, rate = talk.synthesize_local(self.kokoro, sentence)
+        self.synth_ms[sentence] = int((time.monotonic() - started) * 1000)
+        return samples, rate
 
     def _wait_for(self, future):
         """Waits for a sentence to be made, checking stop. Returns (None, None) when stopped."""
@@ -1551,6 +1678,9 @@ class Friday:
             self._levels.append((time.time(), float(np.sqrt(np.mean(np.square(first)))) if len(first) else 0.0))
             self._playing = True                          # set before sd.play, so the stream's start is "playing"
             sd.play(samples, rate)
+            current = self.turn
+            if current is not None:
+                current.stage_end("first_audio")
             started, length = time.time(), len(samples) / rate
             cut = False
             while not self.stop_speaking:
@@ -1627,9 +1757,12 @@ class Friday:
         self.hold.clear()
         if self.stream:
             await self.stop_listening(cancel=True)
+            self._finish_turn("cancelled")
         elif self.state == "speaking":
             self.stop_speaking = True
             self.window_wanted = window
+            if self.turn is not None:
+                self.turn.set(cut="stop")
             sd.stop()
 
     # ----- memory --------------------------------------------------------------
@@ -2056,7 +2189,8 @@ def setup_logging():
     """Console and DATA/friday.log. Only in the real server, so the tests keep their own logging."""
     DATA.mkdir(exist_ok=True)
     formatter = logging.Formatter("%(asctime)s %(levelname)s %(message)s")
-    file_handler = logging.FileHandler(DATA / "friday.log", encoding="utf-8")
+    file_handler = logging.handlers.RotatingFileHandler(DATA / "friday.log", maxBytes=5 * 1024 * 1024,
+                                                        backupCount=5, encoding="utf-8")
     file_handler.setFormatter(formatter)
     console = logging.StreamHandler()
     console.setFormatter(formatter)

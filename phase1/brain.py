@@ -372,6 +372,7 @@ class Brain:
         return result
 
     async def _ask_async(self, text, context, search="ask"):
+        started_at = time.monotonic()
         if self._answer_lock is None:
             self._answer_lock = asyncio.Lock()
         async with self._answer_lock:
@@ -389,7 +390,8 @@ class Brain:
                     result = await self._run_query(text, context, conv, session, seen, allowed, can_use)
                     break
                 except Exception as error:
-                    record_claude_usage(None, self.model, "main", ok=False, error=error)
+                    record_claude_usage(None, self.model, "main", ok=False, error=error,
+                                        duration_ms=int((time.monotonic() - started_at) * 1000))
                     await self._disconnect()
                     if attempt == 0 and session and NO_SESSION.search(str(error)):
                         # The saved session cannot be resumed: start a new one, seeded with every turn.
@@ -399,7 +401,8 @@ class Brain:
                     return SORRY                             # any other error keeps the session id
             new_session = (result.session_id if result is not None and result.session_id else None) or session
             if result is not None:
-                record_claude_usage(result, self.model, "main", ok=not result.is_error)
+                record_claude_usage(result, self.model, "main", ok=not result.is_error,
+                                    duration_ms=int((time.monotonic() - started_at) * 1000))
             for _ in range(self.searches):                 # the number of searches only, never the query
                 usage_log.record("claude", self.model, "search", session="main")
             reply = (result.result or "").strip() if result is not None and not result.is_error else ""

@@ -40,7 +40,7 @@ def _path(day):
     return DIR / ("usage-%s.jsonl" % day.isoformat())
 
 
-def _short_error(error):
+def short_error(error):
     """A class name or a short code such as 503. Anything else (it may hold a key) becomes 'error'."""
     if not error:
         return ""
@@ -54,10 +54,17 @@ def _number(value):
     return value if isinstance(value, (int, float)) and not isinstance(value, bool) else 0
 
 
+def turn_id():
+    """The id of the open turn (turnlog.py sets this). Empty when no turn is open."""
+    return ""
+
+
 def record(provider, model, kind, session="main", tokens_in=0, tokens_out=0,
-           audio_seconds=0.0, duration_ms=0, ok=True, error=""):
-    """Append one call to today's file. Never raises."""
+           audio_seconds=0.0, duration_ms=0, ok=True, error="", turn=""):
+    """Append one call to today's file. turn is the turn id (turnlog.py), or empty. Never raises."""
     try:
+        if not turn and kind != "wake":
+            turn = turn_id() or ""
         now = time.time()
         row = {
             "t": round(now, 3),
@@ -71,7 +78,8 @@ def record(provider, model, kind, session="main", tokens_in=0, tokens_out=0,
             "audio_seconds": round(float(_number(audio_seconds)), 3),
             "duration_ms": int(_number(duration_ms)),
             "ok": bool(ok),
-            "error": _short_error(error),
+            "error": short_error(error),
+            "turn": str(turn)[:12],
         }
         line = json.dumps(row, ensure_ascii=False) + "\n"
         with _lock:

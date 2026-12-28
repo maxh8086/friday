@@ -60,7 +60,7 @@ def test_record_holds_no_text_or_keys(monkeypatch):
     assert FAKE_KEY not in raw
     row = json.loads(raw.strip())
     assert set(row) <= {"t", "ts", "provider", "model", "kind", "session", "tokens_in",
-                        "tokens_out", "audio_seconds", "duration_ms", "ok", "error"}
+                        "tokens_out", "audio_seconds", "duration_ms", "ok", "error", "turn"}
     assert row["error"] == "error", "a long or spaced message is reduced to a generic code"
     assert row["ok"] is False
 

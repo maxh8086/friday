@@ -210,8 +210,10 @@ def speak(kokoro, text):
     """Say the text out loud, one sentence at a time so it starts talking sooner."""
     sentences = normalizer.split_sentences(clean_for_speech(text))
     for index, sentence in enumerate(sentences):
+        started = time.monotonic()
         samples, rate = synthesize_local(kokoro, sentence)
-        usage_log.record("kokoro", "local", "speak", audio_seconds=len(samples) / rate)
+        usage_log.record("kokoro", "local", "speak", audio_seconds=len(samples) / rate,
+                         duration_ms=int((time.monotonic() - started) * 1000))
         sd.play(samples, rate)
         sd.wait()
         if index + 1 < len(sentences):
