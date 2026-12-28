@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.2.8 (branch `feat/v0.2.8-local-default`)
+
+- Local is now the default engine for new installs; a saved choice is unchanged.
+- Without llama-server, pick Claude in the Connection panel.
+- Unit tests: 1023 passed.
+
 ## v0.2.2 (branch `fix/v0.2.2-answer-all-tool-calls`)
 
 - When a reply from the local model holds several tool calls, Friday now answers every one, not only the first.
