@@ -56,7 +56,7 @@ import voicelock     # caller voice lock: follow-ups, talk-over and wake words m
 import askclaude     # "ask Claude ..." from the Local engine: shown first, sent only after a yes (askclaude.py)
 import commandapproval  # a background task's shell command: the owner's Yes or No on the HUD (commandapproval.py)
 import reminders       # reminders and timers: "remind me ...", "set a timer ..." (reminders.py)
-import tray            # the tray icon, its menu and the Ctrl+Alt+F hotkey (tray.py)
+import tray            # the tray icon, its menu and the Talk hotkey (tray.py)
 import greeting         # the logon greeting: good morning, afternoon or evening, then the Hindi question (greeting.py)
 
 HERE = Path(__file__).parent
@@ -2129,9 +2129,9 @@ class Friday:
             sd.stop()
 
     # ----- memory --------------------------------------------------------------
-    # ----- the tray icon and Ctrl+Alt+F (tray.py): the same as the HUD's Talk and Stop buttons -----
+    # ----- the tray icon and the Talk hotkey (tray.py): the same as the HUD's Talk and Stop buttons -----
     async def tray_talk(self):
-        """Ctrl+Alt+F and the tray's Talk item: exactly what the HUD's Talk button does."""
+        """The hotkey and the tray's Talk item: exactly what the HUD's Talk button does."""
         if self.state == "listening":
             self.end_window_by_user()
             await self.stop_listening()
@@ -2444,7 +2444,7 @@ def maybe_start_tray(friday_obj):
     """Starts the tray icon when main() wants it and the preference allows it. Returns the Tray, or None."""
     if not friday_obj.tray_wanted or not settings.tray():
         return None
-    icon = tray.Tray(friday_obj.tray_actions())
+    icon = tray.Tray(friday_obj.tray_actions(), hotkey=settings.hotkey())
     icon.start()                     # never raises; a machine without the icon just runs without it
     return icon
 
@@ -2684,7 +2684,7 @@ def main(argv=None):
     global friday
     parser = argparse.ArgumentParser(description="Friday HUD server")
     parser.add_argument("--logon", action="store_true", help="started at sign-in: open Chrome and greet once")
-    parser.add_argument("--no-tray", action="store_true", help="no tray icon and no Ctrl+Alt+F hotkey")
+    parser.add_argument("--no-tray", action="store_true", help="no tray icon and no hotkey")
     args, _unknown = parser.parse_known_args(argv)
     setup_logging()
     if port_in_use(PORT):

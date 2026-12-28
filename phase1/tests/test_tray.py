@@ -24,7 +24,7 @@ import tray       # noqa: E402
 # The menu and run_action
 # ---------------------------------------------------------------------------
 def test_menu_has_the_four_entries_and_a_separator():
-    assert tray.MENU == (("talk", "Talk\tCtrl+Alt+F"), ("stop", "Stop"), ("open", "Open Friday"),
+    assert tray.MENU == (("talk", "Talk\tCtrl+Space"), ("stop", "Stop"), ("open", "Open Friday"),
                          None, ("quit", "Quit"))
 
 
@@ -168,7 +168,7 @@ def test_quit_action_writes_the_stopped_marker_and_asks_the_server_to_exit(monke
 class FakeTray:
     made = []
 
-    def __init__(self, actions, title="Friday"):
+    def __init__(self, actions, title="Friday", hotkey=None):
         FakeTray.made.append(self)
         self.actions = actions
         self.started = False
@@ -307,3 +307,54 @@ def test_serve_ends_quietly_on_ctrl_c_after_starting(monkeypatch):
 
     server = _fake_uvicorn(monkeypatch, run)
     server.serve(object())
+
+
+# ---------------------------------------------------------------------------
+# The hotkey: Ctrl+Space unless data\preferences.json says otherwise
+# ---------------------------------------------------------------------------
+def test_the_default_hotkey_is_ctrl_space(monkeypatch):
+    import tray
+    api = _Recording()
+    monkeypatch.setattr(tray, "_api", lambda: api)
+    registered = []
+    api.RegisterHotKey = lambda hwnd, ident, modifiers, key: registered.append((modifiers, key)) or 1
+    icon = tray.Tray({})
+    assert icon.start() is True
+    icon.stop()
+    assert registered == [(tray.MOD_CONTROL | tray.MOD_NOREPEAT, 0x20)]
+    assert icon.menu[0] == ("talk", "Talk\tCtrl+Space")
+
+
+@pytest.mark.parametrize("text, modifiers, key, label", [
+    ("ctrl+space", 0x0002, 0x20, "Ctrl+Space"),
+    ("Ctrl + Alt + F", 0x0003, 0x46, "Ctrl+Alt+F"),
+    ("ctrl+shift+9", 0x0006, 0x39, "Ctrl+Shift+9"),
+    ("win+alt+f12", 0x0009, 0x7B, "Win+Alt+F12"),
+])
+def test_a_written_hotkey_is_read(text, modifiers, key, label):
+    import tray
+    assert tray.parse_hotkey(text) == (modifiers, key, label)
+
+
+@pytest.mark.parametrize("text", ["", "space", "ctrl", "ctrl+", "ctrl+banana", "ctrl+a+b", "f25", None, 7])
+def test_an_unreadable_hotkey_is_refused(text):
+    import tray
+    assert tray.parse_hotkey(text) is None
+
+
+def test_the_saved_hotkey_is_used_and_a_bad_one_falls_back(monkeypatch):
+    import server
+    import tray
+    monkeypatch.setattr(tray.Tray, "start", lambda self: True)
+    monkeypatch.setattr(server.settings, "tray", lambda: True)
+
+    class Wanted:
+        tray_wanted = True
+
+        def tray_actions(self):
+            return {}
+
+    monkeypatch.setattr(server.settings, "_read_preferences", lambda: {"hotkey": "ctrl+alt+f"})
+    assert server.maybe_start_tray(Wanted()).menu[0] == ("talk", "Talk\tCtrl+Alt+F")
+    monkeypatch.setattr(server.settings, "_read_preferences", lambda: {"hotkey": "nonsense"})
+    assert server.maybe_start_tray(Wanted()).menu[0] == ("talk", "Talk\tCtrl+Space")

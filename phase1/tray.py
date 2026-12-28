@@ -1,8 +1,8 @@
 """
-The tray icon and the Ctrl+Alt+F hotkey (Windows only, ctypes only: no new dependency).
+The tray icon and the Talk hotkey, Ctrl+Space by default (Windows only, ctypes only: no new dependency).
 
 Tray(actions) owns a hidden window on its own thread. Right click opens the menu, double click runs
-"open", and Ctrl+Alt+F runs "talk". The actions are plain callables that Friday supplies (server.py); an exception in
+"open", and the hotkey runs "talk". The actions are plain callables that Friday supplies (server.py); an exception in
 one is logged to the "friday" logger and never reaches the tray thread.
 """
 
@@ -14,7 +14,7 @@ import threading
 
 log = logging.getLogger("friday")
 
-MENU = (("talk", "Talk\tCtrl+Alt+F"), ("stop", "Stop"), ("open", "Open Friday"), None, ("quit", "Quit"))
+DEFAULT_HOTKEY = "ctrl+space"
 
 # Win32 constants (winuser.h, shellapi.h)
 WM_CLOSE = 0x0010
@@ -34,7 +34,10 @@ TPM_NONOTIFY = 0x0080
 MOD_ALT = 0x0001
 MOD_CONTROL = 0x0002
 MOD_NOREPEAT = 0x4000
-VK_F = 0x46
+MOD_SHIFT = 0x0004
+MOD_WIN = 0x0008
+VK_SPACE = 0x20
+VK_F1 = 0x70
 HOTKEY_ID = 1
 NIM_ADD = 0x0
 NIM_DELETE = 0x2
@@ -44,6 +47,38 @@ NIF_TIP = 0x4
 IDI_APPLICATION = 32512
 ICON_SIZE = 32
 MENU_ID_BASE = 1001
+MODIFIERS = {"ctrl": (MOD_CONTROL, "Ctrl"), "alt": (MOD_ALT, "Alt"), "shift": (MOD_SHIFT, "Shift"),
+             "win": (MOD_WIN, "Win")}
+
+
+def parse_hotkey(text):
+    """"ctrl+space" -> (modifier flags, key code, "Ctrl+Space"), or None. At least one of ctrl, alt, shift and win,
+    then one key: space, a letter, a digit or f1 to f24."""
+    if not isinstance(text, str):
+        return None
+    *held, key = [part.strip().lower() for part in text.split("+")]
+    if not held or any(part not in MODIFIERS for part in held):
+        return None
+    if key == "space":
+        code, name = VK_SPACE, "Space"
+    elif len(key) == 1 and key.isascii() and key.isalnum():
+        code, name = ord(key.upper()), key.upper()
+    elif key.startswith("f") and key[1:].isdigit() and 1 <= int(key[1:]) <= 24:
+        code, name = VK_F1 + int(key[1:]) - 1, key.upper()
+    else:
+        return None
+    flags = 0
+    for part in held:
+        flags |= MODIFIERS[part][0]
+    return flags, code, "+".join([MODIFIERS[part][1] for part in held] + [name])
+
+
+def menu_items(label):
+    """The tray menu; None is a separator. label: the hotkey shown beside Talk."""
+    return (("talk", f"Talk\t{label}"), ("stop", "Stop"), ("open", "Open Friday"), None, ("quit", "Quit"))
+
+
+MENU = menu_items(parse_hotkey(DEFAULT_HOTKEY)[2])
 
 
 class _NOTIFYICONDATAW(ctypes.Structure):
@@ -173,9 +208,15 @@ def _icon_bytes():
 
 
 class Tray:
-    """A tray icon with a right-click menu, a double-click action and the Ctrl+Alt+F hotkey."""
+    """A tray icon with a right-click menu, a double-click action and the Talk hotkey."""
 
-    def __init__(self, actions, title="Friday"):
+    def __init__(self, actions, title="Friday", hotkey=None):
+        parsed = parse_hotkey(hotkey or DEFAULT_HOTKEY)
+        if parsed is None:
+            log.warning("The saved hotkey %r cannot be read; using %s", hotkey, DEFAULT_HOTKEY)
+            parsed = parse_hotkey(DEFAULT_HOTKEY)
+        self._modifiers, self._key, self.hotkey_label = parsed
+        self.menu = menu_items(self.hotkey_label)
         self.actions = dict(actions)
         self.title = title
         self.hotkey_registered = False
@@ -319,11 +360,11 @@ class Tray:
 
     def _register_hotkey(self):
         api = self._api_fns
-        ok = api.RegisterHotKey(self._hwnd, HOTKEY_ID, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, VK_F)
+        ok = api.RegisterHotKey(self._hwnd, HOTKEY_ID, self._modifiers | MOD_NOREPEAT, self._key)
         self.hotkey_registered = bool(ok)
         if not ok and not self._hotkey_warned:
             self._hotkey_warned = True
-            log.warning("Ctrl+Alt+F is taken by another program; the tray icon still works")
+            log.warning("%s is taken by another program; the tray icon still works", self.hotkey_label)
 
     def _on_message(self, hwnd, message, wparam, lparam):
         api = self._api_fns
@@ -359,7 +400,7 @@ class Tray:
             return 0
 
     def _name_for_id(self, command_id):
-        for index, item in enumerate(MENU):
+        for index, item in enumerate(self.menu):
             if item is not None and MENU_ID_BASE + index == command_id:
                 return item[0]
         return None
@@ -368,7 +409,7 @@ class Tray:
         api = self._api_fns
         menu = api.CreatePopupMenu()
         try:
-            for index, item in enumerate(MENU):
+            for index, item in enumerate(self.menu):
                 if item is None:
                     api.AppendMenuW(menu, MF_SEPARATOR, 0, None)
                 else:

@@ -2,9 +2,9 @@
 
 ## v0.2.26 (branch `feat/v0.2.26-tray`)
 
-- Tray icon and hotkey: a tray icon with Talk, Stop, Open Friday and Quit, double-click to open the HUD, and Ctrl+Alt+F for Talk (the HUD's Talk button logic). Win32 through `ctypes` only, no new dependency (new `phase1/tray.py`). Quit stops the server with exit code 0 and leaves Friday off. `"tray": false` in `data\preferences.json` or `--no-tray` turns it off.
+- Tray icon and hotkey: a tray icon with Talk, Stop, Open Friday and Quit, double-click to open the HUD, and Ctrl+Space for Talk (the HUD's Talk button logic; `"hotkey"` in `data\preferences.json` changes it, and other programs do not get the key while Friday runs). Win32 through `ctypes` only, no new dependency (new `phase1/tray.py`). Quit stops the server with exit code 0 and leaves Friday off. `"tray": false` in `data\preferences.json` or `--no-tray` turns it off.
 - `server.py` runs the HUD through `serve()` (a `uvicorn.Server` kept for Quit) instead of `uvicorn.run`.
-- Unit tests: 1326 passed, 4 skipped (new `phase1/tests/test_tray.py`). Changed existing tests: `test_startup.py` and `test_greeting.py` record `serve` instead of `uvicorn.run`; the host and port check moved to a test of `serve`; the `test_ws_auth.py` stub gained the two tray fields.
+- Unit tests: 1341 passed, 4 skipped (new `phase1/tests/test_tray.py`). Changed existing tests: `test_startup.py` and `test_greeting.py` record `serve` instead of `uvicorn.run`; the host and port check moved to a test of `serve`; the `test_ws_auth.py` stub gained the two tray fields.
 
 ## v0.2.25 (branch `feat/v0.2.25-reminders`)
 
