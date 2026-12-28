@@ -17,7 +17,7 @@ Based on [iTzDovit92x/jarvis](https://github.com/iTzDovit92x/jarvis) (MIT). The 
 - **Listening ends by itself** when you go quiet.
 - **One long conversation**, kept across restarts.
 - **Named background tasks** that run alongside the conversation.
-- **Settings screen** for the default model, the local voice, speech speed (1.0x / 1.25x default / 1.5x) and follow-up listening (on by default: after a voice reply it listens for 8 s without the name; anything said then is taken as a request), and **End my turn after quiet of** (1.5, 2, 3 or 5 s; 5 s by default) for how long silence must last, once you have spoken, before listening ends. All changes apply at once.
+- **Settings screen** for the default model, the local voice, speech speed (1.0x / 1.25x default / 1.5x) and follow-up listening (on by default: after a voice reply it listens for 8 s without the name; anything said then is taken as a request), and **End my turn after quiet of** (1.5, 2, 3 or 5 s; 5 s by default) for how long silence must last, once you have spoken, before listening ends. **Speak while the reply is written** (on by default; Local engine) speaks each sentence as the model writes it; turn it off to hear the whole reply once it is complete. All changes apply at once.
 - **Whisper on the GPU**, with CPU fallback.
 - **Status chips, a Test button**, and an amber screen when the server is down.
 - **Layout:** Voice, Connection, System vitals and Study on the left; the Transcript on the right. Quick actions, the Python roadmap, AI wire and Directives are removed.

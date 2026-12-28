@@ -17,6 +17,8 @@ import conversations  # noqa: E402
 import llama          # noqa: E402
 import local_chat     # noqa: E402
 
+REAL_STREAM_CHAT = llama.stream_chat   # conftest guards llama.stream_chat (no real model); these tests call the real one
+
 
 # ---------------------------------------------------------------------------
 # Fakes
@@ -121,7 +123,7 @@ def test_sse_content_is_assembled_and_deltas_are_called_back(monkeypatch):
     recorder = Recorder(response)
     monkeypatch.setattr(llama.urllib.request, "urlopen", recorder)
     seen = []
-    result = llama.stream_chat({"model": "m", "messages": []}, timeout=30, on_delta=seen.append)
+    result = REAL_STREAM_CHAT({"model": "m", "messages": []}, timeout=30, on_delta=seen.append)
     assert result == {"content": "Hello.", "tool_calls": [], "tokens_in": 7, "tokens_out": 4}
     assert [delta["content"] for delta in seen] == ["Hel", "lo."]
     assert response.closed
@@ -131,7 +133,7 @@ def test_sse_content_is_assembled_and_deltas_are_called_back(monkeypatch):
 def test_request_body_asks_for_a_stream_with_usage(monkeypatch):
     recorder = Recorder(FakeResponse(sse(delta_chunk(content="Hi."))))
     monkeypatch.setattr(llama.urllib.request, "urlopen", recorder)
-    llama.stream_chat({"model": "m", "messages": [], "stream": False, "temperature": 0}, timeout=5)
+    REAL_STREAM_CHAT({"model": "m", "messages": [], "stream": False, "temperature": 0}, timeout=5)
     body = recorder.bodies[0]
     assert body["stream"] is True
     assert body["stream_options"] == {"include_usage": True}
@@ -146,7 +148,7 @@ def test_tool_call_deltas_are_assembled_by_index(monkeypatch):
         usage_chunk(9, 2),
     ))
     monkeypatch.setattr(llama.urllib.request, "urlopen", Recorder(response))
-    result = llama.stream_chat({"model": "m", "messages": []}, timeout=30)
+    result = REAL_STREAM_CHAT({"model": "m", "messages": []}, timeout=30)
     assert result["content"] == ""
     assert result["tool_calls"] == [{"id": "call_a", "function": {"name": "web_search",
                                                                   "arguments": {"query": "weather"}}}]
@@ -163,7 +165,7 @@ def test_cancel_closes_the_response_and_returns_what_arrived(monkeypatch):
         if delta.get("content") == "One. ":
             cancel.set()
 
-    result = llama.stream_chat({"model": "m", "messages": []}, timeout=30, on_delta=on_delta, cancel=cancel)
+    result = REAL_STREAM_CHAT({"model": "m", "messages": []}, timeout=30, on_delta=on_delta, cancel=cancel)
     assert result["content"] == "One. "
     assert response.closed
     assert response.lines_read < len(response.lines)
@@ -173,7 +175,7 @@ def test_deadline_applies_to_the_whole_reply(monkeypatch):
     response = FakeResponse(sse(delta_chunk(content="Slow. "), delta_chunk(content="Reply.")))
     monkeypatch.setattr(llama.urllib.request, "urlopen", Recorder(response))
     with pytest.raises(TimeoutError):
-        llama.stream_chat({"model": "m", "messages": []}, timeout=-1)
+        REAL_STREAM_CHAT({"model": "m", "messages": []}, timeout=-1)
     assert response.closed
 
 
@@ -182,7 +184,7 @@ def test_http_errors_are_raised_as_before(monkeypatch):
     error = urllib.error.HTTPError("http://x", 500, "boom", {}, None)
     monkeypatch.setattr(llama.urllib.request, "urlopen", Recorder(error=error))
     with pytest.raises(urllib.error.HTTPError):
-        llama.stream_chat({"model": "m", "messages": []}, timeout=5)
+        REAL_STREAM_CHAT({"model": "m", "messages": []}, timeout=5)
 
 
 # ---------------------------------------------------------------------------

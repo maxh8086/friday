@@ -11,6 +11,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).parent.parent))
 import brain          # noqa: E402
 import conversations  # noqa: E402
+import llama          # noqa: E402
 import local_chat     # noqa: E402
 import settings       # noqa: E402
 import sounds         # noqa: E402
@@ -123,6 +124,8 @@ def no_speaker_model(monkeypatch):
 
 @pytest.fixture(autouse=True)
 def no_ollama(monkeypatch):
-    """No test reaches the real Ollama (and so never loads Gemma). A test that needs Ollama replaces request."""
+    """No test reaches the real Ollama (and so never loads Gemma). A test that needs Ollama replaces request.
+    The streamed Local reply (llama.stream_chat) is guarded the same way."""
     monkeypatch.setattr(local_chat, "request", _no_ollama)
+    monkeypatch.setattr(llama, "stream_chat", lambda body, timeout=10, on_delta=None, cancel=None: _no_ollama(None))
     yield

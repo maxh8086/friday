@@ -15,6 +15,7 @@ import json
 import logging
 import logging.handlers
 import os
+import queue
 import re
 import secrets
 import socket
@@ -199,6 +200,108 @@ def _blocks_of(audio):
     return [audio[i:i + size].reshape(-1, 1) for i in range(0, len(audio), size)]
 
 
+NOT_YET = object()                 # take(False): no sentence is written yet (the reply is still being streamed)
+
+
+def _is_text(item):
+    """True when take() gave a sentence (not None: the end, and not NOT_YET)."""
+    return item is not None and item is not NOT_YET
+
+
+def _taker(sentences):
+    """The speak loop's source for a whole reply: its sentences in order, then None."""
+    items = iter(sentences)
+
+    def take(block):
+        return next(items, None)
+    return take
+
+
+class ReplyStream:
+    """A Local reply spoken while it is written (setting stream_replies). The model's thread hands each complete
+    sentence to push(); a worker thread speaks them through Friday's speak loop. end() queues the part of the
+    reply not spoken yet and waits for the worker; abandon() stops it. The worker is always joined."""
+
+    def __init__(self, friday):
+        self.friday = friday
+        self.items = queue.Queue()     # sentences, then None: the end
+        self.cancel = threading.Event()   # set by Stop or a talk-over: the model request is closed
+        self.first_at = None           # time.monotonic() when the first sentence began to sound; None: nothing spoken
+        self.error = None              # what the speech raised: end() raises it again, so the turn handles it as an error
+        self.thread = threading.Thread(target=self._run, name="reply-speech", daemon=True)
+
+    def start(self):
+        self.friday.stop_speaking = False
+        self.friday.window_wanted = False
+        self.friday.false_alarms = 0
+        self.friday.speaking_text = ""
+        self.friday.reply_stream = self
+        self.thread.start()
+
+    def push(self, sentence):
+        """From the model's thread: a complete sentence of the reply, as it is written."""
+        self._queue(sentence)
+
+    def end(self, reply, streamed):
+        """The model has returned. Queues reply[streamed:] (nothing when Stop was pressed, or when streamed is None,
+        which is logged once), then waits until the worker has spoken it. From a worker thread."""
+        if self.friday.stop_speaking:
+            rest = ""
+        elif streamed is None:
+            log.warning("Streamed reply does not start with the text already spoken: the rest is not spoken.")
+            rest = ""
+        else:
+            rest = reply[streamed:]
+        self._queue(rest)
+        self._finish()
+        if self.error is not None:
+            raise self.error
+
+    def abandon(self):
+        """Stop, or an error after speech began: nothing more is spoken, the model request is closed, the worker is joined."""
+        self.friday.stop_speaking = True
+        self.cancel.set()
+        sd.stop()
+        self._finish()
+
+    def _queue(self, text):
+        for part in (normalizer.split_sentences(talk.clean_for_speech(text)) if text.strip() else []):
+            self.friday.speaking_text = (self.friday.speaking_text + " " + part).strip()   # what is queued is Friday's own voice
+            self.items.put(part)
+
+    def _finish(self):
+        self.items.put(None)
+        self.thread.join()
+        if self.friday.reply_stream is self:
+            self.friday.reply_stream = None
+
+    def _run(self):
+        try:
+            self.friday._speak_run(self._take, on_first=self._speaking)
+        except Exception as error:               # kept for end(): a thread must not die with it unseen
+            self.error = error
+
+    def _take(self, block):
+        """The next sentence: at once when it is written (block False: NOT_YET when none is). Blocks otherwise,
+        and returns None when the reply has ended or Friday was stopped."""
+        if not block:
+            try:
+                return self.items.get_nowait()
+            except queue.Empty:
+                return NOT_YET
+        while True:
+            try:
+                return self.items.get(timeout=0.05)
+            except queue.Empty:
+                if self.friday.stop_speaking:
+                    return None
+
+    def _speaking(self):
+        """The first sentence is about to sound: the state becomes speaking (from the worker thread)."""
+        self.first_at = time.monotonic()
+        asyncio.run_coroutine_threadsafe(self.friday.set_state("speaking"), self.friday.loop)
+
+
 class Friday:
     turn = None                    # the open turn record (turnlog.py)
     _next_trigger = None           # the trigger for the next turn, when it is not typed or a Talk press
@@ -227,6 +330,7 @@ class Friday:
         self.mic_level = 0.0
         self.stop_speaking = False
         self.speaking_text = ""    # what is being spoken now: the wake listener ignores the name when it is in it
+        self.reply_stream = None   # the Local reply being spoken while it is written (ReplyStream), or None
         self.history = []          # transcript lines this session, kept for the tests; browsers load the store instead
         self.pick = None           # an open "which one?" question: {"action", "rows", "at"} (see _take_pick)
         self.claude_down = False   # True when the last Claude request failed
@@ -979,6 +1083,8 @@ class Friday:
         self.stop_speaking = True
         self.window_wanted = window
         self.hold.clear()
+        if self.reply_stream is not None:
+            self.reply_stream.cancel.set()           # the model request is closed: nothing more is written or spoken
         if self.state == "speaking" and self.turn is not None:   # a talk-over: the reply's record keeps its speech
             self.turn.set(cut="talk_over")
         sd.stop()
@@ -1104,6 +1210,7 @@ class Friday:
                    "follow_up": settings.follow_up(),
                    "sentence_pause": settings.sentence_pause(), "talk_interrupt": settings.talk_interrupt(),
                    "sounds": settings.sounds(), "one_breath": settings.one_breath(), "web_search": settings.web_search(),
+                   "stream_replies": settings.stream_replies(),
                    "end_wait": settings.end_wait()}
         if error:
             message["error"] = error
@@ -1296,10 +1403,11 @@ class Friday:
         asyncio.run_coroutine_threadsafe(self.say_line("friday", websearch.CHECKING), self.loop)
         self.speak_reply(websearch.CHECKING)
 
-    def _ask_local(self, text, pending=None, approved=False):
+    def _ask_local(self, text, pending=None, approved=False, on_sentence=None, cancel=None):
         """The Local engine's turn, from this computer. Returns (turn, error): error is the short message to
         say when llama-server or the model fails (turn None); nothing falls back to a cloud model. A turn with
-        turn.pending is a question for the user, not a reply yet. Resumes a pending turn when given one."""
+        turn.pending is a question for the user, not a reply yet. Resumes a pending turn when given one.
+        on_sentence and cancel: see LocalChat.turn (a reply spoken while it is written)."""
         started = time.monotonic()
         if self.local_chat is None:
             self.local_chat = local_chat.LocalChat()
@@ -1317,7 +1425,8 @@ class Friday:
                 else:
                     note = ""
                 turn = self.local_chat.turn(text, talk.system_prompt(wake.name()) + note, model,
-                                            memory.context(), web=web, name=wake.name())
+                                            memory.context(), web=web, name=wake.name(),
+                                            on_sentence=on_sentence, cancel=cancel)
                 before = (0, 0)
             else:
                 before = (pending.tokens_in, pending.tokens_out)     # already counted when the question opened
@@ -1528,6 +1637,8 @@ class Friday:
         self.busy = True
         listen_again = False
         reopen = False                           # a voice reply that was spoken to the end opens a follow-up window
+        stream = None                            # the Local reply spoken while it is written (ReplyStream), if any
+        streamed, errored = 0, False             # characters of the reply already spoken; the Local answer failed
         try:
             if self.stream is not None:          # a follow-up window is open: close it, so the reply is not heard
                 await self.stop_listening(cancel=True)
@@ -1621,15 +1732,23 @@ class Friday:
                     await self.set_state("working")
                     if settings.engine() == "local":       # this computer only: no cloud call, no fallback
                         label_local = local_chat.route_label("local", settings.local_model())
-                        turn, error = await asyncio.to_thread(self._ask_local, text)
+                        if settings.stream_replies():      # the first sentence is spoken while the model is still writing
+                            stream = ReplyStream(self)
+                            stream.start()
+                        turn, error = await asyncio.to_thread(
+                            self._ask_local, text, on_sentence=stream.push if stream else None,
+                            cancel=stream.cancel if stream else None)
                         if error is not None:
-                            reply, answered_by = error, None
+                            stopped = stream is not None and stream.cancel.is_set()   # Stop, before anything was written
+                            reply, answered_by = "Stopped." if stopped else error, None
+                            errored = True
                         elif turn.pending is not None:     # ask mode: nothing searched yet, the user is asked first
                             reply = websearch.question(turn.pending.query)
                             answered_by = label_local
                             ask_id = self._open_ask(text, "local", turn.pending.query, pending=turn.pending)
                         else:
                             reply = turn.reply
+                            streamed = turn.streamed_chars   # None: the spoken text is not the reply's start (logged once)
                             searches_made = turn.searches
                             answered_by = label_local + (websearch.SEARCHED_LABEL if turn.searches else "")
                             shown = research.transcript_text(reply, turn.sources) if turn.sources else None
@@ -1659,9 +1778,16 @@ class Friday:
                 self.log(label or original, logged, secs, source, tier, answered_by)
             await self.send({"type": "stats", "data": stats()})
             await self.send({"type": "panels", "data": memory.panels()})
-            await self.set_state("speaking")
             speak_started = time.monotonic()
-            await asyncio.to_thread(self.speak_reply, reply)
+            if stream is not None:                   # a Local reply: the rest is queued after what was spoken, then awaited
+                if errored and stream.first_at is not None:
+                    await asyncio.to_thread(stream.abandon)     # an error after speech began: nothing more is spoken
+                else:
+                    await asyncio.to_thread(stream.end, reply, streamed)
+                speak_started = stream.first_at or speak_started
+            else:
+                await self.set_state("speaking")
+                await asyncio.to_thread(self.speak_reply, reply)
             rec.set(route=self._route_code(store_engine, ask_id, tier), answer_ms=int(secs * 1000),
                     speak_ms=int((time.monotonic() - speak_started) * 1000),
                     engine=settings.engine() if tier == 2 else "",
@@ -1680,6 +1806,8 @@ class Friday:
             if ask_id is not None:
                 asyncio.create_task(self._expire_ask(ask_id))  # 30 seconds from when the question was spoken
         except Exception as error:
+            if self.reply_stream is not None:        # the speaking worker is stopped and joined before the error is handled
+                await asyncio.to_thread(self.reply_stream.abandon)
             safe = self._safe(error)
             log.error("Request failed: %s", safe)
             self._finish_turn("error", error=error, turn=rec)
@@ -1689,6 +1817,8 @@ class Friday:
             await asyncio.sleep(2)
             await self.set_state("idle")
         finally:
+            if self.reply_stream is not None:        # never left running: the worker is joined on every path
+                await asyncio.to_thread(self.reply_stream.abandon)
             self.busy = False
             self.sessions.set_state(sessions.CLAUDE_ID, "idle")
             self.sessions.set_state(sessions.LOCAL_CONV_ID, "idle")
@@ -1768,37 +1898,62 @@ class Friday:
         Each Kokoro sentence is written to the usage log with its audio length."""
         self.stop_speaking = False
         self.window_wanted = False
-        self.sessions.set_state(sessions.LOCAL_ID, "working")
         sentences = normalizer.split_sentences(talk.clean_for_speech(text))
-        pause = settings.sentence_pause()
-        speak_started = time.monotonic()
+        self._speak_run(_taker(sentences))
+
+    def _speak_run(self, take, on_first=None):
+        """The speech of one reply, from a worker thread: the shared shell of speak (a whole reply) and of
+        ReplyStream (a reply spoken while it is written). take: see _speak_sentences. on_first: called when the
+        first sentence is taken, before it sounds."""
+        self.sessions.set_state(sessions.LOCAL_ID, "working")
         try:
-            pending = self.speech_pool.submit(self._make_sentence, sentences[0]) if sentences else None
-            for index, sentence in enumerate(sentences):
-                if self.stop_speaking:
-                    break
-                samples, rate = self._wait_for(pending)
-                if index == 0 and self.turn is not None:
-                    self.turn.set(tts_first_ms=int((time.monotonic() - speak_started) * 1000))
-                if samples is None:
-                    break
-                following = sentences[index + 1] if index + 1 < len(sentences) else None
-                pending = self.speech_pool.submit(self._make_sentence, following) if following else None
-                usage_log.record("kokoro", "local", "speak", audio_seconds=len(samples) / rate,
-                                 duration_ms=self.synth_ms.pop(sentence, 0),
-                                 turn=self.turn.id if self.turn is not None else "")
-                self.previous_sentence, self.current_sentence = self.current_sentence, sentence
-                if not self._play_sentence(samples, rate):
-                    break
-                if following is not None and not self._pause(pause):
-                    break
-            self._check_hold()                            # never return while held
+            self._speak_sentences(take, on_first)
         finally:
             self.hold.clear()
             self._playing = False
             self._tail_started = time.time()
             self.sessions.set_state(sessions.LOCAL_ID, "idle")
         self.send_from_thread({"type": "level", "value": 0})
+
+    def _speak_sentences(self, take, on_first=None):
+        """Speaks the sentences that take() gives, in order. take(block) returns the next sentence text, None when
+        the reply has ended (or was stopped), or NOT_YET when block is False and none is written yet. The next
+        sentence is made on the speech worker while this one plays, when it is already known. A pause comes
+        between two sentences. Each Kokoro sentence is written to the usage log with its audio length."""
+        pause = settings.sentence_pause()
+        current = take(True)                              # the first sentence (a streamed reply waits for it)
+        if current is not None and on_first is not None:
+            on_first()
+        speak_started = time.monotonic()
+        pending = self.speech_pool.submit(self._make_sentence, current) if current is not None else None
+        first = True
+        while pending is not None:
+            if self.stop_speaking:
+                break
+            ahead = take(False)                           # the next sentence, if it is already written
+            ahead_pending = self.speech_pool.submit(self._make_sentence, ahead) if _is_text(ahead) else None
+            samples, rate = self._wait_for(pending)
+            if first and self.turn is not None:
+                self.turn.set(tts_first_ms=int((time.monotonic() - speak_started) * 1000))
+            first = False
+            if samples is None:
+                break
+            usage_log.record("kokoro", "local", "speak", audio_seconds=len(samples) / rate,
+                             duration_ms=self.synth_ms.pop(current, 0),
+                             turn=self.turn.id if self.turn is not None else "")
+            self.previous_sentence, self.current_sentence = self.current_sentence, current
+            if not self._play_sentence(samples, rate):
+                break
+            if ahead is NOT_YET:
+                ahead = take(True)                        # wait for the next sentence, or the end of the reply
+                if _is_text(ahead):
+                    ahead_pending = self.speech_pool.submit(self._make_sentence, ahead)
+            if not _is_text(ahead):
+                break
+            if not self._pause(pause):
+                break
+            current, pending = ahead, ahead_pending
+        self._check_hold()                                # never return while held
 
     def _make_sentence(self, sentence):
         started = time.monotonic()
@@ -1903,9 +2058,11 @@ class Friday:
         if self.stream:
             await self.stop_listening(cancel=True)
             self._finish_turn("cancelled")
-        elif self.state == "speaking":
+        elif self.state == "speaking" or self.reply_stream is not None:   # also while a Local reply is still being written
             self.stop_speaking = True
             self.window_wanted = window
+            if self.reply_stream is not None:
+                self.reply_stream.cancel.set()       # the model request is closed: nothing more is written or spoken
             if self.turn is not None:
                 self.turn.set(cut="stop")
             sd.stop()
@@ -2359,6 +2516,8 @@ async def websocket_endpoint(ws: WebSocket):
                         settings.save_sounds(msg["sounds"])
                     if msg.get("one_breath") is not None:
                         settings.save_one_breath(msg["one_breath"])
+                    if msg.get("stream_replies") is not None:
+                        settings.save_stream_replies(msg["stream_replies"])
                     if msg.get("web_search") is not None:
                         mode = settings.save_web_search(msg["web_search"])
                         await asyncio.to_thread(friday.brain.set_web_mode, mode)   # reconnects Claude next ask
