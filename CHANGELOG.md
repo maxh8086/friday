@@ -2,12 +2,12 @@
 
 ## v0.2.29 (branch `feat/v0.2.29-google-read`)
 
-- Google sign-in (new `phase1/google_auth.py`): Settings has a Google block with Connect Google. Sign-in uses Google's own page in the browser (PKCE, a loopback address on 127.0.0.1). It asks once for: read the calendar; read and change mail (nothing is changed yet; Google words this as including sending, and Friday has no code that sends); and files Friday itself makes in Drive, for a later log sheet. The client and the sign-in are stored encrypted for this Windows user (DPAPI).
+- Google sign-in (new `phase1/google_auth.py`): Settings has a Google block with Connect Google. Sign-in uses Google's own page in the browser (PKCE, a loopback address on 127.0.0.1). It asks once for: read the calendar; read mail (read only; a later version that changes mail will ask again); and files Friday itself makes in Drive, for a later log sheet. The client and the sign-in are stored encrypted for this Windows user (DPAPI).
 - "What's on my calendar", "check my mail" and "show my LinkedIn mail" read today from Google (new `phase1/calendar_read.py` and `phase1/mail.py`). The reply is only counts and times, spoken; names, places, senders and subjects go to a pop-up table on the HUD (mail has All, LinkedIn and Promotions-and-social filters). Other days are refused without a call.
 - Privacy: a Google request sends nothing to a model and is not written to the request log, the daily note, the conversation store, the turn log or friday.log.
 - Review fixes: no deadlock when a new client file arrives during a token read; the sign-in callback server is threaded, an idle browser connection no longer blocks it, and only one callback with the right state is exchanged; a failed save ends the sign-in with a message; loading the client never raises. More phrasings for calendar and mail. The Local engine is told it cannot see mail or the calendar.
 - The Settings box scrolls, so its buttons stay reachable on a short window.
-- Unit tests: 1567 passed, 4 skipped (new `phase1/tests/test_google_auth.py`, `test_calendar_read.py`, `test_mail.py`, `test_google_server.py`: 149 tests; `tests/google_fakes.py` is their shared fake). Changed existing tests: the version asserts in `test_turnlog.py` and `test_one_breath.py` now expect 0.2.29. `conftest.py`, `hud_harness.py` and `e2e/isolation.py` redirect the Google files to temporary folders.
+- Unit tests: 1568 passed, 4 skipped (new `phase1/tests/test_google_auth.py`, `test_calendar_read.py`, `test_mail.py`, `test_google_server.py`: 150 tests; `tests/google_fakes.py` is their shared fake). Changed existing tests: the version asserts in `test_turnlog.py` and `test_one_breath.py` now expect 0.2.29. `conftest.py`, `hud_harness.py` and `e2e/isolation.py` redirect the Google files to temporary folders.
 
 ## v0.2.28 (branch `fix/v0.2.28-local-says-it-cannot`)
 
