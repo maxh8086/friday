@@ -117,7 +117,7 @@ def test_a_short_follow_up_after_a_hindi_reply_gets_the_hinglish_rules(ollama):
     chat.turn("hello", "sys", GEMMA)
     chat.turn("and now?", "sys", GEMMA)
 
-    assert fake.bodies[0]["messages"][0]["content"] == "sys"
+    assert fake.bodies[0]["messages"][0]["content"] == "sys\n\n" + local_chat.LIMITS
     assert fake.bodies[1]["messages"][0]["content"].endswith(hindi.HINGLISH_RULES)
     assert fake.bodies[1]["messages"][-1] == {"role": "user", "content": "and now?"}
 
@@ -164,5 +164,5 @@ def test_an_english_question_sends_the_plain_system_prompt_and_the_question(olla
     fake = ollama([say("Sunny.")])
     local_chat.LocalChat().turn("what is the weather", "sys", GEMMA)
 
-    assert fake.bodies[0]["messages"][0]["content"] == "sys"
+    assert fake.bodies[0]["messages"][0]["content"] == "sys\n\n" + local_chat.LIMITS
     assert fake.bodies[0]["messages"][-1]["content"] == "what is the weather"

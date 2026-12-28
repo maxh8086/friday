@@ -219,7 +219,7 @@ def test_stream_request_uses_the_same_messages_as_today(monkeypatch, chat_env):
     monkeypatch.setattr(llama, "stream_chat", fake_stream)
     local_chat.LocalChat().turn("how are you", "sys", "m", on_sentence=lambda text: None)
     assert bodies[0]["stream"] is False          # llama.stream_chat turns streaming on itself
-    assert bodies[0]["messages"] == [{"role": "system", "content": "sys"},
+    assert bodies[0]["messages"] == [{"role": "system", "content": "sys\n\n" + local_chat.LIMITS},
                                      {"role": "user", "content": "how are you"}]
     assert bodies[0]["chat_template_kwargs"] == {"enable_thinking": False}
 
@@ -327,7 +327,7 @@ def test_without_on_sentence_the_request_is_as_before(monkeypatch, chat_env):
     monkeypatch.setattr(llama, "stream_chat", no_stream)
     turn = local_chat.LocalChat().turn("hi", "sys", "m")
     assert requests == [("/v1/chat/completions", {
-        "model": "m", "messages": [{"role": "system", "content": "sys"}, {"role": "user", "content": "hi"}],
+        "model": "m", "messages": [{"role": "system", "content": "sys\n\n" + local_chat.LIMITS}, {"role": "user", "content": "hi"}],
         "stream": False, "chat_template_kwargs": {"enable_thinking": False}}, local_chat.TIMEOUT_SECONDS)]
     assert turn.reply == "Hello."
     assert turn.streamed_chars == 0

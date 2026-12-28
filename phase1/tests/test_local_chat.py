@@ -233,7 +233,7 @@ def test_a_hinglish_question_gets_the_devanagari_prompt_in_place_of_the_chat_pro
 def test_an_english_question_keeps_the_chat_prompt(fake):
     local_chat.LocalChat().turn("what is the weather", "You are Friday.", GEMMA)
 
-    assert fake.bodies[0][0]["messages"][0]["content"] == "You are Friday."
+    assert fake.bodies[0][0]["messages"][0]["content"] == "You are Friday.\n\n" + local_chat.LIMITS
 
 
 def sequence(monkeypatch, *contents):
