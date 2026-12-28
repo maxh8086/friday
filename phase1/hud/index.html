@@ -358,15 +358,18 @@
     width: 100%; max-width: 28rem; padding: 22px; background: rgba(12, 14, 17, 0.96);
     border: 1px solid var(--line-strong); border-radius: 6px; box-shadow: 0 18px 60px rgba(0,0,0,0.5);
   }
+  .settings-card { max-height: calc(100vh - 32px); overflow-y: auto; }
   .settings-card h2 { margin: 0 0 12px; font: 500 15px var(--sans); letter-spacing: 0.24em; text-transform: uppercase; }
   .settings-note { margin: 0 0 16px; color: var(--dim); font-size: 11px; line-height: 1.55; }
-  .google-card { width: min(760px, 94vw); }
-  .google-filters { justify-content: flex-start; margin: 0 0 10px; }
+  .settings-card.google-card { width: min(760px, 94vw); max-width: 94vw; }
+  .settings-actions.google-filters { justify-content: flex-start; margin: 0 0 10px; }
   .google-filters button[aria-pressed="true"] { border-color: rgba(var(--accent), 0.7); color: var(--accent-ink, var(--text)); }
   .google-scroll { max-height: 60vh; overflow: auto; border: 1px solid var(--line-strong); background: rgba(0,0,0,0.25); }
-  .google-table { width: 100%; border-collapse: collapse; font-size: 11px; line-height: 1.45; }
+  .google-table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 11px; line-height: 1.45; }
   .google-table th, .google-table td { text-align: left; padding: 7px 9px; vertical-align: top; border-bottom: 1px solid var(--line); white-space: normal; overflow-wrap: anywhere; }
   .google-table th { position: sticky; top: 0; background: rgba(10,12,16,0.96); font-weight: 500; color: var(--dim); letter-spacing: 0.12em; text-transform: uppercase; font-size: 9.5px; }
+  .google-table th:first-child { width: 26%; }
+  .google-table th:last-child { width: 18%; }
   .google-table tr.unread td { font-weight: 700; }
   .settings-card label { display: block; font-size: 9.5px; letter-spacing: 0.18em; text-transform: uppercase; color: var(--dim); margin-bottom: 6px; }
   .settings-card input {
