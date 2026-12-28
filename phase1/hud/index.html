@@ -825,7 +825,7 @@ function setModel(m) {
   engine.claude_model = m;
   renderEngine();
 }
-// A readable name for an Ollama model: 'hf.co/unsloth/gemma-4-E4B-it-GGUF:Q4_K_M' -> 'Gemma 4 E4B (local)'.
+// A readable name for a local model: 'hf.co/unsloth/gemma-4-E4B-it-GGUF:Q4_K_M' -> 'Gemma 4 E4B (local)'.
 function localLabel(model) {
   if (!model) return 'no model';
   const base = model.split('/').pop().split(':')[0].replace(/-GGUF$/, '').replace(/-it\b/, '').replace(/-/g, ' ').trim();
@@ -833,7 +833,7 @@ function localLabel(model) {
 }
 // The shown name of a provider: the stored 'ollama' is shown as llama-server (the data keeps its value).
 function providerName(p) { return p === 'ollama' ? 'llama-server' : p; }
-// What answers now: the Claude model, or the Ollama model on this computer.
+// What answers now: the Claude model, or the llama-server model on this computer.
 function answererLabel() {
   return engine.engine === 'local' ? 'Local \u00b7 ' + localLabel(engine.local_model) : 'Claude \u00b7 ' + engine.claude_model;
 }
@@ -870,7 +870,7 @@ function renderEngine() {
   $('foot-model').textContent = 'Answers: ' + answererLabel();
   fillDefaultModel();
 }
-// Settings: the Default model dropdown groups Claude (Haiku, Sonnet) and Ollama (local).
+// Settings: the Default model dropdown groups Claude (Haiku, Sonnet) and llama-server (local).
 function fillDefaultModel() {
   const ollama = engine.ollama || { running: false, models: [] };
   const claude = ['haiku', 'sonnet'].map(m => `<option value="claude:${m}">${m === 'haiku' ? 'Haiku' : 'Sonnet'}</option>`).join('');

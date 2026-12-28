@@ -141,13 +141,13 @@ def request(path, body=None, timeout=10):
 
 
 def is_cloud(name):
-    """Ollama cloud models ('gpt-oss:120b-cloud') run on Ollama's servers, not this computer."""
+    """A cloud model (a tag such as 'gpt-oss:120b-cloud') runs on a remote service, not this computer."""
     return name.lower().rsplit(":", 1)[-1].endswith("cloud")
 
 
 def usable_models(names, capabilities, remote=()):
     """Only local models that can chat: their capabilities include 'completion', embedding models are
-    skipped, and cloud models (a '-cloud' tag, or Ollama reports a remote host) are left out."""
+    skipped, and cloud models (a '-cloud' tag, or the server reports a remote host) are left out."""
     return [name for name in names
             if "completion" in (capabilities.get(name) or [])
             and not is_cloud(name) and name not in remote]

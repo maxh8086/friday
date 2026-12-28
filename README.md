@@ -10,8 +10,8 @@ Based on [iTzDovit92x/jarvis](https://github.com/iTzDovit92x/jarvis) (MIT). The 
 ## What this fork adds
 
 - **Wake word: Friday.** Friday is an everyday word, so it can wake the assistant by accident.
-- **Local hearing.** Whisper always hears you on this computer. Your voice is never sent to a cloud service.
-- **Two engines for conversation.** Claude answers with Claude. Local answers with a model served by llama-server on this computer, so nothing leaves the computer.
+- **Local hearing.** By default Gemma (through llama-server) hears your requests on this computer; Whisper does the wake-word check and is the fallback. Your voice is never sent to a cloud service.
+- **Two engines for conversation.** Claude answers with Claude. Local answers with a model served by llama-server on this computer, so ordinary conversation stays on this computer. Web search, research and background tasks go online, and the HUD loads Google Fonts.
 - **Model name on every reply.** Each answer shows who wrote it, for example "Friday · Claude Haiku" or "Friday · Gemma 4 E4B (local)".
 - **Usage log.** Every Claude, llama-server, Whisper and Kokoro call is written to `data\usage\usage-YYYY-MM-DD.jsonl` (tokens in and out, audio seconds, timing, short error codes). No prompts, answers or keys are stored, and files older than 90 days are deleted.
 - **Listening ends by itself** when you go quiet.
@@ -39,7 +39,7 @@ Background system tasks and code changes run on Claude. Research runs on two loc
 
 ## Architecture (current)
 
-How the pieces fit as of v0.2.2 (`main`). Diagrams are Mermaid and render on GitHub. Local models run in `llama-server` on this computer; the only cloud calls are to Claude, through the Claude Agent SDK.
+How the pieces fit as of v0.2.2 (`main`). Diagrams are Mermaid and render on GitHub. Local models run in `llama-server` on this computer; the only AI cloud calls are to Claude, through the Claude Agent SDK; web search and research also fetch public web pages.
 
 ### Components and processes
 
@@ -249,7 +249,7 @@ Whisper uses the GPU when it can (CUDA through ctranslate2). If the GPU is missi
 
 ### One long conversation
 
-Friday keeps one Claude conversation open. The MCP servers and hooks start once, not once per question. The conversation is saved to `phase1\data\claude_session.json` and resumes when Friday restarts.
+Friday keeps one Claude conversation open. The MCP servers and hooks start once, not once per question. Its turns are saved in `phase1\data\conversations\` (one file per conversation), and the open conversation resumes when Friday restarts.
 
 Say "close the conversation" (or "new conversation") to end it. The next question then starts fresh. Switching between Haiku and Sonnet keeps the same conversation.
 
@@ -257,7 +257,7 @@ Say "close the conversation" (or "new conversation") to end it. The next questio
 
 Say "run a background task: <what to do>", or "run a background task called alpha: <what to do>". Up to three run at once, each as its own Agent SDK query. When one finishes, Friday says so out loud, and the full answer appears in the transcript.
 
-Background tasks are HUD-only. The terminal version does not run them. They can only use the tools your Claude Code settings already allow.
+Background tasks are HUD-only. The terminal version does not run them. They get a fixed set of tools (`brain.BACKGROUND_TOOLS`: Read, Grep, Glob, Edit, Write and Bash), not the tools your Claude Code settings allow. Each shell command needs your yes, and writes under `data\` are refused.
 
 ## Background research
 

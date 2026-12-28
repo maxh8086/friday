@@ -2,7 +2,7 @@
 Friday HUD server.
 
 Serves the HUD in your browser and connects it to the voice loop:
-    browser button -> microphone -> Whisper -> Claude (or Ollama on this computer) -> Kokoro -> speakers
+    browser button -> microphone -> Whisper -> Claude (or llama-server on this computer) -> Kokoro -> speakers
 and streams Friday's state (idle / listening / working / speaking) back to the orb.
 
 Start it with run_hud.ps1. It opens http://localhost:8765 for you.
@@ -47,7 +47,7 @@ import turnlog       # one record per turn: codes and timings only (turnlog.py)
 import sessions      # live list of conversations, tasks and the local voice (Sessions tab)
 import research      # "research <topic>": local models search the web in the background (research.py)
 import conversations  # the shared conversation store: router, research and task replies are stored here
-import local_chat    # the Local engine: conversation on an Ollama model on this computer (local_chat.py)
+import local_chat    # the Local engine: conversation on a llama-server model on this computer (local_chat.py)
 import hearing       # Hinglish hearing with Gemma, and its background preload (hearing.py)
 import websearch     # automatic web search: the ask-first question, yes/no words, search limits (websearch.py)
 import bargein       # talking over Friday while it speaks: the voice detector and the sorting of what was said
@@ -145,7 +145,7 @@ CLOSING_PHRASES = ("stop", "thanks", "thank you", "that's all", "thats all", "ne
 HOLD_PHRASES = ("wait", "hold on", "ruko", "रुको")   # a spoken hold cuts the reply and still opens the follow-up window
 PICK_SECONDS = 30.0          # a numbered "which one?" question (conversations) waits this long for the number
 PICK_ROWS = 5                # at most this many conversations are read out in a numbered question
-OLLAMA_SECONDS = 60.0        # how often Ollama (its running state and chat models) is checked
+OLLAMA_SECONDS = 60.0        # how often llama-server (its running state and chat models) is checked
 TEST_PHRASE = "Testing one two three"   # the Test button speaks this with Kokoro and hears it back with Whisper
 HOLD_SECONDS = 25.0          # a barge-in hold releases itself after this long, if nothing else releases it
 TAIL_SECONDS = 0.2           # the phase is "tail" this long after the sound stops
@@ -1025,11 +1025,11 @@ class Friday:
 
     # ----- engine and models ---------------------------------------------------
     async def refresh_ollama(self):
-        """Ask Ollama (on this computer) which chat models it has. Runs in a worker thread."""
+        """Ask llama-server (on this computer) which chat models it has. Runs in a worker thread."""
         self.ollama_info = await asyncio.to_thread(local_chat.status)
 
     def engine_fields(self):
-        """The engine, the Claude and Local models, and Ollama's state. Sent in hello and engine messages."""
+        """The engine, the Claude and Local models, and llama-server's state. Sent in hello and engine messages."""
         return {"engine": settings.engine(), "claude_model": self.model, "local_model": settings.local_model(),
                 "ollama": self.ollama_info}
 
@@ -1037,7 +1037,7 @@ class Friday:
         return {"type": "engine", **self.engine_fields()}
 
     async def broadcast_engine(self, refresh=False):
-        """Tell every HUD the engine and models now in use. refresh asks Ollama first (may take a moment)."""
+        """Tell every HUD the engine and models now in use. refresh asks llama-server first (may take a moment)."""
         if refresh:
             await self.refresh_ollama()
         await self.send(self.status_message())
@@ -1049,7 +1049,7 @@ class Friday:
         await self.broadcast_engine(refresh=name == "local")
 
     async def choose_default(self, choice):
-        """The Default model dropdown: 'claude:haiku', 'claude:sonnet' or 'local:<Ollama model>'. Saved at once."""
+        """The Default model dropdown: 'claude:haiku', 'claude:sonnet' or 'local:<llama-server model>'. Saved at once."""
         kind, _, value = str(choice or "").partition(":")
         if kind == "claude" and value in settings.CLAUDE_MODELS:
             settings.save_claude_model(value)
@@ -1074,7 +1074,7 @@ class Friday:
         await self.broadcast_engine(refresh=True)
 
     async def ollama_loop(self):
-        """Every OLLAMA_SECONDS: check Ollama, tell the HUD when it changed, and prune old usage files."""
+        """Every OLLAMA_SECONDS: check llama-server, tell the HUD when it changed, and prune old usage files."""
         while True:
             try:
                 before = self.ollama_info
@@ -1086,7 +1086,7 @@ class Friday:
             except asyncio.CancelledError:
                 raise
             except Exception as error:
-                log.error("Ollama check error, carrying on: %s", self._safe(error))
+                log.error("llama-server check error, carrying on: %s", self._safe(error))
             await asyncio.sleep(OLLAMA_SECONDS)
 
     def settings_message(self, error=None):
@@ -1193,7 +1193,7 @@ class Friday:
         return {"label": "Claude", "state": "ok", "detail": f"Claude Code found at {path}. No request sent"}
 
     async def _test_ollama(self):
-        """Ask Ollama which chat models it has: no chat request is sent."""
+        """Ask llama-server which chat models it has: no chat request is sent."""
         await self.refresh_ollama()
         if not self.ollama_info.get("running"):
             return {"label": "llama-server", "state": "off", "detail": "llama-server is not running"}
@@ -1278,7 +1278,7 @@ class Friday:
 
     def _ask_local(self, text, pending=None, approved=False):
         """The Local engine's turn, from this computer. Returns (turn, error): error is the short message to
-        say when Ollama or the model fails (turn None); nothing falls back to a cloud model. A turn with
+        say when llama-server or the model fails (turn None); nothing falls back to a cloud model. A turn with
         turn.pending is a question for the user, not a reply yet. Resumes a pending turn when given one."""
         started = time.monotonic()
         if self.local_chat is None:
@@ -2190,7 +2190,7 @@ async def websocket_endpoint(ws: WebSocket):
         await ws.close(code=4401)
         return
     friday.clients.add(ws)
-    await friday.refresh_ollama()             # Ollama's state and chat models, for the engine controls
+    await friday.refresh_ollama()             # llama-server's state and chat models, for the engine controls
     await ws.send_json({"type": "hello", "state": friday.state, "model": friday.model,
                         "panels": memory.panels(), "stats": stats(),
                         "transcript": turn_lines(conversations.current().get("turns") or []),   # the current conversation, from the store

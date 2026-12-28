@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.2.14 (branch `docs/v0.2.14-readme-wording`)
+
+- README corrections: Gemma through llama-server is the default hearing (Whisper does the wake-word check and is the fallback); "nothing leaves the computer" now covers ordinary conversation only (web search, research, background tasks and the HUD's Google Fonts go online); conversations are saved in `data\conversations\`; background tasks use the fixed set in `brain.BACKGROUND_TOOLS`.
+- `phase1/README.md` and user-facing text in `server.py`, `local_chat.py` and `hud/index.html` say llama-server instead of Ollama, including the Gemma unload note. Identifiers, JSON keys, WebSocket fields and the stored `ollama` provider value are unchanged.
+- Unit tests: 1146 passed.
+
 ## v0.2.13 (branch `ci/v0.2.13-tests-restart`)
 
 - Restart after a crash: `phase1\restart.ps1` (`Invoke-FridayWithRestart`) is used by `run_hud.ps1` on both the `-AtLogon` and normal paths. A non-zero exit restarts Friday, at most 5 times in 10 minutes. No restart after a clean exit, Ctrl+C, a `data\stopped` file, or when port 8765 is already in use. One line is written per restart and one when giving up.
