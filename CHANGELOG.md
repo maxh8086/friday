@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.2.24 (branch `docs/v0.2.24-lld`)
+
+- New `LLD.md`: proposed voice and model techniques compared with the present setup. Linked from the README under "Technical implementation details". No code change.
+
 ## v0.2.23 (branch `fix/v0.2.23-task-source`)
 
 - Asked where your tasks came from, the local model invented a source ("set from your earlier conversations") and offered a reset that does not exist. The context given to the models now names the file (`data\vault\directives.md`) and marks the two example tasks written on first start.

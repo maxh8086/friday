@@ -291,6 +291,10 @@ To remove both tasks, run the same script with `-Remove`:
 powershell -NoProfile -File .\install_logon_task.ps1 -Remove
 ```
 
+## Technical implementation details
+
+[LLD.md](LLD.md) compares proposed voice and model techniques (barge-in and full duplex, reasoning depth, KV cache type, a second small model, WebRTC with LiveKit, Gemini Live) with what Friday does today, with a recommendation for each.
+
 ## Privacy and secrets
 
 No API keys, tokens or passwords are stored in this repository or by the app. Your vault, logs, saved conversation id and session files live in `phase1\data\` and `phase1\session\`, which are git-ignored. Optional personal details go in `phase1\about_me.txt`, also git-ignored. Do not paste keys into files you commit.
