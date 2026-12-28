@@ -172,7 +172,25 @@ def save_follow_up(flag):
 SENTENCE_PAUSE_KEY = "sentence_pause"
 SENTENCE_PAUSES = (0.5, 0.7, 1.0)          # seconds between sentences of a reply
 DEFAULT_SENTENCE_PAUSE = 0.7
+END_WAIT_KEY = "end_wait"
+END_WAITS = (1.5, 2, 3, 5)                 # seconds of quiet, once you have spoken, that end your turn
 TALK_INTERRUPT_KEY = "talk_interrupt"
+
+
+def end_wait():
+    """1.5, 2, 3 or 5 seconds of quiet that end your turn, or None when unset or unknown (server uses its default)."""
+    value = _read_preferences().get(END_WAIT_KEY)
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    return float(value) if value in END_WAITS else None
+
+
+def save_end_wait(seconds):
+    """Saves a value from END_WAITS and returns it as a float. Any other value is ignored: nothing is written, None."""
+    if isinstance(seconds, bool) or not isinstance(seconds, (int, float)) or seconds not in END_WAITS:
+        return None
+    _save_preference(END_WAIT_KEY, float(seconds))
+    return float(seconds)
 
 
 def sentence_pause():
