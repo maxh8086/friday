@@ -47,6 +47,26 @@ if ($LASTEXITCODE -ne 0) {
 }
 
 Write-Host ""
+Write-Host "=== Downloading the caller voice model ==="
+$speakerDir = Join-Path $PSScriptRoot "models\speaker"
+$speakerModel = Join-Path $speakerDir "wespeaker_en_voxceleb_CAM++.onnx"
+$speakerUrl = "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/wespeaker_en_voxceleb_CAM%2B%2B.onnx"
+$speakerSha = "00eddc01af58afef93d870df1138e41711619b4b7c1c505b48106ee003daa833"
+New-Item -ItemType Directory -Force -Path $speakerDir | Out-Null
+$haveModel = (Test-Path $speakerModel) -and ((Get-FileHash $speakerModel -Algorithm SHA256).Hash.ToLower() -eq $speakerSha)
+if (-not $haveModel) {
+    try {
+        Invoke-WebRequest -Uri $speakerUrl -OutFile $speakerModel -UseBasicParsing
+    } catch {
+        Stop-Setup "Could not download the voice model. Check the internet connection and run setup.ps1 again."
+    }
+    if ((Get-FileHash $speakerModel -Algorithm SHA256).Hash.ToLower() -ne $speakerSha) {
+        Remove-Item -Force $speakerModel
+        Stop-Setup "The voice model did not match its checksum, so it was removed. Run setup.ps1 again."
+    }
+}
+
+Write-Host ""
 .venv\Scripts\python.exe --version
 Write-Host "=== All done. Run run_friday.ps1 to start Friday. ==="
 Read-Host "Press Enter to close"

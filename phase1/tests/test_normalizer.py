@@ -336,6 +336,9 @@ def test_the_system_prompt_no_longer_has_the_speech_engine_spelling_rules():
     assert "speech engine" not in prompt.lower()
     assert "S K learn" not in prompt
     assert "sigh kit" not in prompt
+    assert "Kwen" not in prompt
+    assert "lah tek" not in prompt
+    assert "Keep the real spelling" not in prompt
 
 
 # ---------------------------------------------------------------------------
@@ -432,6 +435,3 @@ def test_ms_unit_and_etc_before_a_capital_still_end_sentences():
         "It took 100 ms.", "Then it stopped."]
     assert normalizer.split_sentences("Cats, dogs, etc. Then we left.") == [
         "Cats, dogs, etc.", "Then we left."]
-    assert "Kwen" not in prompt
-    assert "lah tek" not in prompt
-    assert "Keep the real spelling" not in prompt

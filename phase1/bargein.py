@@ -29,11 +29,12 @@ END_QUIET_BLOCKS = 10        # 1.0 s below the capture's threshold ends it
 MAX_CAPTURE_BLOCKS = 150     # 15 s at most
 WORD_RUN = 3                 # an echo run of this many copied words is dropped
 ECHO_SHARE = 0.6             # this share of words copied from the reply is an echo
+FOLLOWUP_ECHO_MAX_WORDS = 5  # a follow-up with no name this short, mostly in the reply just spoken, is an echo
 
 NOISE = {"", "you", "thank you", "bye", "thanks for watching"}
 STOP_PHRASES = ("stop", "stop it", "stop talking", "ok stop", "okay stop", "please stop", "wait",
                 "hold on", "quiet", "be quiet", "shut up", "enough", "thats enough", "thats all",
-                "never mind", "thanks")
+                "never mind", "thanks", "ruko", "रुको", "bas", "बस", "chup", "चुप")
 SEARCH_WORDS = ("ok", "okay", "search")
 
 
@@ -41,10 +42,15 @@ def _rms(samples):
     return float(np.sqrt(np.mean(np.square(samples)))) if len(samples) else 0.0
 
 
+DEVANAGARI_WORD = "\u0900-\u0963\u0966-\u097F"   # Devanagari letters, vowel signs and digits; the danda (U+0964, U+0965) is punctuation
+
+
 def normalize(text):
-    """Lower case words without punctuation: "That's enough!" becomes ["thats", "enough"]."""
+    """Lower case words without punctuation: "That's enough!" becomes ["thats", "enough"]. Devanagari is kept,
+    vowel signs included ("हाँ" stays whole); the Hindi full stop is dropped like other punctuation."""
     text = (text or "").lower().replace("\u2019", "'").replace("'", "")
-    return " ".join("".join(ch if ch.isalnum() or ch == " " else " " for ch in text).split()).split()
+    return " ".join("".join(ch if (ch.isalnum() or ch == " " or ("\u0900" <= ch <= "\u097f" and ch not in "\u0964\u0965"))
+                            else " " for ch in text).split()).split()
 
 
 STOP_WORDS = [tuple(normalize(phrase)) for phrase in sorted(STOP_PHRASES, key=len, reverse=True)]
@@ -186,7 +192,8 @@ def _contiguous_prefix(words, spoken):
     return best
 
 
-TOKEN = re.compile(r"[^\W_]+(?:['\u2019][^\W_]+)*")
+_WORD_PART = rf"(?:[^\W_]|[{DEVANAGARI_WORD}])+"
+TOKEN = re.compile(rf"{_WORD_PART}(?:['\u2019]{_WORD_PART})*")
 GREETINGS = ("hey", "ok", "okay", "hi")
 
 
@@ -197,20 +204,38 @@ def _tokens(text):
 
 def _name_words():
     """The wake name as normalized words."""
-    return {normalize(wake.name())[0]} if normalize(wake.name()) else set()
+    names = {normalize(wake.name())[0]} if normalize(wake.name()) else set()
+    names.update(normalize(hindi)[0] for hindi in wake.HINDI_NAMES if normalize(hindi))   # "फ्राइडे" from the multilingual model
+    return names
+
+
+def _name_after_reply_words(words, start, spoken_words, names):
+    """The index of the wake name when the reply never said the name and every word before it (from start) is a word
+    the reply spoke: "wet Friday stop" with "wet" in the reply. The name then starts the request. None otherwise."""
+    if any(w in names for w in spoken_words):
+        return None                                  # the reply said the name: a name in the text is not settled here
+    for index in range(start, len(words)):
+        if words[index] in names:
+            return index if all(w in spoken_words for w in words[start:index]) else None
+    return None
 
 
 def _request_start(text, spoken, echo_possible):
     """Where the request starts in text. When echo_possible, a leading run of the reply's words is dropped
-    first (whether or not the name was heard); then a greeting and the wake name ("Hey Friday," or "Friday stop").
-    Returns (words, start): the normalized words of text and the index of the first word of the request."""
+    first (whether or not the name was heard); then the name after reply words only, a greeting and the wake name
+    ("Hey Friday," or "Friday stop"). Returns (words, start): the normalized words of text and the index of the
+    first word of the request."""
     words = [normalize(text[s:e])[0] for s, e in _tokens(text)]
+    spoken_words = normalize(spoken)
     start = 0
     if echo_possible:
-        run = _contiguous_prefix(words, normalize(spoken))
+        run = _contiguous_prefix(words, spoken_words)
         if run >= WORD_RUN:
             start = run
     names = _name_words()
+    named_at = _name_after_reply_words(words, start, spoken_words, names)
+    if named_at is not None:
+        start = named_at
     if start + 1 < len(words) and words[start] in GREETINGS and words[start + 1] in names:
         start += 1
     if start < len(words) and words[start] in names:
@@ -227,10 +252,48 @@ def request_text(text, spoken, echo_possible):
     return (text or "")[spans[start][0]:].strip()
 
 
-def classify(text, spoken, question_open, echo_possible):
+def _stop_match(words, spoken_words, named=False):
+    """True when the words end with a stop phrase and the words before it are the reply's own. A stop phrase whose
+    words are all copied from the reply just spoken is an echo of the reply, not a stop, unless the wake name was
+    said (named): then the phrase follows the name and is a stop."""
+    for phrase in STOP_WORDS:
+        size = len(phrase)
+        if tuple(words[-size:]) == phrase and all(w in spoken_words for w in words[:-size]):
+            if not named and spoken_words and all(w in spoken_words for w in phrase):
+                continue
+            return True
+    return False
+
+
+def _copied_share(words, spoken_words):
+    """The share of words that sit in runs of two or more words copied, in order, from the reply."""
+    matched = sum(block.size for block in difflib.SequenceMatcher(None, words, spoken_words).get_matching_blocks()
+                  if block.size >= 2)
+    return matched / len(words) if words else 0.0
+
+
+def is_reply_echo(text, spoken):
+    """A follow-up with no name, at most FOLLOWUP_ECHO_MAX_WORDS words, most of whose words are in the reply just
+    spoken: the reply's own tail heard again, not a request. A name in the text makes it a request."""
+    if wake.heard_wake_word(text) and not wake.heard_wake_word(spoken):
+        return False                                 # a name the reply did not say makes it a request
+    words = normalize(text)
+    if not words or len(words) > FOLLOWUP_ECHO_MAX_WORDS:
+        return False
+    spoken_words = set(normalize(spoken))
+    if not spoken_words:
+        return False
+    return sum(w in spoken_words for w in words) / len(words) >= ECHO_SHARE
+
+
+def classify(text, spoken, question_open, echo_possible, pick_open=False, in_reply=False):
     """Sort a barge-in capture: "ignore", "name", "stop", "yes_no", or "request".
-    spoken is the last two sentences of the reply; echo_possible is True when the capture began while it played."""
+    spoken is the last two sentences of the reply; echo_possible is True when the capture began while it played.
+    pick_open: a numbered "which one?" question is open (it is being read), so a lone number is a request.
+    in_reply: the reply is in progress (any pause included). Then only a stop phrase or the name acts: an unnamed
+    request, a yes or no and a list number are ignored."""
     from brain import is_close_command, parse_background_command   # the same commands the wake path knows
+    import conversations
     raw = normalize(text)
     if " ".join(raw) in NOISE:
         return "ignore"
@@ -240,23 +303,22 @@ def classify(text, spoken, question_open, echo_possible):
     words = all_words[start:]
     if named and not words:
         return "name"
+    if in_reply and not named:
+        return "stop" if _stop_match(words, spoken_words) else "ignore"
+    if pick_open and not named and conversations.parse_choice(" ".join(words)) is not None:
+        return "request"                             # "two" answers the list being read: it is not noise
     if echo_possible and not named:
         if not words or (len(words) <= 2 and all(w in spoken_words for w in words)):
             return "ignore"
-    for phrase in STOP_WORDS:
-        size = len(phrase)
-        if tuple(words[-size:]) == phrase and all(w in spoken_words for w in words[:-size]):
-            return "stop"
+    if _stop_match(words, spoken_words, named):
+        return "stop"
     core = " ".join(words)
     if question_open and core not in SEARCH_WORDS and websearch.answer_kind(core):
         return "yes_no"
     if named:
         return "request"
-    if echo_possible and words:
-        matched = sum(block.size for block in difflib.SequenceMatcher(None, words, spoken_words).get_matching_blocks()
-                      if block.size >= 2)
-        if matched / len(words) >= ECHO_SHARE:
-            return "ignore"
+    if echo_possible and words and _copied_share(words, spoken_words) >= ECHO_SHARE:
+        return "ignore"
     if len(words) < 2 and not (is_close_command(core) or parse_background_command(core)):
         return "ignore"
     return "request"

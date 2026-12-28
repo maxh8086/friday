@@ -274,3 +274,99 @@ def test_request_text_drops_the_echo_and_the_name_and_keeps_the_words(name):
 
 def test_classify_and_request_text_keep_the_phrase_when_no_echo_fits(name):
     assert bargein.request_text("Thanks a lot", "Should I search the web?", True) == "Thanks a lot"
+
+
+# ----- talk-over while a reply is in progress (in_reply) --------------------------
+
+REPLY_SENTENCE = "Your meeting moves to three o'clock"
+
+
+def test_in_reply_an_unnamed_request_is_ignored(name):
+    assert bargein.classify("what time is it in Paris", "", False, False, in_reply=True) == "ignore"
+
+
+def test_in_reply_a_quiet_phase_capture_of_the_reply_is_ignored(name):
+    assert bargein.classify("meeting moves to three", REPLY_SENTENCE, False, False, in_reply=True) == "ignore"
+    assert bargein.classify("Your meeting moves to three", REPLY_SENTENCE, False, False, in_reply=True) == "ignore"
+
+
+def test_in_reply_a_yes_or_a_list_number_without_the_name_is_ignored(name):
+    assert bargein.classify("yes please", "Should I search the web?", True, False, in_reply=True) == "ignore"
+    assert bargein.classify("two", "", False, False, pick_open=True, in_reply=True) == "ignore"
+
+
+def test_in_reply_stop_and_the_name_still_act(name):
+    assert bargein.classify("stop", "", False, False, in_reply=True) == "stop"
+    assert bargein.classify("Friday stop", "", False, False, in_reply=True) == "stop"
+    assert bargein.classify("Friday", "", False, False, in_reply=True) == "name"
+
+
+def test_in_reply_a_named_request_and_a_named_yes_are_still_acted_on(name):
+    assert bargein.classify("Friday what is the time", "", False, False, in_reply=True) == "request"
+    assert bargein.classify("Friday yes please", "Should I search the web?", True, False, in_reply=True) == "yes_no"
+
+
+def test_in_reply_a_stop_word_copied_from_the_reply_is_not_a_stop(name):
+    spoken = "Your meeting is at three. Thanks for asking."
+    assert bargein.classify("thanks", spoken, False, False, in_reply=True) == "ignore"
+
+
+def test_a_stop_word_copied_from_the_reply_is_not_a_stop_outside_a_reply(name):
+    spoken = "Your meeting is at three. Thanks for asking."
+    assert bargein.classify("thanks", spoken, False, True) != "stop"
+
+
+# ----- the follow-up echo check ------------------------------------------------------
+
+ECHO_SPOKEN = "the weather in London today is mild and wet"
+
+
+def test_a_short_unnamed_copy_of_the_reply_is_a_reply_echo(name):
+    assert bargein.is_reply_echo("mild and wet", ECHO_SPOKEN)
+    assert bargein.is_reply_echo("London is mild", ECHO_SPOKEN)
+
+
+def test_a_real_follow_up_question_is_not_a_reply_echo(name):
+    assert not bargein.is_reply_echo("and how about Paris tomorrow", ECHO_SPOKEN)
+
+
+def test_a_named_or_long_text_is_never_a_reply_echo(name):
+    assert not bargein.is_reply_echo("Friday, mild and wet", ECHO_SPOKEN)
+    assert not bargein.is_reply_echo("the weather in London today is mild and wet", ECHO_SPOKEN)
+    assert not bargein.is_reply_echo("", ECHO_SPOKEN)
+
+
+def test_a_repeated_name_the_reply_said_is_still_a_reply_echo(name):
+    assert bargein.is_reply_echo("Friday today", "It is Friday today.")
+    assert not bargein.is_reply_echo("Friday, what is the time", "It is Friday today.")
+
+
+# ----- the stop phrase and the name, said after a few words the reply spoke -----------------
+
+@pytest.mark.parametrize("echo_possible", [True, False])
+def test_a_stop_after_reply_words_and_the_name_is_a_stop(name, echo_possible):
+    spoken = "It will be wet today"
+    assert bargein.classify("wet Friday stop", spoken, False, echo_possible, in_reply=True) == "stop"
+    assert bargein.request_text("wet Friday stop", spoken, echo_possible) == "stop"
+
+
+@pytest.mark.parametrize("echo_possible", [True, False])
+def test_a_name_after_reply_words_with_nothing_after_is_a_name(name, echo_possible):
+    spoken = "It will be wet today"
+    assert bargein.classify("wet Friday", spoken, False, echo_possible, in_reply=True) == "name"
+
+
+@pytest.mark.parametrize("echo_possible", [True, False])
+def test_a_named_request_after_reply_words_keeps_the_request(name, echo_possible):
+    spoken = "It will be wet today"
+    assert bargein.request_text("wet Friday what time is it", spoken, echo_possible) == "what time is it"
+
+
+def test_a_name_the_reply_said_does_not_start_a_request_after_reply_words(name):
+    spoken = "It will be Friday, wet today"
+    assert bargein.classify("wet Friday what is it", spoken, False, True, in_reply=True) == "ignore"
+
+
+def test_a_named_stop_is_a_stop_even_when_the_reply_has_the_stop_word(name):
+    spoken = "Please stop the car here"
+    assert bargein.classify("Friday stop", spoken, False, True, in_reply=True) == "stop"

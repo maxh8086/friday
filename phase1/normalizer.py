@@ -274,5 +274,5 @@ ABBREVIATION = re.compile(r"\b(?:[Ee]\.g|[Ii]\.e|Dr|Mr|Mrs|Ms|vs)\.|\betc\.(?=\s
 def split_sentences(text):
     """Splits speech into sentences. Never splits after e.g. i.e. etc. Dr. Mr. Mrs. Ms. vs."""
     protected = ABBREVIATION.sub(lambda match: match.group(0)[:-1] + "\x00", text)
-    parts = re.split(r"(?<=[.!?])\s+", protected)
+    parts = re.split(r"(?<=[.!?\u0964\u0965])\s+", protected)
     return [part.replace("\x00", ".").strip() for part in parts if part.strip()]

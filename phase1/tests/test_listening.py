@@ -128,6 +128,7 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setattr(server.talk, "WhisperModel", lambda *a, **k: object())
     monkeypatch.setattr(server.brain, "Brain", FakeBrain)
     monkeypatch.setattr(server.local_chat, "status", lambda: {"running": False, "models": [], "message": "Ollama isn't running. Start Ollama and try again."})   # no real Ollama in tests
+    monkeypatch.setattr(server.hearing, "preload", lambda: None)   # no Gemma load thread (conftest also blocks Ollama)
     monkeypatch.setattr(server, "DATA", tmp_path / "data")
     monkeypatch.setattr(server, "LOG_FILE", tmp_path / "data" / "log.jsonl")
     monkeypatch.setattr(server, "OLD_PANELS", tmp_path / "data" / "hud.json")
@@ -149,7 +150,7 @@ def env(tmp_path, monkeypatch):
                             sent=[], j=None)
     state.transcribe_impl = None
 
-    def fake_transcribe(whisper, audio, kind="hear"):
+    def fake_transcribe(whisper, audio, kind="hear", english=False):
         state.transcribe_calls.append(len(audio))
         if state.transcribe_impl is not None:
             return state.transcribe_impl(len(state.transcribe_calls))
@@ -158,6 +159,8 @@ def env(tmp_path, monkeypatch):
         return state.transcribe_result
 
     monkeypatch.setattr(server.talk, "transcribe", fake_transcribe)
+    # the voice detector, judged by loudness here: the test sounds are tones and noise, not voices
+    monkeypatch.setattr(server.hearing, "has_speech", lambda audio: float(np.abs(audio).max()) > 0.1)
     monkeypatch.setattr(server, "sd", FakeSD(state))
 
     j = server.Friday()
@@ -286,7 +289,8 @@ def fake_listener(utterances, monkeypatch):
     def listen(samplerate, stop, detector):
         if queue:
             return queue.pop(0)
-        while not stop():
+        deadline = time.monotonic() + 1.0      # bounded: a test must never hang on a silent listener
+        while not stop() and time.monotonic() < deadline:
             time.sleep(0.01)
         return None
 
@@ -386,7 +390,7 @@ def test_name_heard_while_idle_starts_listening(env, monkeypatch):
 def test_name_heard_while_speaking_stops_speech_then_listens(env, monkeypatch):
     loud = (0.3 * np.ones(2 * RATE)).astype(np.float32)
     fake_listener([loud], monkeypatch)
-    env.transcribe_impl = lambda n: "Friday, stop"
+    env.transcribe_impl = lambda n: "Friday"
     j = env.j
     j.state = "speaking"
     j.busy = True
@@ -420,14 +424,15 @@ def test_wake_listener_keeps_running_during_a_reply_and_barges_in(env, monkeypat
     The wake loop must not be stuck inside the first round: it stops the speech and listens again."""
     loud = (0.3 * np.ones(2 * RATE)).astype(np.float32)
     j = env.j
-    texts = iter(["Friday, what time is it", "Friday, stop"])
+    texts = iter(["Friday, what time is it", "Friday"])
     env.transcribe_impl = lambda n: next(texts)
     events = []
 
     def listener(samplerate, stop, detector):
         if not events:                         # the first name: heard at once
             return loud
-        while not stop() and j.state != "speaking":
+        deadline = time.monotonic() + 1.0      # bounded: a test must never hang on a silent listener
+        while not stop() and j.state != "speaking" and time.monotonic() < deadline:
             time.sleep(0.01)                   # the second name arrives while the reply is spoken
         return None if stop() else loud
 
@@ -531,6 +536,26 @@ def test_other_speech_is_reported_but_does_nothing(env, monkeypatch):
     run(env, body)
     heard = [m for m in env.sent if m.get("type") == "wake_heard"]
     assert heard[0]["matched"] is False
+    assert events == []
+
+
+def test_friday_stop_while_speaking_does_not_listen(env, monkeypatch):
+    fake_listener([(0.3 * np.ones(2 * RATE)).astype(np.float32)], monkeypatch)
+    env.transcribe_impl = lambda n: "Friday, stop"
+    j = env.j
+    j.state, j.busy, events = "speaking", True, []
+    _recording_start(j, events)
+
+    async def body():
+        task = asyncio.create_task(j.wake_loop())
+        try:
+            await asyncio.wait_for(_until(lambda: j.stop_speaking), TIMEOUT)
+            await asyncio.sleep(0.3)
+        finally:
+            task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await task
+    run(env, body)
     assert events == []
 
 
@@ -645,13 +670,13 @@ def test_self_test_reports_every_service(env, monkeypatch):
 
     results = run(env, lambda: asyncio.wait_for(j.self_test(), TIMEOUT))
 
-    assert [r["label"] for r in results] == ["Microphone", "Kokoro", "Whisper", "Claude", "Ollama"]
+    assert [r["label"] for r in results] == ["Microphone", "Kokoro", "Whisper", "Claude", "llama-server"]
     by = {r["label"]: r for r in results}
     assert all(isinstance(r.get("detail"), str) and r["detail"] for r in results)
     assert by["Microphone"]["state"] in ("ok", "warn")
     assert by["Kokoro"]["state"] == "ok"
     assert by["Whisper"]["state"] == "ok"
-    assert by["Ollama"]["state"] == "off"          # the fixture has no Ollama running
+    assert by["llama-server"]["state"] == "off"    # the fixture has no llama-server running
     assert by["Claude"]["state"] == "ok"
     assert mic.opened == 1, "the microphone check must open its own stream once"
 
@@ -666,7 +691,7 @@ def test_self_test_keeps_going_when_kokoro_fails(env, monkeypatch):
 
     by = {r["label"]: r for r in results}
     assert by["Kokoro"]["state"] == "down"
-    for label in ("Microphone", "Whisper", "Ollama", "Claude"):
+    for label in ("Microphone", "Whisper", "llama-server", "Claude"):
         assert label in by, f"{label} was not reported after the Kokoro failure"
     assert by["Claude"]["state"] == "ok"
 

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Friday HUD</title>
+<title>Friday - AI Assistant</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@300;400;500&display=swap" rel="stylesheet">
@@ -226,6 +226,27 @@
   .transcript .ask-btns { display: flex; gap: 8px; margin-top: 10px; }
   .transcript .ask-btns button { min-height: 36px; padding: 0 16px; font: 500 12px var(--mono); color: var(--text); background: rgba(255,255,255,0.04); border: 1px solid var(--line-strong); cursor: pointer; }
   .transcript .ask-btns button:disabled { opacity: 0.45; cursor: default; }
+  .cmd-cards { display: flex; flex-direction: column; gap: 10px; padding: 0 4px 8px 0; flex: 0 1 auto; min-height: 0; max-height: 35vh; overflow-y: auto; }
+  /* the message box at the bottom of the Transcript: it never scrolls away, the transcript above it does */
+  .talk-box { flex: 0 0 auto; display: flex; flex-direction: column; gap: 8px; border-top: 1px dashed var(--line); padding-top: 10px; }
+  .talk-box .hint { margin: 0; }
+  .lock-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .lock-row .lock-state { flex: 1 1 180px; min-width: 0; color: var(--dim); }
+  .lock-reset { min-height: 30px; padding: 0 10px; font: 500 10px var(--mono); letter-spacing: 0.12em; text-transform: uppercase; color: var(--text); background: rgba(255,255,255,0.04); border: 1px solid var(--line-strong); cursor: pointer; }
+  .lock-reset:hover:not(:disabled) { border-color: rgba(var(--accent), 0.7); }
+  .lock-reset:disabled { opacity: 0.45; cursor: default; }
+  .cmd-cards .cmd-question { border: 1px solid rgb(var(--accent)); padding: 10px 12px; font-size: 13px; }
+  .cmd-cards .cmd-question button { min-height: 36px; padding: 0 16px; margin-right: 8px; font: 500 12px var(--mono); color: var(--text); background: rgba(255,255,255,0.04); border: 1px solid var(--line-strong); cursor: pointer; }
+  .cmd-cards .cmd-question button:disabled { opacity: 0.45; cursor: default; }
+  .transcript .line .when { color: var(--dim); font-size: 11px; margin-left: 6px; font-variant-numeric: tabular-nums; }   /* the time a turn was said; none when unknown */
+  .conv-bar { display: flex; gap: 8px; align-items: center; padding: 6px 0 10px; font-size: 12px; min-width: 0; }
+  .conv-bar #conv-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
+  .conv-bar select { max-width: 45%; min-height: 32px; font: 12px var(--mono); color: var(--text); background: rgba(255,255,255,0.04); border: 1px solid var(--line-strong); }
+  .conv-bar button, .conv-filter button, .conv-rows button { min-height: 32px; padding: 0 12px; font: 500 12px var(--mono); color: var(--text); background: rgba(255,255,255,0.04); border: 1px solid var(--line-strong); cursor: pointer; }
+  .conv-filter { display: flex; gap: 6px; margin-bottom: 8px; }
+  .conv-filter button[aria-pressed="true"] { background: rgba(255,255,255,0.92); color: #111; border-color: transparent; }
+  .conv-rows td .conv-state { color: var(--dim); }
+  .conv-rows button + button { margin-left: 6px; }
 
   /* ---------- core ---------- */
   .core { grid-area: core; position: relative; min-width: 0; min-height: 0; }
@@ -294,11 +315,12 @@
   .hint { color: var(--faint); font-size: 10px; line-height: 1.5; margin: 0 0 9px; }
   .hint kbd { font: inherit; color: var(--dim); border: 1px solid var(--line-strong); padding: 0 4px; }
   .ask { display: flex; gap: 6px; }
-  .ask input {
-    flex: 1; min-width: 0; font: 400 11.5px var(--mono); color: var(--text); background: rgba(0,0,0,0.4);
+  .ask textarea {
+    flex: 1; min-width: 0; min-height: 76px; max-height: 200px; resize: vertical; overflow-y: auto;
+    font: 400 13px/1.5 var(--mono); color: var(--text); background: rgba(0,0,0,0.4);
     border: 1px solid var(--line-strong); padding: 9px 10px; outline: none;
   }
-  .ask input:focus { border-color: rgba(var(--accent), 0.7); }
+  .ask textarea:focus { border-color: rgba(var(--accent), 0.7); }
   .ask button { font: 500 10px var(--mono); letter-spacing: 0.12em; text-transform: uppercase; color: #0a0a0a; background: var(--text); border: 0; padding: 0 12px; cursor: pointer; }
 
 
@@ -391,17 +413,6 @@
   <!-- LEFT -->
   <section class="col left">
     <div class="panel">
-      <div class="label"><b>Voice</b><i>local speech</i></div>
-      <button class="talk" id="talk">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
-        <span id="talk-word">Tap to talk</span>
-      </button>
-      <p class="hint">Tap or press <kbd>Space</kbd> to talk, again to send. <kbd>Esc</kbd> cancels or stops speech.</p>
-      <p class="hint">Say "<span id="hint-name">Friday</span>" to talk, also while it is speaking to interrupt. Headphones work best.</p>
-      <form class="ask" id="ask"><input id="ask-input" placeholder="Ask or continue…" autocomplete="off"><button>Send</button></form>
-    </div>
-
-    <div class="panel">
       <div class="label"><b>Connection</b><i id="conn-tag">server</i></div>
       <div class="seg" role="group" aria-label="Who answers">
         <button type="button" data-choice="claude" aria-pressed="false">Claude</button>
@@ -411,7 +422,7 @@
       <div class="actions" style="margin-top:8px">
         <button id="self-test" type="button">Test</button>
       </div>
-      <ul class="checks" id="checks" aria-live="polite"><li class="note">Press Test to check the microphone, voices, Claude and Ollama.</li></ul>
+      <ul class="checks" id="checks" aria-live="polite"><li class="note">Press Test to check the microphone, voices, Claude and llama-server.</li></ul>
     </div>
 
     <div class="panel">
@@ -438,7 +449,7 @@
     <div class="core-status">Core · <em id="status-word">ready</em></div>
     <div class="services" id="services" aria-label="Service status">
       <span class="svc" data-svc="server"><i></i>Server</span>
-      <span class="svc" data-svc="ollama"><i></i>Ollama</span>
+      <span class="svc" data-svc="ollama"><i></i>llama-server</span>
       <span class="svc" data-svc="whisper"><i></i>Whisper</span>
       <span class="svc" data-svc="kokoro"><i></i>Kokoro</span>
       <span class="svc" data-svc="claude"><i></i>Claude</span>
@@ -447,7 +458,7 @@
       <h2 id="core-name">FRIDAY</h2>
       <p id="core-sub">Personal command core · Claude Code mode</p>
       <div class="pills" id="pills">
-<span id="mode-pill" class="mode-pill" data-mode="offline" title="Server not running">Offline</span><span data-s="idle">Idle</span><span data-s="listening">Listening</span><span data-s="working">Working</span><span data-s="speaking">Speaking</span><span data-s="error">Error</span>
+<span id="mode-pill" class="mode-pill" data-mode="offline" title="Server not running">Offline</span><span data-s="idle">Idle</span><span data-s="listening">Listening</span><span data-s="working">Thinking</span><span data-s="speaking">Speaking</span><span data-s="error">Error</span>
       </div>
       <p class="heard" id="heard" hidden></p>
     </div>
@@ -456,8 +467,28 @@
   <!-- RIGHT -->
   <section class="col right">
     <div class="panel grow">
-      <div class="label"><b>Transcript</b><i>this session</i></div>
+      <div class="label"><b>Transcript</b><i>this conversation</i></div>
+      <div class="conv-bar" aria-label="Conversations">
+        <span id="conv-title" title="Current conversation">New conversation</span>
+        <select id="conv-pick" aria-label="Switch conversation"></select>
+        <button type="button" id="conv-new">New</button>
+      </div>
       <div class="transcript" id="transcript"><div class="empty">Nothing yet. Tap to talk or type below.</div></div>
+      <div class="cmd-cards" id="cmd-cards" aria-label="Command approvals"></div>   <!-- outside the transcript: loadTranscript never clears it -->
+      <!-- the message box: voice controls and the text input, always visible at the bottom of the Transcript -->
+      <div class="talk-box" id="talk-box">
+        <button class="talk" id="talk">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
+          <span id="talk-word">Tap to talk</span>
+        </button>
+        <div class="lock-row">
+          <p class="hint lock-state" id="voice-lock" role="status">Voice lock: waiting for someone to say Friday</p>
+          <button type="button" class="lock-reset" id="voice-reset" disabled>Reset voice lock</button>
+        </div>
+        <p class="hint">Tap or press <kbd>Space</kbd> to talk, again to send. <kbd>Esc</kbd> cancels or stops speech.</p>
+        <p class="hint">Say "<span id="hint-name">Friday</span>" to talk, also while it is speaking to interrupt. Headphones work best.</p>
+        <form class="ask" id="ask"><textarea id="ask-input" rows="3" placeholder="Ask or continue… (Enter sends, Shift+Enter for a new line)" autocomplete="off"></textarea><button>Send</button></form>
+      </div>
     </div>
   </section>
 
@@ -479,6 +510,21 @@
           <caption>Same information as the constellation</caption>
           <thead><tr><th>Name</th><th>Provider</th><th>Model</th><th>State</th><th class="num">Calls</th><th class="num">Tokens in</th><th class="num">Tokens out</th><th class="num">Running</th></tr></thead>
           <tbody id="sess-rows"></tbody>
+        </table>
+      </div>
+    </div>
+    <!-- CONVERSATIONS, inside the Sessions tab: the stored conversations, open or archive them -->
+    <div class="panel" id="view-conversations-list" aria-labelledby="conv-list-title">
+      <h2 id="conv-list-title">Conversations</h2>
+      <div class="conv-filter" role="group" aria-label="Show">
+        <button type="button" id="conv-f-active" aria-pressed="true">Active</button>
+        <button type="button" id="conv-f-archived" aria-pressed="false">Archived</button>
+      </div>
+      <div class="table-wrap">
+        <table id="conv-table">
+          <caption>Stored conversations, most recently used first</caption>
+          <thead><tr><th>Title</th><th>Last used</th><th>State</th><th>Actions</th></tr></thead>
+          <tbody id="conv-rows" class="conv-rows"></tbody>
         </table>
       </div>
     </div>
@@ -545,7 +591,7 @@
 <div id="settings" class="settings" role="dialog" aria-modal="true" aria-labelledby="settings-title" hidden>
   <div class="settings-card">
     <h2 id="settings-title">Settings</h2>
-    <p class="settings-note">Claude answers through Claude Code. Local answers run on Ollama on this computer and never leave it. Whisper and Kokoro handle the voice. Research uses two local models.</p>
+    <p class="settings-note">Claude answers through Claude Code. Local answers run on llama-server on this computer and never leave it. Whisper and Kokoro handle the voice. Research uses two local models.</p>
     <p class="settings-note">All changes apply at once.</p>
     <label for="default-model">Default model</label>
     <select id="default-model"></select>
@@ -564,6 +610,11 @@
         <option value="1">1.0x</option>
         <option value="1.25">1.25x</option>
         <option value="1.5">1.5x</option>
+      </select>
+      <label for="listen-language">Listen in</label>
+      <select id="listen-language">
+        <option value="en+hi">English and Hindi</option>
+        <option value="en">English only</option>
       </select>
       <label class="check"><input id="follow-up" type="checkbox"> Follow-up listening</label>
     </div>
@@ -669,6 +720,7 @@ function setConn(cls, text) {
   const talk = $('talk');
   const offline = cls !== 'ok' && cls !== 'demo';
   talk.classList.toggle('off', offline);
+  $('voice-reset').disabled = offline;               // Reset voice lock needs the socket
   if (offline) {
     talk.setAttribute('aria-disabled', 'true');
     setState('disconnected');                        // amber look, "Server offline" on the talk button
@@ -698,9 +750,12 @@ function onMessage(m) {
     case 'hello':
       if (m.wake_name) applyWakeName(m.wake_name);
       setModel(m.model); S.panels = m.panels; S.stats = m.stats;
-      renderPanels(); renderStats(); (m.transcript || []).forEach(addLine); setState(m.state);
+      renderPanels(); renderStats(); loadTranscript(m.transcript || []); setState(m.state);
+      $('cmd-cards').innerHTML = ''; openCommandId = null;   // a new connection: the server resends the open question, if any
       renderServices(m.status); applyEngine(m);
       S.sessions = m.sessions || []; renderSessions(); break;
+    case 'conversation': loadTranscript(m.lines || [], m.title); break;
+    case 'conversations': renderConversations(m); break;
     case 'sessions': S.sessions = m.items || []; renderSessions(); break;
     case 'usage': if (m.days === usageDays) renderUsage(m); break;
     case 'status': renderServices(m.items); applyEngine(m); break;
@@ -712,11 +767,14 @@ function onMessage(m) {
     case 'model': setModel(m.model); break;
     case 'toast': toast(m.text); break;
     case 'web_question_end': endAsk(m.id); break;
+    case 'command_question': showCommandQuestion(m); break;
+    case 'command_question_end': endCommandQuestion(m.id); break;
     case 'web_question_reopen': document.querySelectorAll(`[data-ask="${m.id}"]`).forEach(b => b.disabled = false); break;
     case 'settings': showVoice(m); break;
     case 'engine': applyEngine(m); if (m.error) toast(m.error); break;
     case 'listen_kind': S.followUp = !!m.follow_up; setState(S.state); break;   // sent just before the listening state
     case 'wake_heard': showHeard(m.text || '', !!m.matched); break;
+    case 'voice_lock': setVoiceLock(!!m.locked); break;   // locked: Friday follows the voice that called it
     case 'self_test': renderSelfTest(m.results); break;
   }
 }
@@ -748,6 +806,8 @@ function localLabel(model) {
   const base = model.split('/').pop().split(':')[0].replace(/-GGUF$/, '').replace(/-it\b/, '').replace(/-/g, ' ').trim();
   return (base.charAt(0).toUpperCase() + base.slice(1)) + ' (local)';
 }
+// The shown name of a provider: the stored 'ollama' is shown as llama-server (the data keeps its value).
+function providerName(p) { return p === 'ollama' ? 'llama-server' : p; }
 // What answers now: the Claude model, or the Ollama model on this computer.
 function answererLabel() {
   return engine.engine === 'local' ? 'Local \u00b7 ' + localLabel(engine.local_model) : 'Claude \u00b7 ' + engine.claude_model;
@@ -773,7 +833,7 @@ function renderEngine() {
   if (engine.local_model && !names.includes(engine.local_model)) names.unshift(engine.local_model);
   const local = $('local-model');
   local.innerHTML = names.length ? names.map(n => `<option value="${esc(n)}">${esc(localLabel(n))}</option>`).join('')
-    : `<option value="">${ollama.running ? 'No chat models installed' : 'Ollama is not running'}</option>`;
+    : `<option value="">${ollama.running ? 'No chat models installed' : 'llama-server is not running'}</option>`;
   local.value = engine.local_model || '';
   local.disabled = !ollama.running;
   local.hidden = engine.engine !== 'local';
@@ -792,8 +852,8 @@ function fillDefaultModel() {
   const local = ollama.running
     ? ((ollama.models || []).length ? ollama.models.map(n => `<option value="local:${esc(n)}">${esc(localLabel(n))}</option>`).join('')
         : '<option disabled>No chat models installed</option>')
-    : '<option disabled>Ollama is not running</option>';
-  $('default-model').innerHTML = `<optgroup label="Claude">${claude}</optgroup><optgroup label="Ollama (local)">${local}</optgroup>`;
+    : '<option disabled>llama-server is not running</option>';
+  $('default-model').innerHTML = `<optgroup label="Claude">${claude}</optgroup><optgroup label="llama-server (local)">${local}</optgroup>`;
   $('default-model').value = engine.engine === 'local' ? 'local:' + engine.local_model : 'claude:' + engine.claude_model;
 }
 
@@ -843,6 +903,12 @@ function renderPanels() {
 
 }
 
+// When a turn was said, in local time: "27 Dec, 20:59:44". No time (null or unknown) gives an empty string, never a made-up one.
+function fmtWhen(ts) {
+  if (typeof ts !== 'number' || !isFinite(ts)) return '';
+  const d = new Date(ts * 1000), p = n => String(n).padStart(2, '0');
+  return d.getDate() + ' ' + d.toLocaleString('en-GB', { month: 'short' }) + ', ' + p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds());
+}
 function addLine(m) {
   const box = $('transcript');
   box.querySelector('.empty')?.remove();
@@ -851,11 +917,20 @@ function addLine(m) {
   div.className = 'line ' + m.who;
   const tier = m.tier ? `<span class="tier t${m.tier}">${m.tier === 1 ? 'T1 · instant' : 'T2'}</span>` : '';
   const secs = m.secs != null && m.tier !== 1 ? `<span class="secs">${m.secs}s</span>` : '';
+  const when = fmtWhen(m.ts);
+  const whenTag = when ? `<span class="when">${esc(when)}</span>` : '';
   const ask = m.ask_id != null ? `<div class="ask-btns"><button type="button" data-ask="${m.ask_id}" data-answer="yes">Yes</button><button type="button" data-ask="${m.ask_id}" data-answer="no">No</button></div>` : '';
-  div.innerHTML = `<div class="who">${m.who === 'you' ? 'You' : esc(wakeName) + (m.model ? ' \u00b7 ' + esc(m.model) : '')}${tier}${secs}</div><div class="body">${esc(m.text)}</div>${ask}`;
-  box.appendChild(div);
-  while (box.children.length > 40) box.firstChild.remove();
+  div.innerHTML = `<div class="who">${m.who === 'you' ? 'You' : esc(wakeName) + (m.model ? ' \u00b7 ' + esc(m.model) : '')}${tier}${secs}${whenTag}</div><div class="body">${esc(m.text)}</div>${ask}`;
+  box.appendChild(div);   // no cap on the lines: the whole conversation stays on screen (it is read from the store)
   if (followNewest) box.scrollTop = box.scrollHeight;
+}
+// Replace the Transcript with a conversation's turns (on load, after a restart, and after switching) and scroll to the newest.
+function loadTranscript(lines, title) {
+  const box = $('transcript');
+  box.innerHTML = '<div class="empty">Nothing yet. Tap to talk or type below.</div>';
+  lines.forEach(addLine);
+  box.scrollTop = box.scrollHeight;
+  if (title !== undefined) $('conv-title').textContent = title || 'New conversation';
 }
 
 // Yes / No on a search question: one press answers it; the question ends after 30 seconds (server sends web_question_end).
@@ -867,6 +942,84 @@ $('transcript').addEventListener('click', e => {
   if (!b || b.disabled) return;
   endAsk(b.dataset.ask);
   send({ type: 'web_answer', id: Number(b.dataset.ask), answer: b.dataset.answer });
+});
+
+// A background task wants to run a shell command: the WHOLE command, with Yes and No. Only these buttons, or a
+// typed yes or no, answer it (a spoken yes does nothing). The server denies it after 120 s.
+let openCommandId = null;                            // the command card on screen; a typed yes or no answers only this one
+function showCommandQuestion(m) {
+  const box = $('cmd-cards');
+  if (document.querySelector(`[data-cmd-question="${m.id}"]`)) return;   // already shown (e.g. resent on reconnect)
+  openCommandId = m.id;
+  const card = document.createElement('div');
+  card.className = 'cmd-question';
+  card.dataset.cmdQuestion = m.id;
+  const title = document.createElement('div');
+  title.textContent = `Background task ${m.task} wants to run this command:`;
+  const pre = document.createElement('pre');
+  pre.textContent = m.command;                       // never cut: it wraps and scrolls
+  pre.style.cssText = 'white-space:pre-wrap;word-break:break-all;max-height:40vh;overflow:auto';
+  card.append(title, pre);
+  for (const answer of ['yes', 'no']) {
+    const b = document.createElement('button');
+    b.textContent = answer === 'yes' ? 'Yes' : 'No';
+    b.dataset.cmdId = m.id;
+    b.dataset.cmdAnswer = answer;
+    card.appendChild(b);
+  }
+  box.appendChild(card);
+  box.scrollTop = box.scrollHeight;
+}
+function endCommandQuestion(id) {
+  document.querySelectorAll(`[data-cmd-question="${id}"] button`).forEach(b => b.disabled = true);
+  if (openCommandId === id) openCommandId = null;
+}
+$('cmd-cards').addEventListener('click', e => {
+  const b = e.target.closest('[data-cmd-answer]');
+  if (!b || b.disabled) return;
+  endCommandQuestion(b.dataset.cmdId);
+  send({ type: 'command_answer', id: b.dataset.cmdId, answer: b.dataset.cmdAnswer });
+});
+
+/* ---------- Conversations: the Transcript's control, and the list in the Sessions tab ---------- */
+S.conv = { current: '', active: [], archived: [], filter: 'active' };
+const convTitle = r => (r && r.title) ? r.title : 'New conversation';
+function fmtDay(ts) {
+  if (typeof ts !== 'number' || !isFinite(ts)) return '';
+  const d = new Date(ts * 1000);
+  return d.getDate() + ' ' + d.toLocaleString('en-GB', { month: 'short' }) + ' ' + d.getFullYear();
+}
+function renderConversations(m) {
+  S.conv.current = m.current || '';
+  S.conv.active = m.active || [];
+  S.conv.archived = m.archived || [];
+  $('conv-title').textContent = m.title ? m.title : 'New conversation';
+  $('conv-pick').innerHTML = S.conv.active.map(r => `<option value="${esc(r.id)}">${esc(convTitle(r))}</option>`).join('');
+  $('conv-pick').value = S.conv.current;
+  renderConvRows();
+}
+function renderConvRows() {
+  const archived = S.conv.filter === 'archived';
+  $('conv-f-active').setAttribute('aria-pressed', String(!archived));
+  $('conv-f-archived').setAttribute('aria-pressed', String(archived));
+  const rows = archived ? S.conv.archived : S.conv.active;
+  $('conv-rows').innerHTML = rows.length ? rows.map(r => {
+    const state = archived ? 'Archived, deleted ' + (fmtDay(r.delete_at) || 'later')
+      : (r.id === S.conv.current ? 'Current' : 'Active');
+    const archive = archived ? '' : `<button type="button" data-conv-archive="${esc(r.id)}">Archive</button>`;
+    return `<tr><td>${esc(convTitle(r))}</td><td>${esc(fmtWhen(r.last_used) || '—')}</td>` +
+      `<td class="conv-state">${esc(state)}</td>` +
+      `<td><button type="button" data-conv-open="${esc(r.id)}">Open</button>${archive}</td></tr>`;
+  }).join('') : `<tr><td colspan="4">${archived ? 'No archived conversations.' : 'No conversations yet.'}</td></tr>`;
+}
+$('conv-pick').addEventListener('change', e => send({ type: 'conversation_open', id: e.target.value }));
+$('conv-new').addEventListener('click', () => send({ type: 'conversation_new' }));
+$('conv-f-active').addEventListener('click', () => { S.conv.filter = 'active'; renderConvRows(); });
+$('conv-f-archived').addEventListener('click', () => { S.conv.filter = 'archived'; renderConvRows(); });
+$('conv-rows').addEventListener('click', e => {
+  const open = e.target.closest('[data-conv-open]'), archive = e.target.closest('[data-conv-archive]');
+  if (open) send({ type: 'conversation_open', id: open.dataset.convOpen });
+  else if (archive) send({ type: 'conversation_archive', id: archive.dataset.convArchive });
 });
 
 let toastTimer;
@@ -912,19 +1065,40 @@ function talkPressed() {
   else if (S.state === 'idle' || S.state === 'error') send({ type: 'talk_start' });
 }
 $('talk').onclick = talkPressed;
+// The voice lock line says in words what Friday is doing; Reset voice lock sends voice_reset over the socket.
+function setVoiceLock(locked) {
+  $('voice-lock').textContent = locked ? 'Voice lock: following the caller' : 'Voice lock: waiting for someone to say Friday';
+}
+$('voice-reset').onclick = () => send({ type: 'voice_reset' });
 $('ask').onsubmit = e => {
   e.preventDefault();
   const text = $('ask-input').value.trim();
   if (!text) return;
-  if (S.state !== 'idle') return toast('Hang on, still busy');
-  send({ type: 'text', text }); $('ask-input').value = '';
+  const yesNo = /^(yes|no)$/i.test(text);
+  // Typing works while Friday listens or speaks (the server stops that first); only a reply being worked out waits.
+  if (S.state === 'working' && !(openCommandId && yesNo)) return toast('Still working on the last request.');
+  // A typed yes or no goes with the command card's id while that card is on screen: it answers the card (the server
+  // checks that no search question is open). Anything else is an ordinary request.
+  const msg = { type: 'text', text };
+  if (openCommandId && yesNo) msg.command_id = openCommandId;
+  send(msg); $('ask-input').value = ''; growAsk();
 };
+// The box grows with what you type, up to its limit; Enter sends it.
+function growAsk() {
+  const box = $('ask-input');
+  box.style.height = 'auto';
+  box.style.height = Math.min(200, box.scrollHeight + 2) + 'px';
+}
+$('ask-input').addEventListener('input', growAsk);
+$('ask-input').addEventListener('keydown', e => {
+  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('ask').requestSubmit(); }
+});
 document.addEventListener('keydown', e => {
   if (!$('settings').hidden) {                      // while Settings is open, keys only close it
     if (e.key === 'Escape') closeSettings();
     return;
   }
-  if (e.target.tagName === 'INPUT') { if (e.key === 'Escape') e.target.blur(); return; }
+  if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') { if (e.key === 'Escape') e.target.blur(); return; }
   if (e.code === 'Space') { e.preventDefault(); talkPressed(); }
   if (e.key === 'Escape') send({ type: 'cancel' });
 });
@@ -942,7 +1116,7 @@ function applyWakeName(name) {
   $('title-name').textContent = name.toUpperCase();
   $('core-name').textContent = name.toUpperCase();
   $('hint-name').textContent = name;
-  document.title = name + ' HUD';
+  document.title = name + ' - AI Assistant';
 }
 
 /* What the wake listener last heard, for 4 seconds (text only, never saved) */
@@ -976,7 +1150,7 @@ setInterval(tick, 1000); tick();
 const orb = (() => {
   const canvas = $('orb'), ctx = canvas.getContext('2d');
   // disconnected = amber (232,180,76): it becomes the page accent (--accent), so pills, core word and talk button turn amber too
-  const COLORS = { idle: [232, 92, 160], listening: [110, 226, 128], working: [242, 188, 84], speaking: [72, 222, 214], error: [255, 78, 66], disconnected: [232, 180, 76] };
+  const COLORS = { idle: [232, 92, 160], listening: [110, 226, 128], working: [222, 92, 196], speaking: [72, 222, 214], error: [255, 78, 66], disconnected: [232, 180, 76] };
   const MOTION = {            // spin speed, turbulence, breathing
     disconnected: [0.0008, 0.010, 0.006],
     idle:      [0.0016, 0.018, 0.020],
@@ -1099,7 +1273,61 @@ const orb = (() => {
       ctx.beginPath(); ctx.moveTo(cx + Math.cos(ang) * r1, cy + Math.sin(ang) * r1);
       ctx.lineTo(cx + Math.cos(ang) * r2, cy + Math.sin(ang) * r2); ctx.stroke();
     }
+    drawOrbits(cx, cy, swell);
     requestAnimationFrame(draw);
+  }
+
+  // Thinking: thin tilted orbits with four comets, drawn around the sphere only while the state is 'working'.
+  // Each orbit is [radius factor, tilt]; each comet is [orbit index, speed in rad/s, start angle].
+  const ORBITS = [[1.20, -0.62], [1.26, 0.48], [1.34, -0.12], [1.30, 0.95], [1.38, -1.05]];
+  const COMETS = [[0, 1.30, 0.0], [1, -1.05, 2.1], [2, 0.85, 4.0], [3, -0.70, 5.3]];
+  const glow = document.createElement('canvas'); glow.width = glow.height = 32;   // one sprite for the comet heads
+  (() => {
+    const gc = glow.getContext('2d'), g = gc.createRadialGradient(16, 16, 0, 16, 16, 16);
+    g.addColorStop(0, 'rgba(255,159,232,1)'); g.addColorStop(0.35, 'rgba(255,159,232,0.35)'); g.addColorStop(1, 'rgba(255,159,232,0)');
+    gc.fillStyle = g; gc.fillRect(0, 0, 32, 32);
+  })();
+  const reduceMotion = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  let orbit = 0;                                   // 0 hidden .. 1 shown; moves 1/18 per frame, so about 0.3 s
+  function drawOrbits(cx, cy, swell) {
+    const want = state === 'working' ? 1 : 0;
+    orbit = reduceMotion ? want : Math.min(1, Math.max(0, orbit + Math.sign(want - orbit) / 18));
+    if (orbit <= 0.01) return;
+    const a = orbit, clock = reduceMotion ? 0 : t;  // reduced motion: the orbits and comets stay still
+    const pos = (o, th) => {
+      const [k, tilt] = ORBITS[o], rx = R * k * swell, ry = rx * 0.38;
+      const x = Math.cos(th) * rx, y = Math.sin(th) * ry;
+      return [cx + x * Math.cos(tilt) - y * Math.sin(tilt), cy + x * Math.sin(tilt) + y * Math.cos(tilt)];
+    };
+    ctx.save();
+    ctx.globalCompositeOperation = 'source-over';
+    // each orbit is drawn twice: a wide faint glow, then a thin bright line
+    ORBITS.forEach(([k, tilt]) => {
+      ctx.beginPath(); ctx.ellipse(cx, cy, R * k * swell, R * k * 0.38 * swell, tilt, 0, Math.PI * 2);
+      ctx.lineWidth = 6; ctx.strokeStyle = `rgba(199,125,255,${(0.14 * a).toFixed(3)})`; ctx.stroke();
+      ctx.lineWidth = 1.4; ctx.strokeStyle = `rgba(214,150,255,${(0.85 * a).toFixed(3)})`; ctx.stroke();
+    });
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.lineCap = 'round'; ctx.lineWidth = 3.2;
+    const gs = R * 0.28 * swell;
+    COMETS.forEach(([o, spd, ph]) => {
+      const dir = Math.sign(spd), head = ph + clock * spd;
+      for (let s = 0; s < 10; s++) {                // fading trail: ten segments behind the head
+        const p0 = pos(o, head - dir * s * 0.12), p1 = pos(o, head - dir * (s + 1) * 0.12);
+        ctx.strokeStyle = `rgba(255,159,232,${(0.95 * (1 - s / 10) * a).toFixed(3)})`;
+        ctx.beginPath(); ctx.moveTo(p0[0], p0[1]); ctx.lineTo(p1[0], p1[1]); ctx.stroke();
+      }
+      const h = pos(o, head);
+      ctx.globalAlpha = 0.9 * a;
+      ctx.drawImage(glow, h[0] - gs / 2, h[1] - gs / 2, gs, gs);
+      ctx.globalAlpha = a; ctx.fillStyle = '#ffffff'; ctx.fillRect(h[0] - 1, h[1] - 1, 2, 2);
+      for (let j = 0; j < 2; j++) {                 // two sparks flicking off the head
+        const sp = pos(o, head - dir * (0.05 + j * 0.09) + Math.sin(clock * 11 + j * 3 + ph) * 0.04);
+        ctx.globalAlpha = a * (0.5 + 0.5 * Math.sin(clock * 13 + j + ph));
+        ctx.fillStyle = '#ff9fe8'; ctx.fillRect(sp[0], sp[1], 1.5, 1.5);
+      }
+    });
+    ctx.restore();
   }
 
   resize(); paintSprite(color.map(Math.round)); requestAnimationFrame(draw);
@@ -1163,6 +1391,8 @@ function showTab(name) {
     b.tabIndex = on ? 0 : -1;
   });
   ['.left', '.core', '.right'].forEach(sel => { document.querySelector(sel).hidden = name !== 'command'; });
+  // The Transcript sits in the .right column, which was hidden while another tab was shown: scroll once it is visible.
+  if (name === 'command') $('transcript').scrollTop = $('transcript').scrollHeight;
   $('view-sessions').hidden = name !== 'sessions';
   $('view-usage').hidden = name !== 'usage';
   if (name === 'sessions') renderSessions();
@@ -1227,7 +1457,7 @@ function drawConstellation(items) {
 }
 function drawSessionTable(items) {
   $('sess-rows').innerHTML = items.map(it => `<tr>` +
-    `<td>${esc(it.name)}</td><td>${esc(it.provider)}</td><td>${esc(it.model || '—')}</td>` +
+    `<td>${esc(it.name)}</td><td>${esc(providerName(it.provider))}</td><td>${esc(it.model || '—')}</td>` +
     `<td class="state-tag" data-state="${esc(it.state)}">${esc(it.state)}</td>` +
     `<td class="num">${Number(it.calls) || 0}</td><td class="num">${Number(it.tokens_in) || 0}</td>` +
     `<td class="num">${Number(it.tokens_out) || 0}</td>` +
@@ -1420,7 +1650,7 @@ function renderUsage(m, note) {
 
   const models = (m && m.by_model) || [];
   $('u-models').innerHTML = models.length ? models.map(r =>
-    `<tr><td>${esc(r.provider)}</td><td>${esc(r.model)}</td><td>${esc(r.kind)}</td><td class="num">${Number(r.calls) || 0}</td>` +
+    `<tr><td>${esc(providerName(r.provider))}</td><td>${esc(r.model)}</td><td>${esc(r.kind)}</td><td class="num">${Number(r.calls) || 0}</td>` +
     `<td class="num">${fmt(r.tokens_in)}</td><td class="num">${fmt(r.tokens_out)}</td><td class="num">${Number(r.errors) || 0}</td>` +
     `<td class="num">${r.audio_seconds ? Number(r.audio_seconds).toFixed(1) : '—'}</td></tr>`).join('')
     : '<tr><td colspan="8" class="empty-note">Nothing in this range.</td></tr>';
@@ -1432,7 +1662,7 @@ function renderUsage(m, note) {
       : (r.audio_seconds ? Number(r.audio_seconds).toFixed(1) + ' s audio' : '');
     const err = r.ok ? '' : `<span class="err">${esc(r.error || 'error')}</span>`;
     return `<li><span class="t">${esc(String(r.ts || '').slice(11, 19))}</span>` +
-      `<span>${esc(r.provider)} · ${esc(r.model)} · ${esc(r.kind)}</span><span>${esc(amount)}</span>${err}</li>`;
+      `<span>${esc(providerName(r.provider))} · ${esc(r.model)} · ${esc(r.kind)}</span><span>${esc(amount)}</span>${err}</li>`;
   }).join('');
   $('u-wake').textContent = m ? `Wake listener: ${Number(m.wake_calls) || 0} checks in this range (counted apart; the words are never kept).` : '';
   $('u-range-tag').textContent = usageDays === 1 ? 'today' : 'last ' + usageDays + ' days';
@@ -1443,6 +1673,7 @@ function showVoice(m) {
   if (m.local_voice) $('local-voice').value = m.local_voice;
   if (m.voice_effect) $('voice-autotune').checked = m.voice_effect === 'autotune';
   if (m.speech_speed) $('speech-speed').value = String(m.speech_speed);
+  if (m.listen_language) $('listen-language').value = m.listen_language;
   if (typeof m.follow_up === 'boolean') $('follow-up').checked = m.follow_up;
   if (m.sentence_pause) $('sentence-pause').value = String(m.sentence_pause);
   if (typeof m.talk_interrupt === 'boolean') $('talk-interrupt').checked = m.talk_interrupt;
@@ -1452,6 +1683,7 @@ $('sentence-pause').onchange = e => send({ type: 'voice_save', sentence_pause: p
 $('talk-interrupt').onchange = e => send({ type: 'voice_save', talk_interrupt: e.target.checked });
 $('web-search').onchange = e => send({ type: 'voice_save', web_search: e.target.value });
 $('speech-speed').onchange = e => send({ type: 'voice_save', speech_speed: parseFloat(e.target.value) });
+$('listen-language').onchange = e => send({ type: 'voice_save', listen_language: e.target.value });
 $('follow-up').onchange = e => send({ type: 'voice_save', follow_up: e.target.checked });
 $('local-voice').onchange = e => send({ type: 'voice_save', local_voice: e.target.value });
 $('voice-autotune').onchange = e => send({ type: 'voice_save', voice_effect: e.target.checked ? 'autotune' : 'off' });

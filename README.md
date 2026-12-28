@@ -90,10 +90,20 @@ The first run downloads roughly 800 MB of speech models.
 
 ### Start at sign-in
 
-To start the HUD when you sign in to Windows, create a `.cmd` file in the Startup folder (press Win+R, type `shell:startup`, and press Enter). Put this one line in it, with the full path to your copy of the project:
+To start Friday when you sign in to Windows, run the installer once from a Windows PowerShell window in `phase1`:
 
 ```
-start "Friday" /min powershell -NoProfile -File "<full path>\phase1\run_hud.ps1"
+powershell -NoProfile -File .\install_logon_task.ps1
+```
+
+It registers a Scheduled Task named "Friday at logon" for your account. It starts 20 seconds after you sign in, runs in the background with no window, and keeps running on battery. Stop it with `powershell -NoProfile -File .\stop_friday.ps1`. The HUD opens in Google Chrome, and Friday greets you once with the time of day (good morning until 11:59, good afternoon until 16:59, then good evening), then asks in Hindi how you would like to proceed the day ahead. You can answer without saying "Friday". If you had an older `.cmd` file in the Startup folder that starts `run_hud.ps1`, the installer removes it after the task is registered, so Friday does not start twice, and prints what it removed.
+
+The installer also registers "Friday on unlock". When you unlock or wake the computer, Friday greets you again (at most once in 10 minutes), starting first if it is not running. After `stop_friday.ps1` it stays stopped until you sign in or start it yourself.
+
+To remove both tasks, run the same script with `-Remove`:
+
+```
+powershell -NoProfile -File .\install_logon_task.ps1 -Remove
 ```
 
 ## Privacy and secrets

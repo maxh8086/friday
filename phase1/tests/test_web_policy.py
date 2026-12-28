@@ -47,10 +47,10 @@ def decide(b, tool, search="ask", background=False):
     return out["hookSpecificOutput"]["permissionDecision"]
 
 
-def test_the_hook_is_registered_for_web_tools_only(tmp_path):
+def test_the_hook_is_registered_for_every_tool(tmp_path):
     b, _ = make_brain(tmp_path, "ask")
     matcher = b._options(None, model="haiku").hooks["PreToolUse"][0]
-    assert matcher.matcher == "WebSearch|WebFetch"
+    assert matcher.matcher is None        # every tool call passes through the hook
 
 
 @pytest.mark.parametrize("mode, search, expected", [
@@ -89,10 +89,11 @@ def test_background_tasks_get_no_web_tools_even_in_auto(tmp_path):
     assert decide(b, "WebFetch", "allow", background=True) == "deny"
 
 
-def test_other_tools_are_not_restricted_by_the_hook(tmp_path):
+def test_chat_tools_outside_the_allow_list_are_denied_by_the_hook(tmp_path):
     b, _ = make_brain(tmp_path, "off")
-    assert decide(b, "Bash", "deny") is None
-    assert decide(b, "Bash", "deny", background=True) is None
+    assert decide(b, "Bash", "deny") == "deny"
+    assert decide(b, "Read", "deny") is None          # allowed tools are not decided by the hook
+    assert decide(b, "Bash", "deny", background=True) == "deny"  # background Bash waits for the owner; none here, so denied
 
 
 # ---- research: a statement is not a command -----------------------------------

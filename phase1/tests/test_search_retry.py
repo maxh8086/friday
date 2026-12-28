@@ -14,6 +14,7 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
+import conversations   # noqa: E402
 import local_chat   # noqa: E402
 import research     # noqa: E402
 
@@ -115,8 +116,8 @@ def test_reply_shown_and_saved_without_the_leading_name(fake_ollama):
     fake_ollama("Friday: It is sunny.")
     turn = local_chat.LocalChat().turn("weather", "sys", "m", name="Friday")
     assert turn.reply == "It is sunny."
-    saved = json.loads(local_chat.HISTORY_FILE.read_text(encoding="utf-8"))
-    assert saved[1] == {"role": "assistant", "content": "It is sunny."}
+    saved = conversations.current()["turns"]
+    assert saved[1]["role"] == "assistant" and saved[1]["text"] == "It is sunny."
 
 
 def test_a_reply_that_is_only_the_name_says_it_cannot_answer(fake_ollama):

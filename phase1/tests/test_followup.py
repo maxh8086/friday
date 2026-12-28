@@ -54,7 +54,7 @@ def friday_lines(state):
 # ---------------------------------------------------------------------------
 def test_voice_reply_opens_a_follow_up_without_the_wake_word(follow_on):
     env = follow_on
-    env.blocks = silence(10.0)              # nothing said in the window
+    env.blocks = silence(25.0)              # nothing said in the window (FOLLOWUP_SECONDS is 20)
     j = env.j
 
     async def body():
@@ -122,7 +122,7 @@ def test_follow_up_defaults_to_on():
 # ---------------------------------------------------------------------------
 def test_silence_in_the_window_goes_idle_with_no_toast_and_no_model_call(follow_on):
     env = follow_on
-    env.blocks = silence(10.0)
+    env.blocks = silence(25.0)              # more than the 20 s window: it closes on its own budget
     j = env.j
     heard, model_calls = [], []
 
@@ -148,7 +148,7 @@ def test_silence_in_the_window_goes_idle_with_no_toast_and_no_model_call(follow_
 
 def test_speech_in_the_window_is_handled_and_a_closing_word_ends_it(follow_on):
     env = follow_on
-    env.blocks = speech(1.0) + silence(3.0)     # the same audio for every window
+    env.blocks = speech(1.0) + silence(6.0)     # the same audio for every window
     env.transcribe_impl = lambda n: {1: "what time is it", 2: "thanks"}.get(n, "")
     j = env.j
 
@@ -165,7 +165,7 @@ def test_speech_in_the_window_is_handled_and_a_closing_word_ends_it(follow_on):
 
 def test_closing_phrase_ends_the_window_with_no_model_call(follow_on):
     env = follow_on
-    env.blocks = speech(1.0) + silence(3.0)
+    env.blocks = speech(1.0) + silence(6.0)
     env.transcribe_result = "Friday, thanks."
     j = env.j
     model_calls = []
@@ -184,23 +184,59 @@ def test_closing_phrase_ends_the_window_with_no_model_call(follow_on):
     assert j.state == "idle"
 
 
-def test_short_noise_in_the_window_is_ignored(follow_on):
+def test_short_noise_in_the_window_is_ignored_and_listens_again(follow_on):
     env = follow_on
-    env.blocks = speech(1.0) + silence(3.0)
-    env.transcribe_result = "okay"              # one word, not a command
+    env.blocks = speech(1.0) + silence(6.0)
+    env.transcribe_impl = lambda n: {1: "okay", 2: "thanks"}.get(n, "")   # one word, then a closing word
     j = env.j
 
     async def body():
         await asyncio.wait_for(j.handle("tell me a story about cats", source="voice"), TIMEOUT)
         replies = len(friday_lines(env))
-        await asyncio.wait_for(_until(lambda: len(env.transcribe_calls) == 1 and j.stream is None
+        await asyncio.wait_for(_until(lambda: len(env.transcribe_calls) == 2 and j.stream is None
                                       and j.state == "idle"), TIMEOUT)
         return replies
 
     replies = run(env, body)
     assert len(friday_lines(env)) == replies, "one-word noise got an answer"
     assert not any(line.get("text") == "okay" for line in j.history), "the noise was shown as a request"
+    assert len(window_opens(env)) == 2, "the noise did not keep the window open for another listen"
     assert toasts(env) == []
+
+
+def test_empty_transcript_in_the_window_keeps_it_open(follow_on):
+    env = follow_on
+    env.blocks = speech(1.0) + silence(6.0)
+    env.transcribe_impl = lambda n: {1: "", 2: "thanks"}.get(n, "")     # noise that transcribes to nothing
+    j = env.j
+
+    async def body():
+        await asyncio.wait_for(j.handle("tell me a story about cats", source="voice"), TIMEOUT)
+        await asyncio.wait_for(_until(lambda: len(env.transcribe_calls) == 2 and j.stream is None
+                                      and j.state == "idle"), TIMEOUT)
+
+    run(env, body)
+    assert len(window_opens(env)) == 2, "an empty transcript closed the window"
+    assert len(friday_lines(env)) == 1, "the noise was answered"
+
+
+def test_stop_opens_the_follow_up_window_after_the_reply(follow_on):
+    """Stop (or Esc) cuts the reply; the follow-up window still opens once the reply has ended."""
+    env = follow_on
+    env.blocks = silence(25.0)
+    j = env.j
+
+    def speak_stopped(text):
+        j.window_wanted = True                  # what cancel(window=True) sets while the reply is speaking
+        j.stop_speaking = True
+    j.speak_reply = speak_stopped
+
+    async def body():
+        await asyncio.wait_for(j.handle("what time is it", source="voice"), TIMEOUT)
+        await asyncio.sleep(0.6)
+
+    run(env, body)
+    assert len(window_opens(env)) == 1, "Stop did not open the follow-up window"
 
 
 # ---------------------------------------------------------------------------

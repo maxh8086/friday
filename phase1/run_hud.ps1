@@ -1,12 +1,24 @@
 # Start the Friday HUD.
 # Right-click this file and choose "Run with PowerShell", or run it from a PowerShell window.
+# -AtLogon is used by the sign-in task (install_logon_task.ps1): no prompts, a failed package check only warns,
+# the server opens the HUD in Chrome and greets once.
+param([switch]$AtLogon)
+
 Set-Location $PSScriptRoot
+Remove-Item -LiteralPath (Join-Path $PSScriptRoot 'data\stopped') -ErrorAction SilentlyContinue
 Write-Host "Checking packages..."
 python -m uv pip install --quiet --python .venv\Scripts\python.exe -r requirements.txt
 if ($LASTEXITCODE -ne 0) {
     Write-Host "Package install failed. Screenshot this and send it to Claude."
-    Read-Host "Press Enter to close"
-    exit 1
+    if (-not $AtLogon) {
+        Read-Host "Press Enter to close"
+        exit 1
+    }
+    Write-Host "Starting anyway."
 }
-.venv\Scripts\python.exe server.py
-Read-Host "Press Enter to close"
+if ($AtLogon) {
+    .venv\Scripts\python.exe server.py --logon
+} else {
+    .venv\Scripts\python.exe server.py
+    Read-Host "Press Enter to close"
+}

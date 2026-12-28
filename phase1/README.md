@@ -43,6 +43,36 @@ Settings > Web search: Ask me first (default), Search automatically, or Off.
 - Off blocks web search for every turn and background task, whatever your Claude settings allow. WebFetch is never used by Friday.
 - In Ask first, a declined question logs only "Asked before searching the web.", never the search words.
 
+## Tools Friday may use
+
+- Chat turns: Read, Grep and Glob, plus WebSearch when web search is on. Nothing else; no MCP servers, messaging or scheduling.
+- Background tasks: Read, Grep, Glob, Edit, Write and Bash, and no web tools.
+- A hook checks every tool call, so a settings allow rule cannot add a tool.
+
+## Conversation history (conversations.py)
+
+- One file per conversation in `data\conversations`. A conversation unused for 3 days is archived, and an archived one is deleted 7 days later. The current conversation is never removed.
+- The first request becomes the title. Opening an archived conversation makes it active again.
+- Claude and Local both read and write this store. Claude resumes its saved session and is sent the turns the Local engine made since (once, as an "earlier in this conversation" block, at most 20 exchanges). On the first start the old Claude session and `local_history.json` are imported once.
+- The sweep runs at startup and hourly. It deletes a Claude transcript only when no other conversation file records that session, and a transcript already gone counts as deleted. Imported turns take their time from `data\log.jsonl` when the words match; otherwise no time is shown.
+- Commands, by voice or typed: **list conversations** (then say a number), **resume the last conversation**, **resume <words from a title>** (asks which one if several match), **archive this conversation**. The Transcript shows the current conversation, with the time of each turn; its **New** button and the Sessions tab's Conversations list switch and archive them.
+- Background tasks get no pre-approved tools: edits run inside the task folder only, under the data folder they are refused, and shell commands are refused until the owner approves them.
+
+## Caller voice lock (voicelock.py)
+
+- Saying "Friday" while idle locks Friday to that voice until the conversation ends (the follow-up window closes, the reply has no follow-up, or "close"). Follow-ups, talk-over and wake words from another voice are ignored.
+- Uses the speaker model `models\speaker\wespeaker_en_voxceleb_CAM++.onnx` through `sherpa-onnx`; `setup.ps1` downloads it and checks its SHA-256. Without the model or package, Friday works as before and logs one warning.
+- Voice prints stay in memory and are never written to disk. Typed text and the Tap to talk button are not checked. Setting `voice_lock` turns it off. The HUD's Reset voice lock button releases the print; the next "Friday" locks to that voice (the setting stays on).
+- Talk-over: while a reply is in progress (pauses included), only "stop" or the name is acted on, from any voice; an unnamed request, yes/no or list number is ignored. A follow-up with no name that repeats the reply's last words is ignored too.
+- It is a noise filter, not a security control: two people talking at once, a TV or a recording can pass or block it.
+
+## Ask Claude from Local (askclaude.py)
+
+- With the Local engine, say "ask Claude ...", "Claude se pucho ..." or "क्लॉड से पूछो ..." and the rest of the sentence is the question. With nothing after it, the previous request is used. A summary or explanation of the last Local answer that used web search also sends that search text.
+- Friday shows exactly what will be sent and asks "Send this to Claude?" with Yes and No. Nothing is sent until you say yes. The question expires after 30 seconds, like the web search question.
+- Claude (Haiku, never Opus) answers with no tools and without the saved Claude session. The reply is read as written, labelled Claude, and stored in the conversation.
+- Privacy: Local answers are generated on this computer. History is shared, so switching to Claude sends the conversation, including Local turns, to Claude.
+
 ## Background research
 
 Say "research <topic>", "research on <topic>", "research this: <topic>", or "research this" (the previous request). With Web search Off, research is refused with a spoken notice. A sentence that reads as a statement ("research methods are hard") is not a command. Friday answers at once, researches in the background, then speaks the answer and lists the sources in the transcript. The result line names the two models used. A local model (Ollama) searches, and a second one checks the draft. The topic is sent to several search engines through ddgs (DuckDuckGo, Brave, Yahoo, Mojeek, Startpage, Wikipedia, Grokipedia), and the pages are fetched from this computer. Only public web pages are read. Models are set in `data\preferences.json` (`research_search_model`, `research_refine_model`).
@@ -79,7 +109,14 @@ http://localhost:8765 in your browser.
 - Tap the **Tap to talk** button (or press **Space**), speak. Listening ends by itself when you stop talking, or tap again to send right away. **Esc** cancels or stops speech.
 - The Quick actions, Python roadmap, AI wire and Directives panels were removed. The transcript fills the right column; Voice, Connection, System vitals and Study are on the left.
 - **Haiku / Sonnet** at the top switches the Claude model.
-- **Local hearing:** Whisper always hears you on this computer.
+- **Local hearing:** everything is heard on this computer: Whisper (small.en) for the wake word and English, Gemma for Hinglish.
+- **Hinglish listening:** with Voice > Listen in set to "English and Hindi" (the default), your speech is transcribed by Gemma (the default local model, through Ollama) on this computer. It uses about 5 GB of graphics memory. Ollama unloads Gemma after 10 minutes without use, so Friday loads it again whenever a listen starts (Talk, the wake word, a follow-up) and after a failed request; the load runs while you are speaking. Silence is skipped first by the voice-activity check, so Gemma only hears speech. Hindi is written in Devanagari and English in Latin letters.
+- **Another large model swaps Gemma out.** Friday keeps Gemma loaded only between uses. Choosing a different large Local model (for example Qwen3.5 9B), or running research, which refines with Qwen, can make Ollama evict Gemma, because 8 GB of graphics memory cannot hold both. Gemma is loaded again at the next listen, which may evict the other model, and that model loads again on its next use. Each swap is slower; a clip that arrives before Gemma has reloaded falls back to small.en.
+- If Gemma cannot hear a request (Ollama is down, the model is missing, the reply is too slow, empty or not a transcript), Friday logs one warning per distinct failure and hears that request with the English Whisper model (small.en). The wake word always uses small.en.
+- Hindi speech is spoken with Hindi phonemes (misaki's Hindi rules, Apache-2.0), so Devanagari text is read as Hindi.
+- A Hindi request said in the same breath as "Friday" is handled with the name dropped from the text; the English result is kept if nothing is left.
+- Hindi words work for stop (ruko, रुको, bas, बस, chup, चुप), close (band karo, बंद करो) and yes/no (haan, हाँ, हां / nahi, नहीं).
+- "English only" turns Hinglish off: only the English model is used, and Gemma is not called for hearing.
 - **Claude | Local** (Connection panel) picks who answers. Claude answers with Claude. Local answers with the Ollama model chosen next to it, on this computer, with no cloud call. Ollama cloud models (a `-cloud` tag, or a remote host) are not offered as Local. The choice is kept across restarts. The pill shows the engine and model in use; Offline means the server is not reachable.
 - **Every reply shows its model**, for example "Friday · Claude Haiku", "Friday · instant" or "Friday · Gemma 4 E4B (local)".
 - **Default model** (Settings): Claude (Haiku, Sonnet) or an Ollama model. It applies at once and is kept across restarts. If Ollama is not running, the list says so.

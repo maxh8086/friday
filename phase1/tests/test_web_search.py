@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
+import conversations   # noqa: E402
 import local_chat   # noqa: E402
 import settings     # noqa: E402
 import websearch    # noqa: E402
@@ -134,7 +135,7 @@ class ScriptedOllama:
     """Stands in for local_chat.request. Replies come from a script; each chat body is recorded."""
 
     def __init__(self, replies, tools=True):
-        self.replies = list(replies)
+        self.replies = replies if replies is None or callable(replies) else list(replies)
         self.tools = tools
         self.bodies = []
         self.unloads = []
@@ -249,8 +250,8 @@ def test_history_keeps_question_and_answer_only_not_page_text(ollama):
     ollama([call("x"), say("the answer")])
     chat = local_chat.LocalChat()
     chat.turn("the question", "sys", GEMMA, web=auto_web(FakeWeb()))
-    saved = json.loads(local_chat.HISTORY_FILE.read_text(encoding="utf-8"))
-    assert saved == [{"role": "user", "content": "the question"}, {"role": "assistant", "content": "the answer"}]
+    saved = [(t["role"], t["text"]) for t in conversations.current()["turns"]]
+    assert saved == [("user", "the question"), ("assistant", "the answer")]
 
 
 def test_search_failure_is_said_at_the_start_of_the_reply(ollama):
@@ -286,8 +287,8 @@ def test_ask_mode_yes_runs_the_search_and_answers_the_original_question(ollama):
     done = chat.resume(turn.pending, approved=True, web=ask_web(web))
     assert web.searches == ["python release"]
     assert done.reply == "Python 3.14 is out."
-    saved = json.loads(local_chat.HISTORY_FILE.read_text(encoding="utf-8"))
-    assert saved[0] == {"role": "user", "content": "latest python"}
+    saved = conversations.current()["turns"]
+    assert saved[0]["role"] == "user" and saved[0]["text"] == "latest python"
 
 
 def test_ask_mode_no_answers_without_searching(ollama):
@@ -341,3 +342,48 @@ def test_local_system_note_has_today_and_the_rules():
 def test_web_mode_off_adds_nothing_to_the_local_prompt():
     assert websearch.local_note_for("off", date(2026, 12, 27)) == ""
     assert websearch.local_note_for("ask", date(2026, 12, 27)) != ""
+
+
+# ---------------------------------------------------------------------------
+# A search the model wrote as ordinary text instead of calling the tool
+# ---------------------------------------------------------------------------
+@pytest.mark.parametrize("written", [
+    "web_search{query:how recommendation system works}",
+    'web_search(query="how recommendation system works")',
+    "web_search('how recommendation system works')",
+    'call:web_search{query:<|"|>how recommendation system works<|"|>}',
+    '<|tool_call>call:web_search{query:<|"|>how recommendation system works<|"|>}<tool_call|>',
+    '```json\n{"name": "web_search", "arguments": {"query": "how recommendation system works"}}\n```',
+    "ठीक है, देखती हूँ।\nweb_search{query:how recommendation system works}",
+])
+def test_a_search_written_as_text_asks_permission_first(ollama, written):
+    ollama([say(written)])
+    web = FakeWeb()
+    turn = local_chat.LocalChat().turn("how do recommendations work", "sys", GEMMA, web=ask_web(web))
+
+    assert turn.reply is None, "the raw call was given as the answer"
+    assert turn.pending.query == "how recommendation system works"
+    assert web.searches == [], "searched before being allowed"
+
+
+def test_a_search_written_as_text_is_run_in_auto_mode(ollama):
+    ollama([say("web_search{query:news today}"), say("Here is the news.")])
+    web = FakeWeb()
+    turn = local_chat.LocalChat().turn("news", "sys", GEMMA, web=auto_web(web))
+
+    assert web.searches == ["news today"] and turn.reply == "Here is the news."
+
+
+def test_a_search_written_as_text_is_never_spoken_when_search_is_off(ollama):
+    ollama([say("web_search{query:news today}")])
+    turn = local_chat.LocalChat().turn("news", "sys", GEMMA)
+
+    assert "web_search" not in turn.reply and turn.reply == websearch.CANT_ANSWER
+
+
+def test_talking_about_the_search_tool_is_not_a_search(ollama):
+    ollama([say("The web_search tool takes a query and reads the top pages.")])
+    web = FakeWeb()
+    turn = local_chat.LocalChat().turn("what is it", "sys", GEMMA, web=ask_web(web))
+
+    assert turn.pending is None and turn.reply.startswith("The web_search tool")

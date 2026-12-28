@@ -34,8 +34,8 @@ def test_message_has_the_agreed_shape():
     assert "groups" in totals
     assert {"provider", "model", "kind", "calls", "tokens_in", "tokens_out", "errors",
             "audio_seconds"} <= set(message["by_model"][0])
-    assert message["by_day"][0]["calls"] == 2
-    assert {"date", "calls", "tokens_in", "tokens_out"} <= set(message["by_day"][0])
+    assert message["by_day"][-1]["calls"] == 2
+    assert {"date", "calls", "tokens_in", "tokens_out"} <= set(message["by_day"][-1])
 
 
 def test_wake_records_are_left_out_of_totals_and_tiles():

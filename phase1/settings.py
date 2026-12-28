@@ -197,6 +197,19 @@ def talk_interrupt():
 
 def save_talk_interrupt(flag):
     _save_preference(TALK_INTERRUPT_KEY, bool(flag))
+
+
+VOICE_LOCK_KEY = "voice_lock"
+
+
+def voice_lock():
+    """True (default) when Friday ignores follow-ups, talk-over and wake words from a voice other than the caller's."""
+    return _read_preferences().get(VOICE_LOCK_KEY) is not False
+
+
+def save_voice_lock(flag):
+    _save_preference(VOICE_LOCK_KEY, bool(flag))
+    return bool(flag)
     return bool(flag)
 
 
@@ -211,3 +224,27 @@ def save_speech_speed(speed):
         raise ValueError("Pick one of: " + ", ".join(str(s) for s in SPEECH_SPEEDS) + ".")
     _save_preference(SPEED_KEY, float(speed))
     return float(speed)
+
+
+LISTEN_LANGUAGE_KEY = "listen_language"
+LISTEN_LANGUAGES = ("en+hi", "en")          # English and Hindi (Urdu counts as Hindi), or English only
+DEFAULT_LISTEN_LANGUAGE = "en+hi"
+
+
+def listen_language():
+    """'en+hi' (default) or 'en'. 'en+hi' when unset or unknown."""
+    value = _read_preferences().get(LISTEN_LANGUAGE_KEY)
+    return value if value in LISTEN_LANGUAGES else DEFAULT_LISTEN_LANGUAGE
+
+
+def save_listen_language(language):
+    if language not in LISTEN_LANGUAGES:
+        raise ValueError("Pick one of: " + ", ".join(LISTEN_LANGUAGES) + ".")
+    _save_preference(LISTEN_LANGUAGE_KEY, language)
+    return language
+
+
+def keeps_for_hearing(model):
+    """True when model is the Gemma that hears Hinglish: it stays in Ollama's memory while listening is English
+    and Hindi, so no unload (engine switch, model change, research) may drop it."""
+    return listen_language() == "en+hi" and model == DEFAULT_LOCAL_MODEL

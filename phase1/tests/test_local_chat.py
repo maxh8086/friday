@@ -12,11 +12,15 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
+import conversations  # noqa: E402
+import hindi       # noqa: E402
 import local_chat  # noqa: E402
 import settings    # noqa: E402
+import websearch   # noqa: E402
 
 GEMMA = settings.DEFAULT_LOCAL_MODEL
 QWEN = "hf.co/unsloth/Qwen3.5-9B-GGUF:Q4_K_M"
+REAL_REQUEST = local_chat.request      # conftest replaces local_chat.request with a guard; this is the real one
 
 
 # ---------------------------------------------------------------------------
@@ -165,13 +169,13 @@ def test_history_keeps_the_last_twenty_turns_and_is_saved(fake):
         chat.ask(f"q{i}", "sys", GEMMA)
     body, _ = fake.bodies[-1]
     assert len(body["messages"]) == 1 + 40 + 1          # system, 20 turns, the new question
-    saved = json.loads(local_chat.HISTORY_FILE.read_text(encoding="utf-8"))
-    assert len(saved) == 40
-    assert saved[0]["content"] == "q2"
+    saved = conversations.current()["turns"]          # kept in the conversation store
+    assert len(saved) == 44
+    assert saved[0]["text"] == "q0"
 
 
 def test_history_is_restored_on_start(fake):
-    local_chat.HISTORY_FILE.write_text(json.dumps([{"role": "user", "content": "earlier"}]), encoding="utf-8")
+    conversations.append({"role": "user", "text": "earlier", "engine": "local", "model": GEMMA})
     chat = local_chat.LocalChat()
     chat.ask("now", "sys", GEMMA)
     assert fake.bodies[0][0]["messages"][1] == {"role": "user", "content": "earlier"}
@@ -187,6 +191,7 @@ def test_new_conversation_clears_history(fake):
 
 
 def test_changing_the_model_unloads_the_previous_one(fake):
+    settings.save_listen_language("en")      # English only: Gemma is not kept loaded for hearing
     chat = local_chat.LocalChat()
     chat.ask("one", "sys", GEMMA)
     chat.ask("two", "sys", QWEN)
@@ -200,6 +205,14 @@ def test_empty_answer_is_an_error_not_silence(fake):
         chat.ask("hi", "sys", GEMMA)
 
 
+def test_a_slow_ollama_is_a_timeout_error_not_a_down_one(monkeypatch):
+    def slow(req, timeout=None):
+        raise TimeoutError("timed out")
+    monkeypatch.setattr(local_chat.urllib.request, "urlopen", slow)
+    with pytest.raises(local_chat.LocalError, match="took too long"):
+        REAL_REQUEST("/api/chat", {"model": GEMMA}, timeout=8)
+
+
 def test_ollama_down_is_a_clear_error_with_no_other_model(monkeypatch, tmp_path):
     def down(path, body=None, timeout=10):
         raise local_chat.LocalError("Ollama isn't running. Start Ollama and try again.")
@@ -207,3 +220,106 @@ def test_ollama_down_is_a_clear_error_with_no_other_model(monkeypatch, tmp_path)
     monkeypatch.setattr(local_chat, "HISTORY_FILE", tmp_path / "h.json")
     with pytest.raises(local_chat.LocalError, match="isn't running"):
         local_chat.LocalChat().ask("hi", "sys", GEMMA)
+
+
+def test_a_hinglish_question_gets_the_devanagari_prompt_in_place_of_the_chat_prompt(fake, tmp_path, monkeypatch):
+    monkeypatch.setattr(local_chat, "HERE", tmp_path)          # no about_me.txt in this test
+    local_chat.LocalChat().turn("आज मौसम कैसा है?", "You are Friday.", GEMMA, name="Friday")
+
+    system = fake.bodies[0][0]["messages"][0]["content"]
+    assert system.startswith(hindi.HINGLISH_PROMPT.format(name="Friday"))
+    assert "You are Friday." not in system
+    assert fake.bodies[0][0]["messages"][-1] == {"role": "user", "content": "आज मौसम कैसा है?"}
+
+
+def test_an_english_question_keeps_the_chat_prompt(fake):
+    local_chat.LocalChat().turn("what is the weather", "You are Friday.", GEMMA)
+
+    assert fake.bodies[0][0]["messages"][0]["content"] == "You are Friday."
+
+
+def sequence(monkeypatch, *contents):
+    """A fake Ollama that answers each chat call with the next content; returns the list of chat bodies."""
+    bodies, queue = [], list(contents)
+
+    def request(path, body=None, timeout=10):
+        if path == "/api/generate":
+            return {"done": True}
+        bodies.append(body)
+        return {"message": {"role": "assistant", "content": queue.pop(0)}, "prompt_eval_count": 12, "eval_count": 4}
+    monkeypatch.setattr(local_chat, "request", request)
+    return bodies
+
+
+@pytest.fixture
+def here(monkeypatch, tmp_path):
+    monkeypatch.setattr(local_chat, "HERE", tmp_path)          # no about_me.txt in these tests
+    monkeypatch.setattr(local_chat, "HISTORY_FILE", tmp_path / "local_history.json")
+
+
+# -- the no-tools note reaches a Hinglish question -------------------------------------
+
+def test_a_hinglish_question_keeps_the_no_tools_note_when_search_is_not_offered(sequence_fake, here):
+    system = "You are Friday." + "\n\n" + websearch.NO_TOOLS_NOTE
+    local_chat.LocalChat().turn("आज मौसम कैसा है?", system, GEMMA, web=None)
+
+    sent = sequence_fake[0]["messages"][0]["content"]
+    assert websearch.NO_TOOLS_NOTE in sent
+    assert sent.endswith(hindi.HINGLISH_RULES)
+
+
+@pytest.fixture
+def sequence_fake(monkeypatch):
+    return sequence(monkeypatch, "मौसम साफ़ है।")
+
+
+# -- the name in a Hinglish reply -------------------------------------------------------
+
+def test_ask_passes_the_wake_name_to_the_hinglish_prompt_and_strips_it(monkeypatch, here):
+    bodies = sequence(monkeypatch, "Nova: मौसम साफ़ है।")
+    reply, _, _ = local_chat.LocalChat().ask("आज मौसम कैसा है?", "You are Friday.", GEMMA, name="Nova")
+
+    assert "तुम Nova हो" in bodies[0]["messages"][0]["content"]
+    assert reply == "मौसम साफ़ है."
+
+
+# -- the repair call: checked, and its tokens counted -----------------------------------
+
+ROMAN_ANSWER = "mausam saaf hai aur aap dekh sakte hain."
+
+
+def test_a_rewrite_that_is_a_good_devanagari_answer_is_used_and_its_tokens_counted(monkeypatch, here):
+    bodies = sequence(monkeypatch, ROMAN_ANSWER, "मौसम साफ़ है और आप देख सकते हैं।")
+    turn = local_chat.LocalChat().turn("आज मौसम कैसा है?", "sys", GEMMA)
+
+    assert len(bodies) == 2
+    assert turn.reply == "मौसम साफ़ है और आप देख सकते हैं."
+    assert (turn.tokens_in, turn.tokens_out) == (24, 8)
+
+
+def test_a_rewrite_that_changes_a_code_block_is_not_used(monkeypatch, here):
+    original = "mausam saaf hai aur aap dekh sakte hain.\n```python\nx = 1\n```"
+    sequence(monkeypatch, original, "मौसम साफ़ है और आप देख सकते हैं।\n```python\nx = 2\n```")
+    turn = local_chat.LocalChat().turn("आज मौसम कैसा है?", "sys", GEMMA)
+
+    assert turn.reply == original
+
+
+def test_a_rewrite_that_is_far_too_short_is_not_used(monkeypatch, here):
+    sequence(monkeypatch, ROMAN_ANSWER, "मौसम साफ़ है।")
+    turn = local_chat.LocalChat().turn("आज मौसम कैसा है?", "sys", GEMMA)
+
+    assert turn.reply == ROMAN_ANSWER
+
+
+def test_a_rewrite_with_a_preamble_is_checked_and_stripped(monkeypatch, here):
+    sequence(monkeypatch, ROMAN_ANSWER, "मैं समझ गई। मौसम साफ़ है और आप देख सकते हैं।")
+    turn = local_chat.LocalChat().turn("आज मौसम कैसा है?", "sys", GEMMA)
+
+    assert turn.reply == "मौसम साफ़ है और आप देख सकते हैं."
+
+
+def test_rewrite_checks_are_pure():
+    assert local_chat.rewrite_ok("a ```x``` b", "") is False
+    assert local_chat.rewrite_ok("मौसम है।", "मौसम है।") is True
+    assert local_chat.rewrite_ok("mausam saaf hai", "मौसम साफ़ है") is True

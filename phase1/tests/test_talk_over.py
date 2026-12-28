@@ -156,9 +156,9 @@ def test_a_stop_while_talking_stops_the_reply(env):
     assert any(m.get("type") == "transcript" and m.get("who") == "you" for m in env.sent)
 
 
-def test_a_yes_over_an_open_question_is_answered_after_the_reply(env):
+def test_a_named_yes_over_an_open_question_is_answered_after_the_reply(env):
     j = env.j
-    env.transcribe_result = "yes please"
+    env.transcribe_result = "Friday, yes please"
     j.asks.open({"text": "x", "kind": "claude", "query": "news", "context": "", "pending": None})
     answered = []
 
@@ -193,7 +193,7 @@ QUESTION = "Should I search the web for X?"
 
 def test_a_yes_that_starts_with_the_question_is_answered_as_yes(env):
     j = env.j
-    env.transcribe_result = "Should I search the web for X? Yes, please."
+    env.transcribe_result = "Should I search the web for X? Friday, yes, please."
     j.previous_sentence, j.current_sentence = "", QUESTION
     j.barge.trigger_phase = "playing"                  # the capture began while the question was spoken
     j.asks.open({"text": "x", "kind": "claude", "query": "news", "context": "", "pending": None})
@@ -312,7 +312,7 @@ def test_announcements_wait_while_a_hold_or_a_pending_answer_is_set(env):
     async def fake_say(who, text, model=None):
         spoken.append(text)
     j.say_line = fake_say
-    j.announcements.append(("research", "full text", True, None, None))
+    j.announcements.append(("research", "full text", True, None, None, None))
 
     async def body():
         task = asyncio.create_task(j.announce_loop())
@@ -334,3 +334,163 @@ def test_announcements_wait_while_a_hold_or_a_pending_answer_is_set(env):
 
     run(env, body)
     assert spoken, "the announcement was never said once the hold cleared"
+
+
+# ----- only a stop or the name is acted on while a reply is in progress ------------
+
+from test_listening import _recording_start, fake_listener  # noqa: E402
+from test_listening import _until as _until_async  # noqa: E402  (awaitable; _until above is not)
+from test_voice_lock_server import FakeLock  # noqa: E402
+
+
+def _capture_handle(j):
+    answered = []
+
+    async def fake_handle(text, source="typed", label=None):
+        answered.append(text)
+    j.handle = fake_handle
+    return answered
+
+
+def test_a_quiet_phase_capture_of_the_reply_is_ignored(env):
+    j = env.j
+    env.transcribe_result = "meeting moves to three"
+    j.state = "speaking"
+    j.current_sentence = "Your meeting moves to three o'clock."
+    j.barge.trigger_phase = "quiet"                     # heard in a pause: the echo check does not run
+    answered = _capture_handle(j)
+
+    async def body():
+        await asyncio.wait_for(j._handle_barge(np.zeros(1600, np.float32), j.barge.aborts), TIMEOUT)
+        await asyncio.sleep(0.2)
+
+    run(env, body)
+
+    assert answered == []
+    assert j.stop_speaking is False and j.interrupt_pending is False
+
+
+def test_an_unnamed_request_during_speech_is_ignored(env):
+    j = env.j
+    env.transcribe_result = "what time is it in Paris"
+    j.state = "speaking"
+    answered = _capture_handle(j)
+
+    async def body():
+        await asyncio.wait_for(j._handle_barge(np.zeros(1600, np.float32), j.barge.aborts), TIMEOUT)
+        await asyncio.sleep(0.2)
+
+    run(env, body)
+
+    assert answered == [] and j.stop_speaking is False
+
+
+def test_stop_cuts_the_reply_even_when_the_voice_lock_rejects_the_voice(env):
+    j = env.j
+    j.voice_lock = FakeLock(locked=True, accept=False)
+    env.transcribe_result = "stop"
+    j.state = "speaking"
+
+    run(env, lambda: asyncio.wait_for(j._handle_barge(np.zeros(1600, np.float32), j.barge.aborts), TIMEOUT))
+
+    assert j.stop_speaking is True
+    assert j.voice_lock.locked is True and "end" not in j.voice_lock.calls, "stopping does not touch the lock"
+
+
+def test_the_name_alone_from_another_voice_cuts_the_reply_and_opens_nothing(env):
+    j = env.j
+    j.voice_lock = FakeLock(locked=True, accept=False)
+    env.transcribe_result = "Friday"
+    j.state = "speaking"
+    events = []
+    _recording_start(j, events)
+
+    run(env, lambda: asyncio.wait_for(j._handle_barge(np.zeros(1600, np.float32), j.barge.aborts), TIMEOUT))
+
+    assert j.stop_speaking is True
+    assert events == [], "a listen was opened for another voice"
+    assert j.voice_lock.calls == ["accepts"], "the lock was started, ended or updated"
+
+
+def test_a_name_during_speech_does_not_start_the_voice_lock(env):
+    j = env.j
+    j.voice_lock = FakeLock(locked=False)
+    env.transcribe_result = "Friday"
+    j.state = "idle"                                     # the cut is over by the time the name is handled
+    events = []
+    _recording_start(j, events)
+
+    run(env, lambda: asyncio.wait_for(j._handle_barge(np.zeros(1600, np.float32), j.barge.aborts), TIMEOUT))
+
+    assert j.voice_lock.calls == [], "a capture taken during the reply locked the voice"
+    assert [event[0] for event in events] == ["listen"], "the name should still start the listen"
+
+
+def test_wake_path_stop_without_the_name_cuts_the_reply(env, monkeypatch):
+    loud = (0.3 * np.ones(2 * RATE)).astype(np.float32)
+    fake_listener([loud], monkeypatch)
+    env.transcribe_impl = lambda n: "stop"
+    j = env.j
+    j.state, j.busy = "speaking", True
+    j.voice_lock = FakeLock(locked=True, accept=False)
+
+    async def body():
+        task = asyncio.create_task(j.wake_loop())
+        try:
+            await asyncio.wait_for(_until(lambda: j.stop_speaking)(), TIMEOUT)
+        finally:
+            task.cancel()
+            with contextlib.suppress(asyncio.CancelledError, Exception):
+                await task
+
+    run(env, body)
+    assert j.stop_speaking is True
+    assert "end" not in j.voice_lock.calls
+
+
+def test_wake_path_name_from_another_voice_is_not_answered(env, monkeypatch):
+    loud = (0.3 * np.ones(2 * RATE)).astype(np.float32)
+    fake_listener([loud], monkeypatch)
+    env.transcribe_impl = lambda n: "Friday"
+    j = env.j
+    j.state, j.busy = "speaking", True
+    j.voice_lock = FakeLock(locked=True, accept=False)
+    events = []
+    _recording_start(j, events)
+
+    async def body():
+        task = asyncio.create_task(j.wake_loop())
+        try:
+            await asyncio.wait_for(_until(lambda: j.stop_speaking)(), TIMEOUT)
+            await asyncio.sleep(0.2)
+        finally:
+            task.cancel()
+            with contextlib.suppress(asyncio.CancelledError, Exception):
+                await task
+
+    run(env, body)
+    assert events == [], "a listen was opened for another voice"
+    assert j.voice_lock.calls == ["accepts"]
+
+
+def test_wake_path_unnamed_request_during_speech_is_ignored(env, monkeypatch):
+    loud = (0.3 * np.ones(2 * RATE)).astype(np.float32)
+    fake_listener([loud], monkeypatch)
+    env.transcribe_impl = lambda n: "what time is it"
+    j = env.j
+    j.state, j.busy = "speaking", True
+    events = []
+    _recording_start(j, events)
+
+    async def body():
+        task = asyncio.create_task(j.wake_loop())
+        try:
+            await asyncio.wait_for(_until_async(lambda: any(m.get("type") == "wake_heard" for m in env.sent)), TIMEOUT)
+            await asyncio.sleep(0.1)
+        finally:
+            task.cancel()
+            with contextlib.suppress(asyncio.CancelledError, Exception):
+                await task
+
+    run(env, body)
+    assert j.stop_speaking is False and events == []

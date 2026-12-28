@@ -87,7 +87,7 @@ def test_public_url_refuses_when_any_address_is_private(monkeypatch):
 
 
 def test_redirect_to_a_private_address_is_refused(monkeypatch):
-    monkeypatch.setattr(research.socket, "getaddrinfo", lambda *a, **k: PUBLIC_IP)
+    monkeypatch.setattr(research.socket, "getaddrinfo", lambda host, *a, **k: PUBLIC_IP if host == "example.com" else [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (host, 443))])
     handler = research.PublicOnly()
     req = urllib.request.Request("https://example.com/")
     assert handler.redirect_request(req, None, 302, "Found", {}, "http://127.0.0.1/admin") is None
@@ -166,7 +166,7 @@ def test_ollama_not_running_is_a_clear_error(monkeypatch):
     def refuse(req, timeout=None):
         raise urllib.error.URLError(ConnectionRefusedError("refused"))
     monkeypatch.setattr(research.urllib.request, "urlopen", refuse)
-    with pytest.raises(research.ResearchError, match="Ollama isn't running"):
+    with pytest.raises(research.ResearchError, match="llama-server isn't running"):
         research.post("/api/chat", {"model": "m"}, 5)
 
 
@@ -174,7 +174,7 @@ def test_model_not_installed_is_a_clear_error(monkeypatch):
     def missing(req, timeout=None):
         raise urllib.error.HTTPError(req.full_url, 404, "Not Found", {}, None)
     monkeypatch.setattr(research.urllib.request, "urlopen", missing)
-    with pytest.raises(research.ResearchError, match="isn't installed"):
+    with pytest.raises(research.ResearchError, match="isn't available"):
         research.post("/api/chat", {"model": "some-model"}, 5)
 
 
@@ -227,6 +227,7 @@ def ollama(monkeypatch):
 
 
 def test_run_searches_then_refines_and_unloads_both_models(ollama):
+    settings.save_listen_language("en")      # English only: Gemma is not kept loaded for hearing
     ollama.search_replies = [call("transformer attention"), answer("Draft says X.")]
     text, sources = research.run("transformer attention designs")
 

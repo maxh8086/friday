@@ -15,7 +15,7 @@ from test_listening import env, run, TIMEOUT                         # noqa: F40
 
 def test_wake_listener_yields_while_an_announcement_waits(env):
     j = env.j
-    j.announcements.append(("Research", "text", True, None, None))
+    j.announcements.append(("Research", "text", True, None, None, None))
     assert j.state == "idle" and not j.busy
     assert j._wake_must_yield() is True, "a waiting announcement must not be blocked by the wake listener"
 

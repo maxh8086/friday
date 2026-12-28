@@ -20,14 +20,15 @@ import urllib.request
 
 import logging
 
+import hearing      # hearing.generating marks Gemma busy while a reply is written (hearing.py)
+import llama
 import settings
 
 log = logging.getLogger("friday")   # the same logger as server.py: data\friday.log; never the query
 SEARCH_TRIES = 3                    # ddgs tries per search
 SEARCH_PAUSE = 1.0                  # seconds between tries
 
-OLLAMA = "http://127.0.0.1:11434"
-HITS = 6                  # links per search
+HITS = 6                 # links per search
 PAGES = 3                 # pages read per search
 PAGE_CHARS = 3500         # text kept per page
 MAX_ROUNDS = 3            # tool rounds for the search model
@@ -109,27 +110,27 @@ def speech_text(text):
 # Ollama
 # ---------------------------------------------------------------------------
 def post(path, body, timeout=300):
-    req = urllib.request.Request(OLLAMA + path, json.dumps(body).encode(), {"Content-Type": "application/json"})
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as r:
-            return json.load(r)
+        return llama.call(path, body, timeout=timeout)
     except urllib.error.HTTPError as error:
         if error.code == 404:
             model = body.get("model", "")
-            raise ResearchError(f"The model {model} isn't installed. Run: ollama pull {model}") from None
-        raise ResearchError("Ollama returned an error.") from None
+            raise ResearchError(f"The model {model} isn't available. Add it to models.ini.") from None
+        raise ResearchError("llama-server returned an error.") from None
     except urllib.error.URLError as error:
         if isinstance(error.reason, (socket.timeout, TimeoutError)):
             raise ResearchError("Research took too long.") from None
-        raise ResearchError("Ollama isn't running. Start Ollama and try again.") from None
+        raise ResearchError("llama-server isn't running. Start llama-server and try again.") from None
     except (socket.timeout, TimeoutError):
         raise ResearchError("Research took too long.") from None
     except OSError:
-        raise ResearchError("Ollama isn't running. Start Ollama and try again.") from None
+        raise ResearchError("llama-server isn't running. Start llama-server and try again.") from None
 
 
 def unload(model):
-    """Ask Ollama to drop the model from memory now."""
+    """Ask Ollama to drop the model from memory now. The hearing model (Gemma, Hinglish) is kept."""
+    if settings.keeps_for_hearing(model):
+        return
     try:
         post("/api/generate", {"model": model, "keep_alive": 0}, timeout=30)
     except ResearchError:
@@ -246,7 +247,8 @@ def _run(topic, on_step, record):
                 "options": {"num_ctx": NUM_CTX, "num_predict": -1, "temperature": 0.2}}
         if tools:
             body["tools"] = tools
-        reply = post("/api/chat", body, timeout=remaining)
+        with hearing.generating(model):
+            reply = post("/api/chat", body, timeout=remaining)
         record(model, int(reply.get("prompt_eval_count") or 0), int(reply.get("eval_count") or 0))
         return reply.get("message") or {}
 

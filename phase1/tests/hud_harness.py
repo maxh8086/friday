@@ -31,6 +31,7 @@ HERE = Path(__file__).parent
 sys.path.insert(0, str(HERE.parent))
 
 import brain        # noqa: E402
+import conversations  # noqa: E402
 import local_chat   # noqa: E402
 import memory       # noqa: E402
 import server       # noqa: E402
@@ -233,6 +234,9 @@ def main():
     talk.SESSION_DIR = tmp / "session"
     brain.DEFAULT_SESSION_FILE = tmp / "claude_session.json"
     local_chat.HISTORY_FILE = tmp / "local_history.json"  # the harness never writes the real Local history
+    brain.get_session_messages = lambda session_id, directory=None, limit=None, offset=0: []   # no real transcripts
+    brain.delete_session = lambda session_id, directory=None: None                            # nothing deleted
+    conversations.DIR = tmp / "conversations"            # the harness never writes data\conversations
     memory.use_vault(tmp / "vault")
     usage_log.DIR = tmp / "usage"                       # the harness never writes to data\usage
     server.webbrowser.open = lambda *a, **k: None       # do not open a browser tab
@@ -240,6 +244,7 @@ def main():
     if not args.ollama:
         local_chat.status = fake_status                 # the Local engine's model list: fixed
         local_chat.request = fake_request               # the Local engine's chat and unload: canned, no network
+        settings.save_listen_language("en")             # Gemma would hear the phrase (it is not faked): use small.en
 
     if args.seed_usage:
         seed_usage(usage_log.DIR)

@@ -27,19 +27,22 @@ from kokoro_onnx import Kokoro
 import memory   # Phase 2: your vault of markdown files
 import router   # Phase 2: instant answers without AI
 import brain    # one long-lived Claude conversation
+import conversations    # the shared conversation store (instant replies are stored here)
 import normalizer   # the speech normaliser: numbers, units, file names, pronunciations (normalizer.py)
 import settings      # preferences: engine, models, voice (no keys)
 import local_chat    # the Local engine: conversation on an Ollama model on this computer
 import usage_log     # 90-day log of model calls
 import voice_fx      # autotune for the local voice
 import wake          # the wake name, also used as an address in voice input
+import hearing       # Hinglish: Gemma (Ollama) hears speech while listening is English and Hindi (hearing.py)
+import hindi         # Devanagari speech: the phonemes Kokoro speaks (hindi.py)
 
 # ---------------------------------------------------------------------------
 # Settings - change these to taste
 # ---------------------------------------------------------------------------
 VOICE = "bm_george"        # British male voices: bm_george, bm_lewis, bm_daniel, bm_fable
 SPEED = 1.05               # 1.0 = normal speed
-WHISPER_MODEL = "small.en" # "base.en" is faster, "small.en" copes better with accents
+WHISPER_MODEL = "small.en" # the English model: base.en is faster, small.en copes better with accents
 CLAUDE_MODEL = "haiku"     # Tier 2 = quick answers. Try "sonnet" for smarter, slower replies
 SAMPLE_RATE = 16000        # Whisper expects 16 kHz audio
 
@@ -61,6 +64,10 @@ def system_prompt(name):
         "End with a brief offer or question only when it is useful. "
         "Use tools only when you have them and the request needs them. Never claim to have done something you did not. "
         "Do not read long code aloud: say that it is on screen. "
+        "When you answer in Hindi or Hinglish, always write the Hindi words in Devanagari script (देवनागरी), "
+        "never in English letters, even if earlier replies or the request used English letters. "
+        "Keep technical words, names and code in English letters. "
+        "For example: 'sklearn एक Python library है।' "
         "Be dry and witty, but get to the point."
     )
 
@@ -88,8 +95,9 @@ def download_voice_model():
 
 
 def load_whisper():
-    """Load Whisper on the GPU when it really works, else on the CPU. Returns (model, "GPU" or "CPU").
-    The GPU is proven by a short warm-up run; set FRIDAY_DEVICE=cpu to skip the GPU."""
+    """Load the English Whisper model (small.en) on the GPU when it really works, else on the CPU.
+    Returns (model, "GPU" or "CPU"). The GPU is proven by a short warm-up run; set FRIDAY_DEVICE=cpu to skip
+    the GPU. Only this model is loaded: Hinglish is heard by Gemma (hearing.py), with this model as fallback."""
     if os.environ.get("FRIDAY_DEVICE", "").lower() != "cpu":
         try:
             model = WhisperModel(WHISPER_MODEL, device="cuda", compute_type="int8_float16")
@@ -128,17 +136,29 @@ def record():
     return np.concatenate(chunks)[:, 0]
 
 
-def transcribe(whisper, audio, kind="hear"):
-    """Turn audio into text with Whisper. Hearing is always local. kind 'wake' marks wake-listener
-    checks in the usage log; the text itself is never logged."""
+def transcribe(whisper, audio, kind="hear", english=False):
+    """Turn audio into text. Hearing is always local. kind 'wake' marks wake-listener checks in the usage log;
+    the text itself is never logged.
+    With listening set to English and Hindi, a request is heard by Gemma (hearing.py): '' when the clip has no
+    speech, otherwise Gemma's Hinglish text. When Gemma cannot hear it, and for wake checks and English-only
+    listening, the English Whisper model (small.en) hears it. english=True always uses small.en (the self test)."""
     if len(audio) < SAMPLE_RATE * 0.5:   # under half a second = nothing said
         return ""
     started = time.time()
+    if not english and kind != "wake" and settings.listen_language() == "en+hi":
+        text = hearing.transcribe(audio)
+        if text is not None:
+            _record_hearing(kind, audio, started)
+            return text
     segments, _ = whisper.transcribe(audio, language="en", beam_size=1, vad_filter=True)
     text = " ".join(segment.text for segment in segments).strip()
+    _record_hearing(kind, audio, started)
+    return text
+
+
+def _record_hearing(kind, audio, started):
     usage_log.record("whisper", "local", kind, audio_seconds=len(audio) / SAMPLE_RATE,
                      duration_ms=int((time.time() - started) * 1000))
-    return text
 
 
 # ---------------------------------------------------------------------------
@@ -174,7 +194,13 @@ def synthesize_local(kokoro, text):
     except Exception as error:
         logging.getLogger("friday").warning("speech normaliser failed; speaking the original text: %s", error)
         spoken = text
-    samples, rate = kokoro.create(spoken, voice=voice, speed=SPEED * settings.speech_speed(), lang=voice_lang(voice))
+    if re.search(r"[\u0900-\u097F]", spoken):
+        # Hindi (Devanagari): the phonemes misaki's Hindi rules give (hindi.py), spoken as phonemes
+        phonemes = hindi.phonemes(spoken)
+        samples, rate = kokoro.create(phonemes, voice=voice, speed=SPEED * settings.speech_speed(),
+                                      lang=voice_lang(voice), is_phonemes=True)
+    else:
+        samples, rate = kokoro.create(spoken, voice=voice, speed=SPEED * settings.speech_speed(), lang=voice_lang(voice))
     if settings.voice_effect() == "autotune":
         samples = voice_fx.autotune(samples, rate)
     return samples, rate
@@ -205,15 +231,21 @@ def main():
     claude = find_claude()
     download_voice_model()
     SESSION_DIR.mkdir(exist_ok=True)
+    brain.import_first_start(local_history_file=local_chat.HISTORY_FILE)   # first start only: old Claude session and Local history
+    try:
+        brain.sweep_store()                    # archive and delete old conversations (the server also does this hourly)
+    except Exception as error:
+        print("Conversation sweep failed, carrying on:", error)
     claude_brain = brain.Brain(model=settings.claude_model(), system_prompt=SYSTEM_PROMPT, cwd=SESSION_DIR)
     local = local_chat.LocalChat() if settings.engine() == "local" else None
     usage_log.maybe_prune()
-    print("Conversation: Local (Ollama on this computer)" if local else "Conversation: Claude")
+    print("Conversation: Local (llama-server on this computer)" if local else "Conversation: Claude")
     memory.setup()
 
     print("Loading voice and ears (first run downloads Whisper, give it a minute)...")
     kokoro = Kokoro(str(MODELS / "kokoro-v1.0.onnx"), str(MODELS / "voices-v1.0.bin"))
     whisper, _whisper_device = load_whisper()
+    hearing.preload()                          # Gemma for Hinglish, loading in the background
 
     speak(kokoro, f"{settings.wake_name()} online.")
     print("Hearing: Whisper (local)")
@@ -228,6 +260,7 @@ def main():
         if typed:
             message = typed
         else:
+            hearing.preload()                      # Gemma reloads while you speak, if Ollama unloaded it
             audio = record()
             message = transcribe(whisper, audio)   # hearing is always local (Whisper)
             if not message:
@@ -242,22 +275,22 @@ def main():
         started = time.time()
         model = None
         if brain.is_close_command(message):    # "close the conversation": next question starts fresh
-            claude_brain.end_conversation()
-            if local:
-                local.new_conversation()
+            claude_brain.end_conversation()    # one new conversation; the store is shared by both engines
             reply, tier = "Conversation closed. Next time we talk, it starts fresh.", 1
         else:
             reply = router.route(message)      # Tier 1: can the vault answer it instantly?
             tier = 1
             if reply is not None:
                 model = local_chat.route_label("instant")
+                conversations.exchange(message, reply, "instant", model or "")   # the engines store their own turns; this one does not
             else:                              # Tier 2: the Local engine on this computer, else Claude
                 tier = 2
                 if local is not None:
                     model = local_chat.route_label("local", settings.local_model())
                     try:
                         reply, _tokens_in, _tokens_out = local.ask(
-                            message, SYSTEM_PROMPT, settings.local_model(), memory.context())
+                            message, SYSTEM_PROMPT, settings.local_model(), memory.context(),
+                            name=settings.wake_name())
                     except local_chat.LocalError as error:
                         reply, model = str(error), None     # said aloud; no cloud call instead
                 else:

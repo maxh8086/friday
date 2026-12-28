@@ -25,16 +25,28 @@ def name() -> str:
     return WAKE_NAME
 
 
+# The name as the multilingual model writes it in Devanagari: "फ्राइडे" and "फ़्राइडे" (with the nukta).
+# A final vowel sign is not a word character, so no \b follows these forms.
+HINDI_NAMES = ("\u092b\u094d\u0930\u093e\u0907\u0921\u0947", "\u092b\u093c\u094d\u0930\u093e\u0907\u0921\u0947")
+_HINDI_NAME_RE = "(?:" + "|".join(HINDI_NAMES) + ")"
+
+
 def heard_wake_word(text: str) -> bool:
-    pattern = r"\b" + re.escape(WAKE_NAME) + r"\b"
+    pattern = r"\b" + re.escape(WAKE_NAME) + r"\b|" + _HINDI_NAME_RE
     return re.search(pattern, text or "", re.IGNORECASE) is not None
 
 
 def strip_name(text: str) -> str:
     """Remove the active name when it is used to address the assistant: "Friday, what time is it"
     becomes "what time is it"; "Hey Friday." becomes "". A name that is just a word in a sentence
-    ("what happened on Friday", "Friday is busy, plan it") is left alone."""
+    ("what happened on Friday", "Friday is busy, plan it") is left alone. A leading Devanagari name
+    ("फ्राइडे रुको") is always an address."""
     text = text or ""
+    hindi = re.match(
+        r"^\s*(?:(?:hey|ok|okay|hi)\b[\s,]*)?" + _HINDI_NAME_RE + r"(?![\u0900-\u097F])[\s,.!?:;\u0964]*(?P<rest>.*)$",
+        text, re.IGNORECASE | re.DOTALL)
+    if hindi:
+        return hindi.group("rest").strip()
     match = re.match(
         r"^\s*(?P<greet>(?:hey|ok|okay|hi)\b[\s,]*)?(?P<name>" + re.escape(WAKE_NAME) + r")\b(?P<punct>\s*[,.!?:;]+)?(?P<rest>.*)$",
         text, re.IGNORECASE | re.DOTALL)

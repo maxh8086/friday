@@ -13,6 +13,8 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
+import conversations   # noqa: E402
+import hindi        # noqa: E402
 import local_chat   # noqa: E402
 import websearch    # noqa: E402
 
@@ -30,7 +32,7 @@ class Ollama:
             return {"capabilities": ["completion", "tools"]}
         if path == "/api/generate":
             return {"done": True}
-        self.bodies.append(body)
+        self.bodies.append(json.loads(json.dumps(body)))
         return {"message": self.replies.pop(0), "prompt_eval_count": 1, "eval_count": 1}
 
 
@@ -113,12 +115,22 @@ def test_a_failed_search_swaps_the_search_rules(ollama):
     assert websearch.NO_TOOLS_NOTE in system_text(fake.bodies[1])
 
 
+def test_a_hinglish_question_keeps_the_search_rules_while_tools_are_offered(ollama, monkeypatch, tmp_path):
+    monkeypatch.setattr(local_chat, "HERE", tmp_path)          # no about_me.txt in this test
+    fake = ollama([say("मौसम साफ़ है।")])
+    local_chat.LocalChat().turn("आज मौसम कैसा है?", "sys", GEMMA, web=web(Search()))
+
+    system = system_text(fake.bodies[0])
+    assert websearch.TOOL_RULES in system
+    assert system.endswith(hindi.HINGLISH_RULES)
+
+
 def test_tool_call_markup_is_removed_from_the_reply_and_history(ollama, tmp_path):
     fake = ollama([say(MARKUP + "Sunny in Springfield.")])
     turn = local_chat.LocalChat().turn("q", "sys", GEMMA)
     assert turn.reply == "Sunny in Springfield."
-    saved = json.loads(local_chat.HISTORY_FILE.read_text(encoding="utf-8"))
-    assert saved[1]["content"] == "Sunny in Springfield."
+    saved = conversations.current()["turns"]
+    assert saved[1]["text"] == "Sunny in Springfield."
 
 
 def test_markup_only_reply_says_it_cannot_answer_without_searching(ollama):
