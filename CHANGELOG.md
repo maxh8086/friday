@@ -7,6 +7,12 @@
 - Privacy: a Google request sends nothing to a model and is not written to the request log, the daily note, the conversation store, the turn log or friday.log.
 - Unit tests: 1544 passed, 4 skipped (new `phase1/tests/test_google_auth.py`, `test_calendar_read.py`, `test_mail.py`, `test_google_server.py`: 126 tests; `tests/google_fakes.py` is their shared fake). Changed existing tests: the version asserts in `test_turnlog.py` and `test_one_breath.py` now expect 0.2.29. `conftest.py`, `hud_harness.py` and `e2e/isolation.py` redirect the Google files to temporary folders.
 
+## v0.2.28 (branch `fix/v0.2.28-local-says-it-cannot`)
+
+- The Local engine said it had reset, deleted and edited tasks and sent messages; it has no tool that does any of these. Its prompt now says so, in English and in Devanagari: it answers that it cannot, and for tasks names `data\vault\directives.md`. The Claude engine's prompt is unchanged.
+- This is an instruction to the model, not a block on its replies. A chat that already holds a false "I reset your tasks" reply can still answer that there are no open tasks; say "close the conversation" to start a clean one.
+- Unit tests: 1422 passed, 4 skipped (new `phase1/tests/test_local_limits.py`). Changed existing tests: five in `test_hindi_reminder.py`, `test_local_chat.py` and `test_stream_local.py` expected the Local system prompt to be only what was passed in; the version asserts in `test_turnlog.py` and `test_one_breath.py` now expect 0.2.28.
+
 ## v0.2.27 (branch `fix/v0.2.27-barge-listen-recall`)
 
 - Talking over Friday with a request now stops the reply and starts listening, keeping the words already said; the reply's own echo is removed from them. Stop phrases, the name and the voice lock work as before.
