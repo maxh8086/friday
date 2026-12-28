@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.2.31 (branch `fix/v0.2.31-mail-read-only`)
+
+- Google sign-in now asks to read mail only (`gmail.readonly`, was `gmail.modify`): nothing changes mail yet. A later version that does will ask you to approve again. Calendar (read only) and Friday's own Drive files are asked for as before. The Settings text and the README say so.
+- Unit tests: 1568 passed, 4 skipped (one new test in `phase1/tests/test_google_auth.py`). Changed existing tests: the HUD wording check in `test_google_server.py` and the two version asserts.
+
 ## v0.2.29 (branch `feat/v0.2.29-google-read`)
 
 - Google sign-in (new `phase1/google_auth.py`): Settings has a Google block with Connect Google. Sign-in uses Google's own page in the browser (PKCE, a loopback address on 127.0.0.1). It asks once for: read the calendar; read and change mail (nothing is changed yet; Google words this as including sending, and Friday has no code that sends); and files Friday itself makes in Drive, for a later log sheet. The client and the sign-in are stored encrypted for this Windows user (DPAPI).
