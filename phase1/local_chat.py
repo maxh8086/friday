@@ -191,6 +191,13 @@ def route_label(route, model=""):
     return model
 
 
+def _calls_of(message):
+    """(id, name, query) for each tool call of an assistant message, in order. The query is cut to 200 characters."""
+    return [(call_["id"], call_["function"].get("name", ""),
+             str((json.loads(call_["function"].get("arguments") or "{}") or {}).get("query", ""))[:200])
+            for call_ in message.get("tool_calls") or []]
+
+
 def _messages(conv):
     """The last 20 exchanges of a conversation as chat messages, for the model."""
     return [{"role": turn.get("role"), "content": turn.get("text", "")}
@@ -256,11 +263,9 @@ class LocalChat:
         """The answer to the permission question: yes runs the waiting search, no answers without search."""
         if approved:
             pending.approved = True
-            return self._search(pending, web, pending.message, pending.query)
-        pending.declined = True
-        pending.messages += [pending.message, llama.tool_message(
-            pending.message["tool_calls"][0]["id"], "web_search",
-            "The user did not allow a web search. Answer from your own knowledge, without searching.")]
+        else:
+            pending.declined = True
+        self._answer(pending, web, pending.message, allowed=approved)
         return self._advance(pending, web)
 
     def _advance(self, state, web):
@@ -288,21 +293,33 @@ class LocalChat:
             message = llama.assistant_message(content, calls)
             if not calls or tools is None:
                 return self._finish(state, content)
-            function = calls[0]["function"]
-            if function.get("name") != "web_search":
-                state.messages += [message, llama.tool_message(calls[0]["id"], function.get("name", ""),
-                                                               "Only web_search is available.")]
-                continue
-            query = str((function.get("arguments") or {}).get("query", ""))[:200]
-            if web.mode == "ask" and not state.approved:
-                state.message, state.query = message, query
+            searches = [query for _, name, query in _calls_of(message) if name == "web_search"]
+            if web.mode == "ask" and not state.approved and searches:
+                state.message, state.query = message, searches[0]
                 return Turn(reply=None, pending=state, sources=list(state.sources), searches=state.searches,
                             tokens_in=state.tokens_in, tokens_out=state.tokens_out)
-            return self._search(state, web, message, query)
+            self._answer(state, web, message, allowed=True)
         raise LocalError("The local model gave no answer. Try again.")
 
-    def _search(self, state, web, message, query):
+    def _answer(self, state, web, message, allowed):
+        """Answer every tool call in the reply, in order, with one tool message per call id. A search runs only
+        when allowed, while the round limit allows, and no earlier search in this reply has failed."""
         state.messages.append(message)
+        for call_id, name, query in _calls_of(message):
+            if name != "web_search":
+                text = "Only web_search is available."
+            elif not allowed:
+                text = "The user did not allow a web search. Answer from your own knowledge, without searching."
+            elif state.failed:
+                text = "The web search failed. Answer from your own knowledge."
+            elif state.rounds >= WEB_ROUNDS:
+                text = "No more searches for this question. Answer from what you have."
+            else:
+                text = self._search(state, web, query)
+            state.messages.append(llama.tool_message(call_id, name, text))
+
+    def _search(self, state, web, query):
+        """Run one search and return the text for the model. A failure sets state.failed."""
         if state.rounds == 0 and web.announce:
             web.announce()                        # "Checking the web." once per question
         state.rounds += 1
@@ -310,12 +327,10 @@ class LocalChat:
             text, urls = web.search(query)
         except Exception:                         # offline, blocked, ddgs missing: answer from own knowledge
             state.failed = True
-            text = "The web search failed. Answer from your own knowledge."
-        else:
-            state.searches += 1
-            state.sources += [url for url in urls if url not in state.sources]
-        state.messages.append(llama.tool_message(message["tool_calls"][0]["id"], "web_search", text))
-        return self._advance(state, web)
+            return "The web search failed. Answer from your own knowledge."
+        state.searches += 1
+        state.sources += [url for url in urls if url not in state.sources]
+        return text
 
     def _finish(self, state, content):
         raw = (content or "").strip()
