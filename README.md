@@ -259,6 +259,18 @@ Say "run a background task: <what to do>", or "run a background task called alph
 
 Background tasks are HUD-only. The terminal version does not run them. They get a fixed set of tools (`brain.BACKGROUND_TOOLS`: Read, Grep, Glob, Edit, Write and Bash), not the tools your Claude Code settings allow. Each shell command needs your yes, and writes under `data\` are refused.
 
+### Reminders and timers
+
+Say or type, for example:
+
+- "remind me to call the bank in 20 minutes", "in 2 hours remind me to stretch", "in an hour and a half", "in half an hour"
+- "remind me to join the call at 5 pm", "at 17:30", "at noon", "at midnight", "tomorrow at 9 am"
+- "set a timer for 10 minutes", "set a 10 minute timer"
+- Hindi and Hinglish, after a while only: "10 मिनट बाद chai याद दिलाना", "आधे घंटे बाद", "10 minute baad chai yaad dilana"
+- "what are my reminders", "cancel the reminder to call the bank", "cancel the timer", "cancel all reminders"
+
+Friday says back the time it set. A time with no am or pm is the next time the clock shows it. A reminder request never reaches a model: when it cannot be understood, Friday says so and gives these forms. When a reminder is due, Friday shows it, plays the ready sound if sounds are on, and says it, once. More than two minutes late, it says "You missed a reminder at 3 pm: ..." instead. Reminders are kept in `data\reminders.json` by the HUD only; the terminal version says "Reminders work in the HUD."
+
 ## Background research
 
 Say "research <topic>", "research on <topic>", "research this: <topic>", or "research this" (the previous request). Friday answers at once, researches in the background, then speaks the answer and lists the sources in the transcript. The result line names the two models used. A local model (served by llama-server) searches, and a second one checks the draft. The topic is sent to several search engines (through ddgs), and the pages are fetched from this computer. Only public web pages are read.

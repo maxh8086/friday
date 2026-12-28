@@ -55,6 +55,7 @@ import bargein       # talking over Friday while it speaks: the voice detector a
 import voicelock     # caller voice lock: follow-ups, talk-over and wake words must match the caller's voice
 import askclaude     # "ask Claude ..." from the Local engine: shown first, sent only after a yes (askclaude.py)
 import commandapproval  # a background task's shell command: the owner's Yes or No on the HUD (commandapproval.py)
+import reminders       # reminders and timers: "remind me ...", "set a timer ..." (reminders.py)
 import greeting         # the logon greeting: good morning, afternoon or evening, then the Hindi question (greeting.py)
 
 HERE = Path(__file__).parent
@@ -304,6 +305,7 @@ class ReplyStream:
 
 class Friday:
     turn = None                    # the open turn record (turnlog.py)
+    reminder_due = False            # a reminder is due and waiting for Friday to be idle
     _next_trigger = None           # the trigger for the next turn, when it is not typed or a Talk press
     hear_info = ("", "whisper")   # (fallback, engine) of the last clip
     synth_ms = {}                  # sentence -> how long Kokoro took to make it (usage row)
@@ -903,8 +905,8 @@ class Friday:
             return True
         if self.state not in ("idle", "speaking"):
             return True
-        if self.announcements and self.state == "idle" and not self.busy:
-            return True                       # a finished task waits to be said: announce_loop gets its turn
+        if (self.announcements or self.reminder_due) and self.state == "idle" and not self.busy:
+            return True                       # a finished task or a due reminder: announce_loop gets its turn
         if self.greet_due and self.state == "idle" and not self.busy and not self.wake_checking:
             return True                       # the logon greeting is waiting for the turn: _greet gets it
         return self.busy and self.state != "speaking"
@@ -1560,12 +1562,47 @@ class Friday:
                 log.error("Sessions update error, carrying on: %s", self._safe(error))
             await asyncio.sleep(0.1)
 
+    def is_idle(self):
+        """True when Friday is free to speak: no turn, no listening, no speech, no hold."""
+        return (self.state == "idle" and not self.busy and not self.stream and not self.wake_recording
+                and not self.interrupt_pending and not self.hold.is_set())
+
+    async def _announce_due_reminders(self):
+        """Show, chime and say the reminders that are due. Each one is taken off the list once it is on screen,
+        so a failed speech is not repeated on the next pass. A failure is logged and never stops the loop."""
+        due = reminders.due()
+        if not due:
+            return
+        lines, spoken = reminders.announcement(due, time.time())
+        ids = [item["id"] for item in due]
+        self.busy = True
+        try:
+            try:
+                for line in lines:
+                    await self.say_line("friday", line)
+                await self.send({"type": "toast", "text": "; ".join(lines)})
+                if settings.sounds():
+                    await asyncio.to_thread(sounds.ready)
+            finally:
+                reminders.remove(ids)
+                self.reminder_due = False
+            await self.set_state("speaking")
+            await asyncio.to_thread(self.speak_reply, spoken)
+        except asyncio.CancelledError:
+            raise
+        except Exception as error:
+            log.error("Reminder announcement error, carrying on: %s", self._safe(error))
+        finally:
+            self.busy = False
+        await self.set_state("idle")
+
     async def announce_loop(self):
-        """Say out loud when a background task finishes. Waits until Friday is idle, so it never talks over you."""
+        """Say out loud when a background task finishes, or a reminder is due. Waits until Friday is idle, so it
+        never talks over you."""
         while True:
             try:
-                idle = (self.state == "idle" and not self.busy and not self.stream and not self.wake_recording
-                        and not self.interrupt_pending and not self.hold.is_set())
+                self.reminder_due = bool(reminders.due())    # the wake listener reads this and lets the microphone go
+                idle = self.is_idle()
                 if self.command_line_due and idle:
                     self.command_line_due = False            # the command card's line: said only if still open
                     if self.commands.is_open():
@@ -1576,6 +1613,9 @@ class Friday:
                         finally:
                             self.busy = False
                         await self.set_state("idle")
+                    continue
+                if idle and reminders.due():
+                    await self._announce_due_reminders()
                     continue
                 if not self.announcements or not idle:
                     await asyncio.sleep(0.5)
@@ -1677,6 +1717,11 @@ class Friday:
             elif yes_only:                       # only the name: answer, then listen once; no model
                 reply, tier = "Yes?", 1
                 listen_again = True
+            elif not yes_only and (reminder := reminders.handle(text)) is not None:
+                reply = reminder                 # "remind me ...", "set a timer ...", list and cancel: no model
+                answered_by = local_chat.route_label("instant")
+                store_engine = "instant"
+                tier = 1
             elif rcmd:
                 kind, topic = rcmd
                 if kind == "previous":

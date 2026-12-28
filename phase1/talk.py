@@ -26,6 +26,7 @@ from kokoro_onnx import Kokoro
 
 import memory   # Phase 2: your vault of markdown files
 import router   # Phase 2: instant answers without AI
+import reminders  # reminders and timers: the HUD server keeps them, so the terminal only says so (reminders.py)
 import brain    # one long-lived Claude conversation
 import conversations    # the shared conversation store (instant replies are stored here)
 import normalizer   # the speech normaliser: numbers, units, file names, pronunciations (normalizer.py)
@@ -228,6 +229,11 @@ def speak_reply(kokoro, text):
 # ---------------------------------------------------------------------------
 # Main loop
 # ---------------------------------------------------------------------------
+def reminder_reply(message):
+    """A reminder request in the terminal: the HUD server keeps the reminders, so this only says so."""
+    return "Reminders work in the HUD." if reminders.is_request(message) else None
+
+
 def main():
     print("Starting Friday...")
     claude = find_claude()
@@ -276,7 +282,9 @@ def main():
         print(f"  You:    {message}")
         started = time.time()
         model = None
-        if brain.is_close_command(message):    # "close the conversation": next question starts fresh
+        if reminder_reply(message) is not None:   # reminders are kept by the HUD server only: no model call
+            reply, tier = reminder_reply(message), 1
+        elif brain.is_close_command(message):    # "close the conversation": next question starts fresh
             claude_brain.end_conversation()    # one new conversation; the store is shared by both engines
             reply, tier = "Conversation closed. Next time we talk, it starts fresh.", 1
         else:
