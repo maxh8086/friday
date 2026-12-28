@@ -45,7 +45,10 @@ LIMITS = (
     "memory: to change or remove one, the user edits that file, so every answer about changing tasks or the list names it, "
     "like this: 'I cannot do that. You can change your tasks in data\\vault\\directives.md.' Do not name that file "
     "for emails or messages. The app itself handles the spoken commands "
-    "'add a task ...' and 'tick off ...' before they reach you. Writing text for the user to copy is fine.")
+    "'add a task ...' and 'tick off ...' before they reach you. Writing text for the user to copy is fine. "
+    "You cannot see the user's mail or calendar. The app itself handles 'check my mail', 'show my LinkedIn mail' and "
+    "'what's on my calendar today' before they reach you; for anything else about their mail or meetings, tell them to "
+    "say one of those, and never make up a mail or a meeting.")
 
 
 class LocalError(Exception):

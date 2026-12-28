@@ -52,7 +52,10 @@ LIMITS = (                     # the Devanagari form of local_chat.LIMITS
     "बदला: अभी के open tasks वही हैं जो 'Where things stand' में लिखे हैं। Tasks सिर्फ़ data\\vault\\directives.md file में "
     "रहते हैं, किसी memory में नहीं। task या list बदलने की बात हो तो जवाब में हमेशा यह दूसरा वाक्य भी बोलो: "
     "'आप data\\vault\\directives.md file खुद edit करें।' email या message की बात में इस file का नाम मत लो। "
-    "'add a task ...' और 'tick off ...' बोलने पर app खुद कर देता है, वह तुम तक नहीं आता।")
+    "'add a task ...' और 'tick off ...' बोलने पर app खुद कर देता है, वह तुम तक नहीं आता। "
+    "आप उपयोगकर्ता का मेल या कैलेंडर नहीं देख सकते। 'check my mail', 'show my LinkedIn mail' और "
+    "'what's on my calendar today' को ऐप खुद आप तक पहुँचने से पहले संभाल लेता है; मेल या मीटिंग के बारे में किसी और बात "
+    "के लिए उपयोगकर्ता से इनमें से कोई एक कहने को कहो, और कभी भी कोई मेल या मीटिंग न बनाओ।")
 HINGLISH_RULES = (
     "बोलने के नियम (सबसे ज़रूरी):\n"
     "1. आसान बोलचाल वाली Hinglish में जवाब दो। हर Hindi शब्द देवनागरी में लिखो (है, में, और, लेकिन, क्या, कैसे, आप, "
