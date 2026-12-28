@@ -33,6 +33,7 @@ sys.path.insert(0, str(HERE.parent))
 import brain        # noqa: E402
 import conversations  # noqa: E402
 import google_auth  # noqa: E402
+import kb_store     # noqa: E402
 import local_chat   # noqa: E402
 import memory       # noqa: E402
 import server       # noqa: E402
@@ -287,6 +288,7 @@ def main():
     google_auth.CLIENT_FILE = tmp / "google" / "google_client.bin"
     google_auth.TOKEN_FILE = tmp / "google" / "google_token.bin"
     memory.use_vault(tmp / "vault")
+    kb_store.PATH = tmp / "memory" / "memory.db"   # the harness never writes data\\memory.db
     usage_log.DIR = tmp / "usage"                       # the harness never writes to data\usage
     server.reminders.PATH = tmp / "reminders.json"     # the harness never writes data\reminders.json
     server.webbrowser.open = lambda *a, **k: None       # do not open a browser tab
