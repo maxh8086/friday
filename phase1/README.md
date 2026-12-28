@@ -153,3 +153,9 @@ Your memory lives in `data/vault/` as plain markdown. Open that folder in Obsidi
 `router.py` holds the instant-answer rules. Each rule is a small function; add your own to the `RULES` list.
 
 Run the tests: `.venv\Scripts\python.exe -m pip install -r requirements-dev.txt`, then `.venv\Scripts\python.exe -m pytest`
+
+## End-to-end voice tests (tests/e2e)
+
+- Voice round trip with real Kokoro and Whisper (needs models): `set FRIDAY_E2E=1` and `set FRIDAY_MODELS=<models folder>`, then `.venv\Scripts\python.exe -m pytest tests\e2e -q -s`.
+- Hinglish score on your own clips: put `NAME.wav` and `NAME.txt` in `tests\e2e\clips\`, then `.venv\Scripts\python.exe tests\e2e\score_hinglish.py`.
+- First-audio benchmark (needs llama-server running): `.venv\Scripts\python.exe tests\e2e\bench_first_audio.py`.

@@ -31,3 +31,6 @@ settings.json
 *.key
 .env
 .env.*
+
+# End-to-end voice clips (your own recordings for score_hinglish.py)
+phase1/tests/e2e/clips/
