@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.2.27 (branch `fix/v0.2.27-barge-listen-recall`)
+
+- Talking over Friday with a request now stops the reply and starts listening, keeping the words already said; the reply's own echo is removed from them. Stop phrases, the name and the voice lock work as before.
+- With the voice lock off, another person or a TV can now stop a reply by talking over it.
+- The Local engine can answer about earlier chat ("what did we talk about this morning", "maine kal kya pucha tha"): the saved chat, with local times, goes into its prompt (new `phase1/recall.py`). A question that names a day or time is sent without the recent exchanges, which carry no times. Recall is for the Local engine only.
+- Turn log version number was stale at 0.2.11; it now says 0.2.27.
+- Unit tests: 1418 passed, 4 skipped (new `phase1/tests/test_recall.py`, and tests in `test_bargein.py` and `test_talk_over.py`). Changed existing tests: the unnamed-request talk-over test now expects the listening round; the version asserts in `test_turnlog.py` and `test_one_breath.py` now expect 0.2.27.
+
 ## v0.2.26 (branch `feat/v0.2.26-tray`)
 
 - Tray icon and hotkey: a tray icon with Talk, Stop, Open Friday and Quit, double-click to open the HUD, and Ctrl+Space for Talk (the HUD's Talk button logic; `"hotkey"` in `data\preferences.json` changes it, and other programs do not get the key while Friday runs). Win32 through `ctypes` only, no new dependency (new `phase1/tray.py`). Quit stops the server with exit code 0 and leaves Friday off. `"tray": false` in `data\preferences.json` or `--no-tray` turns it off.

@@ -57,6 +57,7 @@ Settings > Web search: Ask me first (default), Search automatically, or Off.
 
 - One file per conversation in `data\conversations`. A conversation unused for 3 days is archived, and an archived one is deleted 7 days later. The current conversation is never removed.
 - The first request becomes the title. Opening an archived conversation makes it active again.
+- Asking about earlier chat (Local engine only): "what did we talk about this morning" or "maine kal kya pucha tha" puts the saved chat, with local times, into the Local prompt, filtered by day, part of the day, a time ("around 1 pm") or an hour range ("between 2 and 3"). A question that names a day or time is answered from that record alone. When nothing was saved for that time, Friday is told to say so.
 - Claude and Local both read and write this store. Claude resumes its saved session and is sent the turns the Local engine made since (once, as an "earlier in this conversation" block, at most 20 exchanges). On the first start the old Claude session and `local_history.json` are imported once.
 - The sweep runs at startup and hourly. It deletes a Claude transcript only when no other conversation file records that session, and a transcript already gone counts as deleted. Imported turns take their time from `data\log.jsonl` when the words match; otherwise no time is shown.
 - Commands, by voice or typed: **list conversations** (then say a number), **resume the last conversation**, **resume <words from a title>** (asks which one if several match), **archive this conversation**. The Transcript shows the current conversation, with the time of each turn; its **New** button and the Sessions tab's Conversations list switch and archive them.
@@ -67,7 +68,7 @@ Settings > Web search: Ask me first (default), Search automatically, or Off.
 - Saying "Friday" while idle locks Friday to that voice until the conversation ends (the follow-up window closes, the reply has no follow-up, or "close"). Follow-ups, talk-over and wake words from another voice are ignored.
 - Uses the speaker model `models\speaker\wespeaker_en_voxceleb_CAM++.onnx` through `sherpa-onnx`; `setup.ps1` downloads it and checks its SHA-256. Without the model or package, Friday works as before and logs one warning.
 - Voice prints stay in memory and are never written to disk. Typed text and the Tap to talk button are not checked. Setting `voice_lock` turns it off. The HUD's Reset voice lock button releases the print; the next "Friday" locks to that voice (the setting stays on).
-- Talk-over: while a reply is in progress (pauses included), only "stop" or the name is acted on, from any voice; an unnamed request, yes/no or list number is ignored. A follow-up with no name that repeats the reply's last words is ignored too.
+- Talk-over: while a reply is in progress (pauses included), "stop" or the name is acted on, from any voice. An unnamed request talked over the reply stops it and Friday listens, keeping the words already said (the reply's own echo is removed from them); with the voice lock on, only the locked voice can do this. Yes/no or a list number without the name is ignored, and so is a follow-up with no name that repeats the reply's last words.
 - It is a noise filter, not a security control: two people talking at once, a TV or a recording can pass or block it.
 
 ## Ask Claude from Local (askclaude.py)

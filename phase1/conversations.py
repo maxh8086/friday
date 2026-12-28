@@ -180,6 +180,22 @@ def list_conversations(archived=False):
         return rows
 
 
+def timed_turns():
+    """Every turn of every stored conversation (active and archived) whose time (ts) is a number, oldest first.
+    A file that cannot be read is skipped."""
+    with _LOCK:
+        rows = []
+        for path in _all_files():
+            conv = _load(path)
+            if conv is None:
+                continue
+            for turn in conv.get("turns") or []:
+                if isinstance(turn, dict) and _is_time(turn.get("ts")):
+                    rows.append(dict(turn, ts=float(turn["ts"])))
+        rows.sort(key=lambda row: row["ts"])
+        return rows
+
+
 def find(words):
     """Conversations (active or archived) whose title contains every word given, most recent first."""
     needles = str(words or "").lower().split()

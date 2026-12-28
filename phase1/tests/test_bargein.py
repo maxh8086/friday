@@ -370,3 +370,43 @@ def test_a_name_the_reply_said_does_not_start_a_request_after_reply_words(name):
 def test_a_named_stop_is_a_stop_even_when_the_reply_has_the_stop_word(name):
     spoken = "Please stop the car here"
     assert bargein.classify("Friday stop", spoken, False, True, in_reply=True) == "stop"
+
+
+# ----- the talk-over echo strip and the interruption (Part A) ---------------------
+
+INTERRUPT_SPOKEN = "Your meeting moves to three o'clock"
+
+
+def test_strip_echo_keeps_a_real_question(name):
+    assert bargein.strip_echo("what time is it in Paris", INTERRUPT_SPOKEN) == "what time is it in Paris"
+
+
+def test_strip_echo_removes_a_run_of_the_replys_words_from_the_start(name):
+    text = "your meeting moves to three o'clock what is the weather in Paris"
+    assert bargein.strip_echo(text, INTERRUPT_SPOKEN) == "what is the weather in Paris"
+
+
+def test_strip_echo_keeps_one_shared_leading_word(name):
+    assert bargein.strip_echo("your plans for tomorrow", INTERRUPT_SPOKEN) == "your plans for tomorrow"
+
+
+def test_interruption_keeps_a_real_question(name):
+    assert bargein.interruption("what time is it in Paris", INTERRUPT_SPOKEN) == "what time is it in Paris"
+
+
+def test_interruption_refuses_the_replys_own_words(name):
+    assert bargein.interruption("your meeting moves to three o'clock", INTERRUPT_SPOKEN) == ""
+
+
+def test_interruption_refuses_one_word_noise(name):
+    assert bargein.interruption("you", INTERRUPT_SPOKEN) == ""
+    assert bargein.interruption("yes", INTERRUPT_SPOKEN) == ""
+
+
+def test_interruption_keeps_only_the_users_words_after_the_echo(name):
+    text = "your meeting moves to three o'clock what is the weather in Paris"
+    assert bargein.interruption(text, INTERRUPT_SPOKEN) == "what is the weather in Paris"
+
+
+def test_interruption_keeps_a_hindi_question(name):
+    assert bargein.interruption("आज मौसम कैसा है", INTERRUPT_SPOKEN) == "आज मौसम कैसा है"

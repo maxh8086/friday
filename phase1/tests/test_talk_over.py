@@ -24,6 +24,7 @@ import talk     # noqa: E402
 import usage_log  # noqa: E402
 import wake     # noqa: E402
 from test_listening import env, run, TIMEOUT, RATE  # noqa: E402,F401  (the shared fixture)
+from test_listening import speech, silence  # noqa: E402
 
 
 def _quiet_sentences(monkeypatch, pause=0.05):
@@ -370,19 +371,148 @@ def test_a_quiet_phase_capture_of_the_reply_is_ignored(env):
     assert j.stop_speaking is False and j.interrupt_pending is False
 
 
-def test_an_unnamed_request_during_speech_is_ignored(env):
+def _seeds(j):
+    """Replaces start_listening: records the seed of each listening round instead of listening."""
+    seeds = []
+
+    async def start(seed=None):
+        seeds.append(seed)
+    j.start_listening = start
+    return seeds
+
+
+def _finish_reply_soon(j):
+    """The reply stops speaking a moment after the cut, as the speech thread does."""
+    async def finish():
+        await asyncio.sleep(0.1)
+        j.state = "idle"
+    return asyncio.create_task(finish())
+
+
+def _seed_mic(blocks):
+    """A microphone holding the blocks already, as the wake listener's queue does before a seeded round."""
+    mic = wake.MicStream(talk.SAMPLE_RATE, open_stream=lambda callback: None)
+    for block in blocks:
+        mic._callback(block, len(block), None, None)
+    return mic
+
+
+def test_an_unnamed_request_during_speech_cuts_the_reply_and_starts_one_listening_round(env):
     j = env.j
     env.transcribe_result = "what time is it in Paris"
     j.state = "speaking"
+    j.current_sentence = "Your meeting moves to three o'clock."
+    mic = object()
+    j.wake_mic = mic                                    # the wake listener holds the microphone: the round takes it over
     answered = _capture_handle(j)
+    seeds = _seeds(j)
+    clip = (0.3 * np.ones(RATE)).astype(np.float32)
 
     async def body():
-        await asyncio.wait_for(j._handle_barge(np.zeros(1600, np.float32), j.barge.aborts), TIMEOUT)
-        await asyncio.sleep(0.2)
+        _finish_reply_soon(j)
+        await asyncio.wait_for(j._handle_barge(clip, j.barge.aborts), TIMEOUT)
+        await asyncio.sleep(0.05)
 
     run(env, body)
 
-    assert answered == [] and j.stop_speaking is False
+    assert j.stop_speaking is True
+    assert answered == [], "the request is heard by the listening round, not answered from here"
+    assert len(seeds) == 1 and seeds[0] is not None, "exactly one listening round, with a seed"
+    seed = seeds[0]
+    assert seed.clip is clip and seed.mic is mic and seed.name_only is False
+    assert seed.spoken == "Your meeting moves to three o'clock."
+    assert j.wake_mic is None, "the round took the microphone over"
+    assert j.interrupt_pending is False and j.keep_lock is False
+    assert len(env.transcribe_calls) == 2, "a request is heard again with the full hearing"
+
+
+def test_an_unnamed_request_during_speech_without_a_wake_microphone_starts_a_round_with_no_seed(env):
+    j = env.j
+    env.transcribe_result = "what time is it in Paris"
+    j.state = "speaking"
+    j.current_sentence = "Your meeting moves to three o'clock."
+    j.wake_mic = None
+    seeds = _seeds(j)
+
+    async def body():
+        _finish_reply_soon(j)
+        await asyncio.wait_for(j._handle_barge(np.zeros(1600, np.float32), j.barge.aborts), TIMEOUT)
+        await asyncio.sleep(0.05)
+
+    run(env, body)
+
+    assert j.stop_speaking is True
+    assert seeds == [None], "one round, with no seed, when no microphone was held"
+
+
+def test_an_unnamed_request_from_another_voice_during_speech_is_still_ignored(env):
+    j = env.j
+    j.voice_lock = FakeLock(locked=True, accept=False)
+    env.transcribe_result = "what time is it in Paris"
+    j.state = "speaking"
+    j.wake_mic = object()
+    answered = _capture_handle(j)
+    seeds = _seeds(j)
+
+    run(env, lambda: asyncio.wait_for(j._handle_barge(np.zeros(1600, np.float32), j.barge.aborts), TIMEOUT))
+
+    assert seeds == [] and answered == [] and j.stop_speaking is False
+
+
+def test_noise_during_speech_is_ignored_without_a_second_hearing(env):
+    j = env.j
+    env.transcribe_result = "you"
+    j.state = "speaking"
+    j.wake_mic = object()
+    seeds = _seeds(j)
+
+    run(env, lambda: asyncio.wait_for(j._handle_barge(np.zeros(1600, np.float32), j.barge.aborts), TIMEOUT))
+
+    assert seeds == [] and j.stop_speaking is False
+    assert len(env.transcribe_calls) == 1, "noise is not heard again"
+
+
+def test_the_replys_own_words_during_speech_are_still_ignored(env):
+    j = env.j
+    env.transcribe_result = "your meeting moves to three o'clock"
+    j.state = "speaking"
+    j.current_sentence = "Your meeting moves to three o'clock."
+    j.wake_mic = object()
+    seeds = _seeds(j)
+
+    async def body():
+        _finish_reply_soon(j)
+        await asyncio.wait_for(j._handle_barge(np.zeros(1600, np.float32), j.barge.aborts), TIMEOUT)
+        await asyncio.sleep(0.05)
+
+    run(env, body)
+
+    assert seeds == [] and j.stop_speaking is False
+
+
+def test_a_seeded_round_after_talk_over_is_a_barge_round_and_drops_the_echo(env):
+    j = env.j
+    env.transcribe_result = "your meeting moves to three o'clock what is the weather in Paris"
+    answered = _capture_handle(j)
+    triggers = []
+    make_turn = j._new_turn
+
+    def record(trigger):
+        triggers.append(trigger)
+        return make_turn(trigger)
+    j._new_turn = record
+    j._next_trigger = "barge"                           # set by _listen_after_barge before the round starts
+    clip = (0.3 * np.ones(RATE // 2)).astype(np.float32)
+    mic = _seed_mic(speech(1.0) + silence(3.0))
+    seed = wake.Seed(clip=clip, mic=mic, rest="", words=0, name_only=False,
+                     spoken="Your meeting moves to three o'clock.")
+
+    run(env, lambda: asyncio.wait_for(j.start_listening(seed), TIMEOUT))
+
+    assert triggers == ["barge"]
+    assert answered == ["what is the weather in Paris"], "the reply's own words were not removed"
+    assert not any(m.get("type") == "toast" and "Didn't hear" in m.get("text", "") for m in env.sent), \
+        "the seeded round ended as nothing heard"
 
 
 def test_stop_cuts_the_reply_even_when_the_voice_lock_rejects_the_voice(env):
@@ -476,6 +606,7 @@ def test_wake_path_name_from_another_voice_is_not_answered(env, monkeypatch):
 def test_wake_path_unnamed_request_during_speech_is_ignored(env, monkeypatch):
     loud = (0.3 * np.ones(2 * RATE)).astype(np.float32)
     fake_listener([loud], monkeypatch)
+    monkeypatch.setattr(server.settings, "talk_interrupt", lambda: False)   # talk-over off: the wake path only
     env.transcribe_impl = lambda n: "what time is it"
     j = env.j
     j.state, j.busy = "speaking", True
