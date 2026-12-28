@@ -288,6 +288,10 @@ def main():
     google_auth.TOKEN_FILE = tmp / "google" / "google_token.bin"
     memory.use_vault(tmp / "vault")
     usage_log.DIR = tmp / "usage"                       # the harness never writes to data\usage
+    import mail_actions     # the harness never writes data\google_actions.bin or data\daily.json
+    import daily
+    mail_actions.LOG_FILE = tmp / "google" / "google_actions.bin"
+    daily.STATE_FILE = tmp / "daily.json"
     server.reminders.PATH = tmp / "reminders.json"     # the harness never writes data\reminders.json
     server.webbrowser.open = lambda *a, **k: None       # do not open a browser tab
 

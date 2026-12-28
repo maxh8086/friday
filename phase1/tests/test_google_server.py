@@ -106,7 +106,7 @@ def test_mail_request_sends_rows_with_linkedin_and_unread(env, inbox, no_model):
     assert view["kind"] == "mail" and view["title"] == "Mail today"
     assert view["rows"][0]["unread"] is True and view["rows"][0]["sub"] == ""
     assert view["rows"][1]["linkedin"] is True and view["rows"][1]["sub"] == "Social"
-    assert all(set(row) == {"left", "main", "sub", "unread", "linkedin"} for row in view["rows"])
+    assert all(set(row) == {"key", "left", "main", "sub", "unread", "linkedin", "keep"} for row in view["rows"])
     assert "m1" not in [row["main"] for row in view["rows"]]   # mail ids are never sent to the HUD
 
 
@@ -114,7 +114,7 @@ def test_linkedin_request_sends_only_linkedin_rows(env, inbox, no_model):
     ask(env, "show my linkedin mail")
     [view] = views(env)
     assert [row["linkedin"] for row in view["rows"]] == [True]
-    assert friday_lines(env) == ["You have 1 LinkedIn mail today. It is on the screen."]
+    assert friday_lines(env) == ["You have 1 LinkedIn mail in your inbox. It is on the screen."]
 
 
 def test_other_days_are_refused_without_a_call(env, events, no_model):
@@ -199,9 +199,9 @@ def test_an_error_that_holds_the_text_is_logged_by_type_only(env, monkeypatch, c
     install(monkeypatch)
     connect()
 
-    def crash(now=None):
+    def crash(*args, **kwargs):
         raise ValueError(f"contains {SENTINEL} and a title")
-    monkeypatch.setattr(mail, "today", crash)
+    monkeypatch.setattr(mail, "page", crash)
     caplog.set_level(logging.DEBUG)
     ask(env, "check my mail")
     assert SENTINEL not in caplog.text

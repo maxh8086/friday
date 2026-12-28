@@ -50,7 +50,7 @@ def test_linkedin_phrases(text):
 
 
 @pytest.mark.parametrize("text", ["open linkedin", "what is linkedin", "write an email to my boss",
-                                  "send a mail to sam", "delete my mail", "archive this email",
+                                  "send a mail to sam", "archive this email",
                                   "how do i check email in python", "what is gmail", "mail", "email",
                                   "I got a mail from linkedin about a job"])
 def test_other_talk_about_mail_is_not_a_mail_request(text):
@@ -191,10 +191,10 @@ def test_the_linkedin_reply(monkeypatch):
     result = mail.today(NOW)
     linkedin = [m for m in result["mails"] if m["linkedin"]]
     assert mail.linkedin_spoken({"mails": linkedin, "more": False}) == (
-        "You have 2 LinkedIn mails today. They are on the screen.")
+        "You have 2 LinkedIn mails in your inbox. They are on the screen.")
     assert mail.linkedin_spoken({"mails": linkedin[:1], "more": False}) == (
-        "You have 1 LinkedIn mail today. It is on the screen.")
-    assert mail.linkedin_spoken({"mails": [], "more": False}) == "There is no LinkedIn mail in your inbox today."
+        "You have 1 LinkedIn mail in your inbox. It is on the screen.")
+    assert mail.linkedin_spoken({"mails": [], "more": False}) == "There is no LinkedIn mail in your inbox."
     assert mail.linkedin_spoken({"mails": [], "more": True}) == (
-        "There is no LinkedIn mail in your inbox today. I only looked at the newest 50 mails.")
+        "There is no LinkedIn mail in your inbox. I only looked at the newest 50 mails.")
     assert "Sam" not in mail.linkedin_spoken({"mails": linkedin, "more": False})

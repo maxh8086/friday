@@ -166,6 +166,18 @@ def follow_up():
 
 def save_follow_up(flag):
     _save_preference(FOLLOW_UP_KEY, bool(flag))
+
+
+DAILY_SUMMARY_KEY = "daily_summary"
+
+
+def daily_summary():
+    """Whether the first greeting of the day also says the daily summary (on unless turned off)."""
+    return _read_preferences().get(DAILY_SUMMARY_KEY) is not False
+
+
+def save_daily_summary(flag):
+    _save_preference(DAILY_SUMMARY_KEY, bool(flag))
     return bool(flag)
 
 

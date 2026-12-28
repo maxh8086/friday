@@ -34,11 +34,18 @@ TOKEN_FILE = DATA / "google_token.bin"     # the sign-in, encrypted
 
 AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
 TOKEN_URL = "https://oauth2.googleapis.com/token"
+MODIFY_SCOPE = "https://www.googleapis.com/auth/gmail.modify"   # read mail and change its labels (never send or delete)
 SCOPES = ("https://www.googleapis.com/auth/calendar.readonly",
-          "https://www.googleapis.com/auth/gmail.readonly",
+          MODIFY_SCOPE,
           "https://www.googleapis.com/auth/drive.file")   # drive.file is asked for a later log sheet; nothing reads it yet
 API_HOSTS = ("www.googleapis.com", "gmail.googleapis.com")
 SIGN_IN_SECONDS = 300
+RETRY_WAITS = (1, 2, 4)            # seconds before each retry of a rate limit or server error (tests set zeros)
+RETRY_STATUS = (429, 500, 502, 503)
+RATE_LIMIT_WORDS = ("rateLimitExceeded", "RateLimitExceeded")
+MESSAGE_CHANGE = re.compile(r"^https://gmail\.googleapis\.com/gmail/v1/users/me/messages/([A-Za-z0-9_-]+)/(modify|trash|untrash)$")
+MODIFY_LABELS = ("INBOX", "UNREAD")
+CHANGE_TEXT = "Google needs your approval before Friday can change mail. Open Settings and press Connect Google."
 
 MISSING_SCOPE_TEXT = "Google did not grant every permission. Connect again and tick all the boxes."
 EXPIRED_TEXT = "Your Google sign-in has expired. Open Settings and connect Google again."
@@ -328,7 +335,7 @@ def _exchange(server, code):
     if not isinstance(refresh, str) or not refresh:
         return False, "Google did not send a sign-in that lasts. Press Connect Google to try again."
     try:
-        _write_protected(TOKEN_FILE, json.dumps({"refresh_token": refresh}).encode("utf-8"))
+        _write_protected(TOKEN_FILE, json.dumps({"refresh_token": refresh, "scopes": sorted(granted)}).encode("utf-8"))
     except (OSError, GoogleError):
         return False, "Friday couldn't save the sign-in. Press Connect Google to try again."
     with _token_lock:
@@ -448,13 +455,13 @@ def api(url, params=None):
     full = url + ("?" + urllib.parse.urlencode(params, doseq=True) if params else "")
     for attempt in (1, 2):
         headers = {"Authorization": f"Bearer {access_token()}", "Accept": "application/json"}
-        status_code, body = request("GET", full, headers)
+        status_code, body = _send("GET", full, headers)
         if status_code == 401 and attempt == 1:
             with _token_lock:
                 _cache.update(token="", expires=0.0)
             continue
         break
-    if status_code == 403:
+    if status_code == 403 and not _rate_limited(body):
         raise GoogleError(REFUSED_TEXT)
     if status_code != 200:
         raise GoogleError(f"Google returned error {status_code}.")
@@ -462,6 +469,68 @@ def api(url, params=None):
     if data is None:
         raise GoogleError("Google sent a reply Friday couldn't read.")
     return data
+
+
+def _rate_limited(body):
+    text = body.decode("utf-8", errors="ignore") if isinstance(body, bytes) else ""
+    return any(word in text for word in RATE_LIMIT_WORDS)
+
+
+def _send(method, url, headers, body=None):
+    """request(), with the retries: a rate limit or a server error waits RETRY_WAITS and is tried again."""
+    status_code, reply = request(method, url, headers, body)
+    for wait in RETRY_WAITS:
+        retry = status_code in RETRY_STATUS or (status_code == 403 and _rate_limited(reply))
+        if not retry:
+            break
+        time.sleep(wait)
+        status_code, reply = request(method, url, headers, body)
+    return status_code, reply
+
+
+# ---------------------------------------------------------------------------
+# Changing mail: the one POST, and only to a message's modify, trash or untrash
+# ---------------------------------------------------------------------------
+def can_change_mail():
+    """True when the saved sign-in was granted gmail.modify. A sign-in saved before that is read-only."""
+    token = _read_token()
+    return bool(token) and MODIFY_SCOPE in (token.get("scopes") or [])
+
+
+def post(url, payload=None):
+    """The only way Friday changes anything. A POST to .../messages/<id>/modify (labels INBOX and UNREAD only),
+    .../trash or .../untrash. Anything else is refused before any call is made, and so is a sign-in that cannot change."""
+    match = MESSAGE_CHANGE.fullmatch(url) if isinstance(url, str) else None
+    if match is None:
+        raise GoogleError("Friday only changes mail at Google's message addresses.")
+    action = match.group(2)
+    if action == "modify":
+        if not isinstance(payload, dict) or not set(payload) <= {"addLabelIds", "removeLabelIds"}:
+            raise GoogleError("Friday only changes mail labels.")
+        for values in payload.values():
+            if not isinstance(values, list) or not set(values) <= set(MODIFY_LABELS):
+                raise GoogleError("Friday only changes the INBOX and UNREAD labels.")
+        body = json.dumps(payload).encode("utf-8")
+    elif payload:
+        raise GoogleError("Friday sends no details with that change.")
+    else:
+        body = None
+    if not can_change_mail():
+        raise NotConnected(CHANGE_TEXT)
+    for attempt in (1, 2):
+        headers = {"Authorization": f"Bearer {access_token()}", "Content-Type": "application/json",
+                   "Accept": "application/json"}
+        status_code, reply = _send("POST", url, headers, body)
+        if status_code == 401 and attempt == 1:
+            with _token_lock:
+                _cache.update(token="", expires=0.0)
+            continue
+        break
+    if status_code == 403 and not _rate_limited(reply):
+        raise GoogleError(REFUSED_TEXT)
+    if status_code not in (200, 204):
+        raise GoogleError(f"Google returned error {status_code}.")
+    return _json_object(reply) or {}
 
 
 def reset():

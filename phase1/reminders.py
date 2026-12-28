@@ -15,7 +15,10 @@ import os
 import re
 import threading
 import time
+import base64
 import uuid
+
+import google_auth
 from datetime import datetime, time as dtime, timedelta
 from pathlib import Path
 
@@ -139,12 +142,31 @@ def remove(ids):
         _save([i for i in _load() if i["id"] not in ids])
 
 
-def _add(text, due_ts):
+def _add(text, due_ts, private=None):
     with _lock:
         items = _load()
-        items.append({"id": uuid.uuid4().hex, "text": text, "due": int(round(due_ts)),
-                      "created": int(time.time())})
+        item = {"id": uuid.uuid4().hex, "text": text, "due": int(round(due_ts)), "created": int(time.time())}
+        if private:
+            # a detail for the screen only (a mail's sender and subject): encrypted for this user, never spoken
+            item["private"] = base64.b64encode(google_auth.protect(private.encode("utf-8"))).decode("ascii")
+        items.append(item)
         _save(items)
+
+
+def add(text, due, private=None):
+    """A reminder for a due time (a timestamp). private is an optional detail, kept encrypted and shown on screen."""
+    _add(text, due, private)
+
+
+def _private_text(item):
+    """The encrypted detail of a reminder, or "" when it has none or it cannot be read."""
+    blob = item.get("private")
+    if not isinstance(blob, str) or not blob:
+        return ""
+    try:
+        return google_auth.unprotect(base64.b64decode(blob)).decode("utf-8")
+    except (ValueError, UnicodeDecodeError, google_auth.GoogleError):
+        return ""
 
 
 # ---------------------------------------------------------------------------
@@ -405,6 +427,7 @@ def announcement(items, now=None):
             lines.append("Timer is up.")
             spoken.append("Your timer is up.")
         else:
-            lines.append(f"Reminder: {item['text']}")
+            detail = _private_text(item)
+            lines.append(f"Reminder: {item['text']}" + (f": {detail}" if detail else ""))   # the screen only
             spoken.append(f"Reminder: {item['text']}.")
     return lines, " ".join(spoken)

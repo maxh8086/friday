@@ -1,5 +1,16 @@
 # Changelog
 
+## v0.2.32 (branch `feat/v0.2.32-mail-actions`)
+
+- Mail can be changed, always by a button press on the HUD. The table has a tick column, an Action column per row, filters (Today, All, Unread, LinkedIn, Promotions and social, and a search box), and an action bar for the ticked mails or for "all in this filter". "Delete" means Trash; nothing is sent or deleted. Starred, important, replied, bills and LinkedIn comment or request mail are left alone by "all".
+- Voice: "clean up my mail" (and "delete my mail") opens the table; "delete promotional mails" opens the promotions. Nothing changes until a button is pressed. "Undo today's cleanup" and "undo the cleanup" offer the Undo button.
+- Undo: `phase1/mail_actions.py` keeps an encrypted list of what Friday changed (ids, action, time; 45 days), written before each call, and puts labels back as they were.
+- Reminders from a mail row: "check a mail" on the screen, with the sender and subject kept encrypted and shown on the HUD only.
+- Daily summary: "daily summary" or the first greeting of the day gives today's event and mail counts, and what Friday did to the mail today (`phase1/daily.py`). A setting turns the greeting part off.
+- Google asks for `gmail.modify` (was `gmail.readonly`). A sign-in saved before this stays read-only until Connect Google is pressed again; the HUD says so.
+- Retries on rate limits and server errors (1, 2, 4 seconds).
+- Unit tests: 1709 passed, 1 failed, 4 skipped. The failure is the HUD wording check in `test_google_server.py` (`test_the_pop_up_and_settings_have_their_ids`), which waits for the HUD change. New `test_mail_actions.py`, `test_daily.py`, `test_google_actions_server.py`. Changed existing tests: the scope check in `test_google_auth.py`, the LinkedIn wording and row keys in `test_mail.py` and `test_google_server.py`, and the two version asserts (`0.2.32`).
+
 ## v0.2.31 (branch `fix/v0.2.31-mail-read-only`)
 
 - Google sign-in now asks to read mail only (`gmail.readonly`, was `gmail.modify`): nothing changes mail yet. A later version that does will ask you to approve again. Calendar (read only) and Friday's own Drive files are asked for as before. The Settings text and the README say so.
