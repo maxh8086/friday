@@ -1,0 +1,26 @@
+"""
+Points every data folder of Friday at a temporary folder, so the e2e tools never write to phase1\\data
+and never read the user's saved preferences. Used by the command-line tools and the e2e test.
+"""
+
+from pathlib import Path
+
+import brain
+import conversations
+import local_chat
+import memory
+import settings
+import talk
+import usage_log
+
+
+def isolate(tmp: Path) -> Path:
+    tmp = Path(tmp)
+    settings.PREFERENCES_FILE = tmp / "preferences.json"
+    usage_log.DIR = tmp / "usage"
+    conversations.DIR = tmp / "conversations"
+    memory.use_vault(tmp / "vault")
+    local_chat.HISTORY_FILE = tmp / "local_history.json"
+    talk.SESSION_DIR = tmp / "session"
+    brain.DEFAULT_SESSION_FILE = tmp / "claude_session.json"
+    return tmp

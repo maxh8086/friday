@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.2.18 (branch `test/v0.2.18-e2e-voice`)
+
+- End-to-end voice tests in `tests\e2e`: real Kokoro speaks three requests, real Whisper hears them (WER 0.34 or less), Gemma hears one when llama-server runs. Skipped unless `FRIDAY_E2E=1`.
+- `score_hinglish.py` scores WER for Gemma and Whisper on your own clips; `bench_first_audio.py` times the Local path's first sentence of audio over five prompts.
+- Unit tests: 1177 passed, 4 skipped.
+
 ## v0.2.17 (branch `fix/v0.2.17-chat-settings`)
 
 - Claude chat turns load no user, project or local settings, so global rules no longer reach Friday. Background tasks are unchanged.
