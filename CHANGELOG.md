@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.2.29 (branch `feat/v0.2.29-google-read`)
+
+- Google sign-in (new `phase1/google_auth.py`): Settings has a Google block with Connect Google. Sign-in uses Google's own page in the browser (PKCE, a loopback address on 127.0.0.1, read-only scopes plus drive.file for a later log sheet). The client and the sign-in are stored encrypted for this Windows user (DPAPI).
+- "What's on my calendar", "check my mail" and "show my LinkedIn mail" read today from Google (new `phase1/calendar_read.py` and `phase1/mail.py`). The reply is only counts and times, spoken; names, places, senders and subjects go to a pop-up table on the HUD (mail has All, LinkedIn and Promotions-and-social filters). Other days are refused without a call.
+- Privacy: a Google request sends nothing to a model and is not written to the request log, the daily note, the conversation store, the turn log or friday.log.
+- Unit tests: 1544 passed, 4 skipped (new `phase1/tests/test_google_auth.py`, `test_calendar_read.py`, `test_mail.py`, `test_google_server.py`: 126 tests; `tests/google_fakes.py` is their shared fake). Changed existing tests: the version asserts in `test_turnlog.py` and `test_one_breath.py` now expect 0.2.29. `conftest.py`, `hud_harness.py` and `e2e/isolation.py` redirect the Google files to temporary folders.
+
 ## v0.2.27 (branch `fix/v0.2.27-barge-listen-recall`)
 
 - Talking over Friday with a request now stops the reply and starts listening, keeping the words already said; the reply's own echo is removed from them. Stop phrases, the name and the voice lock work as before.

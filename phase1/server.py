@@ -58,9 +58,24 @@ import commandapproval  # a background task's shell command: the owner's Yes or 
 import reminders       # reminders and timers: "remind me ...", "set a timer ..." (reminders.py)
 import tray            # the tray icon, its menu and the Talk hotkey (tray.py)
 import greeting         # the logon greeting: good morning, afternoon or evening, then the Hindi question (greeting.py)
+import google_auth     # Google sign-in for the calendar and mail reads (google_auth.py)
+import calendar_read   # today's calendar from Google, spoken as counts and times (calendar_read.py)
+import mail            # today's mail from Google, spoken as counts (mail.py)
 
 HERE = Path(__file__).parent
 HUD_PAGE = HERE / "hud" / "index.html"
+GOOGLE_SETUP_TEXT = "Save your Google client file as data\\google_client.json, then press Connect Google."
+
+
+def google_request(text):
+    """("calendar" or "mail", kind) for a calendar or mail request, else None."""
+    kind = calendar_read.request_kind(text)
+    if kind is not None:
+        return "calendar", kind
+    kind = mail.request_kind(text)
+    if kind is not None:
+        return "mail", kind
+    return None
 DATA = HERE / "data"
 LOG_FILE = DATA / "log.jsonl"      # one line per request: the HUD's vitals come from here
 LOG_RETENTION_DAYS = 90            # request-log rows older than this are removed at startup and by the hourly sweep
@@ -876,6 +891,57 @@ class Friday:
         if self.turn is turn:
             self.turn = None
         turn.finish(outcome, error=error)
+
+    def _google_reply(self, module_name, kind):
+        """The reply and the HUD view for a calendar or mail request. Runs in a worker thread; no model is called."""
+        if kind == "other_day":
+            what = "calendar" if module_name == "calendar" else "mail"
+            return f"I can only read today's {what} for now.", None
+        try:
+            if module_name == "calendar":
+                result = calendar_read.today()
+                reply = calendar_read.spoken(result)
+                rows = [{"left": e["when"], "main": e["title"], "sub": e["location"],
+                         "unread": False, "linkedin": False} for e in result["events"]]
+                title = "Calendar today"
+            else:
+                result = mail.today()
+                if kind == "linkedin":
+                    mails = [m for m in result["mails"] if m["linkedin"]]
+                    reply = mail.linkedin_spoken({"mails": mails, "more": result["more"]})
+                else:
+                    mails = result["mails"]
+                    reply = mail.spoken(result)
+                names = {"promotions": "Promotions", "social": "Social"}
+                rows = [{"left": m["sender"], "main": m["subject"], "sub": names.get(m["category"], ""),
+                         "unread": m["unread"], "linkedin": m["linkedin"]} for m in mails]
+                title = "Mail today"
+            view = {"type": "google_view", "kind": module_name, "title": title, "rows": rows,
+                    "more": bool(result["more"])}
+            return reply, view
+        except google_auth.NotConnected:
+            if google_auth.status() == "expired":
+                return "Your Google sign-in has expired. Open Settings and connect Google again.", None
+            return "Google isn't connected. Open Settings and press Connect Google.", None
+        except google_auth.GoogleError as error:
+            return str(error), None
+        except Exception as error:   # the type only: the text of an error can hold a title or a sender
+            log.error("Google request failed: %s", type(error).__name__)
+            return "I couldn't read that from Google.", None
+
+    def google_connect(self):
+        """The Settings button (worker thread): the browser sign-in. Its answer comes back on the HUD socket."""
+        def done(ok, message):
+            self.send_from_thread({"type": "google", "state": google_auth.status(), "message": message})
+        try:
+            google_auth.start_sign_in(webbrowser.open, done)
+        except google_auth.NotConnected:
+            self.send_from_thread({"type": "google", "state": "not_set_up", "message": GOOGLE_SETUP_TEXT})
+            return
+        except google_auth.GoogleError as error:
+            self.send_from_thread({"type": "google", "state": google_auth.status(), "message": str(error)})
+            return
+        self.send_from_thread({"type": "google", "state": "signing_in"})
 
     def _route_code(self, store_engine, ask_id, tier):
         if ask_id is not None:
@@ -1736,6 +1802,7 @@ class Friday:
             answered_by = None                   # the label of whichever engine answers this turn
             searches_made = 0                    # searches this turn made, for the turn record
             store_engine = None                  # "instant", "research" or "task": replies the engines do not store themselves
+            private = False                      # a Google calendar or mail request: its text is not logged or stored
             shown = None                         # transcript text when it differs from the spoken reply (sources)
             ask_id = None                        # the search question this turn opens, if any
             asked, answer = None, None
@@ -1757,6 +1824,17 @@ class Friday:
             elif yes_only:                       # only the name: answer, then listen once; no model
                 reply, tier = "Yes?", 1
                 listen_again = True
+            elif not yes_only and (google := google_request(text)) is not None:
+                # Calendar and mail from Google: read here and shown on the HUD only. Nothing from them, and not the
+                # request either, goes to a model, the request log, the daily note, the conversation store or the turn log.
+                private = True
+                store_engine = "instant"
+                answered_by = local_chat.route_label("instant")
+                tier = 1
+                await self.set_state("working")
+                reply, view = await asyncio.to_thread(self._google_reply, *google)
+                if view is not None:
+                    await self.send(view)
             elif not yes_only and (reminder := reminders.handle(text)) is not None:
                 reply = reminder                 # "remind me ...", "set a timer ...", list and cancel: no model
                 answered_by = local_chat.route_label("instant")
@@ -1862,7 +1940,7 @@ class Friday:
                         answered_by = local_chat.route_label("claude", self.model) + (
                             websearch.SEARCHED_LABEL if searches else "")
                     tier = 2
-            if store_engine is not None:                 # the engines stored their own turns; these replies are stored here
+            if store_engine is not None and not private:   # the engines stored their own turns; these replies are stored here
                 conversations.exchange(text, reply, store_engine, answered_by or "", asked_at=started)
             secs = round(time.time() - started, 1)
             if reload_view:                      # the Transcript now shows the conversation just opened or started
@@ -1870,7 +1948,7 @@ class Friday:
                 self.last_search_text = ""
                 await self.send(conversation_message())
             await self.say_line("friday", shown or reply, secs, tier, model=answered_by, ask_id=ask_id)   # full text, before speech
-            if rcmd is None:                     # research topics and results are never written to the logs
+            if rcmd is None and not private:     # research topics, results and Google mail or calendar are never logged
                 # the proposed search words are never written to disk: only the count is logged, in the Claude/local usage
                 logged = "Asked before searching the web." if ask_id is not None and ask_question is None else reply
                 self.log(label or original, logged, secs, source, tier, answered_by)
@@ -2601,6 +2679,10 @@ async def websocket_endpoint(ws: WebSocket):
                 # ordinary request, so "yes" to a search question still answers that question.
                 if not friday.typed_command_answer(msg["text"], msg.get("command_id")):
                     asyncio.create_task(friday.typed_request(msg["text"], label=msg.get("label")))
+            elif kind == "google_status":                              # Settings: is Google connected?
+                await ws.send_json({"type": "google", "state": google_auth.status()})
+            elif kind == "google_connect":                             # Settings: the browser sign-in, in a thread
+                asyncio.create_task(asyncio.to_thread(friday.google_connect))
             elif kind == "command_answer":                             # the Yes / No buttons on a command question
                 friday.commands.answer(msg.get("id"), msg.get("answer") == "yes")
             elif kind == "model" and msg.get("model") in settings.CLAUDE_MODELS:

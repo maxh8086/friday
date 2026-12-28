@@ -37,6 +37,20 @@ The first run downloads the voice model (about 350 MB) and Whisper (about 500 MB
 
 While the HUD server runs, Friday has a tray icon (`tray.py`). Right-click it for **Talk** (also **Ctrl+Space**, the same as the HUD's Talk button), **Stop**, **Open Friday** and **Quit**. Double-click opens the HUD. Quit stops the server and leaves Friday off until you start it again. While Friday runs, other programs no longer get Ctrl+Space (code-editor autocomplete and input-language switching often use it). To use another key, set `"hotkey"` in `data\preferences.json`, for example `"ctrl+alt+f"`: ctrl, alt, shift or win, then space, a letter, a digit or f1 to f24. It is read at start. If another program already holds the key, the icon still works and the hotkey is left off. To turn the tray and the hotkey off, set `"tray": false` in `data\preferences.json`; `--no-tray` does the same for one run.
 
+## Google calendar and mail
+
+Friday can read today's calendar and inbox. It changes nothing: no sending, no deleting, no archiving.
+
+1. Create the client at https://console.cloud.google.com/auth/overview/personal. Choose a Desktop app and download the JSON in that dialog. Google shows the secret only once.
+2. In that project, enable the **Gmail API**, the **Google Calendar API** and the **Google Sheets API**.
+3. Save the downloaded file as `phase1\data\google_client.json`, restart Friday, and press **Connect Google** in Settings.
+
+If Personal mode is not offered: set the audience to External, **publish the app** (do not leave it in Testing, or the sign-in expires every 7 days), create a Desktop client, and at sign-in continue past "Google hasn't verified this app".
+
+What you can say: "what's on my calendar", "check my mail", "show my LinkedIn mail".
+
+The sign-in happens on Google's page in the browser, where a passkey (Windows Hello) works. Friday never sees it. Friday stores only the client and the sign-in, both encrypted for this Windows user (`data\google_client.bin` and `data\google_token.bin`). What it reads is shown on the HUD and is never sent to a model or saved in the logs.
+
 ## Web search
 
 Settings > Web search: Ask me first (default), Search automatically, or Off.

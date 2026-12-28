@@ -32,6 +32,7 @@ sys.path.insert(0, str(HERE.parent))
 
 import brain        # noqa: E402
 import conversations  # noqa: E402
+import google_auth  # noqa: E402
 import local_chat   # noqa: E402
 import memory       # noqa: E402
 import server       # noqa: E402
@@ -282,6 +283,9 @@ def main():
     brain.get_session_messages = lambda session_id, directory=None, limit=None, offset=0: []   # no real transcripts
     brain.delete_session = lambda session_id, directory=None: None                            # nothing deleted
     conversations.DIR = tmp / "conversations"            # the harness never writes data\conversations
+    google_auth.CLIENT_JSON = tmp / "google" / "google_client.json"   # the harness never reads or writes Google files
+    google_auth.CLIENT_FILE = tmp / "google" / "google_client.bin"
+    google_auth.TOKEN_FILE = tmp / "google" / "google_token.bin"
     memory.use_vault(tmp / "vault")
     usage_log.DIR = tmp / "usage"                       # the harness never writes to data\usage
     server.reminders.PATH = tmp / "reminders.json"     # the harness never writes data\reminders.json

@@ -360,6 +360,14 @@
   }
   .settings-card h2 { margin: 0 0 12px; font: 500 15px var(--sans); letter-spacing: 0.24em; text-transform: uppercase; }
   .settings-note { margin: 0 0 16px; color: var(--dim); font-size: 11px; line-height: 1.55; }
+  .google-card { width: min(760px, 94vw); }
+  .google-filters { justify-content: flex-start; margin: 0 0 10px; }
+  .google-filters button[aria-pressed="true"] { border-color: rgba(var(--accent), 0.7); color: var(--accent-ink, var(--text)); }
+  .google-scroll { max-height: 60vh; overflow: auto; border: 1px solid var(--line-strong); background: rgba(0,0,0,0.25); }
+  .google-table { width: 100%; border-collapse: collapse; font-size: 11px; line-height: 1.45; }
+  .google-table th, .google-table td { text-align: left; padding: 7px 9px; vertical-align: top; border-bottom: 1px solid var(--line); white-space: normal; overflow-wrap: anywhere; }
+  .google-table th { position: sticky; top: 0; background: rgba(10,12,16,0.96); font-weight: 500; color: var(--dim); letter-spacing: 0.12em; text-transform: uppercase; font-size: 9.5px; }
+  .google-table tr.unread td { font-weight: 700; }
   .settings-card label { display: block; font-size: 9.5px; letter-spacing: 0.18em; text-transform: uppercase; color: var(--dim); margin-bottom: 6px; }
   .settings-card input {
     width: 100%; font: 400 12px var(--mono); color: var(--text); background: rgba(0,0,0,0.4);
@@ -646,8 +654,32 @@
       <option value="off">Off</option>
     </select>
     <p class="note">Search words are sent to several search engines through ddgs (DuckDuckGo, Brave, Yahoo, Mojeek, Startpage, Wikipedia, Grokipedia). Pages are fetched from this computer.</p>
+    <label>Google</label>
+    <p class="note" id="google-state" role="status">Checking…</p>
+    <p class="settings-note">Friday reads today's calendar and inbox. It changes nothing. What it reads is shown here and is never saved or sent to a model. Google's permission screen also mentions sending mail and Drive files; Friday has no code that sends, and Drive access covers only files Friday itself makes.</p>
     <div class="settings-actions">
+      <button id="google-connect" type="button">Connect Google</button>
       <button id="close-settings" type="button">Close</button>
+    </div>
+  </div>
+</div>
+<div id="google-popup" class="settings" role="dialog" aria-modal="true" aria-labelledby="google-popup-title" hidden>
+  <div class="settings-card google-card">
+    <h2 id="google-popup-title">Google</h2>
+    <div class="settings-actions google-filters" id="google-filters" hidden>
+      <button type="button" data-filter="all" aria-pressed="true">All</button>
+      <button type="button" data-filter="linkedin" aria-pressed="false">LinkedIn</button>
+      <button type="button" data-filter="social" aria-pressed="false">Promotions and social</button>
+    </div>
+    <div class="google-scroll">
+      <table class="google-table" id="google-table">
+        <thead id="google-head"></thead>
+        <tbody id="google-rows"></tbody>
+      </table>
+    </div>
+    <p class="note" id="google-more" hidden>Only the first 50 are shown.</p>
+    <div class="settings-actions">
+      <button id="google-close" type="button">Close</button>
     </div>
   </div>
 </div>
@@ -781,13 +813,16 @@ function serverDown() {
 function onMessage(m) {
   switch (m.type) {
     case 'hello':
+      closeGoogle();
       if (m.wake_name) applyWakeName(m.wake_name);
       setModel(m.model); S.panels = m.panels; S.stats = m.stats;
       renderPanels(); renderStats(); loadTranscript(m.transcript || []); setState(m.state);
       $('cmd-cards').innerHTML = ''; openCommandId = null;   // a new connection: the server resends the open question, if any
       renderServices(m.status); applyEngine(m);
       S.sessions = m.sessions || []; renderSessions(); break;
-    case 'conversation': loadTranscript(m.lines || [], m.title); break;
+    case 'conversation': closeGoogle(); loadTranscript(m.lines || [], m.title); break;
+    case 'google_view': renderGoogle(m); break;
+    case 'google': renderGoogleState(m); break;
     case 'conversations': renderConversations(m); break;
     case 'sessions': S.sessions = m.items || []; renderSessions(); break;
     case 'usage': if (m.days === usageDays) renderUsage(m); break;
@@ -1127,6 +1162,10 @@ $('ask-input').addEventListener('keydown', e => {
   if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('ask').requestSubmit(); }
 });
 document.addEventListener('keydown', e => {
+  if (!$('google-popup').hidden) {                  // the Google table is open: Esc closes it; no Talk, no cancel
+    if (e.key === 'Escape') closeGoogle();
+    return;
+  }
   if (!$('settings').hidden) {                      // while Settings is open, keys only close it
     if (e.key === 'Escape') closeSettings();
     return;
@@ -1139,8 +1178,81 @@ document.querySelectorAll('.engine button').forEach(b => b.onclick = () => send(
 
 /* ---------- settings (default model, voice) ---------- */
 const settingsPanel = $('settings');
-function openSettings() { settingsPanel.hidden = false; send({ type: 'settings_get' }); }
+function openSettings() { settingsPanel.hidden = false; send({ type: 'settings_get' }); send({ type: 'google_status' }); }
 function closeSettings() { settingsPanel.hidden = true; }
+
+/* ---------- Google: today's calendar and mail (read only, in a pop-up table) ---------- */
+// Every value from the server is written with textContent: mail subjects are written by strangers.
+const GOOGLE_STATE_TEXT = {
+  not_set_up: 'Not set up: save your Google client file as data\\google_client.json.',
+  signed_out: 'Not connected.',
+  signing_in: 'Waiting for you to approve in the browser.',
+  expired: 'Your sign-in has expired. Connect again.',
+  connected: 'Connected.',
+};
+let googleView = null;                              // the table on screen: {kind, title, rows, more}
+let googleFilter = 'all';
+function renderGoogleState(m) {
+  const text = GOOGLE_STATE_TEXT[m.state] || '';
+  $('google-state').textContent = m.message ? `${text} ${m.message}` : text;
+}
+function googleCell(text) { const td = document.createElement('td'); td.textContent = text; return td; }
+function googleHeadRow(labels) {
+  const tr = document.createElement('tr');
+  labels.forEach(label => { const th = document.createElement('th'); th.scope = 'col'; th.textContent = label; tr.appendChild(th); });
+  return tr;
+}
+function mailType(row) { return row.linkedin ? 'LinkedIn' : (row.sub || ''); }
+function googleRow(kind, row) {
+  const tr = document.createElement('tr');
+  const cells = kind === 'calendar' ? [row.left, row.main, row.sub] : [row.left, row.main, mailType(row)];
+  cells.forEach(text => tr.appendChild(googleCell(text)));
+  if (kind !== 'calendar' && row.unread) tr.className = 'unread';
+  return tr;
+}
+function visibleGoogleRows() {
+  const rows = (googleView && googleView.rows) || [];
+  if (googleFilter === 'linkedin') return rows.filter(r => r.linkedin);
+  if (googleFilter === 'social') return rows.filter(r => r.sub === 'Promotions' || r.sub === 'Social');
+  return rows;
+}
+function drawGoogleRows() {
+  const rows = visibleGoogleRows();
+  if (!rows.length) {
+    const tr = document.createElement('tr');
+    const td = googleCell('Nothing to show.');
+    td.colSpan = 3;
+    tr.appendChild(td);
+    $('google-rows').replaceChildren(tr);
+    return;
+  }
+  $('google-rows').replaceChildren(...rows.map(r => googleRow(googleView.kind, r)));
+}
+function setGoogleFilter(name) {
+  googleFilter = name;
+  document.querySelectorAll('#google-filters button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.filter === name)));
+  drawGoogleRows();
+}
+function renderGoogle(m) {
+  googleView = m;
+  $('google-popup-title').textContent = m.title || 'Google';
+  const mailView = m.kind === 'mail';
+  $('google-filters').hidden = !mailView;
+  $('google-head').replaceChildren(googleHeadRow(mailView ? ['From', 'Subject', 'Type'] : ['When', 'Event', 'Where']));
+  $('google-more').hidden = !m.more;
+  setGoogleFilter('all');
+  $('google-popup').hidden = false;
+  $('google-close').focus();
+}
+function closeGoogle() {
+  $('google-popup').hidden = true;
+  $('google-rows').replaceChildren();
+  $('google-head').replaceChildren();
+  googleView = null;
+}
+document.querySelectorAll('#google-filters button').forEach(b => b.onclick = () => setGoogleFilter(b.dataset.filter));
+$('google-close').onclick = closeGoogle;
+$('google-connect').onclick = () => send({ type: 'google_connect' });
 
 /* ---------- wake name (the word that wakes the assistant) ---------- */
 let wakeName = 'Friday';

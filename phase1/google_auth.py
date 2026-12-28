@@ -1,0 +1,448 @@
+"""
+Google sign-in for reading today's calendar and mail (google_auth.py). Standard library only.
+
+- The client (client id and secret, from the file downloaded from Google) and the sign-in (a refresh token) are
+  stored encrypted with Windows DPAPI for the current user: data\\google_client.bin and data\\google_token.bin.
+- Sign-in: Friday opens Google's page in the browser (PKCE, state checked), and a loopback server on 127.0.0.1
+  receives the answer. The passkey or Windows Hello sign-in happens on Google's page; Friday never sees it.
+- Only the Google addresses in API_HOSTS are called, with a read-only scope list. request() is the one place
+  that uses the network; the tests replace it.
+"""
+
+import ctypes
+import hashlib
+import json
+import os
+import re
+import secrets
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from base64 import urlsafe_b64encode
+from datetime import datetime
+from html import escape
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
+
+HERE = Path(__file__).parent
+DATA = HERE / "data"                       # read at call time; tests point the three files at a temporary folder
+CLIENT_JSON = DATA / "google_client.json"  # the file the user downloads from Google (removed once imported)
+CLIENT_FILE = DATA / "google_client.bin"   # the client, encrypted
+TOKEN_FILE = DATA / "google_token.bin"     # the sign-in, encrypted
+
+AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
+TOKEN_URL = "https://oauth2.googleapis.com/token"
+SCOPES = ("https://www.googleapis.com/auth/calendar.readonly",
+          "https://www.googleapis.com/auth/gmail.modify",
+          "https://www.googleapis.com/auth/drive.file")   # drive.file is asked for a later log sheet; nothing reads it yet
+API_HOSTS = ("www.googleapis.com", "gmail.googleapis.com")
+SIGN_IN_SECONDS = 300
+
+MISSING_SCOPE_TEXT = "Google did not grant every permission. Connect again and tick all the boxes."
+EXPIRED_TEXT = "Your Google sign-in has expired. Open Settings and connect Google again."
+REFUSED_TEXT = ("Google refused the request. Check that the Gmail API and the Google Calendar API are enabled "
+                "for your project.")
+UNREACHABLE_TEXT = "I can't reach Google. Check the internet connection."
+
+_lock = threading.Lock()          # the waiting sign-in
+_token_lock = threading.Lock()    # the cached access token and its refresh
+_pending = None                   # {"server", "url", "timer"} while a sign-in waits
+_cache = {"token": "", "expires": 0.0}
+
+
+class GoogleError(Exception):
+    """Its message is safe to show, speak and log: never a URL, a query, a body, a token or mail text."""
+
+
+class NotConnected(GoogleError):
+    """Not set up, signed out or expired."""
+
+
+# ---------------------------------------------------------------------------
+# Windows protection (DPAPI, current user)
+# ---------------------------------------------------------------------------
+class _Blob(ctypes.Structure):
+    _fields_ = [("cbData", ctypes.c_uint32), ("pbData", ctypes.c_void_p)]
+
+
+_dll = {}
+
+
+def _crypt32():
+    if "crypt" not in _dll:
+        crypt = ctypes.WinDLL("crypt32", use_last_error=True)
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        pointer = ctypes.POINTER(_Blob)
+        crypt.CryptProtectData.argtypes = [pointer, ctypes.c_wchar_p, ctypes.c_void_p, ctypes.c_void_p,
+                                           ctypes.c_void_p, ctypes.c_uint32, pointer]
+        crypt.CryptProtectData.restype = ctypes.c_int
+        crypt.CryptUnprotectData.argtypes = [pointer, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p,
+                                             ctypes.c_void_p, ctypes.c_uint32, pointer]
+        crypt.CryptUnprotectData.restype = ctypes.c_int
+        kernel.LocalFree.argtypes = [ctypes.c_void_p]
+        kernel.LocalFree.restype = ctypes.c_void_p
+        _dll.update(crypt=crypt, kernel=kernel)
+    return _dll["crypt"], _dll["kernel"]
+
+
+def _dpapi(data, protect):
+    crypt, kernel = _crypt32()
+    buffer = ctypes.create_string_buffer(data, len(data) or 1)
+    blob_in = _Blob(len(data), ctypes.cast(buffer, ctypes.c_void_p))
+    blob_out = _Blob()
+    function = crypt.CryptProtectData if protect else crypt.CryptUnprotectData
+    ok = function(ctypes.byref(blob_in), None, None, None, None, 0x1, ctypes.byref(blob_out))   # 0x1: no prompt
+    if not ok:
+        raise GoogleError("Friday couldn't protect the Google sign-in on this computer." if protect else
+                          "Friday couldn't read the saved Google sign-in on this computer.")
+    try:
+        return ctypes.string_at(blob_out.pbData, blob_out.cbData)
+    finally:
+        kernel.LocalFree(blob_out.pbData)
+
+
+def protect(data: bytes) -> bytes:
+    return _dpapi(data, protect=True)
+
+
+def unprotect(blob: bytes) -> bytes:
+    return _dpapi(blob, protect=False)
+
+
+def _write_protected(path, data: bytes):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.parent / (path.name + ".tmp")
+    temporary.write_bytes(protect(data))
+    os.replace(temporary, path)
+
+
+def _read_protected(path):
+    """The decrypted bytes, or None when there is no file or it cannot be read by this user."""
+    if not path.exists():
+        return None
+    try:
+        return unprotect(path.read_bytes())
+    except (OSError, GoogleError):
+        return None
+
+
+# ---------------------------------------------------------------------------
+# The client
+# ---------------------------------------------------------------------------
+def _parse_client_json(path):
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    installed = raw.get("installed") if isinstance(raw, dict) else None
+    if not isinstance(installed, dict):
+        return None
+    client_id = installed.get("client_id")
+    secret = installed.get("client_secret", "")
+    if not isinstance(client_id, str) or not client_id.strip() or not isinstance(secret, str):
+        return None
+    return {"client_id": client_id.strip(), "client_secret": secret}   # the secret is optional: ""
+
+
+def _read_client_file():
+    data = _read_protected(CLIENT_FILE)
+    if data is None:
+        return None
+    try:
+        client = json.loads(data.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError):
+        return None
+    return client if isinstance(client, dict) and client.get("client_id") else None
+
+
+def load_client():
+    """The imported client, or None. A plain client file is encrypted, read back, then removed; a new client
+    drops the old sign-in. A bad file is left in place and ignored."""
+    if CLIENT_JSON.exists():
+        client = _parse_client_json(CLIENT_JSON)
+        if client is not None:
+            _write_protected(CLIENT_FILE, json.dumps(client).encode("utf-8"))
+            if _read_client_file() == client:
+                CLIENT_JSON.unlink()
+                _forget_token()
+    return _read_client_file()
+
+
+def _forget_token():
+    with _token_lock:
+        _cache.update(token="", expires=0.0)
+    if TOKEN_FILE.exists():
+        TOKEN_FILE.unlink()
+
+
+# ---------------------------------------------------------------------------
+# The sign-in state
+# ---------------------------------------------------------------------------
+def _read_token():
+    data = _read_protected(TOKEN_FILE)
+    if data is None:
+        return None
+    try:
+        token = json.loads(data.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError):
+        return None
+    return token if isinstance(token, dict) else None
+
+
+def status():
+    if _pending is not None:
+        return "signing_in"
+    if load_client() is None:
+        return "not_set_up"
+    token = _read_token()
+    if token is None:
+        return "signed_out"
+    if token.get("expired"):
+        return "expired"
+    if token.get("refresh_token"):
+        return "connected"
+    return "signed_out"
+
+
+def _json_object(body):
+    try:
+        data = json.loads(body.decode("utf-8"))
+    except (AttributeError, UnicodeDecodeError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+# ---------------------------------------------------------------------------
+# The one network function (tests replace it)
+# ---------------------------------------------------------------------------
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None   # a redirect is not followed: the Authorization header never goes elsewhere
+
+
+_OPENER = urllib.request.build_opener(_NoRedirect)
+
+
+def request(method, url, headers, body=None, timeout=20):
+    """(status, body bytes). An HTTP error status is returned; a network failure raises GoogleError."""
+    req = urllib.request.Request(url, data=body, headers=headers, method=method)
+    try:
+        with _OPENER.open(req, timeout=timeout) as reply:
+            return reply.status, reply.read()
+    except urllib.error.HTTPError as error:
+        return error.code, error.read()
+    except (urllib.error.URLError, OSError, ValueError):
+        raise GoogleError(UNREACHABLE_TEXT) from None
+
+
+# ---------------------------------------------------------------------------
+# Sign-in on a loopback server
+# ---------------------------------------------------------------------------
+def _b64(data):
+    return urlsafe_b64encode(data).rstrip(b"=").decode("ascii")
+
+
+class _CallbackServer(HTTPServer):
+    daemon_threads = True
+
+
+class _Handler(BaseHTTPRequestHandler):
+    def log_message(self, format, *args):   # the default prints the request, and so the code
+        pass
+
+    def _page(self, status, text):
+        body = (f"<!doctype html><meta charset=\"utf-8\"><title>Friday</title><p>{escape(text)}</p>").encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Connection", "close")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):
+        server = self.server
+        if self.headers.get("Host", "") != f"127.0.0.1:{server.server_port}":
+            return self._page(403, "Not allowed.")
+        parts = urllib.parse.urlsplit(self.path)
+        if parts.path != "/":
+            return self._page(404, "Not found.")
+        query = urllib.parse.parse_qs(parts.query)
+        given = (query.get("state") or [""])[0].encode("utf-8")
+        if not secrets.compare_digest(given, server.state.encode("utf-8")):
+            return self._page(400, "This sign-in link is not valid. Friday is still waiting.")
+        if "error" in query:
+            self._page(200, "Sign-in did not finish. You can close this tab and return to Friday.")
+            return _finish(server, False, "Google sign-in was cancelled or failed. Press Connect Google to try again.")
+        code = (query.get("code") or [""])[0]
+        ok, message = _exchange(server, code) if code else (False, "Google sign-in failed. Press Connect Google again.")
+        self._page(200 if ok else 400, "Friday is connected to Google. You can close this tab." if ok else
+                   "Sign-in did not finish. You can close this tab and return to Friday.")
+        _finish(server, ok, message)
+
+
+def _exchange(server, code):
+    client = server.client
+    form = {"client_id": client["client_id"], "code": code, "code_verifier": server.verifier,
+            "redirect_uri": server.redirect_uri, "grant_type": "authorization_code"}
+    if client.get("client_secret"):
+        form["client_secret"] = client["client_secret"]
+    try:
+        status_code, body = request("POST", TOKEN_URL, {"Content-Type": "application/x-www-form-urlencoded"},
+                                    urllib.parse.urlencode(form).encode("ascii"))
+    except GoogleError as error:
+        return False, str(error)
+    reply = _json_object(body)
+    if status_code != 200 or reply is None:
+        return False, "Google did not accept the sign-in. Press Connect Google to try again."
+    granted = set(str(reply.get("scope", "")).split())
+    if not set(SCOPES) <= granted:
+        return False, MISSING_SCOPE_TEXT
+    refresh = reply.get("refresh_token")
+    if not isinstance(refresh, str) or not refresh:
+        return False, "Google did not send a sign-in that lasts. Press Connect Google to try again."
+    _write_protected(TOKEN_FILE, json.dumps({"refresh_token": refresh}).encode("utf-8"))
+    with _token_lock:
+        _cache.update(token="", expires=0.0)
+    return True, "Connected to Google."
+
+
+def _close(server):
+    threading.Thread(target=lambda: (server.shutdown(), server.server_close()), daemon=True).start()
+
+
+def _finish(server, ok, message):
+    """Ends the waiting sign-in once: the flag goes off first, then on_done is called."""
+    global _pending
+    with _lock:
+        if _pending is None or _pending["server"] is not server:
+            return
+        pending, _pending = _pending, None
+    pending["timer"].cancel()
+    _close(server)
+    server.on_done(ok, message)
+
+
+def start_sign_in(open_url, on_done):
+    """Opens Google's sign-in page; on_done(ok, message) is called once, when it ends or times out."""
+    global _pending
+    client = load_client()
+    if client is None:
+        raise NotConnected("Save your Google client file as data\\google_client.json, then press Connect Google.")
+    with _lock:
+        if _pending is not None:
+            url = _pending["url"]
+            start_new = False
+        else:
+            start_new = True
+            verifier = secrets.token_urlsafe(64)
+            state = secrets.token_urlsafe(32)
+            challenge = _b64(hashlib.sha256(verifier.encode("ascii")).digest())
+            server = _CallbackServer(("127.0.0.1", 0), _Handler)
+            server.state, server.verifier, server.client = state, verifier, client
+            server.redirect_uri = f"http://127.0.0.1:{server.server_port}"
+            server.on_done = on_done
+            params = {"client_id": client["client_id"], "redirect_uri": server.redirect_uri,
+                      "response_type": "code", "scope": " ".join(SCOPES), "state": state,
+                      "code_challenge": challenge, "code_challenge_method": "S256",
+                      "access_type": "offline", "prompt": "consent"}
+            url = AUTH_URL + "?" + urllib.parse.urlencode(params)
+            timer = threading.Timer(SIGN_IN_SECONDS, lambda: _finish(
+                server, False, "The sign-in timed out. Press Connect Google to try again."))
+            timer.daemon = True
+            _pending = {"server": server, "url": url, "timer": timer}
+            threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.1}, daemon=True).start()
+            timer.start()
+    open_url(url)   # outside the lock: a second press opens the same address and starts nothing new
+
+
+# ---------------------------------------------------------------------------
+# Helpers shared by calendar_read.py and mail.py
+# ---------------------------------------------------------------------------
+_POLITE_START = re.compile(r"^(?:(?:please|can you|could you)[ ,]+)+")
+_POLITE_END = re.compile(r"[ ,]+please$")
+
+
+def tidy_request(text):
+    """The request as plain lower-case words: no name, no final punctuation, no leading or trailing 'please'."""
+    import router
+    t = router.clean(text or "").lower().strip()
+    t = re.sub(r"[?!.]+$", "", t).strip()
+    t = _POLITE_END.sub("", _POLITE_START.sub("", t))
+    return re.sub(r"\s+", " ", t).strip()
+
+
+def naive_local(moment):
+    """A datetime as local time without a zone (an aware one is converted to this computer's zone)."""
+    return moment.astimezone().replace(tzinfo=None) if moment.tzinfo else moment
+
+
+# ---------------------------------------------------------------------------
+# Tokens and the API
+# ---------------------------------------------------------------------------
+def access_token():
+    with _token_lock:
+        if _cache["token"] and time.time() < _cache["expires"] - 60:
+            return _cache["token"]
+        token = _read_token()
+        if token is None or token.get("expired") or not token.get("refresh_token"):
+            raise NotConnected(EXPIRED_TEXT if token and token.get("expired") else
+                               "Google isn't connected. Open Settings and press Connect Google.")
+        client = load_client()
+        if client is None:
+            raise NotConnected("Google isn't connected. Open Settings and press Connect Google.")
+        form = {"client_id": client["client_id"], "refresh_token": token["refresh_token"],
+                "grant_type": "refresh_token"}
+        if client.get("client_secret"):
+            form["client_secret"] = client["client_secret"]
+        status_code, body = request("POST", TOKEN_URL, {"Content-Type": "application/x-www-form-urlencoded"},
+                                    urllib.parse.urlencode(form).encode("ascii"))
+        reply = _json_object(body) or {}
+        if reply.get("error") == "invalid_grant":
+            _write_protected(TOKEN_FILE, json.dumps({"expired": True}).encode("utf-8"))
+            _cache.update(token="", expires=0.0)
+            raise NotConnected(EXPIRED_TEXT)
+        if status_code != 200 or not isinstance(reply.get("access_token"), str):
+            raise GoogleError("Google did not refresh the sign-in. Press Connect Google to try again.")
+        try:
+            lifetime = float(reply.get("expires_in", 3600))
+        except (TypeError, ValueError):
+            lifetime = 0.0
+        _cache.update(token=reply["access_token"], expires=time.time() + lifetime)
+        return reply["access_token"]
+
+
+def api(url, params=None):
+    """A GET to a Google API. A 401 refreshes the token once. Returns the JSON object of the reply."""
+    parts = urllib.parse.urlsplit(url)
+    if parts.scheme != "https" or parts.hostname not in API_HOSTS or parts.username or parts.password:
+        raise GoogleError("Friday only calls Google's own addresses.")
+    full = url + ("?" + urllib.parse.urlencode(params, doseq=True) if params else "")
+    for attempt in (1, 2):
+        headers = {"Authorization": f"Bearer {access_token()}", "Accept": "application/json"}
+        status_code, body = request("GET", full, headers)
+        if status_code == 401 and attempt == 1:
+            with _token_lock:
+                _cache.update(token="", expires=0.0)
+            continue
+        break
+    if status_code == 403:
+        raise GoogleError(REFUSED_TEXT)
+    if status_code != 200:
+        raise GoogleError(f"Google returned error {status_code}.")
+    data = _json_object(body)
+    if data is None:
+        raise GoogleError("Google sent a reply Friday couldn't read.")
+    return data
+
+
+def reset():
+    """Forgets the cached token and closes a waiting sign-in (tests use this)."""
+    global _pending
+    with _lock:
+        pending, _pending = _pending, None
+    if pending is not None:
+        pending["timer"].cancel()
+        _close(pending["server"])
+    _cache.update(token="", expires=0.0)

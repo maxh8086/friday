@@ -11,6 +11,8 @@ import pytest
 sys.path.insert(0, str(Path(__file__).parent.parent))
 import brain          # noqa: E402
 import conversations  # noqa: E402
+import google_auth    # noqa: E402
+import google_fakes   # noqa: E402
 import llama          # noqa: E402
 import reminders      # noqa: E402
 import local_chat     # noqa: E402
@@ -109,6 +111,22 @@ def isolated_turnlog(tmp_path, monkeypatch):
     monkeypatch.setattr(turnlog, "_pruned_on", None)
     monkeypatch.setattr(turnlog, "_current", None)
     yield
+
+
+def _google_never_called(method, url, headers, body=None, timeout=20):
+    raise AssertionError("tests never call Google")
+
+
+@pytest.fixture(autouse=True)
+def isolated_google(tmp_path, monkeypatch):
+    """The Google client and sign-in live in a temporary folder, and no test reaches Google."""
+    monkeypatch.setattr(google_auth, "CLIENT_JSON", tmp_path / "google" / "google_client.json")
+    monkeypatch.setattr(google_auth, "CLIENT_FILE", tmp_path / "google" / "google_client.bin")
+    monkeypatch.setattr(google_auth, "TOKEN_FILE", tmp_path / "google" / "google_token.bin")
+    monkeypatch.setattr(google_auth, "request", _google_never_called)
+    google_auth.reset()
+    yield
+    google_auth.reset()
 
 
 @pytest.fixture(autouse=True)
