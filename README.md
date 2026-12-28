@@ -18,6 +18,7 @@ Based on [iTzDovit92x/jarvis](https://github.com/iTzDovit92x/jarvis) (MIT). The 
 - **One long conversation**, kept across restarts.
 - **Named background tasks** that run alongside the conversation.
 - **Settings screen** for the default model, the local voice, speech speed (1.0x / 1.25x default / 1.5x) and follow-up listening (on by default: after a voice reply it listens for 8 s without the name; anything said then is taken as a request), and **End my turn after quiet of** (1.5, 2, 3 or 5 s; 2 s by default) for how long silence must last, once you have spoken, before your turn ends, also in a follow-up. **Speak while the reply is written** (on by default; Local and Claude) speaks each sentence as the model writes it (with Claude only when web search is Search automatically or Off, and never for a Hindi or Hinglish request); turn it off to hear the whole reply once it is complete. All changes apply at once.
+- **Tray icon and hotkey.** Ctrl+Space is the Talk button from any program; the tray icon has Talk, Stop, Open Friday and Quit (details in `phase1\README.md`).
 - **Whisper on the GPU**, with CPU fallback.
 - **Status chips, a Test button**, and an amber screen when the server is down.
 - **Layout:** Voice, Connection, System vitals and Study on the left; the Transcript on the right. Quick actions, the Python roadmap, AI wire and Directives are removed.

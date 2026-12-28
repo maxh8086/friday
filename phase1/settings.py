@@ -217,6 +217,24 @@ def save_talk_interrupt(flag):
     _save_preference(TALK_INTERRUPT_KEY, bool(flag))
 
 
+TRAY_KEY = "tray"
+
+
+def tray():
+    """True (default) when Friday shows its tray icon and the Talk hotkey. "tray": false turns both off."""
+    return _read_preferences().get(TRAY_KEY) is not False
+
+
+def hotkey():
+    """The Talk hotkey as written in preferences ("hotkey": "ctrl+alt+f"), or None for the default (tray.py)."""
+    value = _read_preferences().get("hotkey")
+    return value if isinstance(value, str) else None
+
+
+def save_tray(flag):
+    _save_preference(TRAY_KEY, bool(flag))
+
+
 SOUNDS_KEY = "sounds"
 
 
