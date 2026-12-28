@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.2.3 (branch `feat/v0.2.3-turn-log`)
+
+- Each turn writes one record to `data\turns\` (kept 90 days): its trigger, outcome, stage timings, cut and hearing fallback reason. Codes and timings only, never text.
+- `python turnlog.py --days 7` prints outcomes, median and 90th percentile timings, hearing fallbacks and likely false wakes.
+- Usage rows for Kokoro, Claude and the local model carry the real call duration (`duration_ms`) and the turn id.
+- `data\friday.log` rotates at 5 MB, keeping 5 files.
+- `usage_log._short_error` is renamed `usage_log.short_error`.
+- Unit tests: 1066 passed.
+
 ## v0.2.2 (branch `fix/v0.2.2-answer-all-tool-calls`)
 
 - When a reply from the local model holds several tool calls, Friday now answers every one, not only the first.

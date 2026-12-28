@@ -13,6 +13,7 @@ import brain          # noqa: E402
 import conversations  # noqa: E402
 import local_chat     # noqa: E402
 import settings       # noqa: E402
+import turnlog        # noqa: E402
 import usage_log      # noqa: E402
 import voicelock      # noqa: E402
 import wake           # noqa: E402
@@ -59,6 +60,15 @@ def isolated_claude(tmp_path, monkeypatch):
 def isolated_usage_log(tmp_path, monkeypatch):
     """Usage records go to a temporary folder, never to phase1\\data\\usage."""
     monkeypatch.setattr(usage_log, "DIR", tmp_path / "usage")
+    yield
+
+
+@pytest.fixture(autouse=True)
+def isolated_turnlog(tmp_path, monkeypatch):
+    """Turn records go to a temporary folder, never to phase1\\data\\turns."""
+    monkeypatch.setattr(turnlog, "DIR", tmp_path / "turns")
+    monkeypatch.setattr(turnlog, "_pruned_on", None)
+    monkeypatch.setattr(turnlog, "_current", None)
     yield
 
 

@@ -40,6 +40,7 @@ WORDS_FILE = Path(__file__).parent / "data" / "hearing_words.txt"   # owner's wo
 ECHO_MARKS = ("transcribe this audio", "output only the transcript")   # the prompt, repeated back
 QUOTES = "\"'“”‘’«»"
 log = logging.getLogger("friday")
+_state = threading.local()   # the last clip's fallback and engine, per thread (take_fallback, take_engine)
 _warned = set()                  # failure messages already logged, so each failure is logged once
 _loading_lock = threading.Lock()
 _loading = False                 # True while a preload is running: only one runs at a time
@@ -146,19 +147,58 @@ def _pieces(audio):
     yield audio[start:]
 
 
-def transcribe(audio):
+def take_fallback():
+    """Why Gemma did not hear the last clip on this thread ('' when it did), taken once."""
+    value = getattr(_state, "fallback", "")
+    _state.fallback = ""
+    return value
+
+
+def take_engine():
+    """Which model heard the last clip on this thread: 'gemma' or 'whisper' (the default), taken once."""
+    value = getattr(_state, "engine", "whisper")
+    _state.engine = "whisper"
+    return value
+
+
+def _timed_out(error):
+    return isinstance(error, TimeoutError) or "timed out" in str(error).lower() or "timeout" in str(error).lower() or "too long" in str(error).lower()
+
+
+def transcribe(audio, info=None):
     """The Hinglish text of a clip, '' when it has no speech, or None when the English model must hear it.
     Only the speech check and llama-server are used here: no Whisper model is loaded. While Gemma is generating a
-    reply, this returns None at once, without a warning."""
+    reply, this returns None at once, without a warning.
+    info, when given, gets info['fallback'] when Gemma did not answer: busy, down, timeout, error, empty or
+    rejected. The same reason is kept on this thread for take_fallback(), so callers that pass no info still get it.
+    The return value is the same as before."""
+    info = {} if info is None else info
+    _state.fallback = ""
+    _state.engine = "whisper"
+    text = _hear(audio, info)
+    _state.fallback = info.get("fallback", "")
+    _state.engine = info.get("engine", "whisper")
+    return text
+
+
+def _hear(audio, info):
     if busy():
+        info["fallback"] = "busy"
         return None
     if len(audio) > MAX_CLIP_SECONDS * SAMPLE_RATE:
-        parts = [transcribe(piece) for piece in _pieces(audio)]
-        if any(part is None for part in parts):
-            return None                                # the English model hears the whole clip instead
+        parts = []
+        for piece in _pieces(audio):
+            piece_info = {}
+            part = transcribe(piece, piece_info)
+            if part is None:
+                info["fallback"] = piece_info.get("fallback", "error")
+                return None                            # the English model hears the whole clip instead
+            parts.append(part)
+        info["engine"] = "gemma"
         return " ".join(part for part in parts if part)
     try:
         if not has_speech(audio):
+            info["engine"] = "gemma"
             return ""
         raw = local_chat.request("/v1/chat/completions", {
             "model": settings.DEFAULT_LOCAL_MODEL,
@@ -168,22 +208,28 @@ def transcribe(audio):
             "temperature": 0,
         }, timeout=TIMEOUT_SECONDS)
     except local_chat.LocalError as error:
+        info["fallback"] = "timeout" if _timed_out(error) else "down"
         _warn(str(error), str(error))
         preload()                                  # Gemma may have been evicted: load it again for the next clip
         return None
     except Exception as error:                     # a bad clip or a broken reply: never break listening
+        info["fallback"] = "timeout" if _timed_out(error) else "error"
         _warn(f"{type(error).__name__}: {error}", str(error))
         preload()
         return None
     text = _clean(llama.reply(raw)["content"])
     if text.upper().startswith("NOSPEECH"):           # the model found no speech in the clip
+        info["engine"] = "gemma"
         return ""
     if not text:
+        info["fallback"] = "empty"
         _warn("empty reply", "the reply had no text, only markup or quotes")
         return None
     if not _accepted(text, len(audio) / SAMPLE_RATE):
+        info["fallback"] = "rejected"
         _warn("rejected reply", "the reply repeats the prompt or is too long")
         return None
+    info["engine"] = "gemma"
     return text
 
 
