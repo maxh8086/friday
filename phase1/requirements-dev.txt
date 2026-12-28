@@ -1,0 +1,3 @@
+# Packages for running the unit tests (CI and local test runs). Runtime pins are in requirements.txt.
+-r requirements.txt
+pytest==9.2.0

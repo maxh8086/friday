@@ -67,6 +67,21 @@ if (-not $haveModel) {
 }
 
 Write-Host ""
+Write-Host "=== Local engine check (optional, never fails setup) ==="
+$llamaUrl = if ($env:LLAMA_SERVER_URL) { $env:LLAMA_SERVER_URL.TrimEnd("/") } else { "http://127.0.0.1:11434" }
+$llamaUp = $false
+try {
+    Invoke-WebRequest -Uri "$llamaUrl/v1/models" -UseBasicParsing -TimeoutSec 3 | Out-Null
+    $llamaUp = $true
+} catch {
+    $llamaUp = $false
+}
+if ($llamaUp) {
+    Write-Host "llama-server answers at $llamaUrl."
+} else {
+    Write-Host "llama-server is not answering at $llamaUrl. For the Local engine, start it with a models.ini based on phase1\models.sample.ini."
+}
+Write-Host ""
 .venv\Scripts\python.exe --version
 Write-Host "=== All done. Run run_friday.ps1 to start Friday. ==="
 Read-Host "Press Enter to close"

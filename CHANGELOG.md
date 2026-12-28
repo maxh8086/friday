@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.2.15 (branch `build/v0.2.15-pinned-setup`)
+
+- Pinned packages: `phase1/requirements.txt` pins every runtime package with `==`; pytest moved to the new `phase1/requirements-dev.txt` (`-r requirements.txt` plus `pytest==9.2.0`). CI installs the dev file.
+- `phase1/models.sample.ini`: sample llama-server `models.ini` with only the presets Friday asks for by default (`gemma-4-e4b-friday`, `qwen3.5-9b-fallback`). Model paths are `C:/path/to/models/...` placeholders.
+- `phase1/setup.ps1` ends with an optional check of `/v1/models` at `LLAMA_SERVER_URL` (default `http://127.0.0.1:11434`). It reports only; setup never fails on it.
+- README and `phase1/README.md` point at `models.sample.ini` and the dev requirements.
+- Unit tests: 1154 passed (new `phase1/tests/test_packaging.py`, 8 tests; it failed 8/8 before the change).
+
 ## v0.2.14 (branch `docs/v0.2.14-readme-wording`)
 
 - README corrections: Gemma through llama-server is the default hearing (Whisper does the wake-word check and is the fallback); "nothing leaves the computer" now covers ordinary conversation only (web search, research, background tasks and the HUD's Google Fonts go online); conversations are saved in `data\conversations\`; background tasks use the fixed set in `brain.BACKGROUND_TOOLS`.
