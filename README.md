@@ -33,7 +33,7 @@ You can use the browser HUD at http://localhost:8765 or the terminal version.
 
 ## How the brains are split
 
-Conversation runs on Claude (through the Claude Agent SDK, using your Claude Code login) or on a local model served by llama-server. Claude runs on Haiku, and Sonnet only when you pick it; Opus is never used.
+Conversation runs on a local model served by llama-server by default (Local is the default engine). Claude (through the Claude Agent SDK, using your Claude Code login) is chosen in the Connection panel or Settings. Claude runs on Haiku, and Sonnet only when you pick it; Opus is never used.
 
 Background system tasks and code changes run on Claude. Research runs on two local models in llama-server.
 
@@ -267,7 +267,7 @@ Say "research <topic>", "research on <topic>", "research this: <topic>", or "res
 
 1. Use Windows, with Python 3.10+ on your PATH. Setup installs Python 3.12 for the speech libraries via uv.
 2. Install Claude Code and sign in. Run `claude` once and log in.
-3. Optional, for the Local engine and research: run `llama-server` on port 11434 with the models in its `models.ini` (the Gemma preset is `gemma-4-e4b-friday`). Friday connects to `LLAMA_SERVER_URL`, which defaults to `http://127.0.0.1:11434`. The repo does not install llama-server or the model files.
+3. Needed for the Local engine (the default) and research: run `llama-server` on port 11434 with the models in its `models.ini` (the Gemma preset is `gemma-4-e4b-friday`). Friday connects to `LLAMA_SERVER_URL`, which defaults to `http://127.0.0.1:11434`. The repo does not install llama-server or the model files. Without llama-server, pick Claude in the Connection panel.
 4. In `phase1\`, run `setup.ps1` once (right-click it and choose "Run with PowerShell", or run it from a PowerShell window; if Windows blocks it, run `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` once).
 5. Run `phase1\run_hud.ps1` for the HUD, or `phase1\run_friday.ps1` for the terminal version (same way as setup).
 

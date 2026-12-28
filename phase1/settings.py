@@ -55,7 +55,7 @@ def research_refine_model():
 
 ENGINE_KEY = "engine"                        # "claude" | "local": who answers the conversation
 ENGINES = ("claude", "local")
-DEFAULT_ENGINE = "claude"
+DEFAULT_ENGINE = "local"
 LOCAL_MODEL_KEY = "local_model"              # the Ollama chat model used by the Local engine
 DEFAULT_LOCAL_MODEL = "hf.co/unsloth/gemma-4-E4B-it-GGUF:Q4_K_M"
 CLAUDE_MODEL_KEY = "claude_model"            # the Claude model for Claude answers: haiku or sonnet
@@ -64,7 +64,7 @@ DEFAULT_CLAUDE_MODEL = "haiku"
 
 
 def engine():
-    """'claude' or 'local'. Claude when unset, unknown, or a value from the removed Gemini engine."""
+    """'claude' or 'local'. Local when unset, unknown, or a value from the removed Gemini engine."""
     value = _read_preferences().get(ENGINE_KEY)
     return value if value in ENGINES else DEFAULT_ENGINE
 
