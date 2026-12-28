@@ -7,6 +7,7 @@ Errors are the urllib exceptions, so the callers' except blocks keep working.
 
 import json
 import os
+import time
 import urllib.error
 import urllib.request
 
@@ -39,6 +40,55 @@ def call(path, body=None, timeout=10):
         if error.code == 400 and "not found" in text:
             raise _not_found(path) from None
         raise
+
+
+def stream_chat(body, timeout=10, on_delta=None, cancel=None):
+    """A chat request streamed over /v1/chat/completions (stream and stream_options.include_usage are set here).
+    Reads the server-sent events until data: [DONE]. Each delta dict (choices[0].delta) goes to on_delta as it
+    arrives. Returns what reply() returns for the whole reply: content, tool_calls assembled from their deltas,
+    tokens_in and tokens_out.
+    timeout is the deadline for the whole reply, not per read. cancel (a threading.Event) is checked between
+    events; when set, the response is closed and what arrived so far is returned. Errors are raised as call() raises them."""
+    payload = dict(body, stream=True, stream_options={"include_usage": True})
+    req = urllib.request.Request(BASE + "/v1/chat/completions", json.dumps(payload).encode(),
+                                 {"Content-Type": "application/json"})
+    deadline = time.monotonic() + timeout
+    parts, calls, usage = [], {}, {}
+    with urllib.request.urlopen(req, timeout=timeout) as response:
+        for raw in response:
+            if cancel is not None and cancel.is_set():
+                break
+            line = raw.decode("utf-8", "replace").strip()
+            if not line.startswith("data:"):
+                continue
+            text = line[len("data:"):].strip()
+            if text == "[DONE]":
+                break
+            try:
+                event = json.loads(text)
+            except ValueError:
+                continue
+            usage = event.get("usage") or usage
+            choice = (event.get("choices") or [{}])[0] or {}
+            delta = choice.get("delta") or {}
+            if delta.get("content"):
+                parts.append(delta["content"])
+            for part in delta.get("tool_calls") or []:
+                entry = calls.setdefault(part.get("index", len(calls)), {"id": "", "name": "", "arguments": ""})
+                entry["id"] = entry["id"] or part.get("id") or ""
+                function = part.get("function") or {}
+                entry["name"] = entry["name"] or function.get("name") or ""
+                entry["arguments"] += function.get("arguments") or ""
+            if delta and on_delta is not None:
+                on_delta(delta)
+            if time.monotonic() > deadline:
+                raise TimeoutError("llama-server took too long to answer.")
+    message = {"content": "".join(parts)}
+    if calls:
+        message["tool_calls"] = [{"id": entry["id"], "function": {"name": entry["name"],
+                                                                  "arguments": entry["arguments"]}}
+                                 for _, entry in sorted(calls.items(), key=lambda item: item[0])]
+    return reply({"choices": [{"message": message}], "usage": usage})
 
 
 def _error_text(error):
