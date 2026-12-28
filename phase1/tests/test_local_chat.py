@@ -26,13 +26,13 @@ REAL_REQUEST = local_chat.request      # conftest replaces local_chat.request wi
 # ---------------------------------------------------------------------------
 # Engine choice: saved, validated, Claude by default
 # ---------------------------------------------------------------------------
-def test_engine_defaults_to_claude():
-    assert settings.engine() == "claude"
+def test_engine_defaults_to_local():
+    assert settings.engine() == "local"
 
 
-def test_removed_gemini_engine_becomes_claude():
+def test_removed_gemini_engine_becomes_local():
     settings.PREFERENCES_FILE.write_text(json.dumps({"engine": "gemini"}), encoding="utf-8")
-    assert settings.engine() == "claude"
+    assert settings.engine() == "local"
 
 
 def test_engine_choice_persists_and_rejects_unknown(monkeypatch):

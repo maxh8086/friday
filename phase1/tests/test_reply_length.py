@@ -47,6 +47,8 @@ def test_code_is_not_read_aloud_and_is_said_to_be_on_screen():
 
 def test_full_reply_is_in_the_transcript_before_speech_starts(env):
     import asyncio
+    import settings
+    settings.save_engine("claude")  # this test covers the Claude answer path; the default is now Local
     j = env.j
     reply = "Line one.\n\n```python\nprint('x')\n```\nLine two."
     j.brain.ask = lambda text, context="", search="ask": reply
