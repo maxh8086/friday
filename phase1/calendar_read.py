@@ -12,12 +12,14 @@ CALENDAR_URL = "https://www.googleapis.com/calendar/v3/calendars/primary/events"
 MAX_EVENTS = 50
 OTHER_DAYS = ("tomorrow", "yesterday", "this week", "next week")
 
-_DAY = r"(?: (?P<day>today|tomorrow|yesterday|this week|next week))?"
+_DAY = r"(?: (?:for )?(?P<day>today|tomorrow|yesterday|this week|next week))?"
 _PATTERNS = [re.compile(base + _DAY) for base in (
     r"what'?s on my (?:calendar|schedule)",
     r"what is on my (?:calendar|schedule)",
     r"(?:show|check|read|tell me|display) (?:me )?my (?:calendar|schedule)",
     r"what'?s my (?:schedule|calendar|meetings|events|appointments)",
+    r"what (?:meetings|events|appointments) do i have",
+    r"what do i have on my (?:calendar|schedule)",
     r"what (?:are|is) my (?:meetings|events|appointments)",
     r"do i have any (?:meetings|events|appointments)",
     r"any (?:meetings|events|appointments)",

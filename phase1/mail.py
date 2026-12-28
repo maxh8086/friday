@@ -17,13 +17,14 @@ MAX_MAILS = 50
 WORKERS = 8
 OTHER_DAYS = ("tomorrow", "yesterday", "this week", "next week")
 
-_DAY = r"(?: (?P<day>today|tomorrow|yesterday|this week|next week))?"
+_DAY = r"(?: (?:for )?(?P<day>today|tomorrow|yesterday|this week|next week))?"
 _LINKEDIN = [re.compile(base + _DAY) for base in (
-    r"(?:(?:show|check|read|see|open|any) )?(?:me |my )?linkedin (?:mail|mails|email|emails)(?: dikhao| batao)?",
+    r"(?:(?:show|check|read|see|open|any|do i have any) )?(?:me |my )?linkedin (?:mail|mails|email|emails)(?: dikhao| batao)?",
     r"लिंक्डइन के (?:मेल|ईमेल)(?: दिखाओ| बताओ)?",
 )]
 _MAIL = [re.compile(base + _DAY) for base in (
-    r"(?:check|read|show|open|see) (?:my|the|all my) (?:mail|mails|email|emails|inbox)",
+    r"(?:check|read|show|open|see) (?:my|the|all my) (?:mail|mails|email|emails|e-mail|e-mails|gmail|inbox)",
+    r"(?:do i have any|any) (?:new |unread )?(?:mail|mails|email|emails)(?: for me)?",
     r"(?:any|do i have any|have i got any|did i get any) (?:new |unread )?(?:mail|mails|email|emails)",
     r"what'?s in my inbox",
     r"how many (?:new |unread )?(?:mail|mails|email|emails) do i have",

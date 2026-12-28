@@ -9,6 +9,7 @@ Run them with:   .venv\\Scripts\\python.exe -m pytest tests\\test_google_auth.py
 import base64
 import hashlib
 import json
+import socket
 import sys
 import threading
 import time
@@ -344,3 +345,96 @@ def test_reset_forgets_the_token_and_a_waiting_sign_in(client_ready):
     google_auth.reset()
     assert google_auth.status() != "signing_in"
     assert google_auth._cache["token"] == ""
+
+
+# ---------------------------------------------------------------------------
+# Review fixes: no deadlock, a stuck browser connection, one exchange, never raise
+# ---------------------------------------------------------------------------
+def test_a_new_client_file_while_reading_the_token_does_not_deadlock(client_ready):
+    assert google_auth.status() == "connected"
+    google_auth.CLIENT_JSON.write_text(json.dumps({"installed": {"client_id": "other.example.com"}}), encoding="utf-8")
+    outcome = []
+
+    def read():
+        try:
+            google_auth.access_token()
+            outcome.append("returned")
+        except google_auth.NotConnected:
+            outcome.append("not connected")
+
+    worker = threading.Thread(target=read, daemon=True)
+    worker.start()
+    worker.join(5)
+    assert not worker.is_alive(), "access_token() is stuck"
+    assert outcome == ["not connected"]
+
+
+def test_an_idle_browser_connection_does_not_block_the_callback(client_ready):
+    url, results, done = start()
+    params = auth_params(url)
+    port = int(params["redirect_uri"].rsplit(":", 1)[1])
+    idle = socket.create_connection(("127.0.0.1", port), timeout=5)   # opens, sends nothing
+    try:
+        started = time.time()
+        assert hit(params["redirect_uri"], state=params["state"], code="x")[0] == 200
+        assert time.time() - started < 5
+        assert done.wait(5) and results[0][0] is True
+    finally:
+        idle.close()
+
+
+def test_only_one_callback_with_the_right_state_is_exchanged(client_ready):
+    gate = threading.Event()
+    real = client_ready.routes[0][1]
+
+    def slow_token(method, url, headers, body):
+        gate.wait(5)
+        return real(method, url, headers, body)
+
+    client_ready.routes[0] = (google_auth.TOKEN_URL, slow_token)
+    url, results, done = start()
+    params = auth_params(url)
+    first = {}
+    worker = threading.Thread(target=lambda: first.update(answer=hit(params["redirect_uri"], state=params["state"],
+                                                                     code="first")), daemon=True)
+    worker.start()
+    time.sleep(0.3)
+    status, body = hit(params["redirect_uri"], state=params["state"], code="second")
+    assert status == 200 and "already handled" in body
+    gate.set()
+    worker.join(5)
+    assert done.wait(5) and results == [(True, "Connected to Google.")]
+    assert len(client_ready.posts()) == 1
+
+
+def test_a_save_failure_ends_the_sign_in_with_a_message(client_ready, monkeypatch):
+    url, results, done = start()
+    params = auth_params(url)
+
+    def disk_full(path, data):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(google_auth, "_write_protected", disk_full)
+    hit(params["redirect_uri"], state=params["state"], code="x")
+    assert done.wait(5)
+    assert results == [(False, "Friday couldn't save the sign-in. Press Connect Google to try again.")]
+
+
+def test_load_client_never_raises_and_keeps_what_is_imported(client_only, monkeypatch):
+    assert google_auth.load_client()["client_id"] == "test-client.example.com"
+    google_auth.CLIENT_JSON.write_text(json.dumps({"installed": {"client_id": "new.example.com"}}), encoding="utf-8")
+
+    def refuse(data):
+        raise google_auth.GoogleError("Friday couldn't protect the Google sign-in on this computer.")
+
+    monkeypatch.setattr(google_auth, "protect", refuse)
+    assert google_auth.load_client()["client_id"] == "test-client.example.com"
+    assert google_auth.CLIENT_JSON.exists()
+    monkeypatch.setattr(google_auth, "_write_protected", lambda path, data: (_ for _ in ()).throw(OSError("full")))
+    assert google_auth.load_client()["client_id"] == "test-client.example.com"
+    assert google_auth.CLIENT_JSON.exists()
+
+
+def test_forgetting_the_token_never_raises(client_only):
+    google_auth.TOKEN_FILE.mkdir(parents=True)   # a folder where the file should be: unlink fails
+    google_auth._forget_token()

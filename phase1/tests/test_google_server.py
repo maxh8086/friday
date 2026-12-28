@@ -10,7 +10,7 @@ import asyncio
 import json
 import logging
 import sys
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -31,7 +31,7 @@ from test_listening import env, run, TIMEOUT   # noqa: F401,E402
 SENTINEL = "ZEBRA-SENTINEL-4471"
 PAGE = Path(__file__).parent.parent / "hud" / "index.html"
 CALENDAR_URL = calendar_read.CALENDAR_URL
-TODAY = datetime(2026, 12, 28, 8, 0)
+TODAY = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)   # the server reads the real today
 
 
 def friday_lines(state):
@@ -63,9 +63,9 @@ def events(monkeypatch):
     connect()
     items = [
         {"summary": f"Design review {SENTINEL}", "location": f"Room {SENTINEL}",
-         "start": {"dateTime": datetime(2026, 12, 28, 9, 0).astimezone().isoformat()},
-         "end": {"dateTime": datetime(2026, 12, 28, 10, 0).astimezone().isoformat()}},
-        {"summary": "Offsite", "start": {"date": "2026-12-28"}, "end": {"date": "2026-12-29"}},
+         "start": {"dateTime": TODAY.replace(hour=9).astimezone().isoformat()},
+         "end": {"dateTime": TODAY.replace(hour=10).astimezone().isoformat()}},
+        {"summary": "Offsite", "start": {"date": f"{TODAY:%Y-%m-%d}"}, "end": {"date": f"{TODAY + timedelta(days=1):%Y-%m-%d}"}},
     ]
     fake.route(CALENDAR_URL, lambda m, u, h, b: json_reply({"items": items}))
     return fake
@@ -262,3 +262,14 @@ def test_the_google_rendering_never_writes_html_from_a_message():
     assert "function renderGoogle" in block and "function googleRow" in block
     assert "innerHTML" not in block and "insertAdjacentHTML" not in block
     assert "document.createElement" in block and "textContent" in block
+
+
+# ---------------------------------------------------------------------------
+# Review fixes: the Google helpers sit with the other module-level helpers, not between the page path and DATA
+# ---------------------------------------------------------------------------
+def test_the_google_helpers_are_not_between_the_page_path_and_data():
+    source = Path(server.__file__).read_text(encoding="utf-8")
+    assert source.index("HUD_PAGE = HERE") < source.index('DATA = HERE / "data"')
+    assert source.index("def google_request") < source.index("class ReplyStream")
+    assert source.index("GOOGLE_SETUP_TEXT = ") < source.index("class ReplyStream")
+    assert not (source.index("HUD_PAGE = HERE") < source.index("def google_request") < source.index('DATA = HERE / "data"'))

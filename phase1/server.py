@@ -64,18 +64,6 @@ import mail            # today's mail from Google, spoken as counts (mail.py)
 
 HERE = Path(__file__).parent
 HUD_PAGE = HERE / "hud" / "index.html"
-GOOGLE_SETUP_TEXT = "Save your Google client file as data\\google_client.json, then press Connect Google."
-
-
-def google_request(text):
-    """("calendar" or "mail", kind) for a calendar or mail request, else None."""
-    kind = calendar_read.request_kind(text)
-    if kind is not None:
-        return "calendar", kind
-    kind = mail.request_kind(text)
-    if kind is not None:
-        return "mail", kind
-    return None
 DATA = HERE / "data"
 LOG_FILE = DATA / "log.jsonl"      # one line per request: the HUD's vitals come from here
 LOG_RETENTION_DAYS = 90            # request-log rows older than this are removed at startup and by the hourly sweep
@@ -231,6 +219,20 @@ def _taker(sentences):
     def take(block):
         return next(items, None)
     return take
+
+
+GOOGLE_SETUP_TEXT = "Save your Google client file as data\\google_client.json, then press Connect Google."
+
+
+def google_request(text):
+    """("calendar" or "mail", kind) for a calendar or mail request, else None."""
+    kind = calendar_read.request_kind(text)
+    if kind is not None:
+        return "calendar", kind
+    kind = mail.request_kind(text)
+    if kind is not None:
+        return "mail", kind
+    return None
 
 
 class ReplyStream:

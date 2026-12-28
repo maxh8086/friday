@@ -35,6 +35,8 @@ def local(hour, minute=0, day=28):
     "do i have any events", "any meetings today", "today's meetings", "aaj ki meeting batao",
     "aaj koi meeting hai kya", "mera calendar dikhao", "आज की मीटिंग बताओ", "आज कोई मीटिंग है क्या",
     "मेरा कैलेंडर दिखाओ", "Please, what's on my calendar today?", "can you check my schedule please",
+    "what meetings do i have today", "what events do i have", "what do i have on my calendar",
+    "what's on my calendar for today",
 ])
 def test_calendar_phrases_are_today(text):
     assert calendar_read.request_kind(text) == "today"
@@ -42,6 +44,7 @@ def test_calendar_phrases_are_today(text):
 
 @pytest.mark.parametrize("text", [
     "what's on my calendar tomorrow", "do i have any meetings this week", "what's on my calendar yesterday",
+    "show my calendar for tomorrow",
 ])
 def test_other_days_are_other_day(text):
     assert calendar_read.request_kind(text) == "other_day"

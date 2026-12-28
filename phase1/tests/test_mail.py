@@ -31,6 +31,7 @@ LIST_URL = "https://gmail.googleapis.com/gmail/v1/users/me/messages"
     "what's in my inbox", "do i have any unread mail", "did i get any email today",
     "how many emails do i have", "meri mail dikhao", "koi naya mail hai kya", "मेरे ईमेल दिखाओ",
     "कोई नया मेल आया है क्या", "Please check my mail?",
+    "check my gmail", "check my e-mail", "show my emails for today", "do i have any mail for me", "any mail for me",
 ])
 def test_mail_phrases_are_today(text):
     assert mail.request_kind(text) == "today"
@@ -42,7 +43,7 @@ def test_yesterday_is_other_day():
 
 @pytest.mark.parametrize("text", [
     "show my linkedin mail", "check my linkedin mails", "any linkedin mail", "show linkedin emails",
-    "linkedin mail dikhao", "लिंक्डइन के मेल दिखाओ",
+    "linkedin mail dikhao", "लिंक्डइन के मेल दिखाओ", "do i have any linkedin mail",
 ])
 def test_linkedin_phrases(text):
     assert mail.request_kind(text) == "linkedin"

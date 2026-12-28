@@ -23,7 +23,7 @@ import urllib.request
 from base64 import urlsafe_b64encode
 from datetime import datetime
 from html import escape
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 HERE = Path(__file__).parent
@@ -47,7 +47,7 @@ REFUSED_TEXT = ("Google refused the request. Check that the Gmail API and the Go
 UNREACHABLE_TEXT = "I can't reach Google. Check the internet connection."
 
 _lock = threading.Lock()          # the waiting sign-in
-_token_lock = threading.Lock()    # the cached access token and its refresh
+_token_lock = threading.RLock()   # the cached access token and its refresh (re-entered by load_client -> _forget_token)
 _pending = None                   # {"server", "url", "timer"} while a sign-in waits
 _cache = {"token": "", "expires": 0.0}
 
@@ -158,23 +158,42 @@ def _read_client_file():
 
 
 def load_client():
-    """The imported client, or None. A plain client file is encrypted, read back, then removed; a new client
-    drops the old sign-in. A bad file is left in place and ignored."""
+    """The imported client, or None. Never raises. A plain client file is encrypted, read back, then removed; a
+    new client drops the old sign-in. Any failure leaves the plain file in place and keeps what is imported."""
     if CLIENT_JSON.exists():
-        client = _parse_client_json(CLIENT_JSON)
-        if client is not None:
-            _write_protected(CLIENT_FILE, json.dumps(client).encode("utf-8"))
-            if _read_client_file() == client:
-                CLIENT_JSON.unlink()
-                _forget_token()
-    return _read_client_file()
+        try:
+            _import_plain_client()
+        except (OSError, GoogleError):
+            pass   # the plain file stays; the client already imported keeps working
+    try:
+        return _read_client_file()
+    except (OSError, GoogleError):
+        return None
+
+
+def _import_plain_client():
+    client = _parse_client_json(CLIENT_JSON)
+    if client is None:
+        return   # not a usable client file: left in place and ignored
+    previous = _read_protected(CLIENT_FILE)
+    _write_protected(CLIENT_FILE, json.dumps(client).encode("utf-8"))
+    if _read_client_file() != client:
+        if previous is not None:
+            _write_protected(CLIENT_FILE, previous)   # put the imported client back
+        raise GoogleError("Friday couldn't save the Google client on this computer.")
+    CLIENT_JSON.unlink()
+    _forget_token()
 
 
 def _forget_token():
+    """Drops the cached access token and the saved sign-in. Never raises."""
     with _token_lock:
         _cache.update(token="", expires=0.0)
-    if TOKEN_FILE.exists():
-        TOKEN_FILE.unlink()
+    try:
+        if TOKEN_FILE.exists():
+            TOKEN_FILE.unlink()
+    except OSError:
+        pass
 
 
 # ---------------------------------------------------------------------------
@@ -244,11 +263,13 @@ def _b64(data):
     return urlsafe_b64encode(data).rstrip(b"=").decode("ascii")
 
 
-class _CallbackServer(HTTPServer):
-    daemon_threads = True
+class _CallbackServer(ThreadingHTTPServer):
+    daemon_threads = True   # an idle browser connection never holds up the real callback
 
 
 class _Handler(BaseHTTPRequestHandler):
+    timeout = 10            # a connection that sends nothing is closed after this many seconds
+
     def log_message(self, format, *args):   # the default prints the request, and so the code
         pass
 
@@ -272,6 +293,10 @@ class _Handler(BaseHTTPRequestHandler):
         given = (query.get("state") or [""])[0].encode("utf-8")
         if not secrets.compare_digest(given, server.state.encode("utf-8")):
             return self._page(400, "This sign-in link is not valid. Friday is still waiting.")
+        with server.lock:                  # only the first callback with the right state is handled
+            if server.claimed:
+                return self._page(200, "This sign-in was already handled. You can close this tab.")
+            server.claimed = True
         if "error" in query:
             self._page(200, "Sign-in did not finish. You can close this tab and return to Friday.")
             return _finish(server, False, "Google sign-in was cancelled or failed. Press Connect Google to try again.")
@@ -302,7 +327,10 @@ def _exchange(server, code):
     refresh = reply.get("refresh_token")
     if not isinstance(refresh, str) or not refresh:
         return False, "Google did not send a sign-in that lasts. Press Connect Google to try again."
-    _write_protected(TOKEN_FILE, json.dumps({"refresh_token": refresh}).encode("utf-8"))
+    try:
+        _write_protected(TOKEN_FILE, json.dumps({"refresh_token": refresh}).encode("utf-8"))
+    except (OSError, GoogleError):
+        return False, "Friday couldn't save the sign-in. Press Connect Google to try again."
     with _token_lock:
         _cache.update(token="", expires=0.0)
     return True, "Connected to Google."
@@ -341,6 +369,7 @@ def start_sign_in(open_url, on_done):
             challenge = _b64(hashlib.sha256(verifier.encode("ascii")).digest())
             server = _CallbackServer(("127.0.0.1", 0), _Handler)
             server.state, server.verifier, server.client = state, verifier, client
+            server.lock, server.claimed = threading.Lock(), False
             server.redirect_uri = f"http://127.0.0.1:{server.server_port}"
             server.on_done = on_done
             params = {"client_id": client["client_id"], "redirect_uri": server.redirect_uri,
@@ -385,13 +414,11 @@ def access_token():
     with _token_lock:
         if _cache["token"] and time.time() < _cache["expires"] - 60:
             return _cache["token"]
+        client = load_client()   # first: a new client file drops the old sign-in
         token = _read_token()
-        if token is None or token.get("expired") or not token.get("refresh_token"):
+        if client is None or token is None or token.get("expired") or not token.get("refresh_token"):
             raise NotConnected(EXPIRED_TEXT if token and token.get("expired") else
                                "Google isn't connected. Open Settings and press Connect Google.")
-        client = load_client()
-        if client is None:
-            raise NotConnected("Google isn't connected. Open Settings and press Connect Google.")
         form = {"client_id": client["client_id"], "refresh_token": token["refresh_token"],
                 "grant_type": "refresh_token"}
         if client.get("client_secret"):

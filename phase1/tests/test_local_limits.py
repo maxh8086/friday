@@ -64,3 +64,13 @@ def test_the_claude_engine_prompt_is_not_limited():
     prompt = talk.system_prompt("Friday")
 
     assert local_chat.LIMITS not in prompt and hindi.LIMITS not in prompt
+
+
+def test_the_limits_say_the_app_handles_mail_and_calendar_and_nothing_is_made_up():
+    english = "You cannot see the user's mail or calendar."
+    assert english in local_chat.LIMITS
+    for command in ("'check my mail'", "'show my LinkedIn mail'", "'what's on my calendar today'"):
+        assert command in local_chat.LIMITS and command in hindi.LIMITS
+    assert "never make up a mail or a meeting" in local_chat.LIMITS
+    assert "कभी भी कोई मेल या मीटिंग न बनाओ" in hindi.LIMITS
+    assert "आप उपयोगकर्ता का मेल या कैलेंडर नहीं देख सकते" in hindi.LIMITS
