@@ -284,6 +284,7 @@ def main():
     conversations.DIR = tmp / "conversations"            # the harness never writes data\conversations
     memory.use_vault(tmp / "vault")
     usage_log.DIR = tmp / "usage"                       # the harness never writes to data\usage
+    server.reminders.PATH = tmp / "reminders.json"     # the harness never writes data\reminders.json
     server.webbrowser.open = lambda *a, **k: None       # do not open a browser tab
 
     if not args.ollama:

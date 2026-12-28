@@ -12,6 +12,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 import brain          # noqa: E402
 import conversations  # noqa: E402
 import llama          # noqa: E402
+import reminders      # noqa: E402
 import local_chat     # noqa: E402
 import settings       # noqa: E402
 import sounds         # noqa: E402
@@ -84,6 +85,13 @@ def no_listening_sounds(monkeypatch):
     """No test makes a real sound: the ready and done tones open a fake output stream."""
     monkeypatch.setattr(sounds, "sd", _NoSoundDevice())
     monkeypatch.setattr(sounds, "_warned", False)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def isolated_reminders(tmp_path, monkeypatch):
+    """Reminders go to a temporary folder, never to phase1\\data\\reminders.json."""
+    monkeypatch.setattr(reminders, "PATH", tmp_path / "reminders" / "reminders.json")
     yield
 
 

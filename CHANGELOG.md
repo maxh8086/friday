@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.2.25 (branch `feat/v0.2.25-reminders`)
+
+- Reminders and timers: "remind me to ... in 20 minutes", "at 5 pm", "tomorrow at 9 am", "set a timer for 10 minutes", Hindi and Hinglish "10 मिनट बाद ... याद दिलाना", list and cancel. Answered without a model. Due reminders are shown, chimed and spoken once when Friday is idle; more than two minutes late they are said as missed. Stored in `data\reminders.json` by the HUD only (new `phase1/reminders.py`).
+- Terminal version answers a reminder request with "Reminders work in the HUD."
+- The wake listener lets the microphone go when a reminder is due, so reminders are said while Friday waits for its name.
+- Unit tests: 1301 passed, 4 skipped (new `phase1/tests/test_reminders.py`; `conftest.py` and `hud_harness.py` keep reminders in a temporary folder).
+
 ## v0.2.24 (branch `docs/v0.2.24-lld`)
 
 - New `LLD.md`: proposed voice and model techniques compared with the present setup. Linked from the README under "Technical implementation details". No code change.
