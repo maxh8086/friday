@@ -13,6 +13,7 @@ import brain          # noqa: E402
 import conversations  # noqa: E402
 import local_chat     # noqa: E402
 import settings       # noqa: E402
+import sounds         # noqa: E402
 import turnlog        # noqa: E402
 import usage_log      # noqa: E402
 import voicelock      # noqa: E402
@@ -53,6 +54,35 @@ def isolated_claude(tmp_path, monkeypatch):
     monkeypatch.setattr(brain, "delete_session", _no_delete, raising=False)
     monkeypatch.setattr(brain, "ClaudeSDKClient", _no_real_client, raising=False)
     monkeypatch.setattr(brain, "query", _no_real_query, raising=False)
+    yield
+
+
+class _SilentOutput:
+    def start(self):
+        pass
+
+    def write(self, samples):
+        pass
+
+    def stop(self):
+        pass
+
+    def close(self):
+        pass
+
+
+class _NoSoundDevice:
+    """Stands in for sounddevice in sounds.py: every tone goes to a stream that makes no sound."""
+
+    def OutputStream(self, samplerate=None, channels=None, dtype=None, **_):
+        return _SilentOutput()
+
+
+@pytest.fixture(autouse=True)
+def no_listening_sounds(monkeypatch):
+    """No test makes a real sound: the ready and done tones open a fake output stream."""
+    monkeypatch.setattr(sounds, "sd", _NoSoundDevice())
+    monkeypatch.setattr(sounds, "_warned", False)
     yield
 
 

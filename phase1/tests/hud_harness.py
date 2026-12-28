@@ -35,6 +35,7 @@ import conversations  # noqa: E402
 import local_chat   # noqa: E402
 import memory       # noqa: E402
 import server       # noqa: E402
+import sounds       # noqa: E402
 import settings     # noqa: E402
 import talk         # noqa: E402
 import usage_log    # noqa: E402
@@ -126,6 +127,22 @@ class FakeWakeStream:
         return silence(n), False
 
 
+class SilentOutput:
+    """Stands in for sd.OutputStream: the listening sounds are written to nothing."""
+
+    def start(self):
+        pass
+
+    def write(self, samples):
+        pass
+
+    def stop(self):
+        pass
+
+    def close(self):
+        pass
+
+
 class FakeSoundDevice:
     """Replaces the sounddevice module used by server and wake. Speakers are silent."""
 
@@ -138,6 +155,9 @@ class FakeSoundDevice:
         if callback is not None:
             return FakeFeed(self.phrase, callback)      # the Talk button
         return FakeWakeStream(self.wake_audio, self.state)   # the wake listener
+
+    def OutputStream(self, samplerate=None, channels=None, dtype=None, **_):
+        return SilentOutput()
 
     def play(self, samples, rate):
         pass
@@ -261,6 +281,7 @@ def main():
     fake_sd = FakeSoundDevice(phrase, wake_audio, wake_first=args.wake, barge=args.barge)
     server.sd = fake_sd
     wake.sd = fake_sd
+    sounds.sd = fake_sd          # the listening sounds play to nothing
 
     print(f"Open http://127.0.0.1:{server.PORT} in your browser. Press Ctrl+C to stop.")
     server.main()                                      # the real startup path: builds Friday and serves the HUD
