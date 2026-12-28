@@ -105,7 +105,7 @@ def test_local_turn_keeps_the_search_text_only_when_it_searched():
     conv_id = conversations.current()["id"]
     searched = local_chat.Pending(text="q", model="m", messages=[{"role": "system", "content": "s"}],
                                   conv_id=conv_id, searches=1)
-    searched.messages += [{"role": "tool", "tool_name": "web_search", "content": "Result one text."}]
+    searched.messages += [{"role": "tool", "name": "web_search", "content": "Result one text."}]
     turn = local_chat.LocalChat()._finish(searched, "An answer.")
     assert turn.search_text == "Result one text."
 

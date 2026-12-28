@@ -32,7 +32,6 @@ HITS = 6                 # links per search
 PAGES = 3                 # pages read per search
 PAGE_CHARS = 3500         # text kept per page
 MAX_ROUNDS = 3            # tool rounds for the search model
-NUM_CTX = 16384
 TOTAL_SECONDS = 360       # the whole research, six minutes
 NO_RESULTS = "no results"
 NOTHING_FOUND = "I searched the web but found nothing about that, so I can't answer it."
@@ -107,7 +106,7 @@ def speech_text(text):
 
 
 # ---------------------------------------------------------------------------
-# Ollama
+# llama-server
 # ---------------------------------------------------------------------------
 def post(path, body, timeout=300):
     try:
@@ -128,11 +127,11 @@ def post(path, body, timeout=300):
 
 
 def unload(model):
-    """Ask Ollama to drop the model from memory now. The hearing model (Gemma, Hinglish) is kept."""
+    """Ask llama-server to drop the model from memory now. The hearing model (Gemma, Hinglish) is kept."""
     if settings.keeps_for_hearing(model):
         return
     try:
-        post("/api/generate", {"model": model, "keep_alive": 0}, timeout=30)
+        post("/models/unload", {"model": model}, timeout=30)
     except ResearchError:
         pass
 
@@ -243,28 +242,29 @@ def _run(topic, on_step, record):
         remaining = deadline - time.monotonic()
         if remaining <= 0:
             raise ResearchError("Research took too long.")
-        body = {"model": model, "messages": messages, "stream": False, "think": False,
-                "options": {"num_ctx": NUM_CTX, "num_predict": -1, "temperature": 0.2}}
+        body = {"model": model, "messages": messages, "stream": False,
+                "chat_template_kwargs": {"enable_thinking": False}, "temperature": 0.2}
         if tools:
             body["tools"] = tools
         with hearing.generating(model):
-            reply = post("/api/chat", body, timeout=remaining)
-        record(model, int(reply.get("prompt_eval_count") or 0), int(reply.get("eval_count") or 0))
-        return reply.get("message") or {}
+            raw = post("/v1/chat/completions", body, timeout=remaining)
+        reply = llama.reply(raw)
+        record(model, reply["tokens_in"], reply["tokens_out"])
+        return reply
 
     sources, results, draft = [], [], ""
     messages = [{"role": "user", "content": SEARCH_PROMPT.format(question=topic)}]
     on_step("Searching the web")
     try:
         for _ in range(MAX_ROUNDS):
-            message = chat(search_model, messages, TOOLS)
-            calls = message.get("tool_calls") or []
+            reply = chat(search_model, messages, TOOLS)
+            calls = reply["tool_calls"]
             if not calls:
-                draft = message.get("content") or ""
+                draft = reply["content"]
                 break
-            messages.append(message)
+            messages.append(llama.assistant_message(reply["content"], calls))
             for call in calls:
-                function = call.get("function") or {}
+                function = call["function"]
                 if function.get("name") != "web_search":
                     content = "Only web_search is available."
                 else:
@@ -274,7 +274,7 @@ def _run(topic, on_step, record):
                         results.append(text)
                         sources.extend(url for url in urls if url not in sources)
                     content = text
-                messages.append({"role": "tool", "tool_name": "web_search", "content": content})
+                messages.append(llama.tool_message(call["id"], function.get("name", ""), content))
     finally:
         unload(search_model)
 
@@ -285,7 +285,7 @@ def _run(topic, on_step, record):
     try:
         refined = chat(refine_model, [{"role": "user", "content": REFINE_PROMPT.format(
             question=topic, results="\n\n".join(results)[:12000], draft=draft or "(none)")}])
-        text = (refined.get("content") or "").strip()
+        text = refined["content"].strip()
     finally:
         unload(refine_model)
     return (text or draft.strip() or NOTHING_FOUND), sources

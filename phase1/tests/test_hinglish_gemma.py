@@ -58,12 +58,12 @@ class FakeOllama:
     def __call__(self, path, body=None, timeout=10):
         self.paths.append(path)
         self.timeouts.append(timeout)
-        if path == "/api/generate":
-            return {"done": True}
+        if path in ("/models/load", "/models/unload"):
+            return {}
         self.bodies.append(body)
         if self.error is not None:
             raise self.error
-        return {"message": {"role": "assistant", "content": self.reply}}
+        return {"choices": [{"message": {"role": "assistant", "content": self.reply}}]}
 
 
 def clip(seconds):
@@ -98,15 +98,17 @@ def test_the_request_uses_gemma_the_hinglish_prompt_and_the_chat_settings(ears):
     talk.transcribe(ears.whisper, clip(2))
 
     body = ears.ollama.bodies[0]
-    assert ears.ollama.paths == ["/api/chat"]
+    assert ears.ollama.paths == ["/v1/chat/completions"]
     assert body["model"] == GEMMA
-    assert body["messages"][0]["content"] == hearing.PROMPT
-    assert len(body["messages"][0]["images"]) == 1
-    assert body["think"] is False
+    audio, text = body["messages"][0]["content"]
+    assert audio["type"] == "input_audio" and audio["input_audio"]["format"] == "wav"
+    assert audio["input_audio"]["data"]
+    assert text == {"type": "text", "text": hearing.PROMPT}
+    assert "images" not in body["messages"][0]
+    assert body["chat_template_kwargs"] == {"enable_thinking": False}
     assert body["stream"] is False
-    assert body["keep_alive"] == local_chat.KEEP_ALIVE == "10m"
-    assert body["options"]["num_ctx"] == local_chat.NUM_CTX == 16384
-    assert body["options"]["temperature"] == 0
+    assert body["temperature"] == 0
+    assert "keep_alive" not in body and "options" not in body and "think" not in body
 
 
 def test_the_prompt_asks_for_devanagari_and_verbatim_text():
@@ -165,7 +167,7 @@ def test_a_slow_gemma_falls_back_to_small_en(ears):
     ears.ollama = FakeOllama(error=local_chat.LocalError("Ollama isn't running. Start Ollama and try again."))
 
     assert_fell_back_to_small_en(ears, talk.transcribe(ears.whisper, clip(2)))
-    assert ears.ollama.timeouts[ears.ollama.paths.index("/api/chat")] == 8
+    assert ears.ollama.timeouts[ears.ollama.paths.index("/v1/chat/completions")] == 8
 
 
 def test_an_unexpected_error_falls_back_to_small_en(ears):
@@ -279,7 +281,7 @@ def test_one_usage_record_per_hearing(ears, monkeypatch):
 def test_preload_loads_gemma_with_the_chat_context(ears):
     hearing._preload()
 
-    assert ears.ollama.paths == ["/api/generate"]
+    assert ears.ollama.paths == ["/models/load"]
 
 
 def test_preload_request_matches_the_hearing_settings(monkeypatch):
@@ -290,10 +292,8 @@ def test_preload_request_matches_the_hearing_settings(monkeypatch):
     hearing._preload()
 
     path, body = sent[0]
-    assert path == "/api/generate"
-    assert body["model"] == GEMMA
-    assert body["keep_alive"] == local_chat.KEEP_ALIVE
-    assert body["options"]["num_ctx"] == local_chat.NUM_CTX
+    assert path == "/models/load"
+    assert body == {"model": GEMMA}
 
 
 def test_preload_does_nothing_for_english_only(monkeypatch):
@@ -346,7 +346,7 @@ def test_switching_models_does_not_unload_gemma_while_hinglish_is_on(ears, tmp_p
 
     chat.switch_to(QWEN)
 
-    assert ears.ollama.paths.count("/api/generate") == 0
+    assert ears.ollama.paths.count("/models/unload") == 0
 
 
 def test_switching_models_still_unloads_other_models(ears):
@@ -355,7 +355,7 @@ def test_switching_models_still_unloads_other_models(ears):
 
     chat.switch_to(GEMMA)
 
-    assert ears.ollama.paths == ["/api/generate"]
+    assert ears.ollama.paths == ["/models/unload"]
 
 
 def test_switching_away_from_gemma_unloads_it_when_listening_is_english_only(ears):
@@ -365,7 +365,7 @@ def test_switching_away_from_gemma_unloads_it_when_listening_is_english_only(ear
 
     chat.switch_to(QWEN)
 
-    assert ears.ollama.paths == ["/api/generate"]
+    assert ears.ollama.paths == ["/models/unload"]
 
 
 def test_research_does_not_unload_gemma_while_hinglish_is_on(monkeypatch):
@@ -433,9 +433,9 @@ def test_local_chat_marks_gemma_busy_during_its_request(ears, monkeypatch):
     during = []
 
     def fake_request(path, body=None, timeout=10):
-        if path == "/api/chat":
+        if path == "/v1/chat/completions":
             during.append(hearing.busy())
-            return {"message": {"role": "assistant", "content": "Hello"}}
+            return {"choices": [{"message": {"role": "assistant", "content": "Hello"}}]}
         return {"done": True}
 
     monkeypatch.setattr(local_chat, "request", fake_request)
@@ -450,9 +450,9 @@ def test_research_marks_gemma_busy_during_its_call(ears, monkeypatch):
     during = []
 
     def fake_post(path, body, timeout=300):
-        if path == "/api/chat":
+        if path == "/v1/chat/completions":
             during.append(hearing.busy())
-            return {"message": {"role": "assistant", "content": "a draft"}}
+            return {"choices": [{"message": {"role": "assistant", "content": "a draft"}}]}
         return {"done": True}
 
     monkeypatch.setattr(research, "post", fake_post)

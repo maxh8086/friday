@@ -1,12 +1,12 @@
 """
 Hinglish hearing: Gemma, the default local model, transcribes what you say while listening is English and Hindi.
 
-Measured on this computer, Gemma through Ollama beat the Whisper routing on Hinglish. Silence is found first
+Measured on this computer, Gemma through llama-server beat the Whisper routing on Hinglish. Silence is found first
 with faster-whisper's VAD, so Gemma never gets noise to invent text from. Gemma's reply is checked, and any
-failure (Ollama down, model missing, too slow, a reply that repeats the prompt or is too long) falls back to
+failure (llama-server down, model missing, too slow, a reply that repeats the prompt or is too long) falls back to
 the English Whisper model (small.en), which talk.transcribe still holds.
 
-Ollama unloads Gemma 10 minutes after its last use, and another large model can evict it. So preload() runs
+llama-server unloads Gemma 10 minutes after its last use, and another large model can evict it. So preload() runs
 when a listen starts (Talk, wake match, follow-up) and after a failed request, and only one load runs at a time.
 settings.keeps_for_hearing keeps the app from unloading Gemma itself while Hinglish is on.
 """
@@ -22,6 +22,7 @@ from pathlib import Path
 
 import numpy as np
 
+import llama
 import local_chat
 import settings
 
@@ -43,12 +44,12 @@ _warned = set()                  # failure messages already logged, so each fail
 _loading_lock = threading.Lock()
 _loading = False                 # True while a preload is running: only one runs at a time
 _busy_lock = threading.Lock()
-_busy = 0                        # Gemma text calls in progress: Ollama serves one request at a time, so a clip waits
+_busy = 0                        # Gemma text calls in progress: llama-server serves one request at a time, so a clip waits
 
 
 @contextlib.contextmanager
 def generating(model):
-    """Wrap every Ollama chat or generate call that writes text. Only the hearing model is counted: while one runs,
+    """Wrap every llama-server chat or generate call that writes text. Only the hearing model is counted: while one runs,
     hearing.transcribe returns None at once and the English model hears the clip. The count goes back down
     even when the call raises."""
     global _busy
@@ -147,7 +148,7 @@ def _pieces(audio):
 
 def transcribe(audio):
     """The Hinglish text of a clip, '' when it has no speech, or None when the English model must hear it.
-    Only the speech check and Ollama are used here: no Whisper model is loaded. While Gemma is generating a
+    Only the speech check and llama-server are used here: no Whisper model is loaded. While Gemma is generating a
     reply, this returns None at once, without a warning."""
     if busy():
         return None
@@ -159,13 +160,12 @@ def transcribe(audio):
     try:
         if not has_speech(audio):
             return ""
-        reply = local_chat.request("/api/chat", {
+        raw = local_chat.request("/v1/chat/completions", {
             "model": settings.DEFAULT_LOCAL_MODEL,
-            "messages": [{"role": "user", "content": prompt(), "images": [_wav_base64(audio)]}],
+            "messages": [{"role": "user", "content": llama.user_content(prompt(), [_wav_base64(audio)])}],
             "stream": False,
-            "think": False,
-            "keep_alive": local_chat.KEEP_ALIVE,
-            "options": {"num_ctx": local_chat.NUM_CTX, "temperature": 0},
+            "chat_template_kwargs": {"enable_thinking": False},
+            "temperature": 0,
         }, timeout=TIMEOUT_SECONDS)
     except local_chat.LocalError as error:
         _warn(str(error), str(error))
@@ -175,7 +175,7 @@ def transcribe(audio):
         _warn(f"{type(error).__name__}: {error}", str(error))
         preload()
         return None
-    text = _clean((reply.get("message") or {}).get("content"))
+    text = _clean(llama.reply(raw)["content"])
     if text.upper().startswith("NOSPEECH"):           # the model found no speech in the clip
         return ""
     if not text:
@@ -188,14 +188,10 @@ def transcribe(audio):
 
 
 def _preload():
-    """Load Gemma into Ollama's memory with the same context as the chat, so the first clip is not slow."""
+    """Load Gemma into llama-server's memory, so the first clip is not slow."""
     global _loading
     try:
-        local_chat.request("/api/generate", {
-            "model": settings.DEFAULT_LOCAL_MODEL,
-            "keep_alive": local_chat.KEEP_ALIVE,
-            "options": {"num_ctx": local_chat.NUM_CTX},
-        }, timeout=120)
+        local_chat.request("/models/load", {"model": settings.DEFAULT_LOCAL_MODEL}, timeout=120)
     except local_chat.LocalError as error:
         _warn(str(error), str(error))
     finally:

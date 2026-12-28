@@ -80,17 +80,16 @@ def test_only_models_with_completion_are_offered():
     assert local_chat.usable_models(names, caps) == [GEMMA, QWEN]
 
 
-def test_list_models_reads_tags_then_capabilities(monkeypatch):
+def test_list_models_reads_the_one_models_list(monkeypatch):
     calls = []
 
     def request(path, body=None, timeout=10):
         calls.append(path)
-        if path == "/api/tags":
-            return {"models": [{"name": GEMMA}, {"name": "nomic-embed"}]}
-        return {"capabilities": ["embedding"]} if body["model"] == "nomic-embed" else {"capabilities": ["completion"]}
+        return {"data": [{"id": "gemma.gguf", "aliases": [GEMMA], "architecture": {"input_modalities": ["text"]}},
+                         {"id": "qwen.gguf", "aliases": ["qwen-local"]}]}
     monkeypatch.setattr(local_chat, "request", request)
-    assert local_chat.list_models() == [GEMMA]
-    assert calls[0] == "/api/tags"
+    assert local_chat.list_models() == [GEMMA, "qwen-local"]
+    assert calls == ["/v1/models"]
 
 
 def test_list_models_says_when_ollama_is_down(monkeypatch):
@@ -130,12 +129,12 @@ class FakeChat:
         self.unloads = []
 
     def __call__(self, path, body=None, timeout=10):
-        if path == "/api/generate":
+        if path == "/models/unload":
             self.unloads.append(body["model"])
-            return {"done": True}
+            return {}
         self.bodies.append((body, timeout))
-        return {"message": {"role": "assistant", "content": self.content},
-                "prompt_eval_count": 12, "eval_count": 4}
+        return {"choices": [{"message": {"role": "assistant", "content": self.content}}],
+                "usage": {"prompt_tokens": 12, "completion_tokens": 4}}
 
 
 @pytest.fixture
@@ -153,10 +152,9 @@ def test_local_ask_sends_no_cloud_call_and_the_right_options(fake):
     assert (tokens_in, tokens_out) == (12, 4)
     body, timeout = fake.bodies[0]
     assert body["model"] == GEMMA
-    assert body["think"] is False
-    assert body["keep_alive"] == "10m"
-    assert body["options"]["num_ctx"] == 16384
-    assert body["options"]["num_predict"] == -1
+    assert body["chat_template_kwargs"] == {"enable_thinking": False}
+    assert body["stream"] is False
+    assert "keep_alive" not in body and "options" not in body and "think" not in body
     assert timeout == 180
     assert body["messages"][0]["role"] == "system"
     assert "You are Friday." in body["messages"][0]["content"] and "ctx" in body["messages"][0]["content"]
@@ -210,7 +208,7 @@ def test_a_slow_ollama_is_a_timeout_error_not_a_down_one(monkeypatch):
         raise TimeoutError("timed out")
     monkeypatch.setattr(local_chat.urllib.request, "urlopen", slow)
     with pytest.raises(local_chat.LocalError, match="took too long"):
-        REAL_REQUEST("/api/chat", {"model": GEMMA}, timeout=8)
+        REAL_REQUEST("/v1/chat/completions", {"model": GEMMA}, timeout=8)
 
 
 def test_ollama_down_is_a_clear_error_with_no_other_model(monkeypatch, tmp_path):
@@ -243,10 +241,11 @@ def sequence(monkeypatch, *contents):
     bodies, queue = [], list(contents)
 
     def request(path, body=None, timeout=10):
-        if path == "/api/generate":
-            return {"done": True}
+        if path == "/models/unload":
+            return {}
         bodies.append(body)
-        return {"message": {"role": "assistant", "content": queue.pop(0)}, "prompt_eval_count": 12, "eval_count": 4}
+        return {"choices": [{"message": {"role": "assistant", "content": queue.pop(0)}}],
+                "usage": {"prompt_tokens": 12, "completion_tokens": 4}}
     monkeypatch.setattr(local_chat, "request", request)
     return bodies
 

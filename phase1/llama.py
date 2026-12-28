@@ -1,24 +1,17 @@
 """
-Friday's calls to the local model server. Friday sends Ollama-shaped requests (local_chat.py, research.py,
-hearing.py). The server is either Ollama, which gets the requests unchanged, or llama-server, which gets them
-translated here. Errors are the urllib exceptions, so the callers' except blocks keep working.
+Friday's client for llama-server, the local model server (LLAMA_SERVER_URL, default http://127.0.0.1:11434).
 
-LLAMA_SERVER_URL overrides the address (default http://127.0.0.1:11434).
+local_chat.py, research.py and hearing.py build OpenAI-format requests and read the replies with the helpers here.
+Errors are the urllib exceptions, so the callers' except blocks keep working.
 """
 
 import json
 import os
-import time
 import urllib.error
 import urllib.request
 
 BASE = os.environ.get("LLAMA_SERVER_URL", "http://127.0.0.1:11434")
-PROBE_SECONDS = 30                    # how long "Ollama or llama-server?" is remembered
-_PROBE = {"kind": None, "at": 0.0}    # "ollama" or "llama"; a failed probe is never stored
-
-
-def _now():
-    return time.monotonic()
+LOAD_UNLOAD_IGNORED = ("already running", "not running")    # llama-server's answers for a model already in that state
 
 
 def _open(path, body=None, timeout=10):
@@ -30,86 +23,13 @@ def _open(path, body=None, timeout=10):
     return json.loads(raw) if raw.strip() else {}
 
 
-def server_kind(timeout=10):
-    """"ollama" or "llama". Asks /api/version: a 404 means llama-server. Remembered for PROBE_SECONDS."""
-    now = _now()
-    if _PROBE["kind"] and now - _PROBE["at"] < PROBE_SECONDS:
-        return _PROBE["kind"]
-    try:
-        reply = _open("/api/version", None, timeout)
-    except urllib.error.HTTPError as error:
-        if error.code != 404:
-            raise
-        kind = "llama"
-    else:
-        if not (isinstance(reply, dict) and "version" in reply):
-            raise OSError("the server on the local port is neither Ollama nor llama-server")
-        kind = "ollama"
-    _PROBE.update(kind=kind, at=now)
-    return kind
-
-
 def call(path, body=None, timeout=10):
-    """One Ollama-shaped request. Returns the Ollama-shaped reply. Raises urllib.error exceptions."""
-    if server_kind(timeout) == "ollama":
-        return _open(path, body, timeout)
-    return _llama(path, body or {}, timeout)
-
-
-# ---------------------------------------------------------------------------
-# llama-server
-# ---------------------------------------------------------------------------
-def _llama(path, body, timeout):
-    if path == "/api/tags":
-        return {"models": [{"name": _name(entry)} for entry in _models(timeout)]}
-    if path == "/api/show":
-        return {"capabilities": _capabilities(_find(body.get("model", ""), timeout))}
-    if path == "/api/generate":
-        return _generate(body, timeout)
-    if path == "/api/chat":
-        return _chat_reply(_post("/v1/chat/completions", _chat_body(body), timeout))
-    raise _not_found(path)
-
-
-def _models(timeout):
-    return _open("/v1/models", None, timeout).get("data") or []
-
-
-def _name(entry):
-    """The name Friday shows: the hf.co/ alias if there is one, else the first alias, else the id."""
-    aliases = entry.get("aliases") or []
-    hf = [alias for alias in aliases if alias.startswith("hf.co/")]
-    if hf:
-        return hf[0]
-    return aliases[0] if aliases else entry.get("id", "")
-
-
-def _find(model, timeout):
-    for entry in _models(timeout):
-        if model == entry.get("id") or model in (entry.get("aliases") or []):
-            return entry
-    raise _not_found("/api/show")
-
-
-def _capabilities(entry):
-    caps = ["completion", "tools"]
-    modalities = (entry.get("architecture") or {}).get("input_modalities") or []
-    if "image" in modalities:
-        caps.append("vision")
-    if "audio" in modalities:
-        caps.append("audio")
-    return caps
-
-
-def _generate(body, timeout):
-    """keep_alive 0 unloads the model; any other generate loads it."""
-    action = "/models/unload" if body.get("keep_alive") == 0 else "/models/load"
-    _post(action, {"model": body.get("model", "")}, timeout, ignore=("already running", "not running"))
-    return {}
-
-
-def _post(path, body, timeout, ignore=()):
-    """POST. HTTP 400 'not found' becomes 404 (the model is unknown); a 400 with a word in ignore gives {}."""
+    """One request to a llama-server path: GET without a body, otherwise POST. Returns the parsed reply.
+    HTTP 400 'not found' becomes 404 (the model is unknown). On /models/load and /models/unload, a 400 saying
+    the model is already in that state returns {}. Raises urllib.error exceptions."""
+    if body is None:
+        return _open(path, None, timeout)
+    ignore = LOAD_UNLOAD_IGNORED if path in ("/models/load", "/models/unload") else ()
     try:
         return _open(path, body, timeout)
     except urllib.error.HTTPError as error:
@@ -132,82 +52,75 @@ def _not_found(path):
     return urllib.error.HTTPError(BASE + path, 404, "Not Found", {}, None)
 
 
-def _chat_body(body):
-    options = body.get("options") or {}
-    out = {"model": body.get("model", ""), "messages": _messages(body.get("messages") or []), "stream": False}
-    if "think" in body:
-        out["chat_template_kwargs"] = {"enable_thinking": bool(body["think"])}
-    if options.get("temperature") is not None:
-        out["temperature"] = options["temperature"]
-    if body.get("tools"):
-        out["tools"] = body["tools"]
-    return out
+# ---------------------------------------------------------------------------
+# Helpers the callers share
+# ---------------------------------------------------------------------------
+def model_name(entry):
+    """The name Friday shows for a /v1/models entry: the hf.co/ alias if there is one, else the first alias,
+    else the id."""
+    aliases = entry.get("aliases") or []
+    hf = [alias for alias in aliases if alias.startswith("hf.co/")]
+    if hf:
+        return hf[0]
+    return aliases[0] if aliases else entry.get("id", "")
 
 
-def _messages(messages):
-    out, pending, count = [], [], 0          # pending: (call id, tool name) of calls not yet answered
-    for m in messages:
-        if m.get("role") == "tool":
-            name = m.get("tool_name")
-            index = next((i for i, (_, called) in enumerate(pending) if called == name), 0)
-            call_id = pending.pop(index)[0] if pending else "call_0"
-            out.append({"role": "tool", "tool_call_id": call_id, "content": m.get("content") or ""})
-            continue
-        item = {"role": m.get("role"), "content": _content(m)}
-        if m.get("tool_calls"):
-            calls = []
-            for call in m["tool_calls"]:
-                count += 1
-                fn = call.get("function") or {}
-                call_id = call.get("id") or f"call_{count}"
-                pending.append((call_id, fn.get("name")))
-                calls.append({"id": call_id, "type": "function",
-                              "function": {"name": fn.get("name", ""),
-                                           "arguments": _arguments(fn.get("arguments"))}})
-            item["tool_calls"] = calls
-        out.append(item)
-    return out
+def capabilities(entry):
+    """The capabilities of a /v1/models entry: completion and tools, plus vision and audio from its modalities."""
+    caps = ["completion", "tools"]
+    modalities = (entry.get("architecture") or {}).get("input_modalities") or []
+    if "image" in modalities:
+        caps.append("vision")
+    if "audio" in modalities:
+        caps.append("audio")
+    return caps
 
 
-def _content(m):
-    """Friday puts base64 WAV audio in 'images'; llama-server takes it as an input_audio part before the text."""
-    text = m.get("content") or ""
-    images = m.get("images") or []
-    if not images:
-        return text
-    return [{"type": "input_audio", "input_audio": {"data": img, "format": "wav"}} for img in images] \
-        + [{"type": "text", "text": text}]
-
-
-def _arguments(value):
-    """Ollama gives tool arguments as an object; llama-server wants a JSON string."""
-    if isinstance(value, str):
-        return value
-    return json.dumps(value or {})
-
-
-def _parsed(value):
-    """Tool arguments as an object. Anything that is not a JSON object becomes {}."""
+def parsed(value):
+    """Tool arguments as an object. A JSON string is parsed; anything that is not a JSON object becomes {}."""
     if isinstance(value, dict):
         return value
     try:
-        parsed = json.loads(value or "{}")
+        result = json.loads(value or "{}")
     except (TypeError, ValueError):
         return {}
-    return parsed if isinstance(parsed, dict) else {}
+    return result if isinstance(result, dict) else {}
 
 
-def _chat_reply(reply):
-    choice = (reply.get("choices") or [{}])[0] or {}
+def reply(payload):
+    """A chat reply read into: content (text, '' when none), tool_calls ([{"id", "function": {"name",
+    "arguments" as an object}}]; reasoning_content is never used), tokens_in and tokens_out."""
+    choice = (payload.get("choices") or [{}])[0] or {}
     message = choice.get("message") or {}
-    out = {"role": "assistant", "content": message.get("content") or ""}     # reasoning_content is never used
     calls = []
-    for n, call in enumerate(message.get("tool_calls") or [], start=1):
-        fn = call.get("function") or {}
-        calls.append({"id": call.get("id") or f"call_{n}",
-                      "function": {"name": fn.get("name", ""), "arguments": _parsed(fn.get("arguments"))}})
+    for n, call_ in enumerate(message.get("tool_calls") or [], start=1):
+        fn = call_.get("function") or {}
+        calls.append({"id": call_.get("id") or f"call_{n}",
+                      "function": {"name": fn.get("name", ""), "arguments": parsed(fn.get("arguments"))}})
+    usage = payload.get("usage") or {}
+    return {"content": message.get("content") or "", "tool_calls": calls,
+            "tokens_in": int(usage.get("prompt_tokens") or 0), "tokens_out": int(usage.get("completion_tokens") or 0)}
+
+
+def assistant_message(content, calls):
+    """An assistant message for the history. Its tool calls go back in OpenAI form, arguments as JSON text.
+    calls are the tool_calls that reply() returned (or built the same way)."""
+    message = {"role": "assistant", "content": content or ""}
     if calls:
-        out["tool_calls"] = calls
-    usage = reply.get("usage") or {}
-    return {"message": out, "prompt_eval_count": usage.get("prompt_tokens"),
-            "eval_count": usage.get("completion_tokens")}
+        message["tool_calls"] = [{"id": call_["id"], "type": "function", "function": {
+            "name": call_["function"].get("name", ""),
+            "arguments": json.dumps(call_["function"].get("arguments") or {})}} for call_ in calls]
+    return message
+
+
+def tool_message(call_id, name, content):
+    """A tool result, pointing at the call it answers by its id."""
+    return {"role": "tool", "tool_call_id": call_id, "name": name, "content": content}
+
+
+def user_content(text, audio=()):
+    """The content of a user message: the text alone, or with base64 WAV clips as input_audio parts before it."""
+    if not audio:
+        return text
+    return [{"type": "input_audio", "input_audio": {"data": clip, "format": "wav"}} for clip in audio] \
+        + [{"type": "text", "text": text}]

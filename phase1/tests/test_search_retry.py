@@ -103,11 +103,10 @@ def fake_ollama(monkeypatch, tmp_path):
 
     def install(content):
         def request(path, body=None, timeout=10):
-            if path == "/api/show":
-                return {"capabilities": ["completion"]}
-            if path == "/api/generate":
-                return {"done": True}
-            return {"message": {"role": "assistant", "content": content}, "prompt_eval_count": 1, "eval_count": 1}
+            if path in ("/models/load", "/models/unload"):
+                return {}
+            return {"choices": [{"message": {"role": "assistant", "content": content}}],
+                    "usage": {"prompt_tokens": 1, "completion_tokens": 1}}
         monkeypatch.setattr(local_chat, "request", request)
     return install
 

@@ -141,17 +141,18 @@ class ScriptedOllama:
         self.unloads = []
 
     def __call__(self, path, body=None, timeout=10):
-        if path == "/api/show":
-            return {"capabilities": ["completion", "tools"] if self.tools else ["completion"]}
-        if path == "/api/generate":
+        if path == "/v1/models":
+            listed = [{"id": "gemma.gguf", "aliases": [GEMMA], "architecture": {"input_modalities": ["text"]}}]
+            return {"data": listed if self.tools else []}
+        if path == "/models/unload":
             self.unloads.append(body["model"])
-            return {"done": True}
+            return {}
         self.bodies.append(body)
         if callable(self.replies):
             message = self.replies()
         else:
             message = self.replies.pop(0)
-        return {"message": message, "prompt_eval_count": 5, "eval_count": 3}
+        return {"choices": [{"message": message}], "usage": {"prompt_tokens": 5, "completion_tokens": 3}}
 
 
 def say(text):
@@ -198,7 +199,7 @@ def ask_web(web):
     return local_chat.Web(mode="ask", search=web.search, announce=web.announce)
 
 
-def test_tool_capability_is_read_from_ollama(ollama):
+def test_tool_capability_is_read_from_the_model_list(ollama):
     ollama(None, tools=True)
     assert local_chat.supports_tools(GEMMA) is True
     ollama(None, tools=False)
@@ -217,7 +218,7 @@ def test_tool_is_offered_when_on_and_only_web_search(ollama):
     local_chat.LocalChat().turn("news today", "sys", GEMMA, web=auto_web(FakeWeb()))
     tools = fake.bodies[0]["tools"]
     assert [t["function"]["name"] for t in tools] == ["web_search"]
-    assert fake.bodies[0]["options"]["num_ctx"] == 16384
+    assert fake.bodies[0]["chat_template_kwargs"] == {"enable_thinking": False}
 
 
 def test_auto_search_then_answer_with_sources_kept_out_of_the_reply(ollama):

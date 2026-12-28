@@ -28,12 +28,10 @@ class Ollama:
         self.bodies = []
 
     def __call__(self, path, body=None, timeout=10):
-        if path == "/api/show":
-            return {"capabilities": ["completion", "tools"]}
-        if path == "/api/generate":
-            return {"done": True}
+        if path in ("/models/load", "/models/unload"):
+            return {}
         self.bodies.append(json.loads(json.dumps(body)))
-        return {"message": self.replies.pop(0), "prompt_eval_count": 1, "eval_count": 1}
+        return {"choices": [{"message": self.replies.pop(0)}], "usage": {"prompt_tokens": 1, "completion_tokens": 1}}
 
 
 def say(text):

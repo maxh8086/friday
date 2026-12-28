@@ -82,8 +82,8 @@ def test_a_clip_longer_than_thirty_seconds_reaches_gemma_in_pieces(monkeypatch):
     pieces = []
 
     def request(path, body=None, timeout=10):
-        pieces.append(len(body["messages"][0]["images"][0]))
-        return {"message": {"content": f"part{len(pieces)}"}}
+        pieces.append(len(body["messages"][0]["content"][0]["input_audio"]["data"]))
+        return {"choices": [{"message": {"content": f"part{len(pieces)}"}}]}
     monkeypatch.setattr(hearing.local_chat, "request", request)
     monkeypatch.setattr(hearing, "has_speech", lambda audio: True)
     monkeypatch.setattr(hearing, "busy", lambda: False)
