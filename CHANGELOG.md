@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.2.56 (branch `feat/v0.2.56-bench-log`)
+
+- Turn log: four numeric fields for measuring echo and repeats. `since_speech_ms` (ms from Friday's last audio to the listen's start, 0 while it plays; omitted before Friday has spoken), `reply_echo` (0..1: share of the transcript's words that Friday just said; omitted when nothing was said or the transcript is empty), `repeat_prev` (0..1: word overlap with the previous request in this process; omitted for the first) and `barge_phase` (`playing` or `quiet` for a talk-over turn). No words are stored.
+- New `phase1/bench.py` reads the turn log: turns per trigger with the share answered, felt delay (median, 90th percentile, share under 3 s), and counts of likely self-hearing and repeated turns. Run `python bench.py --days 7`.
+- No behaviour change: the voice lock, barge-in, follow-up and routing decisions are as before.
+- Tests: `phase1/tests/test_bench_log.py` (new, 18 tests); version asserts in `test_turnlog.py`, `test_one_breath.py` and `test_profile.py` now expect 0.2.56.
+
 ## v0.2.54 (branch `fix/v0.2.54-settings-note`)
 
 - The Google note in Settings said mail changes only when you press a button. It now also says: or say yes to a

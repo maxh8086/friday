@@ -395,7 +395,7 @@ def test_setup_ps1_missing_claude_code_is_a_warning():
 
 
 def test_version_is_0_2_54():
-    assert turnlog.VERSION == "0.2.54"
+    assert turnlog.VERSION == "0.2.56"
 
 
 # ---------------------------------------------------------------------------
