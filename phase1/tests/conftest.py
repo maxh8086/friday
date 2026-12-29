@@ -10,6 +10,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 import brain          # noqa: E402
+import calendar_state  # noqa: E402
 import conversations  # noqa: E402
 import google_auth    # noqa: E402
 import google_fakes   # noqa: E402
@@ -97,6 +98,13 @@ def no_listening_sounds(monkeypatch):
 def isolated_reminders(tmp_path, monkeypatch):
     """Reminders go to a temporary folder, never to phase1\\data\\reminders.json."""
     monkeypatch.setattr(reminders, "PATH", tmp_path / "reminders" / "reminders.json")
+    yield
+
+
+@pytest.fixture(autouse=True)
+def isolated_calendar_state(tmp_path, monkeypatch):
+    """The Friday calendar's sync state goes to a temporary folder, never to phase1\\data\\reminders_sync.json."""
+    monkeypatch.setattr(calendar_state, "STATE", tmp_path / "calendar" / "reminders_sync.json")
     yield
 
 

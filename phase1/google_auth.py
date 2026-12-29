@@ -5,8 +5,10 @@ Google sign-in for reading today's calendar and mail (google_auth.py). Standard 
   stored encrypted with Windows DPAPI for the current user: data\\google_client.bin and data\\google_token.bin.
 - Sign-in: Friday opens Google's page in the browser (PKCE, state checked), and a loopback server on 127.0.0.1
   receives the answer. The passkey or Windows Hello sign-in happens on Google's page; Friday never sees it.
-- Only the Google addresses in API_HOSTS are called, with a read-only scope list. request() is the one place
-  that uses the network; the tests replace it.
+- Only the Google addresses in API_HOSTS are called. Reading uses api(); the only writes are post() (mail: a message's
+  modify, trash or untrash) and calendar_write() (the Friday calendar only: create it, add an event, delete an event).
+  The calendar scope is calendar.app.created, which lets Friday see and write only the calendars it made itself.
+  request() is the one place that uses the network; the tests replace it.
 """
 
 import ctypes
@@ -35,9 +37,15 @@ TOKEN_FILE = DATA / "google_token.bin"     # the sign-in, encrypted
 AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
 TOKEN_URL = "https://oauth2.googleapis.com/token"
 MODIFY_SCOPE = "https://www.googleapis.com/auth/gmail.modify"   # read mail and change its labels (never send or delete)
+CALENDAR_APP_SCOPE = "https://www.googleapis.com/auth/calendar.app.created"   # only calendars Friday makes (reminders)
 SCOPES = ("https://www.googleapis.com/auth/calendar.readonly",
           MODIFY_SCOPE,
-          "https://www.googleapis.com/auth/drive.file")   # drive.file is asked for a later log sheet; nothing reads it yet
+          "https://www.googleapis.com/auth/drive.file",   # drive.file is asked for a later log sheet; nothing reads it yet
+          CALENDAR_APP_SCOPE)
+CALENDAR_ROOT = "https://www.googleapis.com/calendar/v3"
+SECONDARY_CALENDAR_SUFFIX = "@group.calendar.google.com"   # a secondary calendar: never primary, never an e-mail address
+CALENDAR_CHANGE_TEXT = "Google needs your approval before Friday can copy reminders to your calendar. Press Connect Google."
+CALENDAR_REFUSED_TEXT = "Friday only changes its own reminder calendar."
 API_HOSTS = ("www.googleapis.com", "gmail.googleapis.com")
 SIGN_IN_SECONDS = 300
 RETRY_WAITS = (1, 2, 4)            # seconds before each retry of a rate limit or server error (tests set zeros)
@@ -535,6 +543,80 @@ def post(url, payload=None):
         raise GoogleError(REFUSED_TEXT)
     if status_code not in (200, 204):
         raise GoogleError(f"Google returned error {status_code}.")
+    return _json_object(reply) or {}
+
+
+# ---------------------------------------------------------------------------
+# Writing the Friday calendar: calendar_write, the only calendar write
+# ---------------------------------------------------------------------------
+_EVENT_ID = re.compile(r"[A-Za-z0-9_-]{1,1024}")
+EVENT_KEYS = {"id", "summary", "start", "end", "reminders", "extendedProperties", "description"}   # no attendees, ever
+
+
+def can_write_calendar():
+    """True when the saved sign-in was granted calendar.app.created. A sign-in saved before that writes nothing."""
+    token = _read_token()
+    return bool(token) and CALENDAR_APP_SCOPE in (token.get("scopes") or [])
+
+
+def _secondary(segment):
+    """The calendar id from a URL segment: URL-decoded, and a secondary calendar's id (never primary, never an e-mail)."""
+    cal = urllib.parse.unquote(segment)
+    if "/" in cal or not cal.endswith(SECONDARY_CALENDAR_SUFFIX) or len(cal) <= len(SECONDARY_CALENDAR_SUFFIX):
+        raise GoogleError(CALENDAR_REFUSED_TEXT)
+    return cal
+
+
+def _calendar_target(method, url, payload):
+    """(the body bytes or None) for an allowed calendar call; GoogleError for anything else, before any call."""
+    if not isinstance(url, str):
+        raise GoogleError(CALENDAR_REFUSED_TEXT)
+    parts = urllib.parse.urlsplit(url)
+    if (parts.scheme != "https" or parts.hostname != "www.googleapis.com" or parts.port is not None
+            or parts.username or parts.password or parts.query or parts.fragment):
+        raise GoogleError(CALENDAR_REFUSED_TEXT)
+    path = parts.path
+    root = "/calendar/v3"
+    if method == "POST" and path == root + "/calendars":
+        if not isinstance(payload, dict) or not set(payload) <= {"summary", "description"}:
+            raise GoogleError(CALENDAR_REFUSED_TEXT)
+        return json.dumps(payload).encode("utf-8")
+    match = re.fullmatch(re.escape(root) + r"/calendars/([^/]+)/events(?:/([^/]+))?", path)
+    if match is None:
+        raise GoogleError(CALENDAR_REFUSED_TEXT)
+    _secondary(match.group(1))
+    if method == "POST" and match.group(2) is None:
+        if not isinstance(payload, dict) or not set(payload) <= EVENT_KEYS:
+            raise GoogleError(CALENDAR_REFUSED_TEXT)
+        return json.dumps(payload).encode("utf-8")
+    if method == "DELETE" and match.group(2) is not None and payload is None:
+        if _EVENT_ID.fullmatch(urllib.parse.unquote(match.group(2))) is None:
+            raise GoogleError(CALENDAR_REFUSED_TEXT)
+        return None
+    raise GoogleError(CALENDAR_REFUSED_TEXT)
+
+
+def calendar_write(method, url, payload=None):
+    """The only calendar write. Allowed, and nothing else: POST .../calendar/v3/calendars (summary and description only),
+    POST .../calendars/{cal}/events, and DELETE .../calendars/{cal}/events/{id} (no body). {cal} must be a secondary
+    calendar's id. A refused request makes no call. A sign-in that cannot write the calendar makes no call either."""
+    body = _calendar_target(method, url, payload)
+    if not can_write_calendar():
+        raise NotConnected(CALENDAR_CHANGE_TEXT)
+    for attempt in (1, 2):
+        headers = {"Authorization": f"Bearer {access_token()}", "Accept": "application/json"}
+        if body is not None:
+            headers["Content-Type"] = "application/json"
+        status_code, reply = _send(method, url, headers, body)
+        if status_code == 401 and attempt == 1:
+            with _token_lock:
+                _cache.update(token="", expires=0.0)
+            continue
+        break
+    if status_code == 403 and not _rate_limited(reply):
+        raise GoogleError(REFUSED_TEXT)
+    if status_code not in (200, 204):
+        raise GoogleError(f"Google returned error {status_code}.", status=status_code)
     return _json_object(reply) or {}
 
 

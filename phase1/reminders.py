@@ -7,6 +7,10 @@ cannot overwrite each other. Every parse takes an explicit "now", so the tests n
 
 handle(text, now) returns the reply to a reminder request, or None when the text is not one.
 due(now) lists the reminders that are due; remove(ids) takes them off the list once they are announced.
+
+When Google allows it, reminders are also copied to a secondary calendar named Friday (calendar_sync.py), so every PC
+signed in to the same account says them. Announcing a reminder keeps its event (other PCs still need it), and
+cancelling one queues its event for deletion. The state of that copy is in calendar_state.py.
 """
 
 import json
@@ -22,6 +26,7 @@ from pathlib import Path
 
 import router
 import google_auth
+import calendar_state
 
 HERE = Path(__file__).parent
 PATH = HERE / "data" / "reminders.json"
@@ -135,10 +140,25 @@ def due(now=None):
 
 
 def remove(ids):
-    """Take the announced reminders off the list."""
+    """Take the announced reminders off the list. Their calendar events stay (other PCs still say them).
+    The 'done' record is written under the same lock as the save, so a sync never sees the item gone and not done."""
     ids = set(ids)
     with _lock:
-        _save([i for i in _load() if i["id"] not in ids])
+        items = _load()
+        gone = [i for i in items if i["id"] in ids]
+        _save([i for i in items if i["id"] not in ids])
+        names = [i for i in gone if i["text"] != TIMER_TEXT]
+        if names and calendar_state.in_use(names):
+            calendar_state.update(lambda state: state["done"].update({i["id"]: i["due"] for i in names}))
+
+
+def _queue_delete(gone):
+    """A cancelled reminder's calendar event is deleted by the next calendar sync, when a calendar is in use."""
+    names = [i for i in gone if i["text"] != TIMER_TEXT]
+    with _lock:
+        if names and calendar_state.in_use(names):
+            calendar_state.update(lambda state: state["delete"].extend(
+                i["id"] for i in names if i["id"] not in state["delete"]))
 
 
 def _add(text, due_ts, private=None):
@@ -318,6 +338,7 @@ def _cancel_all():
     if not items:
         return "You have no reminders or timers to cancel."
     _save([])
+    _queue_delete(items)
     return f"Cancelled all {len(items)} reminders and timers."
 
 
@@ -340,6 +361,7 @@ def _cancel(kind, rest):
                     "Say more of the words so only one matches.")
     gone = matches[0]
     _save([i for i in items if i["id"] != gone["id"]])
+    _queue_delete([gone])
     if gone["text"] == TIMER_TEXT:
         return "Cancelled the timer."
     return f"Cancelled the reminder to {gone['text']}."
@@ -376,9 +398,15 @@ def is_request(text):
 
 
 def handle(text, now=None):
-    """The reply to a reminder request (and it is stored), or None when the text is not one."""
+    """The reply to a reminder request (and it is stored), or None when the text is not one. The whole parse-and-store
+    runs under the list lock, so a calendar sync's write cannot be lost or undo a cancel."""
     if not is_request(text):
         return None
+    with _lock:
+        return _handle(text, now)
+
+
+def _handle(text, now):
     now_ts = time.time() if now is None else now
     now_dt = datetime.fromtimestamp(now_ts)
     s = _tidy(text)
