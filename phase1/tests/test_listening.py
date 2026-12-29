@@ -28,7 +28,7 @@ import settings # noqa: E402
 
 RATE = 16000
 BLOCK = RATE // 10          # 100 ms
-TIMEOUT = 5
+TIMEOUT = 30   # only stops a hung test; a busy CI runner has taken over 5 s for a 0.5 s test
 _rng = np.random.default_rng(0)
 
 
@@ -126,7 +126,7 @@ def env(tmp_path, monkeypatch):
     """A real server.Friday with the heavy parts replaced. Nothing is written outside tmp_path."""
     monkeypatch.setattr(server.talk, "find_claude", lambda: "claude", raising=False)
     monkeypatch.setattr(server.talk, "download_voice_model", lambda: None)
-    monkeypatch.setattr(server.talk, "Kokoro", lambda *a, **k: object())
+    monkeypatch.setattr(server.talk, "Kokoro", lambda *a, **k: FakeKokoro())   # it must be able to speak
     monkeypatch.setattr(server.talk, "WhisperModel", lambda *a, **k: object())
     monkeypatch.setattr(server.brain, "Brain", FakeBrain)
     monkeypatch.setattr(server.local_chat, "status", lambda: {"running": False, "models": [], "message": "Ollama isn't running. Start Ollama and try again."})   # no real Ollama in tests
@@ -722,3 +722,11 @@ def test_system_prompt_names_the_assistant_and_drops_the_film_reference():
     assert "Your name is Friday." in prompt
     assert "ignore that and answer as Friday" in prompt
     assert "like the film" not in prompt
+
+
+def test_a_typed_reply_is_spoken_without_an_error(env, monkeypatch, caplog):
+    """The shared setup must be able to speak: a failed request sleeps 2 s, and the test would still pass."""
+    monkeypatch.setattr(server.settings, "engine", lambda: "local")
+    monkeypatch.setattr(server.Friday, "_ask_local", lambda self, *a, **k: (None, "All good."))
+    run(env, lambda: asyncio.wait_for(env.j.handle("tell me something", source="typed"), TIMEOUT))
+    assert "Request failed" not in caplog.text

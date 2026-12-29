@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.2.49 (branch `docs/v0.2.46-plan-notes`)
+
+- Adds the improvement plan and notes of 28 December, marked out of date.
+- `docs/PLAN.md`: adds what was still open in them (background tasks in your project folders, the first mail
+  cleanup rule). No behaviour change.
+- Tests: the shared fake voice could not speak, so some tests took an error path with a 2 s sleep and still passed;
+  with a 5 s limit they timed out on CI. The fake voice now speaks and the limit is 30 s.
+
 ## v0.2.48 (branch `feat/v0.2.47-start-chime`)
 
 - A soft two-note chime (0.39 s) replaces the start beep, the same for either voice (`phase1/sounds.py`). It also plays before a reminder, as the beep did. The send sound is unchanged.

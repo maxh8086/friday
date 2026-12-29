@@ -68,6 +68,9 @@ The automated tests fake Google and ChatGPT. None of these is confirmed to work 
 
 ## Priority 3: memory learns habits
 
+Your first mail rule (remove promotions and social mail, keep LinkedIn comments and requests) does not run by itself:
+today you act by button. M5 removes only senders that your habits or your ticks confirm.
+
 | # | Item | Design | State | Needs | Size |
 |---|---|---|---|---|---|
 | 3.1 | M5: habits become cleanup rules, with a 7-day preview; uses the first look's saved choices | [memory](design/2026-12-29-friday-memory-design.md) §4.6 | approved, not built | 0.2 | M |
@@ -95,6 +98,7 @@ The automated tests fake Google and ChatGPT. None of these is confirmed to work 
 | 5.7 | Smaller research model on 8 GB cards; read-only file search for Local | improvement notes | idea |
 | 5.8 | Split `server.py` (about 3,600 lines) and `hud/index.html` (about 2,450) | improvement notes | idea |
 | 5.9 | Phone app with its own model | [issue 9](https://github.com/maxh8086/friday/issues/9) | parked |
+| 5.10 | Let a background task work in a project folder you name (today it runs in Friday's session folder). Needs a design: it edits files | improvement notes, 14 | idea |
 
 ## Loose ends
 
@@ -117,6 +121,5 @@ The automated tests fake Google and ChatGPT. None of these is confirmed to work 
 | [device sync and profiles](design/2026-12-29-friday-device-sync-design.md) | profiles and reminders built; tasks, sync and Outlook open |
 | [browsing learning](design/2026-12-29-friday-browsing-learning-design.md) | approved, not built |
 | [check first](design/2026-12-29-check-first-offer-design.md) | draft, not approved |
-
-The "next improvements" plan and notes of 28 December are kept on the owner's PC only. Their stage 1 is built apart
-from local fonts (1.6); what else was open in them is listed above.
+| [next improvements](design/2026-12-28-next-improvements-plan.md) | out of date; stage 1 built apart from local fonts (1.6) |
+| [improvement notes](notes/2026-12-28-improvement-notes.md) | out of date; what is still open is listed above |
