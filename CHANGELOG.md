@@ -1,13 +1,21 @@
 # Changelog
 
-## v0.2.41 (branch `feat/v0.2.40-work-profile`)
+## v0.2.42 (branch `feat/v0.2.40-work-profile`)
 
 - Friday asks once whether this is a personal computer or a work computer, and saves the answer (`phase1/settings.py`, `hud/index.html`). It can't be dismissed without a choice.
 - Until a choice is made, Friday acts as on a work computer. That is the safe default.
-- On a work computer, or before a choice, Claude, ChatGPT and Google are off: chat, "ask Claude", background tasks, ChatGPT's sign-in and chat, calendar, mail and the daily summary, and the Google sign-in. A ChatGPT sign-in on an office computer is not supported yet. The local model, memory, reminders, research and web search stay on. The gates are in `brain.py` and `google_auth.py`, so no caller can get round them.
+- On a work computer, or before a choice, Claude, ChatGPT and Google are off: chat, "ask Claude", background tasks, ChatGPT's sign-in and chat, calendar, mail and the daily summary, and the Google sign-in. A ChatGPT sign-in on an office computer is not supported yet. The local model, memory, reminders, research and web search stay on. The mail first look is off there too. The gates are in `brain.py` and `google_auth.py`, so no caller can get round them.
 - Friday starts without Claude Code on a work computer. `setup.ps1` only warns about it.
 - The HUD makes no request to Google Fonts on a work computer; it uses the system fonts.
-- Adds `tests/test_profile.py` (66 tests). Changed existing tests: the version asserts, the test that expects no preferences file, the shared test setup, which now saves a personal computer, the profile panel text, and the ChatGPT settings test, which now sets the personal profile. Full run: 2155 passed, 4 skipped (was 2089 passed, 4 skipped).
+- Adds `tests/test_profile.py` (74 tests). Changed existing tests: the version asserts, the test that expects no preferences file, the shared test setup, which now saves a personal computer, the profile panel text, and the ChatGPT settings test, which now sets the personal profile. Full run: 2239 passed, 4 skipped (was 2165 passed, 4 skipped).
+
+## v0.2.40 (branch `feat/v0.2.40-mail-first-look`)
+
+- Mail first look: after Google connects (or "look at my mail again", typed or said), Friday reads the last 30 days of mail once and shows a screen to correct: groups of senders, a tick box each, Save my choices, Not now, and Trash, Archive and Tag their mail now, each with a confirm and Undo. Nothing changes until Confirm (`phase1/server.py`, `hud/index.html`, `mail_first_look.py`).
+- Saved choices in `kb_store.py`; `mail_actions.py` gains the `tag` action with its undo; `google_auth.py` accepts your own tags only.
+- Docs: `phase1/README.md`, the memory design (4.6, privacy, `mail_action`), and the first-look design it links to.
+- Tests: new `phase1/tests/test_first_look_server.py` (34 tests); version asserts in `test_turnlog.py` and `test_one_breath.py` are 0.2.40. Full run: 2088 passed, 4 skipped.
+
 ## v0.2.38 (branch `feat/v0.2.36-chatgpt-engine`)
 
 - ChatGPT is a third engine, next to Claude and Local. It answers on your ChatGPT plan through Codex, for chat only (`phase1/chatgpt.py`, the `openai-codex==0.180.0` package).

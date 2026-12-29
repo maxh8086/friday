@@ -1,5 +1,5 @@
 """
-Personal or work computer (v0.2.41): the choice is saved once; on a work computer, or before a choice, Claude and
+Personal or work computer (v0.2.42): the choice is saved once; on a work computer, or before a choice, Claude and
 Google are off, and everything else stays on. Covers settings.py, brain.py, google_auth.py, server.py, talk.py, the
 HUD page (hud\\index.html), setup.ps1 and the version. No network, no Claude, no Google: every Claude and Google call
 is a fake that fails the test if it is reached.
@@ -20,7 +20,9 @@ import brain           # noqa: E402
 import chatgpt        # noqa: E402
 import chatgpt_lockcheck   # noqa: E402
 import conversations   # noqa: E402
+import kb_store        # noqa: E402
 import google_auth     # noqa: E402
+import mail_first_look   # noqa: E402
 import server          # noqa: E402
 import settings        # noqa: E402
 import talk            # noqa: E402
@@ -392,12 +394,12 @@ def test_setup_ps1_missing_claude_code_is_a_warning():
     assert "Stop-Setup 'Can''t find Claude Code" not in text
 
 
-def test_version_is_0_2_41():
-    assert turnlog.VERSION == "0.2.41"
+def test_version_is_0_2_42():
+    assert turnlog.VERSION == "0.2.42"
 
 
 # ---------------------------------------------------------------------------
-# ChatGPT (v0.2.41): off on a work computer or before a choice, whatever calls it
+# ChatGPT (v0.2.42): off on a work computer or before a choice, whatever calls it
 # ---------------------------------------------------------------------------
 def chatgpt_refuse(*args, **kwargs):
     raise AssertionError("a ChatGPT or Codex call was reached")
@@ -482,3 +484,54 @@ def test_hud_chatgpt_controls_are_personal_only():
     assert "Work: Claude, ChatGPT and Google are off." in html
     option = html.index('<option value="chatgpt:">')
     assert html.rfind("if (profileKind !== 'personal'", 0, option) != -1 or "const chatgpt = profileKind !== 'personal'" in html
+
+
+# ---------------------------------------------------------------------------
+# The mail first look (v0.2.42): off on a work computer or before a choice
+# ---------------------------------------------------------------------------
+@pytest.mark.parametrize("profile", OFF_PROFILES)
+def test_look_at_my_mail_again_is_off_and_reads_nothing(profile, env, monkeypatch):
+    use_profile(profile)
+    monkeypatch.setattr(env.j, "start_first_look", refuse)
+    monkeypatch.setattr(mail_first_look, "read", refuse)
+    monkeypatch.setattr(mail_first_look, "pending", refuse)
+    ask(env, "look at my mail again")
+    assert any(off(profile, "Google") in str(m) for m in env.sent)
+    assert not [a for a in getattr(env.j, "announcements", []) if a[0] == server.FIRST_LOOK_NAME]
+    assert env.j.first_look is None
+
+
+@pytest.mark.parametrize("profile", OFF_PROFILES)
+def test_first_look_start_and_at_start_do_nothing(profile, env, monkeypatch):
+    use_profile(profile)
+    monkeypatch.setattr(mail_first_look, "read", refuse)
+    monkeypatch.setattr(mail_first_look, "pending", refuse)
+    assert env.j.start_first_look() is None
+    assert not env.j.first_look_lock.locked()
+    assert run(env, lambda: asyncio.wait_for(env.j.first_look_at_start(), TIMEOUT)) is None
+
+
+@pytest.mark.parametrize("profile", OFF_PROFILES)
+def test_first_look_after_connect_does_nothing(profile, env, monkeypatch):
+    use_profile(profile)
+    calls = []
+    monkeypatch.setattr(mail_first_look, "on_connected", lambda: calls.append("on_connected") or True)
+    monkeypatch.setattr(env.j, "start_first_look", lambda: calls.append("start") or None)
+    env.j._after_connect()
+    assert calls == []
+
+
+@pytest.mark.parametrize("profile", OFF_PROFILES)
+def test_first_look_hud_messages_are_refused_and_change_nothing(profile, env, monkeypatch):
+    use_profile(profile)
+    for name in ("read", "analyse", "picked", "fresh_mails", "choice_items", "answered", "pending", "on_connected"):
+        monkeypatch.setattr(mail_first_look, name, refuse)
+    monkeypatch.setattr(kb_store, "save_choices", refuse)
+    monkeypatch.setattr(env.j, "start_first_look", refuse)
+    held = {"id": "look1", "screen": {}, "replied": set(), "tags": {}}
+    env.j.first_look = held
+    for kind in server.FIRST_LOOK_MESSAGES:
+        run(env, lambda: asyncio.wait_for(env.j.first_look_hud({"type": kind, "look": "look1", "ticked": []}), TIMEOUT))
+    refusals = [m for m in env.sent if m.get("first_look") is True and m.get("message") == off(profile, "Google")]
+    assert len(refusals) == len(server.FIRST_LOOK_MESSAGES)
+    assert env.j.first_look is held and env.j.first_look_confirm is None

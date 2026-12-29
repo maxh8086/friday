@@ -111,7 +111,7 @@ One file, `phase1\data\memory.db` (already ignored by git). Its path is `kb_stor
 | `type_def` | name, kind (`type` or `link`), from_types, to_types, description, status (grown ontology only) |
 | `mail_sender` | id, address, name, thing_id |
 | `mail_item` | msg_id, sender_id, category, subject, received_at |
-| `mail_action` | msg_id, action (`read`, `trash`, `archive`, `restore`, `replied`), actor (`you`, `friday`), at |
+| `mail_action` | msg_id, action (`read`, `trash`, `archive`, `restore`, `replied`, `tag`), actor (`you`, `friday`), at |
 | `habit` | id, sender_id, category, action, seen, matched, status (`counting`, `suggested`, `confirmed`, `refused`, `paused`) |
 | `search_text` | FTS5 rows for things, aliases, facts and subjects, each with `private` |
 | `search_vec` | 256 numbers per row, each with `private` |
@@ -211,6 +211,7 @@ It does not depend on Gemma choosing to use a tool.
 - Anything outside the promotions and social categories.
 - Job offers, comments, connection requests and invitations, matched by fixed subject and sender patterns.
 - Mail from anyone you have replied to.
+- A sender you ticked on the first-look screen ([mail first look](2026-12-29-mail-first-look-design.md)): your explicit exception, saved as a rule you confirmed.
 
 **Gemma never decides that a mail may be removed.** A rule names a sender address; code applies it.
 
@@ -278,8 +279,11 @@ This design **changes a promise** the mail work makes today: the settings screen
 | Mail body | **never** | **never** | **never** |
 | Calendar title and attendees | yes | yes | **never** |
 | Habits and rules | yes | yes | **never** |
+| Tag names you use (read by the first look) | yes | yes | **never** |
+| Choices saved on the first-look screen | yes | yes | **never** |
 
 - Everything that came from mail or calendar is local-only: names, facts, search text and numbers, even after you confirm it. If you then say the same thing yourself, that new fact is open.
+- The first look keeps tag names and the choices you save on its screen. When you confirm a Tag button, Friday can add your own tags to mail; it never creates, renames or deletes a tag.
 - `forget` removes the fact, its search text and its numbers. Old backups still hold it until they are among the 7 no longer kept.
 - `memory.db` is not encrypted on the laptop. The Google sign-in stays encrypted, as T10 does it.
 - The code repository is public: tests and documents use made-up data only.
