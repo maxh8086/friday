@@ -54,11 +54,15 @@ HERE = Path(__file__).parent
 ABOUT_ME_FILE = HERE / "about_me.txt"
 ABOUT_ME = ABOUT_ME_FILE.read_text(encoding="utf-8").strip() if ABOUT_ME_FILE.exists() else ""
 
-def system_prompt(name):
-    """The assistant's instructions, with the name it answers to (the wake name)."""
+def system_prompt(name, owner=""):
+    """The assistant's instructions, with the name it answers to (the wake name) and the name of the person it
+    talks with (owner: "" leaves that sentence out)."""
+    owner_line = (f"The person you are talking with is called {owner}. Say so when asked, "
+                  "even if an earlier reply said you did not know it. ") if owner else ""
     return (
         f"Your name is {name}. If earlier turns used another name, ignore that and answer as {name}. "
         f"People say '{name}' to get your attention. It is your own name, not a subject to look up. "
+        + owner_line +
         "You are a personal voice assistant and a natural conversational partner. " + ABOUT_ME + " "
         "Answer first, then add detail. Your replies are read aloud, so speak in plain, brief sentences: "
         "no markdown, no lists, no headings, no emoji. "
@@ -247,10 +251,13 @@ def main():
         brain.sweep_store()                    # archive and delete old conversations (the server also does this hourly)
     except Exception as error:
         print("Conversation sweep failed, carrying on:", error)
-    claude_brain = brain.Brain(model=settings.claude_model(), system_prompt=SYSTEM_PROMPT, cwd=SESSION_DIR)
+    owner = settings.call_name()             # the name Friday calls you: Local gets it whole, cloud engines the first word
+    cloud_prompt = system_prompt(settings.wake_name(), owner.split()[0] if owner else "")
+    local_prompt = system_prompt(settings.wake_name(), owner)
+    claude_brain = brain.Brain(model=settings.claude_model(), system_prompt=cloud_prompt, cwd=SESSION_DIR)
     import chatgpt   # the ChatGPT engine (chatgpt.py): the user's plan through Codex, chat only
     local = local_chat.LocalChat() if settings.engine() == "local" else None
-    chatgpt_brain = chatgpt.ChatGPT(system_prompt=SYSTEM_PROMPT) if settings.is_personal() and settings.engine() == "chatgpt" else None
+    chatgpt_brain = chatgpt.ChatGPT(system_prompt=cloud_prompt) if settings.is_personal() and settings.engine() == "chatgpt" else None
     usage_log.maybe_prune()
     print("Conversation: Local (llama-server on this computer)" if local else
           "Conversation: ChatGPT (chat only)" if chatgpt_brain else "Conversation: Claude")
@@ -309,7 +316,7 @@ def main():
                     model = local_chat.route_label("local", settings.local_model())
                     try:
                         reply, _tokens_in, _tokens_out = local.ask(
-                            message, SYSTEM_PROMPT, settings.local_model(), memory.context(),
+                            message, local_prompt, settings.local_model(), memory.context(),
                             name=settings.wake_name())
                     except local_chat.LocalError as error:
                         reply, model = str(error), None     # said aloud; no cloud call instead

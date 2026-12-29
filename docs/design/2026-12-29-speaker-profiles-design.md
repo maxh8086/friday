@@ -1,0 +1,146 @@
+# Friday knows who is speaking
+
+**Status:** reviewed by six reviewers, their findings folded in; the owner check for work computers was settled
+after the review. **Approved.** Nothing is built. All names are made up.
+
+## Why
+
+Friday does not know its owner's name or family. The name setting reaches only the greeting; the model is never told
+it. The voice lock (`voicelock.py`) compares voices but forgets them when Friday goes idle.
+
+## Terms
+
+| Term | Meaning |
+|---|---|
+| **Voice print** | Numbers describing a voice (an embedding), made by the speaker model already installed. |
+| **Owner** | The person whose Friday this is. |
+| **Owner check** | A sign-in that proves it is the owner: Google sign-in on a personal computer, the Windows Hello prompt on a work computer. |
+| **Private lock** | A saved state in which nobody gets private things. Not the voice lock, which follows the caller and is unchanged. |
+| **Private things** | Mail, calendar, memory, reminders, tasks, past conversations, commands and yes-or-no confirmations. |
+
+## Goals and non-goals
+
+- **Goals:** Friday calls each known person by name, knows how they are related to the owner, asks a new voice for its
+  name, and keeps the owner's private things for the owner. It works on personal and work computers.
+- **Not goals:** a security lock; separate mail, calendar or memory per person; training a model; keeping recordings;
+  an online Microsoft sign-in.
+
+## Approaches considered
+
+| Approach | Trade-off | Choice |
+|---|---|---|
+| Voice prints from the installed speaker model, stored on this laptop | No new download; accuracy on Hindi not tested | **picked** |
+| EmbeddingGemma | Text only: it cannot read a voice | ruled out |
+| Keep recordings and compare again each time | Family recordings on disk; slower | not picked; a new model means enrolling again |
+
+Owner check on a work computer (Google is switched off there):
+
+| Approach | Trade-off | Choice |
+|---|---|---|
+| Windows Hello prompt (PIN or fingerprint) | No setup by IT and no internet; proves the Windows account, not the Office one | **picked by the owner** |
+| Microsoft Office sign-in | Needs an app registration | ruled out: the owner cannot register one |
+
+## Behaviour
+
+### Owner name (stage 1)
+
+Every request's instructions include the owner's name (`settings.call_name()`: the saved name, else the Windows first
+name).
+
+### Becoming the owner (stage 3)
+
+While no owner was ever set, Friday behaves as it does today, and after the next spoken "Friday" it asks: "I don't know
+your voice yet. What's your name?"
+
+1. The name must match `settings.call_name()`, ignoring capitals; a Hindi spelling of the same name counts. No match:
+   the speaker stays a guest.
+2. The owner check, in the browser. **Personal:** Google must already be connected, and the same account must sign in
+   (its address is read from Gmail's profile; no new permission). **Work:** the Windows Hello prompt (PIN or
+   fingerprint), required. Windows checks what is typed; Friday gets only yes or no. There is no password prompt. Until
+   Windows Hello is set up, private things stay unavailable there, also by typed text and the Talk button.
+3. Five short sentences, English and Hindi. Friday saves the voice prints and marks **owner set**.
+
+If put off, Friday asks again after its next start; the settings screen has **Enrol my voice**. Enrolment loads the
+speaker model even when the voice lock setting is off.
+
+**Once an owner was set, a missing voice print never opens anything:** after a deleted or outdated print, private
+things need typed text or the Talk button (when not locked) until the owner enrols again.
+
+### The private lock (stage 3)
+
+Friday locks when Google refuses its saved sign-in (expired or withdrawn; personal computers), when an owner check it asked for
+fails, is cancelled or is not finished within 5 minutes, or when a different account signs in. Then:
+
+- the owner's voice prints are deleted (relatives' prints are kept);
+- private things are locked for everyone, including typed text and the Talk button;
+- only a passed owner check unlocks it. The owner then enrols the voice again.
+
+On a personal computer Friday checks the Google sign-in at start and before each private thing that uses Google.
+No internet or a server error is not a refusal and locks nothing. The lock survives a restart.
+
+### A new voice (stage 4)
+
+A voice matching nobody that says "Friday" gets its answer (if a guest may have it), then "I don't know your voice yet.
+What's your name?" and "Should I remember your voice?" On yes, three more sentences are saved. On no, nothing is saved
+and that question waits until Friday restarts. Talk or a TV without "Friday" is never questioned.
+
+### Relatives (stage 4)
+
+Only the owner sets a relationship, by voice ("Sunita is my mother") or on the settings screen. Friday runs the owner
+check every time one is added, changed or removed, and every time a person or their voice print is deleted. It saves
+only after the check passes; otherwise it locks. A name a guest gives unlocks nothing.
+
+## Access
+
+| Speaker | General chat and "stop" | Private things |
+|---|---|---|
+| Owner's voice | yes | yes |
+| Typed text, Talk button | yes | yes |
+| Enrolled relative, guest, unknown voice | yes | no |
+| Anyone while locked | yes | no |
+
+One gate in `server.py` covers every route: `handle()` and `answer_question()`. A spoken clip under 1 second is not
+identified, so it cannot confirm anything private. The HUD's Reset voice lock button and the end of the voice lock do
+not clear the private lock.
+
+## Storage
+
+- `data\memory.db`, through `kb_store.py`: a new table `voice_print` (id, thing_id, vec as float32, model file name,
+  created_at), several rows per person. Added with `CREATE TABLE IF NOT EXISTS`; the schema version stays 1.
+- **Owner state** (owner set, locked, Google address) is in a file protected by
+  Windows, as the Google token is, so editing the database cannot unlock Friday.
+- **Relationships:** a new link `relative_of` (Person to Person) in `kb_ontology.LINKS`, the relation word in `note`,
+  always stored as private.
+- A print made by a different speaker model is ignored, and Friday asks to enrol again.
+- Voice prints are never sent to a model or written to the log. The Claude and ChatGPT engines get the owner's first
+  name only; relatives' names go to the Local model only.
+
+## Matching
+
+Compare a clip with each person's average print. A match needs a score above a threshold **and** a clear lead over the
+next person; otherwise the speaker is unknown. Both numbers are not measured yet.
+
+## Stages
+
+| Stage | What you get | Main files (`phase1\`) | Done when |
+|---|---|---|---|
+| 1 | Friday knows your name | `talk.py` (`system_prompt`), `server.py` | a test finds the name in the instructions |
+| 2 | Measurement only: owner, relatives, TV, Hindi and English on this laptop | new script | scores and thresholds written here; **if voices do not separate, we stop and rethink** |
+| 3 | Owner enrolment, Google and Windows Hello owner check, private lock, access gate | new `speakers.py` (uses `voicelock.load_embedder`), new `windows_check.py`; `kb_store.py`, `server.py`, `google_auth.py`, `hud\index.html` | tests for every route in the access table and every lock cause |
+| 4 | Recognising relatives, new voices, relationships | `speakers.py`, `server.py`, `kb_ontology.py` | tests for guest, relative, refused and cancelled cases |
+
+Each stage runs `.venv\Scripts\python.exe -m pytest tests -q -p no:cacheprovider` from `phase1\`. The voice lock's
+behaviour must not change. Stage 3 updates the "never written to disk" lines in `voicelock.py` and `phase1\README.md`.
+
+## Risks
+
+- A sign-in in a browser already signed in can take one click, so someone at your unlocked computer may pass it.
+- A recording of the owner, or a relative who sounds alike, may pass the voice match.
+- Typed text and the Talk button are not checked by voice.
+- A Google app left in "testing" status signs out often; each time locks Friday and needs a new voice enrolment.
+- On a work computer, anyone who knows your Windows Hello PIN, or has a fingerprint enrolled on it, passes.
+- `about_me.txt` goes to every engine, so relatives written there reach Claude.
+
+## To check in stage 3, on the work computer
+
+That Python can open the Windows Hello prompt there (it may need one new package), and that company rules allow it.
