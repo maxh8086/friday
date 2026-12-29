@@ -210,8 +210,14 @@ def test_an_error_from_google_fails_the_sign_in_and_saves_nothing(client_only):
 
 def test_mail_is_asked_for_modify_so_that_friday_can_trash_archive_and_mark_mail():
     prefix = "https://www.googleapis.com/auth/"
-    assert set(google_auth.SCOPES) == {prefix + "calendar.readonly", prefix + "gmail.modify", prefix + "drive.file"}
+    assert set(google_auth.SCOPES) == {prefix + "calendar.readonly", prefix + "gmail.modify", prefix + "drive.file",
+                                       prefix + "calendar.app.created"}
     assert google_auth.MODIFY_SCOPE == prefix + "gmail.modify"
+
+
+def test_calendar_is_asked_for_app_created_only():
+    assert google_auth.CALENDAR_APP_SCOPE == "https://www.googleapis.com/auth/calendar.app.created"
+    assert google_auth.CALENDAR_APP_SCOPE in google_auth.SCOPES
 
 
 def test_a_missing_scope_saves_nothing(monkeypatch):
@@ -444,3 +450,79 @@ def test_load_client_never_raises_and_keeps_what_is_imported(client_only, monkey
 def test_forgetting_the_token_never_raises(client_only):
     google_auth.TOKEN_FILE.mkdir(parents=True)   # a folder where the file should be: unlink fails
     google_auth._forget_token()
+
+
+# ---------------------------------------------------------------------------
+# Writing the Friday calendar: calendar_write, and nothing else
+# ---------------------------------------------------------------------------
+CAL_ROOT = "https://www.googleapis.com/calendar/v3"
+FRIDAY_CAL = "abc123%40group.calendar.google.com"
+
+
+def test_calendar_write_allows_exactly_the_three_calls(client_ready):
+    client_ready.route(CAL_ROOT, lambda m, u, h, b: json_reply({"id": "x@group.calendar.google.com"}))
+    google_auth.calendar_write("POST", CAL_ROOT + "/calendars", {"summary": "Friday", "description": "d"})
+    google_auth.calendar_write("POST", f"{CAL_ROOT}/calendars/{FRIDAY_CAL}/events", {"summary": "call"})
+    google_auth.calendar_write("DELETE", f"{CAL_ROOT}/calendars/{FRIDAY_CAL}/events/abc_123-x")
+    assert [(c[0], c[1]) for c in client_ready.calls if c[1].startswith(CAL_ROOT)] == [
+        ("POST", CAL_ROOT + "/calendars"),
+        ("POST", f"{CAL_ROOT}/calendars/{FRIDAY_CAL}/events"),
+        ("DELETE", f"{CAL_ROOT}/calendars/{FRIDAY_CAL}/events/abc_123-x"),
+    ]
+
+
+@pytest.mark.parametrize("method, url, payload", [
+    ("POST", CAL_ROOT + "/calendars", {"summary": "Friday", "timeZone": "Asia/Kolkata"}),   # a key not allowed
+    ("POST", CAL_ROOT + "/calendars", None),
+    ("POST", f"{CAL_ROOT}/calendars/primary/events", {"summary": "x"}),                     # not the Friday kind
+    ("POST", f"{CAL_ROOT}/calendars/someone%40example.com/events", {"summary": "x"}),       # an e-mail address
+    ("POST", f"{CAL_ROOT}/calendars/{FRIDAY_CAL}/events?sendUpdates=all", {"summary": "x"}),   # a query string
+    ("POST", f"{CAL_ROOT}/calendars/{FRIDAY_CAL}/events", None),
+    ("DELETE", f"{CAL_ROOT}/calendars/{FRIDAY_CAL}/events/abc", {"x": 1}),                 # a DELETE with a payload
+    ("DELETE", f"{CAL_ROOT}/calendars/primary/events/abc", None),
+    ("DELETE", f"{CAL_ROOT}/calendars/{FRIDAY_CAL}", None),                                 # the calendar itself
+    ("GET", f"{CAL_ROOT}/calendars/{FRIDAY_CAL}/events", None),
+    ("PATCH", f"{CAL_ROOT}/calendars/{FRIDAY_CAL}/events/abc", {"summary": "x"}),
+    ("POST", "https://www.googleapis.com/calendar/v3/users/me/settings", {"x": 1}),
+    ("POST", "https://gmail.googleapis.com/calendar/v3/calendars", {"summary": "x"}),        # another host
+])
+def test_calendar_write_refuses_anything_else_without_a_call(client_ready, method, url, payload):
+    with pytest.raises(google_auth.GoogleError):
+        google_auth.calendar_write(method, url, payload)
+    assert client_ready.calls == []
+
+
+def test_calendar_write_refuses_a_sign_in_without_calendar_permission(client_ready):
+    google_auth.TOKEN_FILE.unlink()
+    connect(scopes=False)
+    with pytest.raises(google_auth.NotConnected):
+        google_auth.calendar_write("POST", CAL_ROOT + "/calendars", {"summary": "Friday"})
+    assert client_ready.calls == [] and google_auth.can_write_calendar() is False
+
+
+def test_can_write_calendar_follows_the_saved_scopes(client_ready):
+    assert google_auth.can_write_calendar() is True    # connect() saves the current SCOPES
+    connect()
+    assert google_auth.can_write_calendar() is True
+    connect(scopes=False)
+    assert google_auth.can_write_calendar() is False
+
+
+def test_calendar_write_gives_a_safe_error_with_the_status(client_ready):
+    client_ready.route(CAL_ROOT, lambda m, u, h, b: json_reply({"error": {"message": "secret text"}}, 409))
+    with pytest.raises(google_auth.GoogleError) as info:
+        google_auth.calendar_write("POST", f"{CAL_ROOT}/calendars/{FRIDAY_CAL}/events", {"id": "x"})
+    assert info.value.status == 409 and "secret" not in str(info.value)
+
+
+def test_calendar_write_accepts_a_204_with_no_body(client_ready):
+    client_ready.route(CAL_ROOT, lambda m, u, h, b: (204, b""))
+    assert google_auth.calendar_write("DELETE", f"{CAL_ROOT}/calendars/{FRIDAY_CAL}/events/abc") == {}
+
+
+def test_an_event_insert_can_never_carry_attendees(client_ready):
+    payload = {"summary": "call", "start": {"dateTime": "2026-12-28T12:00:00+05:30"},
+               "attendees": [{"email": "guest@example.com"}]}
+    with pytest.raises(google_auth.GoogleError):
+        google_auth.calendar_write("POST", f"{CAL_ROOT}/calendars/{FRIDAY_CAL}/events", payload)
+    assert client_ready.calls == []

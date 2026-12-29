@@ -1,10 +1,20 @@
 # Changelog
 
-## v0.2.42 (branch `fix/v0.2.42-mail-questions`)
+## v0.2.43 (branch `fix/v0.2.42-mail-questions`)
 
 - Mail and calendar questions: "am i free today", "show my latest emails", "what emails did i get" and "mail check karo" now run the same check as "check my mail"; "am i free tomorrow" follows the other-day calendar path (`phase1/calendar_read.py`, `phase1/mail.py`).
 - Grounding for every connected service: Claude and ChatGPT say they do not know, and never guess, about mail, calendar, reminders, tasks, remembered facts, files or any connected service they cannot see; they name a command such as "check my mail" (`phase1/askclaude.py` `GROUNDING`, used by `phase1/talk.py` and the Claude engine's `SYSTEM`).
 - Tests: new `phase1/tests/test_mail_questions.py`; version asserts in `test_turnlog.py` and `test_one_breath.py` are 0.2.42.
+
+## v0.2.41 (branch `feat/v0.2.39-calendar-reminders`)
+
+- Reminders are copied to a secondary calendar named Friday in your Google Calendar (`phase1/calendar_sync.py`, state in `calendar_state.py`), so every PC signed in to the same Google account says them, and the phone's calendar app can notify too. Timers stay on this computer.
+- New Google permission `calendar.app.created`: Friday can write only the calendars it makes itself. Press Connect Google once more after updating; until then nothing is copied and everything else works as before.
+- `google_auth.calendar_write()` is the only calendar write: create the Friday calendar, add an event, delete an event. Anything else is refused before any call is made.
+- Announcing a reminder keeps its event, so other PCs still say it; cancelling a reminder deletes its event. `data\reminders.json` stays the working list, so reminders still ring offline and offline changes are sent later.
+- The list is locked while a reminder is parsed, stored, announced or cancelled, and while the calendar sync reads and applies changes, so neither can lose the other's write. An event insert can carry only its own keys: never attendees or invitations.
+- A reminder made from a mail copies the sender and subject into the event description only; they are never logged.
+- Unit tests: new `test_calendar_sync.py`, and `calendar_write` refusals in `test_google_auth.py`. Changed existing tests: the version asserts, the scope list, the status message in `test_google_actions_server.py`, and the background loop list in `test_ws_auth.py`. 2206 passed, 4 skipped (was 2165 passed, 4 skipped).
 
 ## v0.2.40 (branch `feat/v0.2.40-mail-first-look`)
 
