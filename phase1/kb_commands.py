@@ -27,6 +27,8 @@ ASK_LIMIT = 5               # facts read out for "what do you know about ..."
 SEARCH_LIMIT = 10           # word search results looked at for a forget request
 FILLER = frozenset(("it", "this", "that", "everything"))     # "forget it" is not a topic
 ME = frozenset(("me", "मेरे", "mere", "मेरी"))
+# Words that name nobody: "forget about my email" is not a request about a sender called "my".
+NOBODY = ME | frozenset(("my", "the", "your", "a", "an", "all", "meri"))
 MONTHS = ("January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
           "November", "December")
 HINDI = re.compile("[\u0900-\u097f]")
@@ -75,6 +77,8 @@ _FORGET = [
     re.compile(r"^भूल जाओ\s+(?P<x>.+?)\s+के बारे में$"),
     re.compile(r"^(?P<x>.+?)\s+ke\s+baa?re\s+mein\s+bhool\s+jao$", re.IGNORECASE),
 ]
+_MAIL_FROM = re.compile(r"^mail from\s+", re.IGNORECASE)
+_MAIL_WORD = re.compile(r"\s+(?:mails?|emails?|मेल|ईमेल)$", re.IGNORECASE)
 _ASK = [
     re.compile(r"^what do you know about\s+(?P<x>.+)$", re.IGNORECASE),
     re.compile(r"^(?P<x>.+?)\s+(?:के\s+)?बारे में क्या\s+(?:जानती हो|पता है)$"),
@@ -155,6 +159,16 @@ def _pick(hi, pair):
     return pair[1] if hi else pair[0]
 
 
+def _mail_name(who):
+    """"mail from Acme Deals" and "Acme Deals mails" both name Acme Deals; any other words are kept as they are."""
+    name = _MAIL_WORD.sub("", _MAIL_FROM.sub("", who.strip(), count=1)).strip()
+    return who if not name or _nobody(name) else name
+
+
+def _nobody(name):
+    return all(word in NOBODY for word in name.casefold().split())
+
+
 class Memory:
     """One per Friday. ask_model is like local_chat.request; model() returns the model name; now() the time."""
 
@@ -211,7 +225,7 @@ class Memory:
         try:
             if command == "yes":
                 self._pending = None
-                return self._forget_now(pending[0], hi)
+                return self._forget_now(pending, hi)
             if command == "no":
                 self._pending = None
                 return _pick(hi, KEPT)
@@ -278,8 +292,10 @@ class Memory:
         return _pick(hi, (f"I have nothing saved about {who}.", f"{who} के बारे में कुछ सेव नहीं है।"))
 
     def _forget_ask(self, who, hi):
-        facts = self._facts_for(who)
-        if not facts:
+        name = _mail_name(who)
+        facts = self._facts_for(name)
+        senders = [] if _nobody(name) else [s for s in kb_store.senders_matching(name) if s["mails"]]
+        if not facts and not senders:
             return self._nothing_about(who, hi)
         if len(facts) > MAX_FORGET:
             top = " ".join(_sentence(f.note) for f in facts[:3])
@@ -288,17 +304,33 @@ class Memory:
                         "कुछ और साफ़ बताओ।")
             return (f"I have {len(facts)} things saved about {who}. Here are three: {top} "
                     "Please be more specific.")
-        self._pending = ([f.id for f in facts], self._now())
+        mails = sum(s["mails"] for s in senders)
+        self._pending = ([f.id for f in facts], self._now(), [s["id"] for s in senders])
         words = " ".join(_sentence(f.note) for f in facts)
+        if senders:
+            many = len(senders) > 1          # say how many senders one word covers, before the yes
+            if hi:
+                source = f"{name} वाले {len(senders)} भेजने वालों" if many else name
+                head = f"{source} से आए मेल की गिनती भूल जाऊँ? ({mails} मेल)"
+                return f"{head} {'और ये भी: ' + words + ' ' if words else ''}हाँ या नहीं कहो।"
+            source = f"{len(senders)} senders matching {name}" if many else name
+            head = (f"Forget what I counted about mail from {source} "
+                    f"({mails} mail{'' if mails == 1 else 's'})?")
+            return f"{head} {'Also forget: ' + words + ' ' if words else ''}Say yes or no."
         if hi:
             head = "यह भूल जाऊँ?" if len(facts) == 1 else f"ये {len(facts)} भूल जाऊँ?"
             return f"{head} {words} हाँ या नहीं कहो।"
         head = "Forget this?" if len(facts) == 1 else f"Forget all {len(facts)}?"
         return f"{head} {words} Say yes or no."
 
-    def _forget_now(self, fact_ids, hi):
+    def _forget_now(self, pending, hi):
+        """Removes what was asked about. "Forgotten." only once the database has confirmed both removals."""
+        fact_ids, _, sender_ids = pending
         try:
-            kb_store.forget(fact_ids)
+            if fact_ids:
+                kb_store.forget(fact_ids)
+            if sender_ids:
+                kb_store.forget_senders(sender_ids)
         except KBError:
             return _pick(hi, DB_DOWN["forget"])
         if self._last is not None and self._last[0] in fact_ids:

@@ -1,7 +1,7 @@
 """
 Mail from Google (mail.py): recognises a mail request (the inbox, LinkedIn mail, a review, an undo), lists mail for the
 HUD table, and says the counts aloud. Senders and subjects go to the HUD only, never to a model, the request log or
-the store. Changing mail is in mail_actions.py and google_auth.post(); this module only reads.
+the store. The sender and subject are saved in memory.db (mail_habits.py), never the body. Changing mail is in mail_actions.py and google_auth.post(); this module only reads.
 """
 
 import re
@@ -81,8 +81,16 @@ def _decode(value):
         return value
 
 
+def _seconds(milliseconds):
+    """Gmail's internalDate (milliseconds as a string) as seconds; 0 when it is missing or not a number."""
+    try:
+        return float(milliseconds) / 1000
+    except (TypeError, ValueError):
+        return 0.0
+
+
 def fetch(mail_id):
-    """One mail's metadata (sender, subject, labels). Friday reads the headers only, never the body."""
+    """One mail's metadata (sender, subject, labels, arrival time). Friday reads the headers only, never the body."""
     data = google_auth.api(f"{LIST_URL}/{quote(mail_id, safe='')}",
                            [("format", "metadata"), ("metadataHeaders", "From"), ("metadataHeaders", "Subject")])
     payload = data.get("payload") if isinstance(data.get("payload"), dict) else {}
@@ -111,6 +119,8 @@ def fetch(mail_id):
         "important": "IMPORTANT" in labels,
         "category": category,
         "linkedin": domain == "linkedin.com" or domain.endswith(".linkedin.com"),
+        "labels": list(labels),
+        "received": _seconds(data.get("internalDate")),
     }
 
 
