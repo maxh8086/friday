@@ -3,12 +3,14 @@ Points every data folder of Friday at a temporary folder, so the e2e tools never
 and never read the user's saved preferences. Used by the command-line tools and the e2e test.
 """
 
+import os
 from pathlib import Path
 
 import brain
 import chatgpt
 import conversations
 import google_auth
+import kb_embed
 import kb_store
 import local_chat
 import memory
@@ -24,6 +26,9 @@ def isolate(tmp: Path) -> Path:
     conversations.DIR = tmp / "conversations"
     memory.use_vault(tmp / "vault")
     kb_store.PATH = tmp / "memory" / "memory.db"
+    os.environ["FRIDAY_EMBED_MODEL"] = str(tmp / "no-model" / kb_embed.MODEL_NAME)   # no embedding model
+    kb_embed.ensure_started = lambda: None          # never starts a llama-server
+    kb_embed.ready = lambda: False                  # never calls port 11435
     local_chat.HISTORY_FILE = tmp / "local_history.json"
     talk.SESSION_DIR = tmp / "session"
     brain.DEFAULT_SESSION_FILE = tmp / "claude_session.json"

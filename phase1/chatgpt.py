@@ -1,5 +1,5 @@
 """
-ChatGPT as Friday's third engine (v0.2.36): chat on the user's own ChatGPT plan, through the bundled Codex
+ChatGPT as Friday's third engine (v0.2.38): chat on the user's own ChatGPT plan, through the bundled Codex
 app server (the openai-codex package, started as a child process and spoken to over standard input and output).
 
 Chat only. Codex's shell, file, browser, plugin and agent tools are switched off at start-up (config_overrides),

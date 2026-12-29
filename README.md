@@ -188,6 +188,7 @@ A large model can evict Gemma from GPU memory; the next listen reloads it, and a
 | `data\log.jsonl`, `data\friday.log` | request log for the panels; the run log | kept |
 | `data\vault\` | directives, study log, roadmap, jobs, daily notes (markdown) | yours to edit |
 | `data\memory.db` | things and facts you told Friday; mail senders and subjects, and counts of what you did with mail (no mail text) | until you say forget; subjects 90 days; **not encrypted** |
+| `data\models\embeddinggemma-300M-Q8_0.gguf` | optional embedding model for search by meaning (see `phase1/README.md`) | yours; not in git; without it word search only |
 
 Only the search count is logged for web search; search words and research topics are not written to disk. Voice prints live in memory only.
 

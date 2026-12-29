@@ -14,6 +14,7 @@ import chatgpt        # noqa: E402
 import conversations  # noqa: E402
 import google_auth    # noqa: E402
 import google_fakes   # noqa: E402
+import kb_embed      # noqa: E402
 import kb_store      # noqa: E402
 import llama          # noqa: E402
 import memory        # noqa: E402
@@ -194,3 +195,22 @@ def isolated_vault(tmp_path):
     memory.use_vault(tmp_path / "vault")
     yield
     memory.use_vault(previous)
+
+
+@pytest.fixture(autouse=True)
+def no_embedding_server(tmp_path, monkeypatch):
+    """No test starts a llama-server, looks for one, or calls port 11435. The embedding model is a file that does
+    not exist and the embedding functions are harmless stubs. test_kb_embed.py puts the real ones back."""
+    monkeypatch.setenv("FRIDAY_EMBED_MODEL", str(tmp_path / "no-model" / kb_embed.MODEL_NAME))
+    monkeypatch.setattr(kb_embed, "ready", lambda: False)
+    monkeypatch.setattr(kb_embed, "ensure_started", lambda: None)
+    monkeypatch.setattr(kb_embed, "embed", lambda texts, kind="query", timeout=0.4: None)
+    monkeypatch.setattr(kb_embed, "server_path", lambda: None)
+    yield
+
+
+@pytest.fixture
+def real_sqlite_vec():
+    """The real sqlite-vec module, the one meaning search uses. Imports fail loudly if it is missing."""
+    import sqlite_vec
+    return sqlite_vec

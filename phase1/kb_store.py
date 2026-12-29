@@ -9,13 +9,16 @@ A fact is the sentence the user said, stored as it was said. Subject, link and o
 Only current facts are returned: confirmed, and not ended by a replace.
 """
 
+import logging
 import sqlite3
 import time
 import unicodedata
+from array import array
 from collections import namedtuple
 from contextlib import contextmanager
 from pathlib import Path
 
+log = logging.getLogger("kb_store")
 HERE = Path(__file__).resolve().parent
 PATH = HERE / "data" / "memory.db"     # read at call time, so tests can point it elsewhere
 SCHEMA_VERSION = 1
@@ -51,6 +54,8 @@ SCHEMA = [
     # The tokenizer keeps Hindi words whole: the default one splits them into letters.
     "CREATE VIRTUAL TABLE IF NOT EXISTS search_text USING fts5(body, link_id UNINDEXED, private UNINDEXED, "
     "tokenize=\"unicode61 categories 'L* N* Co M*'\")",
+    # Meaning search (M3): one embedding per fact, float32 bytes. An ordinary table; sqlite-vec only searches it.
+    "CREATE TABLE IF NOT EXISTS search_vec (link_id INTEGER PRIMARY KEY, vec BLOB, private INTEGER)",
     # Mail habits (M2): senders and subjects only, never a body. thing_id stays NULL: no thing is made for a sender.
     "CREATE TABLE IF NOT EXISTS mail_sender (id INTEGER PRIMARY KEY, address TEXT UNIQUE, name TEXT, "
     "thing_id INTEGER NULL)",
@@ -293,7 +298,7 @@ def search(query, limit=10, open_only=False):
 
 
 def forget(fact_ids):
-    """Delete these facts, their search text, and any things and aliases no fact uses any more.
+    """Delete these facts, their search text and vectors, and any things and aliases no fact uses any more.
     Returns how many facts were removed."""
     ids = [int(i) for i in fact_ids]
     if not ids:
@@ -303,6 +308,7 @@ def forget(fact_ids):
     with _db() as conn:
         removed = conn.execute(f"DELETE FROM link WHERE id IN ({marks})", ids).rowcount
         conn.execute(f"DELETE FROM search_text WHERE link_id IN ({marks})", ids)
+        conn.execute(f"DELETE FROM search_vec WHERE link_id IN ({marks})", ids)
         gone = [r[0] for r in conn.execute(f"SELECT id FROM thing WHERE id NOT IN ({used})")]
         conn.execute(f"DELETE FROM alias WHERE thing_id NOT IN ({used})")
         conn.execute(f"DELETE FROM thing WHERE id NOT IN ({used})")
@@ -320,8 +326,82 @@ def replace(fact_id, parsed, said):
             raise KBError("there is no current fact with that id")
         conn.execute("UPDATE link SET ended_at = ? WHERE id = ?", (now, fact_id))
         conn.execute("DELETE FROM search_text WHERE link_id = ?", (fact_id,))
+        conn.execute("DELETE FROM search_vec WHERE link_id = ?", (fact_id,))
         lid = _add(conn, parsed, str(said or "").strip(), "said", "", now)
         return _load(conn, lid)
+
+
+# ---------------------------------------------------------------------------
+# Meaning search (M3). Vectors come from kb_embed; this file only stores and searches them.
+# ---------------------------------------------------------------------------
+_vec_warned = False          # the reason meaning search is off is logged once, by its kind only
+
+
+def _load_vec(conn):
+    """Loads sqlite-vec into this connection. False when the package is missing or cannot load (logged once)."""
+    global _vec_warned
+    try:
+        import sqlite_vec
+        conn.enable_load_extension(True)
+        try:
+            sqlite_vec.load(conn)
+        finally:
+            conn.enable_load_extension(False)
+        return True
+    except Exception as error:
+        if not _vec_warned:
+            _vec_warned = True
+            log.warning("Meaning search is off (%s)", type(error).__name__)
+        return False
+
+
+def has_facts():
+    """True when at least one current fact is saved."""
+    with _db() as conn:
+        return conn.execute(f"SELECT 1 FROM link l WHERE {CURRENT} LIMIT 1").fetchone() is not None
+
+
+def facts_without_vectors(limit=32):
+    """Current facts that have no vector yet: [(id, note, private)], oldest first."""
+    sql = (f"SELECT l.id, l.note, l.private FROM link l WHERE {CURRENT} AND NOT EXISTS "
+           "(SELECT 1 FROM search_vec v WHERE v.link_id = l.id) ORDER BY l.id LIMIT ?")
+    with _db() as conn:
+        return [(r[0], r[1], bool(r[2])) for r in conn.execute(sql, (int(limit),))]
+
+
+def save_vectors(items):
+    """Stores [(link_id, vector, private)]. A fact that is no longer current gets no vector."""
+    rows = [(int(lid), array("f", vec).tobytes(), int(bool(private)), int(lid)) for lid, vec, private in items]
+    if not rows:
+        return
+    sql = ("INSERT OR REPLACE INTO search_vec (link_id, vec, private) SELECT ?, ?, ? WHERE EXISTS "
+           f"(SELECT 1 FROM link l WHERE l.id = ? AND {CURRENT})")
+    with _db() as conn:
+        conn.executemany(sql, rows)
+
+
+def search_meaning(vector, limit=10, open_only=False, min_similarity=0.35):
+    """Current facts whose vector is closest to vector, best first, with similarity (1 - cosine distance) of at
+    least min_similarity. open_only leaves out private facts inside the query. [] when sqlite-vec is not there."""
+    blob = array("f", vector).tobytes()
+    private = " AND l.private = 0" if open_only else ""
+    sql = ("SELECT l.id, l.note, s.name, l.rel, o.name, l.source_kind, l.created_at, l.private, "
+           "vec_distance_cosine(v.vec, ?) AS distance "
+           "FROM search_vec v JOIN link l ON l.id = v.link_id "
+           "JOIN thing s ON s.id = l.src LEFT JOIN thing o ON o.id = l.dst "
+           f"WHERE {CURRENT}{private} ORDER BY distance LIMIT ?")
+    with _db() as conn:
+        if not _load_vec(conn):
+            return []
+        rows = conn.execute(sql, (blob, int(limit))).fetchall()
+    return [Fact(r[0], r[1], r[2], r[3], r[4], r[5], r[6], bool(r[7])) for r in rows
+            if 1.0 - r[8] >= min_similarity]
+
+
+def meta_set(key, value):
+    with _db() as conn:
+        conn.execute("INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET "
+                     "value = excluded.value", (key, str(value)))
 
 
 # ---------------------------------------------------------------------------

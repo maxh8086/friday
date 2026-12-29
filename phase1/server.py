@@ -67,6 +67,7 @@ import mail_habits     # counts what you do with mail: read, trash, archive, rep
 import daily           # the daily summary: today's events and mail as counts (daily.py)
 import kb_commands     # "remember ...", "forget ...", "what do you know about ..." (kb_commands.py)
 import kb_search       # the Known facts text put into the Local and Claude prompts (kb_search.py)
+import kb_embed        # the embedding server for meaning search, stopped when Friday quits (kb_embed.py)
 
 HERE = Path(__file__).parent
 HUD_PAGE = HERE / "hud" / "index.html"
@@ -3014,6 +3015,7 @@ async def lifespan(app):
     try:
         yield
     finally:
+        kb_embed.stop()                                # ends the embedding server this Friday started, if any
         if friday.tray is not None:
             friday.tray.stop()                         # removes the icon and the hotkey, ends the tray thread
         if friday.greet_task is not None:

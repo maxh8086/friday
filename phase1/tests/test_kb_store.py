@@ -189,3 +189,143 @@ def test_a_folder_where_the_file_should_be_raises_kberror(tmp_path, monkeypatch)
     with pytest.raises(KBError):
         kb_store.find_things("Ravi")
     assert path.is_dir()
+
+
+# ---------------------------------------------------------------------------
+# Meaning search (M3): vectors kept in search_vec, searched with sqlite-vec's vec_distance_cosine
+# ---------------------------------------------------------------------------
+import logging  # noqa: E402
+import sys  # noqa: E402
+
+
+def _fact(subject, note, now=T0, private=False):
+    fact = kb_store.remember(parsed(subject, "note", "topic", o_type="Topic"), note, now=now,
+                             source_kind="mail" if private else "said")
+    return fact
+
+
+def test_search_vec_table_is_in_the_schema(tmp_path):
+    kb_store.remember(parsed("Kavya", "helps_with", "SVM project"), "Kavya helps with the SVM project.", now=T0)
+    conn = sqlite3.connect(kb_store.PATH)
+    try:
+        columns = [r[1] for r in conn.execute("PRAGMA table_info(search_vec)")]
+    finally:
+        conn.close()
+    assert columns == ["link_id", "vec", "private"]
+
+
+def test_facts_without_vectors_are_listed_until_saved(real_sqlite_vec):
+    a = _fact("Ravi", "Ravi is helping me with SVM.")
+    b = _fact("Priya", "Priya works on the Lantern app.")
+    assert {row[0] for row in kb_store.facts_without_vectors(32)} == {a.id, b.id}
+    kb_store.save_vectors([(a.id, [1.0, 0.0, 0.0], False)])
+    assert [row[0] for row in kb_store.facts_without_vectors(32)] == [b.id]
+
+
+def test_facts_without_vectors_gives_id_note_and_private(real_sqlite_vec):
+    fact = _fact("Ravi", "Ravi interview is on Monday.", private=True)
+    assert kb_store.facts_without_vectors(32) == [(fact.id, "Ravi interview is on Monday.", True)]
+
+
+def test_save_vectors_skips_a_fact_that_is_gone(real_sqlite_vec):
+    fact = _fact("Ravi", "Ravi is helping me with SVM.")
+    kb_store.forget([fact.id])
+    kb_store.save_vectors([(fact.id, [1.0, 0.0], False)])
+    conn = sqlite3.connect(kb_store.PATH)
+    try:
+        assert conn.execute("SELECT COUNT(*) FROM search_vec").fetchone()[0] == 0
+    finally:
+        conn.close()
+
+
+def test_meaning_search_returns_best_first(real_sqlite_vec):
+    a = _fact("Ravi", "Ravi is helping me with SVM.")
+    b = _fact("Priya", "Priya works on the Lantern app.")
+    kb_store.save_vectors([(a.id, [1.0, 0.0, 0.0], False), (b.id, [0.6, 0.8, 0.0], False)])
+    found = kb_store.search_meaning([1.0, 0.0, 0.0], limit=10)
+    assert [f.id for f in found] == [a.id, b.id]
+
+
+def test_meaning_search_drops_similarity_below_the_threshold(real_sqlite_vec):
+    a = _fact("Ravi", "Ravi is helping me with SVM.")
+    b = _fact("Priya", "Priya works on the Lantern app.")
+    kb_store.save_vectors([(a.id, [1.0, 0.0], False), (b.id, [0.0, 1.0], False)])   # similarity 1.0 and 0.0
+    assert [f.id for f in kb_store.search_meaning([1.0, 0.0])] == [a.id]
+    assert kb_store.search_meaning([1.0, 0.0], min_similarity=1.5) == []
+    assert len(kb_store.search_meaning([1.0, 0.0], min_similarity=-1.0)) == 2
+
+
+def test_meaning_search_limit(real_sqlite_vec):
+    ids = []
+    for i in range(5):
+        ids.append(_fact(f"Friend{i}", f"Friend{i} is my friend.", now=T0 + i).id)
+    kb_store.save_vectors([(i, [1.0, 0.0], False) for i in ids])
+    assert len(kb_store.search_meaning([1.0, 0.0], limit=3)) == 3
+
+
+def test_meaning_search_open_only_never_returns_private_rows(real_sqlite_vec):
+    private = _fact("Ravi", "Ravi interview is on Monday.", private=True)
+    open_fact = _fact("Priya", "Priya works on the Lantern app.")
+    kb_store.save_vectors([(private.id, [1.0, 0.0], True), (open_fact.id, [1.0, 0.0], False)])
+    both = {f.id for f in kb_store.search_meaning([1.0, 0.0])}
+    assert both == {private.id, open_fact.id}
+    assert [f.id for f in kb_store.search_meaning([1.0, 0.0], open_only=True)] == [open_fact.id]
+
+
+def test_meaning_search_leaves_out_ended_and_forgotten_facts(real_sqlite_vec):
+    old = _fact("Ravi", "Ravi is helping me with SVM.")
+    kb_store.save_vectors([(old.id, [1.0, 0.0], False)])
+    new = kb_store.replace(old.id, parsed("Ravi", "helps_with", "Lantern app"), "Ravi helps with the Lantern app.")
+    kb_store.save_vectors([(new.id, [1.0, 0.0], False)])
+    assert [f.id for f in kb_store.search_meaning([1.0, 0.0])] == [new.id]
+
+
+def test_meaning_search_is_empty_without_sqlite_vec(monkeypatch, caplog):
+    monkeypatch.setitem(sys.modules, "sqlite_vec", None)          # import fails, as when the package is missing
+    monkeypatch.setattr(kb_store, "_vec_warned", False)
+    fact = _fact("Ravi", "Ravi is helping me with SVM.")
+    kb_store.save_vectors([(fact.id, [1.0, 0.0], False)])
+    with caplog.at_level(logging.WARNING, logger="kb_store"):
+        assert kb_store.search_meaning([1.0, 0.0]) == []
+        assert kb_store.search_meaning([1.0, 0.0]) == []
+    warnings = [r for r in caplog.records if r.levelno == logging.WARNING]
+    assert len(warnings) == 1
+    assert "Ravi" not in caplog.text
+
+
+def test_meaning_search_with_the_real_sqlite_vec():
+    fact = _fact("Ravi", "Ravi is helping me with SVM.")
+    kb_store.save_vectors([(fact.id, [1.0, 0.0, 0.0], False)])
+    assert [f.id for f in kb_store.search_meaning([1.0, 0.0, 0.0])] == [fact.id]
+
+
+def test_forget_deletes_the_vectors(real_sqlite_vec):
+    a = _fact("Ravi", "Ravi is helping me with SVM.")
+    b = _fact("Priya", "Priya works on the Lantern app.")
+    kb_store.save_vectors([(a.id, [1.0, 0.0], False), (b.id, [0.0, 1.0], False)])
+    kb_store.forget([a.id])
+    conn = sqlite3.connect(kb_store.PATH)
+    try:
+        assert [r[0] for r in conn.execute("SELECT link_id FROM search_vec")] == [b.id]
+    finally:
+        conn.close()
+
+
+def test_replace_deletes_the_vector_of_the_ended_fact(real_sqlite_vec):
+    old = _fact("Ravi", "Ravi is helping me with SVM.")
+    kb_store.save_vectors([(old.id, [1.0, 0.0], False)])
+    kb_store.replace(old.id, parsed("Ravi", "helps_with", "Lantern app"), "Ravi helps with the Lantern app.")
+    conn = sqlite3.connect(kb_store.PATH)
+    try:
+        assert conn.execute("SELECT COUNT(*) FROM search_vec WHERE link_id = ?", (old.id,)).fetchone()[0] == 0
+    finally:
+        conn.close()
+
+
+def test_has_facts_and_meta_set(real_sqlite_vec):
+    assert kb_store.has_facts() is False
+    _fact("Ravi", "Ravi is helping me with SVM.")
+    assert kb_store.has_facts() is True
+    kb_store.meta_set("llama_server_path", "C:/llama/llama-server.exe")
+    kb_store.meta_set("llama_server_path", "D:/llama/llama-server.exe")
+    assert kb_store.meta_get("llama_server_path") == "D:/llama/llama-server.exe"

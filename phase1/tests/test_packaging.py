@@ -18,6 +18,7 @@ RUNTIME_PINS = {
     "ddgs": "9.16.1",
     "num2words": "0.5.14",
     "sherpa-onnx": "2.0.4",
+    "sqlite-vec": "0.1.9",          # meaning search (M3); the vector search in kb_store.py
     "openai-codex": "0.180.0",
 }
 

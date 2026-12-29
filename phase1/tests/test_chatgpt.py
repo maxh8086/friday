@@ -1,5 +1,5 @@
 """
-ChatGPT as a third engine (v0.2.36). The Codex client is a fake here: no test starts Codex, signs in or uses
+ChatGPT as a third engine (v0.2.38). The Codex client is a fake here: no test starts Codex, signs in or uses
 the network. The fake returns the same attribute names the real openai_codex models use; a test at the end feeds
 real openai_codex notification models through the reader so those names are proven.
 
