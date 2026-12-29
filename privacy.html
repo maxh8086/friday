@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Friday privacy policy</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { font: 16px/1.6 system-ui, "Segoe UI", sans-serif; max-width: 42rem; margin: 3rem auto; padding: 0 1.25rem; }
+  h1 { font-size: 1.7rem; line-height: 1.25; }
+  h2 { font-size: 1.15rem; margin-top: 2rem; }
+  code { font-size: .95em; }
+  footer { margin-top: 3rem; border-top: 1px solid #8886; padding-top: 1rem; font-size: .9rem; }
+</style>
+</head>
+<body>
+<main>
+<h1>Friday privacy policy</h1>
+<p>Last updated 29 December 2026.</p>
+<p>Friday is an open-source program that runs on your own computer. There is no Friday server. Its authors receive none
+of your data.</p>
+
+<h2>What Friday asks Google for</h2>
+<ul>
+  <li><strong>Calendar, read only:</strong> today's events (time, title and place).</li>
+  <li><strong>Gmail, read and change:</strong> for each mail its sender, subject, labels, arrival time and conversation,
+      and the history of label changes. Friday does not request the text or attachments of a mail. It changes only
+      Trash, Inbox and Unread, when you press a button. It has no code that sends or permanently deletes mail.</li>
+  <li><strong>Drive, only files Friday creates:</strong> asked for a planned log sheet. Nothing uses it today.</li>
+</ul>
+
+<h2>How it is used</h2>
+<p>To show and read out your calendar and mail, to do what you press, to undo it, to set reminders you ask for, and to
+count what you do with mail so Friday can learn your habits.</p>
+
+<h2>What is kept, on your computer only</h2>
+<ul>
+  <li>Your Google sign-in, encrypted for your Windows user.</li>
+  <li>A list of the changes Friday made to your mail, so it can undo them: encrypted, kept 45 days.</li>
+  <li>For habit counting, in <code>data\memory.db</code>: senders, subjects (removed after 90 days), labels and counts
+      of what you did (kept up to 400 days). Sender names and addresses stay until you remove them. This file is
+      <strong>not encrypted</strong>.</li>
+  <li>If you set a reminder from a mail, its sender and subject, encrypted, with the reminder.</li>
+</ul>
+
+<h2>Sharing</h2>
+<p>Friday does not sell or share your Google data, and sends it nowhere but between your computer and Google. It does
+not put your calendar or mail into the prompt of any AI model, and no person but you reads it. If you use the Claude
+engine and ask it to open files on your computer, including Friday's own, what it reads goes to Anthropic.</p>
+<p>Friday's use and transfer of information received from Google APIs adheres to the
+<a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data Policy</a>,
+including the Limited Use requirements.</p>
+
+<h2>Removing your data</h2>
+<ul>
+  <li>Say "forget about &lt;sender&gt;" to remove what was counted about a sender.</li>
+  <li>Remove Friday's access in your
+      <a href="https://myaccount.google.com/permissions">Google account permissions</a>.</li>
+  <li>Delete Friday's <code>data</code> folder to remove the sign-in and what Friday kept from your Google account.</li>
+</ul>
+
+<h2>Questions</h2>
+<p>Open an issue in the <a href="https://github.com/maxh8086/friday/issues">source repository</a>. Issues are public, so
+do not include mail or calendar content.</p>
+</main>
+<footer><a href="index.html">About Friday</a></footer>
+</body>
+</html>
