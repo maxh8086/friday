@@ -24,10 +24,15 @@ of your data.</p>
 <ul>
   <li><strong>Calendar, read only:</strong> today's events (time, title and place).</li>
   <li><strong>Gmail, read and change:</strong> for each mail its sender, subject, labels, arrival time and conversation,
-      and the history of label changes. Friday does not request the text or attachments of a mail. It changes only
-      Trash, Inbox and Unread, when you press a button. It has no code that sends or permanently deletes mail.</li>
+      the history of label changes, and the names of your tags (labels). Friday does not request the text or attachments
+      of a mail. It changes only Trash, Inbox, Unread and your own tags, when you press a button. It never creates,
+      renames or deletes a tag, and it has no code that sends or permanently deletes mail.</li>
   <li><strong>Drive, only files Friday creates:</strong> asked for a planned log sheet. Nothing uses it today.</li>
 </ul>
+
+<h2>The first look</h2>
+<p>When you connect, and when you ask it to look again, Friday reads the last 30 days of mail, including Trash and Spam,
+and shows you what you did with each sender's mail. It keeps nothing from this except the choices you save.</p>
 
 <h2>How it is used</h2>
 <p>To show and read out your calendar and mail, to do what you press, to undo it, to set reminders you ask for, and to
@@ -40,6 +45,8 @@ count what you do with mail so Friday can learn your habits.</p>
   <li>For habit counting, in <code>data\memory.db</code>: senders, subjects (removed after 90 days), labels and counts
       of what you did (kept up to 400 days). Sender names and addresses stay until you remove them. This file is
       <strong>not encrypted</strong>.</li>
+  <li>The choices you save on the first look (sender, and trash, archive or tag), in <code>data\memory.db</code>, until
+      you remove them.</li>
   <li>If you set a reminder from a mail, its sender and subject, encrypted, with the reminder.</li>
 </ul>
 
