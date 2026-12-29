@@ -35,7 +35,7 @@ LISTEN_ENDS = ("silence", "nothing", "limit", "hand", "cancel", "dead_mic")
 OUTCOMES = ("ok", "nothing_heard", "noise", "other_voice", "busy", "cancelled", "error")
 HEAR_ENGINES = ("gemma", "whisper")
 FALLBACKS = ("busy", "down", "timeout", "error", "empty", "rejected")
-ROUTES = ("instant", "command", "research", "task", "claude", "local", "search_question")
+ROUTES = ("instant", "command", "research", "task", "claude", "local", "chatgpt", "search_question")
 SCRIPTS = ("latin", "devanagari", "mixed")
 CUTS = ("stop", "talk_over")
 
