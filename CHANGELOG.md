@@ -6,6 +6,11 @@
   Hindi (Devanagari, or two or more romanised Hindi words), and in English otherwise. Error sentences stay English.
 - New `phase1/hindi_replies.py` holds the Hindi sentences; they carry counts and times only, never a sender, subject or title.
 
+## v0.2.51 (branch `feat/v0.2.51-owner-name`)
+
+- Friday knows your name: every engine's instructions say who it is talking with, from the name saved on the settings screen, else the Windows first name. Claude and ChatGPT get the first name, Local the whole name. A changed name reaches Claude and ChatGPT at once; Local reads it on each request.
+- Tests: `phase1/tests/test_owner_name.py` (new).
+
 ## v0.2.50 (branch `feat/v0.2.50-local-picker`)
 
 - Stage 1 of 1.2: when no fixed phrase or vault answer matches, the local model (Gemma) picks one of four actions:
