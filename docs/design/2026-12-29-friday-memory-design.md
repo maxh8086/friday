@@ -2,7 +2,7 @@
 
 Date: 2026-12-29. Status: **approved**, with "yes" to D1 to D5 (all steps, in the order of section 9). M1 (v0.2.33), M2 (v0.2.35) and M3 (v0.2.37) are built; the other steps are not. Six reviewers checked it and it was revised before approval.
 
-**Next:** the step after M3 (mail actions, M4, are already in as T11; so M5), after the M3 pull request is merged.
+**Built:** M1 to M4 (v0.2.32 to v0.2.37). **Open:** M5 to M7. State and order: [the master plan](../PLAN.md).
 
 ## 1. What this is for
 
@@ -322,7 +322,7 @@ One pull request per step, tested and merged before the next. Versions are taken
 
 | Step | What you get | Main files (`phase1\`) | Must not change |
 |---|---|---|---|
-| M0 | Read today's mail and calendar (**T10, being built now**) | `google_auth.py`, `mail.py`, `calendar_read.py` | no mail changed |
+| M0 | Read today's mail and calendar (T10, built in v0.2.29) | `google_auth.py`, `mail.py`, `calendar_read.py` | no mail changed |
 | M1 | Remember, forget, correct, why, find by word | new `kb_store.py`, `kb_ontology.py`, `kb_commands.py`, `kb_search.py`; `server.py`, `local_chat.py`, `hindi.py`, `tests\conftest.py` | tasks, study files, chat history |
 | M2 | Friday counts what you do with mail | new `mail_habits.py`; `mail.py`, `hud\index.html` | read requests only; no rules yet |
 | M3 | Meaning search | new `kb_embed.py`; `kb_search.py`, `requirements.txt` | Gemma stays loaded |
@@ -332,7 +332,7 @@ One pull request per step, tested and merged before the next. Versions are taken
 | M6 | Calendar linked to people and projects | `calendar_read.py`, `kb_store.py` | Friday's replies are not a source |
 | M6b | "Remember that" after a web search (4.11) | `kb_commands.py`, `server.py` | nothing saved without your yes |
 | M7 | Suggested types and links; Claude commands | `kb_ontology.py`, new `kb_mcp.py`, `brain.py` | core ontology |
-| M8 | Drive backup and restore | new `kb_backup.py`; HUD, `requirements.txt` | live file never uploaded |
+| M8 | Drive backup and restore (**replaced by the device-sync design**) | new `kb_backup.py`; HUD, `requirements.txt` | live file never uploaded |
 
 M2 comes early so your habits start being counted while the rest is built.
 

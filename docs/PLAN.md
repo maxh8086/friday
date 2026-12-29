@@ -1,0 +1,120 @@
+# Friday: master plan
+
+One list of everything planned, its state, and the order to build it in. Checked against the code, `CHANGELOG.md` and
+the design documents on **29 December 2026**, at v0.2.43. Where this file and a design disagree about **state**, this
+file is right; for **how** something works, the design is.
+
+The priorities and order below are **proposed**; the owner has not confirmed them.
+
+## Starting a new session
+
+Say: *"Read `docs/PLAN.md` and start item N."* Then:
+
+1. Read that item's design, if it has one. If it says "needs design", write one and get it approved before code.
+2. Tests first. One change, one version, one branch and pull request.
+3. In the same pull request, update this file: the item's state, and anything found on the way.
+
+Test command, from `phase1\`: `.venv\Scripts\python.exe -m pytest tests -q -p no:cacheprovider`
+
+## Built
+
+| Area | What | Since |
+|---|---|---|
+| Voice | wake name, Talk, one-breath commands, listening beeps, talk-over, voice lock | up to v0.2.27 |
+| Voice | replies spoken while written (Local and Claude); quiet-wait setting | v0.2.19–v0.2.22 |
+| Engines | Local (llama-server, the default), Claude, ChatGPT | ChatGPT v0.2.38 |
+| Chat | conversations kept on the PC, history recall, Hindi and Hinglish | |
+| Commands | web search with consent, research, reminders and timers, "ask Claude" | reminders v0.2.25 |
+| App | tray icon, Ctrl+Space, restart after a crash, turn log, tests on every pull request, release tags | |
+| Security | `/ws` needs its origin and a per-run key; chat loads no Claude settings; request log expires | v0.2.12–v0.2.17 |
+| Mail and calendar | read today, mail table, Trash/Archive/Read with Undo, daily summary | v0.2.29–v0.2.32 |
+| Memory | remember/forget/correct (M1), mail counting (M2), meaning search (M3), mail actions (M4) | v0.2.33–v0.2.37 |
+| Mail first look | last 30 days on first connect: senders, tags, saved choices | v0.2.40 |
+| Reminders on Google Calendar | copied to a calendar named Friday | v0.2.41 |
+| Work or Personal computer | a work PC has Claude, ChatGPT and Google off | v0.2.42 |
+| Asking and guessing | more mail/calendar phrasings; models told to say they do not know | v0.2.43 |
+
+## Priority 0: try what is built with real accounts
+
+The automated tests fake Google and ChatGPT. None of these is confirmed to work for real. No code; an hour of use.
+
+| # | Check |
+|---|---|
+| 0.1 | Choose **My personal computer**, then **Connect Google** (gives the new calendar permission) |
+| 0.2 | The mail first look: are senders in the right groups? Try Archive, then Undo |
+| 0.3 | Set a reminder and see it on the phone |
+| 0.4 | Sign in with ChatGPT and ask one question by voice |
+| 0.5 | Ask "do I have any new emails", with Google connected and not |
+
+## Priority 1: small fixes and requests
+
+| # | Item | Design | State | Size |
+|---|---|---|---|---|
+| 1.1 | A short hum instead of the start beep, female or male like the voice (adds about half a second) | needs a pick of sample | asked by voice, not built | S |
+| 1.2 | Greeting uses your name: a "What should I call you?" setting, else the Windows first name | none needed | asked by voice, not built | S |
+| 1.3 | Check first: "I last checked your mail 40 minutes ago. Shall I check now?" | [check-first](design/2026-12-29-check-first-offer-design.md) | designed, **not approved** | M |
+| 1.4 | "Look at my mail again" then Save does not record the account, so a later reconnect runs the first look again | none needed | open bug | S |
+| 1.5 | A Claude that is not signed in says "had a problem" instead of saying it is not signed in | none needed | open | S |
+| 1.6 | The screen loads Google Fonts on a personal PC; ship the fonts with it | plan T4 | open | S |
+
+## Priority 2: finish the approved calendar and sync work
+
+| # | Item | Design | State | Needs | Size |
+|---|---|---|---|---|---|
+| 2.1 | Tasks as all-day events in the Friday calendar | [device sync](design/2026-12-29-friday-device-sync-design.md) §7 | approved, not built, unreviewed | 0.3 working | M |
+| 2.2 | Sync memory to a second PC (Google Drive or OneDrive, passphrase). Replaces memory step M8 | [device sync](design/2026-12-29-friday-device-sync-design.md) §3–§10 | approved, not built, unreviewed | 2.1 | L |
+
+## Priority 3: memory learns habits
+
+| # | Item | Design | State | Needs | Size |
+|---|---|---|---|---|---|
+| 3.1 | M5: habits become cleanup rules, with a 7-day preview; uses the first look's saved choices | [memory](design/2026-12-29-friday-memory-design.md) §4.6 | approved, not built | 0.2 | M |
+| 3.2 | M5b: summaries for 7, 30, 90, 180 and 365 days | memory §4.10 | approved, not built | 3.1 | M |
+| 3.3 | M6: calendar linked to people and projects | memory §4.7 | approved, not built | | M |
+| 3.4 | M6b: "remember that" after a web search | memory §4.11 | approved, not built | | S |
+
+## Priority 4: needs something from outside
+
+| # | Item | Design | State | Waiting for | Size |
+|---|---|---|---|---|---|
+| 4.1 | Work PC: calendar, reminders, tasks and mail through classic Outlook | device sync §11 | approved, not built | the company's permission to install Friday and read work mail | L |
+| 4.2 | Learn from Chrome searches | [browsing](design/2026-12-29-friday-browsing-learning-design.md) | approved, not built, unreviewed | run the design review first | M |
+
+## Priority 5: later
+
+| # | Item | Source | State |
+|---|---|---|---|
+| 5.1 | M7: suggested types and links; Claude commands for memory | memory design | approved, not built |
+| 5.2 | Meeting recording, transcript and notes to OneNote | next-improvements plan, stage 2 | outline, not reviewed |
+| 5.3 | A length cap on local replies | `LLD.md` | proposed |
+| 5.4 | Better end-of-turn detection than a fixed quiet | `LLD.md` | proposed |
+| 5.5 | Capped thinking for research; a delegation tool for the local model | `LLD.md` | proposed |
+| 5.6 | Count false wakes; consider a wake-word model | improvement notes | idea |
+| 5.7 | Smaller research model on 8 GB cards; read-only file search for Local | improvement notes | idea |
+| 5.8 | Split `server.py` (about 3,600 lines) and `hud/index.html` (about 2,450) | improvement notes | idea |
+| 5.9 | Phone app with its own model | [issue 9](https://github.com/maxh8086/friday/issues/9) | parked |
+
+## Loose ends
+
+- The Google sign-in asks for `drive.file`, which nothing uses yet. Sync (2.2) would use it; if sync is dropped, remove
+  the permission.
+- The reviews for the device-sync, browsing and ChatGPT designs were never run.
+- A public home page and privacy policy are on the `gh-pages` branch. **Update them when Friday starts sending Google
+  data anywhere new**, or asks Google for a new permission.
+
+## Design documents
+
+| Document | State |
+|---|---|
+| [memory, voice, Hindi](design/2026-12-27-memory-voice-hindi.md) | built |
+| [timing, sounds, one-breath](design/2026-12-28-timing-sounds-one-breath.md) | built |
+| [reminders](design/2026-12-28-reminders-design.md) | built |
+| [memory](design/2026-12-29-friday-memory-design.md) | M1–M4 built; M5–M7 open; M8 replaced by sync |
+| [mail first look](design/2026-12-29-mail-first-look-design.md) | built |
+| [ChatGPT engine](design/2026-12-29-friday-chatgpt-engine-design.md) | built, unreviewed |
+| [device sync and profiles](design/2026-12-29-friday-device-sync-design.md) | profiles and reminders built; tasks, sync and Outlook open |
+| [browsing learning](design/2026-12-29-friday-browsing-learning-design.md) | approved, not built |
+| [check first](design/2026-12-29-check-first-offer-design.md) | draft, not approved |
+
+The "next improvements" plan and notes of 28 December are kept on the owner's PC only. Their stage 1 is built apart
+from local fonts (1.6); what else was open in them is listed above.

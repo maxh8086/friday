@@ -1,6 +1,6 @@
 # Mail first look: learn from the last 30 days when an account is first connected
 
-**Status:** approved 29 December 2026; reviewed by six reviewers, their findings folded in. All names and numbers here
+**Status:** built in v0.2.40; approved 29 December 2026; reviewed by six reviewers, their findings folded in. All names and numbers here
 are made up.
 
 ## Why

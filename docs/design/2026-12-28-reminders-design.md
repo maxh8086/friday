@@ -1,6 +1,6 @@
 # Design: reminders and timers (v0.2.25)
 
-Status: reviewed by six Haiku readers, revised, approved 2026-12-28. Written 2026-12-28. Branch `feat/v0.2.25-reminders`.
+Status: reviewed by six Haiku readers, revised, approved 2026-12-28. Written 2026-12-28. Branch `feat/v0.2.25-reminders`. Built in v0.2.25.
 
 ## Goal
 
