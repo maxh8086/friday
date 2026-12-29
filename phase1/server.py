@@ -57,6 +57,7 @@ import voicelock     # caller voice lock: follow-ups, talk-over and wake words m
 import askclaude     # "ask Claude ..." from the Local engine: shown first, sent only after a yes (askclaude.py)
 import commandapproval  # a background task's shell command: the owner's Yes or No on the HUD (commandapproval.py)
 import reminders       # reminders and timers: "remind me ...", "set a timer ..." (reminders.py)
+import calendar_sync  # copies reminders to the Friday calendar in Google Calendar (calendar_sync.py)
 import tray            # the tray icon, its menu and the Talk hotkey (tray.py)
 import greeting         # the logon greeting: good morning, afternoon or evening, then the Hindi question (greeting.py)
 import google_auth     # Google sign-in for the calendar and mail reads (google_auth.py)
@@ -394,6 +395,7 @@ class Friday:
     def __init__(self):
         self.clients = set()
         self.loop = None
+        self.calendar_wake = None      # an asyncio.Event: calendar_sync_loop syncs at once when it is set
         self.state = "idle"
         self.model = settings.claude_model()     # Claude Haiku or Sonnet, as saved
         self.busy = False
@@ -1281,7 +1283,8 @@ class Friday:
         """The Settings state of Google, and whether Friday may change mail (a sign-in from before that is read-only)."""
         state = google_auth.status()
         can_change = google_auth.can_change_mail()
-        message = {"type": "google", "state": state, "can_change": can_change}
+        message = {"type": "google", "state": state, "can_change": can_change,
+                   "can_calendar": google_auth.can_write_calendar()}
         if not settings.is_personal():
             message["message"] = settings.off_text("Google")
         if state == "connected" and not can_change:
@@ -1308,7 +1311,7 @@ class Friday:
         more = bool(result["next"])
         view = {"type": "google_view", "kind": "mail", "view": view_id, "title": MAIL_TITLES.get(filter, "Mail"),
                 "filter": filter, "query": query, "rows": rows, "more": more,
-                "can_change": google_auth.can_change_mail()}
+                "can_change": google_auth.can_change_mail(), "can_calendar": google_auth.can_write_calendar()}
         return view, mails, more
 
     @staticmethod
@@ -1437,6 +1440,7 @@ class Friday:
                 return
             for item in mails:   # the words are the same for every mail; the sender and subject stay on screen only
                 reminders.add("check a mail", due, private=f"{item['sender']}: {item['subject']}")
+            self.wake_calendar()
             emit(self._mail_result(f"Set {counted(len(mails), 'reminder')}."))
             return
         done, failed = mail_actions.apply(action, mails, mail_actions.new_batch())
@@ -2314,6 +2318,34 @@ class Friday:
         self.sessions.finish_research(False)
         self.loop.call_soon_threadsafe(self._queue_announcement, "Research", message, False, message, None, conv_id)
 
+    def wake_calendar(self):
+        """Asks calendar_sync_loop to sync now. Never blocks, and is safe from any thread."""
+        loop = self.loop
+        if loop is None or self.calendar_wake is None:
+            return
+        try:
+            loop.call_soon_threadsafe(self.calendar_wake.set)
+        except RuntimeError:                  # the loop has already closed: the next start syncs
+            pass
+
+    async def calendar_sync_loop(self):
+        """Copies reminders to the Friday calendar every 60 seconds, and at once when wake_calendar() is called. The sync
+        runs in a thread; an error is logged and the loop carries on."""
+        while True:
+            try:
+                await asyncio.wait_for(self.calendar_wake.wait(), timeout=60)
+            except asyncio.TimeoutError:
+                pass
+            except asyncio.CancelledError:
+                raise
+            self.calendar_wake.clear()
+            try:
+                await asyncio.to_thread(calendar_sync.sync)
+            except asyncio.CancelledError:
+                raise
+            except Exception as error:
+                log.error("Calendar sync error, carrying on: %s", self._safe(error))
+
     async def sessions_loop(self):
         """Push the Sessions list when it changes. take_update() keeps it to at most 4 a second."""
         while True:
@@ -2519,6 +2551,7 @@ class Friday:
                 if google[1] in UNDO_LINES and view is not None:   # the Undo button on the table does the undo
                     await self.send(self._mail_result(reply, undo=google[1] == "undo_last"))
             elif not yes_only and (reminder := reminders.handle(text)) is not None:
+                self.wake_calendar()             # the Friday calendar copy is made now, not at the next minute
                 reply = reminder                 # "remind me ...", "set a timer ...", list and cancel: no model
                 answered_by = local_chat.route_label("instant")
                 store_engine = "instant"
@@ -3295,6 +3328,8 @@ async def lifespan(app):
     friday.sessions_task = asyncio.create_task(friday.sessions_loop())
     friday.sweep_task = asyncio.create_task(friday.sweep_loop())
     friday.mail_task = asyncio.create_task(friday.mail_loop())
+    friday.calendar_wake = asyncio.Event()
+    friday.calendar_task = asyncio.create_task(friday.calendar_sync_loop())
     friday.tray = maybe_start_tray(friday)
     url = hud_url()
     if friday.logon_start:
@@ -3314,6 +3349,7 @@ async def lifespan(app):
         friday.sessions_task.cancel()
         friday.sweep_task.cancel()
         friday.mail_task.cancel()
+        friday.calendar_task.cancel()
         friday.ollama_task.cancel()
         friday.quitting.set()                          # the wake listener thread sees this in stop() and ends
         friday._close_wake_mic()                       # and its microphone stream is closed

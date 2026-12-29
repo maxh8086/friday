@@ -319,10 +319,16 @@ def test_google_status_says_read_only_when_it_cannot_change(env, monkeypatch):
     install(monkeypatch)
     connect(scopes=False)
     status = env.j.google_status_message()
-    assert status == {"type": "google", "state": "connected", "can_change": False,
+    assert status == {"type": "google", "state": "connected", "can_change": False, "can_calendar": False,
                       "message": "Read only. Press Connect Google to allow changing mail."}
     connect()
-    assert env.j.google_status_message() == {"type": "google", "state": "connected", "can_change": True}
+    assert env.j.google_status_message() == {"type": "google", "state": "connected", "can_change": True,
+                                             "can_calendar": True}
+
+
+def test_waking_the_calendar_sync_never_blocks_or_fails_without_a_running_loop(env):
+    env.j.wake_calendar()                       # no loop yet: nothing happens
+    assert env.j.calendar_wake is None
 
 
 def test_an_act_and_undo_scenario_leaves_no_mail_text_on_disk_or_in_the_logs(env, mailbox, folders, caplog,
