@@ -45,6 +45,7 @@ RETRY_STATUS = (429, 500, 502, 503)
 RATE_LIMIT_WORDS = ("rateLimitExceeded", "RateLimitExceeded")
 MESSAGE_CHANGE = re.compile(r"^https://gmail\.googleapis\.com/gmail/v1/users/me/messages/([A-Za-z0-9_-]+)/(modify|trash|untrash)$")
 MODIFY_LABELS = ("INBOX", "UNREAD")
+USER_LABEL = re.compile(r"Label_[A-Za-z0-9_-]+")   # a tag the user made in Gmail; Friday only adds these, never makes one
 CHANGE_TEXT = "Google needs your approval before Friday can change mail. Open Settings and press Connect Google."
 
 MISSING_SCOPE_TEXT = "Google did not grant every permission. Connect again and tick all the boxes."
@@ -502,8 +503,13 @@ def can_change_mail():
     return bool(token) and MODIFY_SCOPE in (token.get("scopes") or [])
 
 
+def _modifiable(label):
+    return isinstance(label, str) and (label in MODIFY_LABELS or USER_LABEL.fullmatch(label) is not None)
+
+
 def post(url, payload=None):
-    """The only way Friday changes anything. A POST to .../messages/<id>/modify (labels INBOX and UNREAD only),
+    """The only way Friday changes anything. A POST to .../messages/<id>/modify (labels INBOX and UNREAD, or one of
+    the user's own Label_ tags, never created or deleted here),
     .../trash or .../untrash. Anything else is refused before any call is made, and so is a sign-in that cannot change."""
     match = MESSAGE_CHANGE.fullmatch(url) if isinstance(url, str) else None
     if match is None:
@@ -513,8 +519,8 @@ def post(url, payload=None):
         if not isinstance(payload, dict) or not set(payload) <= {"addLabelIds", "removeLabelIds"}:
             raise GoogleError("Friday only changes mail labels.")
         for values in payload.values():
-            if not isinstance(values, list) or not set(values) <= set(MODIFY_LABELS):
-                raise GoogleError("Friday only changes the INBOX and UNREAD labels.")
+            if not isinstance(values, list) or not all(_modifiable(v) for v in values):
+                raise GoogleError("Friday only changes the INBOX and UNREAD labels and your own tags.")
         body = json.dumps(payload).encode("utf-8")
     elif payload:
         raise GoogleError("Friday sends no details with that change.")

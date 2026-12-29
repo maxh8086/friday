@@ -67,6 +67,8 @@ import daily           # the daily summary: today's events and mail as counts (d
 import kb_commands     # "remember ...", "forget ...", "what do you know about ..." (kb_commands.py)
 import kb_search       # the Known facts text put into the Local and Claude prompts (kb_search.py)
 import kb_embed        # the embedding server for meaning search, stopped when Friday quits (kb_embed.py)
+import kb_store        # the saved choices of the mail first look, and the habit counts (kb_store.py)
+import mail_first_look  # the mail first look: the last 30 days read once, the screen, the choices (mail_first_look.py)
 
 HERE = Path(__file__).parent
 HUD_PAGE = HERE / "hud" / "index.html"
@@ -242,6 +244,21 @@ CONFIRM_CHUNK = 50                                 # "all in this filter" is cha
 CONFIRM_CAP = 1000                                 # "all in this filter" covers at most this many mails
 STALE_TEXT = "That list is out of date. Open your mail again."
 BUSY_MAIL_TEXT = "I'm still working on the last mail action."
+FIRST_LOOK_LINE = "I'm reading your last 30 days of mail. Nothing will be changed."
+FIRST_LOOK_FAILED = "I couldn't read your mail."
+FIRST_LOOK_NOTHING = "Nothing to change."
+FIRST_LOOK_REQUEST = re.compile(r"look at my (?:mail|emails) again|learn from my (?:mail|emails)")
+FIRST_LOOK_MESSAGES = ("first_look_run", "first_look_save", "first_look_dismiss", "first_look_act",
+                       "first_look_confirm_yes")
+FIRST_LOOK_BUTTONS = ("trash", "archive", "tag")
+FIRST_LOOK_NAME = "first look"     # the announcement name of the spoken line (not stored, no toast)
+
+
+def first_look_request(text):
+    """True for "look at my mail again" (also "emails", "learn from my mail"): the whole sentence, with an optional
+    "Friday" in front and final punctuation or "please" fine."""
+    t = re.sub(r"^friday[ ,]+", "", google_auth.tidy_request(text))
+    return FIRST_LOOK_REQUEST.fullmatch(t) is not None
 
 
 def google_request(text):
@@ -458,6 +475,9 @@ class Friday:
         self.mail_confirm = None     # the pending "all in this filter" confirm: token, view, action, ids
         self.mail_stop = threading.Event()   # the HUD's Stop: checked between chunks of an "all" change
         self.mail_job_lock = threading.Lock()   # one mail job at a time
+        self.first_look = None       # the held first look: id, screen (with the Gmail ids), replied, tags, capped, missed
+        self.first_look_confirm = None   # the pending "confirm" of a first-look button: token, look, kind, batches
+        self.first_look_lock = threading.Lock()   # one first look reads at a time
         self.user_spoke = False      # the user talked or typed: a logon greeting not yet said is skipped
         self.greet_due = False       # the logon greeting is waiting for the turn: the wake listener steps aside
         self.wake_checking = False   # the wake listener holds a captured utterance: the greeting waits for it
@@ -989,6 +1009,8 @@ class Friday:
         """The Settings button (worker thread): the browser sign-in. Its answer comes back on the HUD socket."""
         def done(ok, message):
             self.send_from_thread({"type": "google", "state": google_auth.status(), "message": message})
+            if ok:      # a first look waiting for this account starts in its own thread
+                threading.Thread(target=self._after_connect, name="first-look-connect", daemon=True).start()
         try:
             google_auth.start_sign_in(webbrowser.open, done)
         except google_auth.NotConnected:
@@ -998,6 +1020,207 @@ class Friday:
             self.send_from_thread({"type": "google", "state": google_auth.status(), "message": str(error)})
             return
         self.send_from_thread({"type": "google", "state": "signing_in"})
+
+    # ----- the mail first look: the last 30 days read once, a screen to correct, three buttons ---------
+    def start_first_look(self):
+        """Starts a first look in a worker thread unless one is already reading. Returns the thread, or None."""
+        if not self.first_look_lock.acquire(blocking=False):
+            return None
+        thread = threading.Thread(target=self._first_look_thread, name="first-look", daemon=True)
+        thread.start()
+        return thread
+
+    def _first_look_thread(self):
+        try:
+            self._first_look_run()
+        finally:
+            self.first_look_lock.release()
+
+    def _after_connect(self):
+        """Google just connected (a worker thread): a first look that waits for this account starts."""
+        try:
+            if mail_first_look.on_connected():
+                self.start_first_look()
+        except Exception as error:   # the type only: an error text can hold an address
+            log.error("First look after connect failed: %s", type(error).__name__)
+
+    async def first_look_at_start(self):
+        """The first tick of the mail loop: a first look still waiting (not answered) starts."""
+        if await asyncio.to_thread(mail_first_look.pending):
+            self.start_first_look()
+
+    def _first_look_run(self):
+        """The read and the screen (worker thread): reading, then ready or failed. Changes nothing in Gmail."""
+        self.send_from_thread({"type": "first_look", "state": "reading"})
+        try:
+            data = mail_first_look.read(lambda: self.quitting.is_set())   # only a server quit stops the read
+            screen = mail_first_look.analyse(data["rows"], data["replied"], data["tags"], kb_store.choices())
+        except mail_first_look.Stopped:
+            self.send_from_thread({"type": "first_look", "state": "failed", "message": "Stopped reading your mail."})
+            return
+        except google_auth.GoogleError as error:
+            self.send_from_thread({"type": "first_look", "state": "failed", "message": str(error)})
+            return
+        except Exception as error:   # the type only: an error text can hold a sender or a subject
+            log.error("First look failed: %s", type(error).__name__)
+            self.send_from_thread({"type": "first_look", "state": "failed", "message": FIRST_LOOK_FAILED})
+            return
+        self.first_look = {"id": secrets.token_hex(16), "screen": screen, "replied": data["replied"],
+                           "tags": data["tags"], "capped": data["capped"], "missed": data["missed"]}
+        self.send_from_thread(self.first_look_message())
+        if self.clients:      # a window is open: said once, through the same path as the background announcements
+            text = (f"I looked at your last 30 days of mail: {screen['total']} mails from {screen['senders']} senders. "
+                    "Nothing has been changed. My suggestions are on the screen.")
+            asyncio.run_coroutine_threadsafe(self._say_first_look(text), self.loop).result(timeout=10)
+
+    async def _say_first_look(self, text):
+        """Queues the spoken line. Not a background task: no toast, and announce_loop does not store it."""
+        self.announcements.append((FIRST_LOOK_NAME, text, True, text, None, None))
+
+    def first_look_message(self):
+        """The held look for the HUD: the screen without any Gmail id."""
+        held = self.first_look
+        groups = [{"key": group["key"],
+                   "rows": [{k: v for k, v in row.items() if k != "ids"} for row in group["rows"]]}
+                  for group in held["screen"]["groups"]]
+        screen = {k: v for k, v in held["screen"].items() if k != "groups"}
+        screen["groups"] = groups
+        return {"type": "first_look", "state": "ready", "look": held["id"], "screen": screen,
+                "can_change": google_auth.can_change_mail(), "capped": held["capped"], "missed": held["missed"]}
+
+    @staticmethod
+    def _first_look_result(message, undo=False):
+        result = Friday._mail_result(message, undo=undo)
+        result["first_look"] = True          # the HUD shows it in the first-look panel
+        return result
+
+    @staticmethod
+    def _ticked(msg):
+        raw = msg.get("ticked")
+        return {key for key in raw if isinstance(key, str)} if isinstance(raw, list) else set()
+
+    async def first_look_hud(self, msg):
+        """The first look's messages from the HUD. Each one must name the held look's id, else it is stale."""
+        kind = msg.get("type")
+        if kind == "first_look_run":
+            self.start_first_look()          # while reading, a second request does nothing new
+            return
+        held = self.first_look
+        if held is None or (kind != "first_look_confirm_yes" and msg.get("look") != held["id"]):
+            await self.send(self._first_look_result(STALE_TEXT))
+            return
+        if kind == "first_look_save":
+            ticked = self._ticked(msg)
+            await asyncio.to_thread(kb_store.save_choices, mail_first_look.choice_items(held["screen"], ticked))
+            await asyncio.to_thread(mail_first_look.answered)
+            for group in held["screen"]["groups"]:
+                for row in group["rows"]:
+                    if row["action"]:
+                        row["ticked"] = row["key"] in ticked
+            await self.send({"type": "first_look", "state": "saved", "message": "Saved your choices."})
+        elif kind == "first_look_dismiss":
+            await asyncio.to_thread(mail_first_look.answered)
+            self.first_look = None
+            self.first_look_confirm = None
+            await self.send({"type": "first_look", "state": "closed"})
+        elif kind == "first_look_act":
+            button = msg.get("kind")
+            if button not in FIRST_LOOK_BUTTONS:
+                return
+            if not google_auth.can_change_mail():
+                await self.send(self._first_look_result(google_auth.CHANGE_TEXT))
+                return
+            await self._first_look_job(self._first_look_pick, held, button, self._ticked(msg))
+        elif kind == "first_look_confirm_yes":
+            pending = self.first_look_confirm
+            if not google_auth.can_change_mail():
+                await self.send(self._first_look_result(google_auth.CHANGE_TEXT))
+                return
+            if pending is None or msg.get("token") != pending["token"] or pending["look"] != held["id"]:
+                await self.send(self._first_look_result(STALE_TEXT))
+                return
+            self.first_look_confirm = None           # one use
+            await self._first_look_job(self._first_look_apply, pending)
+
+    async def _first_look_job(self, job, *args):
+        """Runs one first-look job in a worker thread, under the mail job lock. Its messages go out as they happen."""
+        if not self.mail_job_lock.acquire(blocking=False):
+            await self.send(self._first_look_result(BUSY_MAIL_TEXT))
+            return
+        loop = asyncio.get_running_loop()
+
+        def emit(message):
+            asyncio.run_coroutine_threadsafe(self.send(message), loop).result(timeout=60)
+
+        def work():
+            try:
+                job(emit, *args)
+            except mail_first_look.Stopped:
+                emit(self._first_look_result("Stopped."))
+            except Exception as error:
+                log.error("First look action failed: %s", type(error).__name__)   # the type only
+                text = str(error) if isinstance(error, google_auth.GoogleError) else "I couldn't do that on Google."
+                emit(self._first_look_result(text))
+        try:
+            await asyncio.to_thread(work)     # mail_stop is not cleared here: a mail job owns it
+        finally:
+            self.mail_job_lock.release()
+
+    def _first_look_pick(self, emit, held, button, ticked):
+        """Re-reads the ticked mails of one button and holds them for the Confirm. Reads only."""
+        rows = mail_first_look.picked(held["screen"], button, ticked)
+        groups = mail_first_look.fresh_mails(rows, button, held["replied"], lambda: self.quitting.is_set()) if rows else []
+        if not groups:
+            emit(self._first_look_result(FIRST_LOOK_NOTHING))
+            return
+        token = secrets.token_hex(8)
+        self.first_look_confirm = {"token": token, "look": held["id"], "kind": button, "batches": groups}
+        emit({"type": "first_look_confirm", "token": token, "kind": button,
+              "total": sum(len(mails) for _, _, mails in groups),
+              "senders": self._first_look_senders(groups, held["tags"])})
+
+    @staticmethod
+    def _first_look_senders(groups, tags):
+        """[{"sender", "count"}, ...] per sender (and per tag for the tag button), biggest first. Names only."""
+        counts = {}
+        for _action, label, mails in groups:
+            for mail_row in mails:
+                key = (mail_row["address"], mail_row["sender"], label)
+                counts[key] = counts.get(key, 0) + 1
+        out = []
+        for (address, sender, label), count in sorted(counts.items(), key=lambda kv: (-kv[1], kv[0][0])):
+            entry = {"sender": sender, "count": count}
+            if label is not None:
+                entry["tag"] = tags.get(label, "")
+            out.append(entry)
+        return out
+
+    def _first_look_apply(self, emit, pending):
+        """The Confirm: one batch for all the groups, the same path as the mail table's actions. Honours mail_stop."""
+        batch = mail_actions.new_batch()
+        total = sum(len(mails) for _, _, mails in pending["batches"])
+        done_total = failed_total = processed = 0
+        stopped = False
+        for action, label, mails in pending["batches"]:
+            if self.mail_stop.is_set():
+                stopped = True
+                break
+            done, failed = mail_actions.apply(action, mails, batch, label=label)
+            done_total += len(done)
+            failed_total += len(failed)
+            processed += len(mails)
+            emit({"type": "google_progress", "done": processed, "total": total, "first_look": True})
+        if done_total == 0:
+            text = "No mail was changed."
+        else:
+            text = {"trash": f"Moved {counted(done_total, 'mail')} to Trash.",
+                    "archive": f"Archived {counted(done_total, 'mail')}.",
+                    "tag": f"Tagged {counted(done_total, 'mail')}."}[pending["kind"]]
+        if failed_total:
+            text += f" {failed_total} could not be changed."
+        if stopped:
+            text += " Stopped."
+        emit(self._first_look_result(text, undo=done_total > 0))
 
     # ----- the mail table: list, act on ticked rows, "all in this filter", undo ---------------------
     def google_status_message(self):
@@ -1812,6 +2035,8 @@ class Friday:
         """Count what changed in the mail once a day at most (mail_habits does nothing unless Google is connected).
         The first look is a minute after the start, so a short session is not missed."""
         await asyncio.sleep(60)
+        if await asyncio.to_thread(mail_first_look.pending):   # the first tick only: a first look still waiting starts
+            friday.start_first_look()
         while True:
             if await asyncio.to_thread(mail_habits.due):
                 await asyncio.to_thread(mail_habits.sync)
@@ -2077,9 +2302,10 @@ class Friday:
                 try:
                     # the result is stored as the reply to the request that started it (research or task), in the
                     # conversation that asked, even when another one is current now
-                    conversations.append({"role": "assistant", "text": text if speak is not None else f"[{name}] {text}",
-                                          "engine": "research" if speak is not None else "task", "model": model or ""},
-                                         conv_id=conv_id)
+                    if name != FIRST_LOOK_NAME:      # the first look's line is never stored (it counts mail)
+                        conversations.append({"role": "assistant", "text": text if speak is not None else f"[{name}] {text}",
+                                              "engine": "research" if speak is not None else "task", "model": model or ""},
+                                             conv_id=conv_id)
                     if speak is not None:                              # research: full text shown, the answer alone spoken
                         spoken = speak
                         await self.say_line("friday", text, model=model)
@@ -2174,6 +2400,19 @@ class Friday:
             elif yes_only:                       # only the name: answer, then listen once; no model
                 reply, tier = "Yes?", 1
                 listen_again = True
+            elif not yes_only and first_look_request(text):
+                # "look at my mail again": the first look reads in a thread; no model, and nothing is changed
+                private = True
+                store_engine = "instant"
+                answered_by = local_chat.route_label("instant")
+                tier = 1
+                if google_auth.status() != "connected":
+                    reply = ("Your Google sign-in has expired. Open Settings and connect Google again."
+                             if google_auth.status() == "expired"
+                             else "Google isn't connected. Open Settings and press Connect Google.")
+                else:
+                    self.start_first_look()      # a second request while reading starts nothing new
+                    reply = FIRST_LOOK_LINE
             elif not yes_only and (google := google_request(text)) is not None:
                 # Calendar and mail from Google: read here and shown on the HUD only. Nothing from them, and not the
                 # request either, goes to a model, the request log, the daily note, the conversation store or the turn log.
@@ -3019,6 +3258,8 @@ async def websocket_endpoint(ws: WebSocket):
                         "sessions": friday.sessions.items(),
                         **friday.engine_fields()})
     await ws.send_json(conversations_message())
+    if friday.first_look is not None:                          # a held first look is shown again (not spoken)
+        await ws.send_json(friday.first_look_message())
     pending_command = friday.commands.current_message()     # a command question still open is shown to this client too
     if pending_command is not None:
         await ws.send_json(pending_command)
@@ -3048,6 +3289,8 @@ async def websocket_endpoint(ws: WebSocket):
                 await ws.send_json(friday.google_status_message())
             elif kind == "google_connect":                             # Settings: the browser sign-in, in a thread
                 asyncio.create_task(asyncio.to_thread(friday.google_connect))
+            elif kind in FIRST_LOOK_MESSAGES:                          # the first look's screen and buttons
+                asyncio.create_task(friday.first_look_hud(msg))
             elif kind in MAIL_MESSAGES:                                # the mail table: its own task, never the socket
                 asyncio.create_task(friday.mail_message(msg))
             elif kind == "command_answer":                             # the Yes / No buttons on a command question
