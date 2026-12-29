@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.2.53 (branch `feat/v0.2.53-mail-groups`)
+
+- Mail by group: today's inbox is sorted into bank, bills, health, LinkedIn, social, promotions and other. Say "let's check banking mails first", "social media mails first", "next", or "पहले बैंक के मेल दिखाओ". The table shows that group and Friday speaks only the count.
+- Spoken actions on the shown group ("archive these", "trash them", "mark these as read", "skip these", and the Hindi forms) open a yes or no first; only "yes" changes Gmail. Trash leaves starred, important, replied and bill or security mail alone and says so.
+- Skip: leaves a mail off the group tables and the daily summary's rows, with no change on Gmail and no habit count. Undo puts it back without a call. The mail table has a Skip button, also on a read-only sign-in.
+- The picker can choose bank, bills, health, social and promotions. The local model sorts only the mail the fixed rules cannot place, and never a secret subject (code, password, sign-in); it sees sender and subject only.
+- Group turns are private like the other Google requests: not stored, logged or sent to an engine.
+- Tests: `phase1/tests/test_mail_groups.py` and `phase1/tests/test_mail_groups_server.py` (new); `phase1/tests/e2e/score_groups.py` (new, real model, run by hand); picker phrases added to `phase1/tests/e2e/score_intent.py`.
+
 ## v0.2.52 (branch `fix/v0.2.52-hindi-replies`)
 
 - Mail, LinkedIn mail, calendar, the daily summary and the reminder list now answer in Hindi when the request is

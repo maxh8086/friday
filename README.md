@@ -196,7 +196,7 @@ Only the search count is logged for web search; search words and research topics
 
 ### Google (calendar and mail)
 
-Friday reads your calendar and mail, and changes mail only when you press a button. Delete means Trash. Nothing is sent to a model. To learn your habits, Friday keeps each mail's sender and subject (never the text) on this computer, subjects for 90 days. It also keeps an encrypted list of what it changed, so it can undo, and the reminders you add.
+Friday reads your calendar and mail, and changes mail only when you press a button or say yes to a spoken question. Delete means Trash. Mail text is never read or sent to a model. The local model on this PC may read the sender and subject of mail that the fixed rules cannot sort into a group; it never reads the text. Say a group name, such as "let's check banking mails first", to see one group of today's mail, or "skip these" to leave it as it is. To learn your habits, Friday keeps each mail's sender and subject (never the text) on this computer, subjects for 90 days. It also keeps an encrypted list of what it changed, so it can undo, and the reminders you add.
 
 Friday counts what you do with mail (read, trash, archive, restore, replied) by sender and category, and those counts go into `data\memory.db`. That file is not encrypted. Say "forget about <sender>" to remove a sender, its mails and the counts about it; Friday asks yes or no first.
 

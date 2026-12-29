@@ -1,10 +1,13 @@
 """
 What Friday changed in the user's mail, and how to put it back (mail_actions.py).
 
-Every change (trash, archive, mark read, mark unread) is written to an encrypted list (data\\google_actions.bin,
+Every change (trash, archive, mark read, mark unread, tag) is written to an encrypted list (data\\google_actions.bin,
 Windows DPAPI) BEFORE Google is called, so a later undo can tell Friday's changes from the user's own. A call that
 fails takes its entry off the list again. Entries older than 45 days are dropped. Only Gmail ids, the action, the time
 and the batch are kept: no sender, no subject, no text. Mail is moved to Trash, never deleted.
+
+Skip (v0.2.53) is an entry too, with the action "skip", but it calls nothing on Google and is not counted as Friday's
+habit change: the mail is only left off the lists that show mail waiting (skipped_ids). Undo puts it back with no call.
 """
 
 import json
@@ -25,7 +28,7 @@ HERE = Path(__file__).parent
 LOG_FILE = HERE / "data" / "google_actions.bin"   # module global: the tests and the e2e isolation point it elsewhere
 KEEP_SECONDS = 45 * 86400
 WORKERS = 4                                        # calls to Google at the same time
-ACTIONS = ("trash", "archive", "read", "unread", "tag")   # tag: adds one of your own tags (label id Label_...)
+ACTIONS = ("trash", "archive", "read", "unread", "tag", "skip")   # tag: adds one of your own tags (label id Label_...)
 NEEDED = ("at", "batch", "id", "action", "was_unread", "was_inbox")
 log = logging.getLogger(__name__)
 _lock = threading.RLock()
@@ -135,13 +138,38 @@ def _change(action, mail_row, label=None):
         return "fail"
 
 
+def _record_skip(mails, batch):
+    """Skip: an entry per mail not already skipped, written to the list. No call to Google, no habit count."""
+    now = time.time()
+    with _lock:
+        entries = _pruned(_load(), now)
+        already = {e["id"] for e in entries if e["action"] == "skip"}
+        todo = []
+        for m in mails:
+            if m["id"] not in already and m["id"] not in {t["id"] for t in todo}:
+                todo.append(m)
+        entries += [{"at": now, "batch": batch, "id": m["id"], "action": "skip",
+                     "was_unread": bool(m.get("unread")), "was_inbox": bool(m.get("inbox"))} for m in todo]
+        _save(entries)
+    return [m["id"] for m in todo], []
+
+
+def skipped_ids():
+    """The ids of mail Friday's user skipped and has not undone (kept up to KEEP_SECONDS, as the list is)."""
+    with _lock:
+        return {e["id"] for e in _pruned(_load()) if e["action"] == "skip"}
+
+
 def apply(action, mails, batch, label=None):
     """Changes the mails (the metadata from mail.fetch or mail.page). Returns (done_ids, failed_ids). A mail already
     in the state the action makes it is neither done nor failed. Up to WORKERS calls at a time; a sign-in that cannot
-    change mail stops everything at once. A tag takes label (one of your Label_ ids); the others take none."""
+    change mail stops everything at once. A tag takes label (one of your Label_ ids); the others take none.
+    Skip only records the mails (see _record_skip): nothing is sent to Google."""
     if action not in ACTIONS:
         raise ValueError("unknown mail action")
     _check_label(action, label)
+    if action == "skip":
+        return _record_skip(mails, batch)
     todo = [m for m in mails if not _skip(action, m, label)]
     if not todo:
         return [], []
@@ -175,10 +203,12 @@ def apply(action, mails, batch, label=None):
 
 def _revert(entry):
     """Puts one mail back as it was. "ok", "fail" or "stop" as in _change. An entry with an unknown action raises
-    ValueError before any call: it is never counted as put back."""
+    ValueError before any call: it is never counted as put back. A skip has nothing to put back on Google."""
     mail_id, action = entry["id"], entry["action"]
     if action not in ACTIONS:
         raise ValueError("unknown mail action in the list")
+    if action == "skip":
+        return "ok"
     try:
         if action == "trash":
             google_auth.post(_url(mail_id, "untrash"), None)
@@ -249,8 +279,11 @@ def undo(scope, on_progress=None, should_stop=None):
     groups = {}
     for entry in chosen:                  # newest first inside each mail
         groups.setdefault(entry["id"], []).append(entry)
+    # before any call to Google: Friday's own undo is never counted as yours; a skip is not a change to Gmail
+    noticed = [mid for mid, es in groups.items() if any(e["action"] != "skip" for e in es)]
+    if noticed:
+        mail_habits.note_friday(noticed)
     mail_ids = list(groups)
-    mail_habits.note_friday(mail_ids)   # before any call to Google: Friday's own undo is never counted as yours
     total, done, failed = len(mail_ids), 0, 0
     for start in range(0, total, UNDO_CHUNK):
         if should_stop and should_stop():

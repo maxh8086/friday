@@ -377,7 +377,7 @@
   .google-table td input[type="checkbox"], .google-table th input[type="checkbox"], .google-bar input[type="checkbox"] { width: auto; padding: 0; }
   .google-keep { margin-left: 6px; padding: 0 4px; border: 1px solid var(--line-strong); color: var(--dim); font-size: 9px; letter-spacing: 0.08em; text-transform: uppercase; white-space: nowrap; }
   .google-bar { display: grid; gap: 6px; margin: 0 0 10px; }
-  .google-bar[hidden], .google-readonly[hidden], .google-note[hidden], .google-status[hidden], .google-confirm[hidden] { display: none; }
+  .google-bar[hidden], .google-readonly[hidden], .google-note[hidden], .google-status[hidden], .google-confirm[hidden], .google-write[hidden] { display: none; }
   .google-bar-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 11px; color: var(--dim); }
   .google-bar-row label { display: inline; margin: 0; font-size: 11px; letter-spacing: 0; text-transform: none; }
   .google-bar-row button, .google-bar-row select, .google-filters button { font-size: 11px; }
@@ -693,7 +693,7 @@
     </div>
     <label>Google</label>
     <p class="note" id="google-state" role="status">Checking…</p>
-    <p class="settings-note">Friday reads your calendar and mail, and changes mail only when you press a button. Delete means Trash. Nothing is sent to a model. To learn your habits, Friday keeps each mail's sender and subject (never the text) on this computer, subjects for 90 days. It also keeps an encrypted list of what it changed, so it can undo, and the reminders you add. Reminders you add are also written to a calendar named Friday in your Google Calendar (a reminder made from a mail includes its sender and subject), so every PC signed in to this account says them. They go to no model. The first look also reads the names of your tags, and keeps the choices you save on its screen. When you confirm a button, Friday can add your own tags to mail; it never creates, renames or deletes a tag.</p>
+    <p class="settings-note">Friday reads your calendar and mail, and changes mail only when you press a button. Delete means Trash. Nothing is sent to Claude or ChatGPT. The local model on this PC may read the sender and subject of mail the fixed rules cannot sort, never the text. To learn your habits, Friday keeps each mail's sender and subject (never the text) on this computer, subjects for 90 days. It also keeps an encrypted list of what it changed, so it can undo, and the reminders you add. Reminders you add are also written to a calendar named Friday in your Google Calendar (a reminder made from a mail includes its sender and subject), so every PC signed in to this account says them. They go to no model. The first look also reads the names of your tags, and keeps the choices you save on its screen. When you confirm a button, Friday can add your own tags to mail; it never creates, renames or deletes a tag.</p>
     <label class="check"><input id="set-daily-summary" type="checkbox"> Summary with the first greeting of the day</label>
     <label class="check"><input id="set-understand-wordings" type="checkbox"> Understand other wordings</label>
     <div class="settings-actions">
@@ -728,20 +728,22 @@
     <div class="google-bar" id="google-bar" hidden>
       <div class="google-bar-row">
         <span>Ticked (<span id="google-ticked-count">0</span>):</span>
-        <button type="button" data-tick="trash">Trash</button>
-        <button type="button" data-tick="archive">Archive</button>
-        <button type="button" data-tick="read">Mark read</button>
-        <button type="button" data-tick="unread">Mark unread</button>
-        <button type="button" data-tick="remind">Remind</button>
+        <button type="button" data-tick="trash" class="google-write">Trash</button>
+        <button type="button" data-tick="archive" class="google-write">Archive</button>
+        <button type="button" data-tick="read" class="google-write">Mark read</button>
+        <button type="button" data-tick="unread" class="google-write">Mark unread</button>
+        <button type="button" data-tick="skip">Skip</button>
+        <button type="button" data-tick="remind" class="google-write">Remind</button>
       </div>
       <div class="google-bar-row">
         <span>All in this filter:</span>
-        <button type="button" data-all="trash">Trash</button>
-        <button type="button" data-all="archive">Archive</button>
-        <button type="button" data-all="read">Mark read</button>
-        <button type="button" data-all="unread">Mark unread</button>
+        <button type="button" data-all="trash" class="google-write">Trash</button>
+        <button type="button" data-all="archive" class="google-write">Archive</button>
+        <button type="button" data-all="read" class="google-write">Mark read</button>
+        <button type="button" data-all="unread" class="google-write">Mark unread</button>
+        <button type="button" data-all="skip">Skip</button>
       </div>
-      <div class="google-bar-row">
+      <div class="google-bar-row google-write">
         <label for="google-when">Reminder time</label>
         <select id="google-when">
           <option value="1h">In 1 hour</option>
@@ -1428,7 +1430,7 @@ function googleHeadRow(kind, canChange) {
   return tr;
 }
 function mailType(row) { return row.linkedin ? 'LinkedIn' : (row.sub || ''); }
-function googleRow(kind, row, canChange) {
+function googleRow(kind, row, canChange) {   // canChange: the tick column (mail always has one)
   const tr = document.createElement('tr');
   if (kind !== 'mail') {
     [row.left, row.main, row.sub].forEach(text => tr.appendChild(googleCell(text)));
@@ -1484,7 +1486,7 @@ function drawGoogleRows() {
     tr.appendChild(td);
     $('google-rows').replaceChildren(tr);
   } else {
-    $('google-rows').replaceChildren(...rows.map(r => googleRow(googleView.kind, r, canChange)));
+    $('google-rows').replaceChildren(...rows.map(r => googleRow(googleView.kind, r, canChange || googleView.kind === 'mail')));
   }
   updateTicked();
 }
@@ -1517,6 +1519,7 @@ function confirmQuestion(action, n) {
     read: `Mark ${mails} read?`,
     unread: `Mark ${mails} unread?`,
     remind: `Remind you about ${mails}?`,
+    skip: `Skip ${mails}? Nothing changes in Gmail.`,
   }[action] || `Change ${mails}?`;
 }
 function showGoogleConfirm(text) {
@@ -1583,13 +1586,14 @@ function renderGoogle(m) {
   const mail = m.kind === 'mail';
   const canChange = googleCanChange();
   $('google-filters').hidden = !(mail || m.kind === 'summary');
-  $('google-bar').hidden = !canChange;
+  $('google-bar').hidden = !mail;
+  $('google-bar').querySelectorAll('.google-write').forEach(el => { el.hidden = !canChange; });
   $('google-readonly').hidden = !mail || canChange;
   $('google-search').value = m.filter === 'search' ? (m.query || '') : '';
   setGoogleFilterButtons(mail ? (m.filter || 'all') : '');
   $('google-note').hidden = !(m.kind === 'summary' && m.note);
   $('google-note').textContent = m.kind === 'summary' ? (m.note || '') : '';
-  $('google-head').replaceChildren(googleHeadRow(m.kind, canChange));
+  $('google-head').replaceChildren(googleHeadRow(m.kind, canChange || mail));
   $('google-more').hidden = !m.more;
   $('google-next').hidden = !m.more;
   setGoogleStatus('');

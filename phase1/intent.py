@@ -18,14 +18,17 @@ import settings
 MAX_CHARS = 300                       # longer requests are not sent: they are sentences, not a short command
 TIMEOUT = 3                           # seconds; the server is shared with research and hearing
 MAX_TOKENS = 80
-SHOW_MAIL_WHICH = ("today", "linkedin")
+SHOW_MAIL_WHICH = ("today", "linkedin", "bank", "bills", "health", "social", "promotions")
 
 TOOLS = [
     {"type": "function", "function": {
         "name": "show_mail",
-        "description": "Show the user's own mail: today's inbox, or only their LinkedIn mail.",
+        "description": "Show the user's own mail: today's inbox, only their LinkedIn mail, or one group of today's "
+                       "mail: bank (banking, money), bills, health (medical), social (social media), promotions "
+                       "(promotional mail).",
         "parameters": {"type": "object", "properties": {
-            "which": {"type": "string", "enum": list(SHOW_MAIL_WHICH), "description": "today or linkedin"}},
+            "which": {"type": "string", "enum": list(SHOW_MAIL_WHICH),
+                      "description": "today, linkedin, bank, bills, health, social or promotions"}},
             "required": ["which"]}}},
     {"type": "function", "function": {
         "name": "show_calendar",
@@ -61,7 +64,7 @@ def pick(text, now=None):
 def _pick(text, now):
     if not text or len(text) > MAX_CHARS:
         return ("skipped", {})
-    if not _model_ready():
+    if not model_ready():
         return ("skipped", {})
     now = now or datetime.now()
     system = f"{SYSTEM} Now it is {now:%A %d %B %Y, %H:%M}."
@@ -91,8 +94,9 @@ def _pick(text, now):
     return ("none", {})
 
 
-def _model_ready():
-    """True when Gemma is loaded and can call tools. Only reads llama-server's model list."""
+def model_ready():
+    """True when Gemma is loaded and can call tools. Only reads llama-server's model list. Also used by
+    mail_groups.py for its one sorting call."""
     entries = llama.call("/v1/models", timeout=TIMEOUT).get("data") or []
     for entry in entries:
         if settings.DEFAULT_LOCAL_MODEL in [entry.get("id")] + list(entry.get("aliases") or []):

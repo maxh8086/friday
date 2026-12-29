@@ -25,6 +25,21 @@ ACTIONS = {
         "mera inbox dikhao zara"],
     "show_mail linkedin": [
         "anything from linkedin in my inbox", "linkedin se koi mail aaya kya", "लिंक्डइन की मेल दिखाओ"],
+    "show_mail bank": [
+        "let's check my banking mails first", "bank wali mail dikhao", "anything from my bank today",
+        "बैंक के मेल दिखाओ", "meri banking emails pehle batao", "any statements in my mail from the bank"],
+    "show_mail bills": [
+        "show me the bills that came in", "bill wale mail dikhao", "any invoices in my inbox today",
+        "बिल के मेल दिखाओ", "electricity bill ka mail check karo", "anything about a payment due today"],
+    "show_mail health": [
+        "check my medical mails", "hospital ki koi mail aayi kya", "any lab reports in my mail",
+        "सेहत के मेल दिखाओ", "doctor ke mail pehle dikhao", "prescription wali mail batao"],
+    "show_mail social": [
+        "social media mails first", "social wale mail dikhao", "show my social emails",
+        "सोशल मेल दिखाओ", "facebook aur instagram ki mail batao", "social mails pehle"],
+    "show_mail promotions": [
+        "show me the promotional mails", "sale wale mail dikhao", "any promotions in my inbox",
+        "प्रमोशन के मेल दिखाओ", "shopping offers wali mail batao", "promotional emails first"],
     "show_calendar": [
         "what does my day look like", "am i busy this afternoon", "do i have any meetings today",
         "आज मेरे कैलेंडर में क्या है", "aaj meri koi meeting hai kya", "आज मेरी कोई मीटिंग है"],
