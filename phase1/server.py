@@ -425,7 +425,7 @@ class Friday:
         self._tail_started = float("-inf")
         self._levels = collections.deque()   # (time, level) of the sound played, for ref()
 
-        self.claude = talk.find_claude()
+        self.claude = talk.find_claude() if settings.is_personal() else None   # Claude Code is needed only on a personal computer
         talk.download_voice_model()
         talk.SESSION_DIR.mkdir(exist_ok=True)
         brain.import_first_start(local_history_file=local_chat.HISTORY_FILE)   # first start only: old Claude session and Local history
@@ -945,6 +945,8 @@ class Friday:
 
     def _google_reply(self, module_name, kind):
         """The reply and the HUD view for a calendar or mail request. Runs in a worker thread; no model is called."""
+        if not settings.is_personal():
+            return settings.off_text("Google"), None
         if kind == "other_day":
             what = "calendar" if module_name == "calendar" else "mail"
             return f"I can only read today's {what} for now.", None
@@ -987,6 +989,10 @@ class Friday:
 
     def google_connect(self):
         """The Settings button (worker thread): the browser sign-in. Its answer comes back on the HUD socket."""
+        if not settings.is_personal():
+            self.send_from_thread({"type": "google", "state": "off", "message": settings.off_text("Google")})
+            return
+
         def done(ok, message):
             self.send_from_thread({"type": "google", "state": google_auth.status(), "message": message})
         try:
@@ -1005,6 +1011,8 @@ class Friday:
         state = google_auth.status()
         can_change = google_auth.can_change_mail()
         message = {"type": "google", "state": state, "can_change": can_change}
+        if not settings.is_personal():
+            message["message"] = settings.off_text("Google")
         if state == "connected" and not can_change:
             message["message"] = "Read only. Press Connect Google to allow changing mail."
         return message
@@ -1053,6 +1061,9 @@ class Friday:
     async def mail_message(self, msg):
         """A mail message from the HUD. The work runs in a thread, one job at a time, never holds up the socket,
         and does not wait for a model or for Friday's turn. Progress goes out as it happens."""
+        if not settings.is_personal():           # Google is off here: refused with the sentence, nothing is read or changed
+            await self.send(self._mail_result(settings.off_text("Google")))
+            return
         if msg.get("type") == "google_stop":
             self.mail_stop.set()
             return
@@ -1578,7 +1589,7 @@ class Friday:
     def engine_fields(self):
         """The engine, the Claude and Local models, and llama-server's state. Sent in hello and engine messages."""
         return {"engine": settings.engine(), "claude_model": self.model, "local_model": settings.local_model(),
-                "ollama": self.ollama_info}
+                "ollama": self.ollama_info, "profile": settings.profile()}
 
     def engine_message(self):
         return {"type": "engine", **self.engine_fields()}
@@ -1594,6 +1605,13 @@ class Friday:
         """The Claude | Local control. Raises ValueError for an unknown engine."""
         settings.save_engine(name)
         await self.broadcast_engine(refresh=name == "local")
+
+    async def choose_profile(self, name):
+        """The first-run choice, Personal or Work. Saved once: a second choice, or an unknown name, raises ValueError.
+        Choosing Personal turns Claude and Google on at once, without a restart."""
+        settings.save_profile(name)
+        await self.broadcast_engine()
+        await self.send(self.google_status_message())
 
     async def choose_default(self, choice):
         """The Default model dropdown: 'claude:haiku', 'claude:sonnet' or 'local:<llama-server model>'. Saved at once."""
@@ -1664,8 +1682,9 @@ class Friday:
              "detail": f"Local hearing on {getattr(self, 'whisper_device', 'CPU')}"},
             {"id": "kokoro", "label": "Kokoro", "state": "ok" if getattr(self, "kokoro", None) is not None else "off",
              "detail": "Local voice"},
-            {"id": "claude", "label": "Claude", "state": "down" if self.claude_down else "ok",
-             "detail": "Conversation and background system and code tasks"},
+            {"id": "claude", "label": "Claude", "state": self._claude_state(),
+             "detail": (settings.off_text("Claude") if not settings.is_personal()
+                        else "Conversation and background system and code tasks")},
             {"id": "ollama", "label": "llama-server", "state": ollama_item[0], "detail": ollama_item[1]},
         ]
 
@@ -1734,7 +1753,15 @@ class Friday:
         phrase["audio"] = resample_to_16k(samples, rate)
         phrase["seconds"] = len(phrase["audio"]) / talk.SAMPLE_RATE
 
+    def _claude_state(self):
+        """off on a work computer or before a choice; otherwise down after a failed request, else ok."""
+        if not settings.is_personal():
+            return "off"
+        return "down" if self.claude_down else "ok"
+
     async def _test_claude(self):
+        if not settings.is_personal():
+            return {"label": "Claude", "state": "off", "detail": settings.off_text("Claude")}
         try:
             path = talk.find_claude()
         except SystemExit:                  # find_claude exits when the command is missing
@@ -1932,6 +1959,8 @@ class Friday:
     def _prepare_claude_send(self, question):
         """"ask Claude ...": open the yes or no question that shows exactly what would be sent. Nothing is sent
         here. An empty question uses the previous request. Returns (spoken, ask_id, shown)."""
+        if not settings.is_personal():           # Claude is off here: no yes or no question is opened
+            return settings.off_text("Claude"), None, None
         if not question:
             question = self.last_question or ""
         if not question:
@@ -1946,6 +1975,8 @@ class Friday:
         """The yes or no to the open search question. Returns (reply, answered_by, shown) where shown is the
         transcript text (with sources) when it differs from what is spoken."""
         yes = answer == "yes"
+        if asked["kind"] in ("send_claude", "claude") and not settings.is_personal():
+            return settings.off_text("Claude"), None, None     # Claude is off here: nothing is sent or stored
         if asked["kind"] == "send_claude":
             if not yes:
                 return "Not sent to Claude.", None, None
@@ -2227,6 +2258,8 @@ class Friday:
             elif ask_question is not None:       # "ask Claude ...": shown first, sent only after a yes
                 reply, ask_id, shown = await asyncio.to_thread(self._prepare_claude_send, ask_question)
                 tier = 1
+            elif bg and not settings.is_personal():   # Claude is off here: no task is started
+                reply, tier = settings.off_text("Claude"), 1
             elif bg:
                 name, prompt = bg
                 if not name:
@@ -3060,6 +3093,11 @@ async def websocket_endpoint(ws: WebSocket):
             elif kind == "directive":
                 memory.toggle_directive(int(msg["index"]))
                 await friday.send({"type": "panels", "data": memory.panels()})
+            elif kind == "set_profile":                                # the first-run choice: Personal or Work, saved once
+                try:
+                    await friday.choose_profile(msg.get("profile"))
+                except ValueError as error:
+                    await ws.send_json({"type": "toast", "text": str(error)})
             elif kind == "set_engine":
                 try:
                     await friday.choose_engine(msg.get("engine"))

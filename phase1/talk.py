@@ -236,7 +236,8 @@ def reminder_reply(message):
 
 def main():
     print("Starting Friday...")
-    claude = find_claude()
+    if settings.is_personal():               # Claude Code is needed only on a personal computer
+        find_claude()
     download_voice_model()
     SESSION_DIR.mkdir(exist_ok=True)
     brain.import_first_start(local_history_file=local_chat.HISTORY_FILE)   # first start only: old Claude session and Local history
@@ -304,8 +305,8 @@ def main():
                     except local_chat.LocalError as error:
                         reply, model = str(error), None     # said aloud; no cloud call instead
                 else:
-                    reply = claude_brain.ask(message, memory.context())
-                    model = local_chat.route_label("claude", settings.claude_model())
+                    reply = claude_brain.ask(message, memory.context())   # off text on a work computer
+                    model = local_chat.route_label("claude", settings.claude_model()) if settings.is_personal() else None
         secs = round(time.time() - started, 1)
         print(f"  {settings.wake_name()}: {reply}   (tier {tier}, {secs}s)")
         memory.log_request(message, reply, tier, secs, model=model)

@@ -63,15 +63,56 @@ CLAUDE_MODELS = ("haiku", "sonnet")
 DEFAULT_CLAUDE_MODEL = "haiku"
 
 
+PROFILE_KEY = "profile"                      # "personal" | "work": chosen once per computer; unset is treated as work
+PROFILES = ("personal", "work")
+
+
+def profile():
+    """'personal' or 'work'. '' when not chosen yet, or when the saved value is unknown."""
+    value = _read_preferences().get(PROFILE_KEY)
+    return value if value in PROFILES else ""
+
+
+def is_personal():
+    """True only on a computer chosen as personal. A work computer, or one not chosen yet, is treated as work."""
+    return profile() == "personal"
+
+
+def save_profile(name):
+    """Saves the choice, once. Raises ValueError (a plain sentence) when a choice is already saved or the name is unknown."""
+    if profile():
+        raise ValueError("This computer's kind is already chosen. To change it, close Friday and remove the "
+                         "\"profile\" line from data\\preferences.json.")
+    if name not in PROFILES:
+        raise ValueError("Pick one of: " + ", ".join(PROFILES) + ".")
+    _save_preference(PROFILE_KEY, name)
+    return name
+
+
+def allowed_engines():
+    """Every engine on a personal computer. On a work computer, or before a choice, only the local one: an engine
+    added later stays off here until it is added to this list."""
+    return ENGINES if is_personal() else ("local",)
+
+
+def off_text(what):
+    """The sentence that says a service is off here, for the reason it is off."""
+    if profile() == "work":
+        return f"{what} is off on this work computer."
+    return f"{what} is off until you choose Personal or Work in Friday's window."
+
+
 def engine():
-    """'claude' or 'local'. Local when unset, unknown, or a value from the removed Gemini engine."""
+    """'claude' or 'local'. Local when unset, unknown, not allowed on this computer, or from the removed Gemini engine."""
     value = _read_preferences().get(ENGINE_KEY)
-    return value if value in ENGINES else DEFAULT_ENGINE
+    return value if value in allowed_engines() else DEFAULT_ENGINE
 
 
 def save_engine(name):
     if name not in ENGINES:
         raise ValueError("Pick one of: " + ", ".join(ENGINES) + ".")
+    if name not in allowed_engines():
+        raise ValueError(off_text("Claude"))
     _save_preference(ENGINE_KEY, name)
     return name
 

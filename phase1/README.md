@@ -61,6 +61,16 @@ The sign-in happens on Google's page in the browser, where a passkey (Windows He
 
 To learn your habits, Friday keeps each mail's sender and subject (never the text) in `data\memory.db`, subjects for 90 days, with counts of what you did with it: read, Trash, archive, restore and replied. That file is not encrypted. It checks a minute after it starts, at most once a day after that, and after a mail request. Say "forget about <sender>" to remove what was counted. Gmail does not say when a change was made, so a bulk change (such as "mark all as read") is only left out when Friday can tell it was one.
 
+## Personal or work computer
+
+- The first time Friday opens its window, it asks: **My personal computer** or **A work computer**. The choice is saved once, and Friday does not ask again.
+- Until you choose, Friday treats the computer as a work computer. That is the safe default.
+- **Personal:** Claude and Google are on, as before.
+- **Work, or not chosen yet:** Claude (chat, "ask Claude", background tasks) and Google (calendar, mail, sign-in, summary) are off. The local model, memory, reminders, research and web search stay on. Claude Code is not needed.
+- Outlook is not connected yet.
+- To change the choice, close Friday and remove the `"profile"` line from `data\preferences.json`. Then open Friday again and choose.
+- Ask your company before installing Friday on a work computer.
+
 ## Web search
 
 Settings > Web search: Ask me first (default), Search automatically, or Off.

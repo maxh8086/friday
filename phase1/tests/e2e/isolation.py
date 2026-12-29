@@ -21,6 +21,7 @@ import usage_log
 def isolate(tmp: Path) -> Path:
     tmp = Path(tmp)
     settings.PREFERENCES_FILE = tmp / "preferences.json"
+    settings.PREFERENCES_FILE.write_text('{"profile": "personal"}', encoding="utf-8")   # the e2e tools run as a personal computer
     usage_log.DIR = tmp / "usage"
     conversations.DIR = tmp / "conversations"
     memory.use_vault(tmp / "vault")

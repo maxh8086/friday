@@ -26,6 +26,8 @@ from html import escape
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+import settings   # the personal or work choice: Google is off on a work computer, or before a choice
+
 HERE = Path(__file__).parent
 DATA = HERE / "data"                       # read at call time; tests point the three files at a temporary folder
 CLIENT_JSON = DATA / "google_client.json"  # the file the user downloads from Google (removed once imported)
@@ -171,7 +173,10 @@ def _read_client_file():
 
 def load_client():
     """The imported client, or None. Never raises. A plain client file is encrypted, read back, then removed; a
-    new client drops the old sign-in. Any failure leaves the plain file in place and keeps what is imported."""
+    new client drops the old sign-in. Any failure leaves the plain file in place and keeps what is imported.
+    Off on a work computer, or before a choice: returns None and imports nothing."""
+    if not settings.is_personal():
+        return None
     if CLIENT_JSON.exists():
         try:
             _import_plain_client()
@@ -223,6 +228,8 @@ def _read_token():
 
 
 def status():
+    if not settings.is_personal():
+        return "off"
     if _pending is not None:
         return "signing_in"
     if load_client() is None:
@@ -257,7 +264,10 @@ _OPENER = urllib.request.build_opener(_NoRedirect)
 
 
 def request(method, url, headers, body=None, timeout=20):
-    """(status, body bytes). An HTTP error status is returned; a network failure raises GoogleError."""
+    """(status, body bytes). An HTTP error status is returned; a network failure raises GoogleError.
+    Raises before any connection is opened on a work computer, or before a choice."""
+    if not settings.is_personal():
+        raise GoogleError(settings.off_text("Google"))
     req = urllib.request.Request(url, data=body, headers=headers, method=method)
     try:
         with _OPENER.open(req, timeout=timeout) as reply:
@@ -367,6 +377,9 @@ def _finish(server, ok, message):
 def start_sign_in(open_url, on_done):
     """Opens Google's sign-in page; on_done(ok, message) is called once, when it ends or times out."""
     global _pending
+    if not settings.is_personal():
+        on_done(False, settings.off_text("Google"))
+        return
     client = load_client()
     if client is None:
         raise NotConnected("Save your Google client file as data\\google_client.json, then press Connect Google.")
@@ -423,6 +436,8 @@ def naive_local(moment):
 # Tokens and the API
 # ---------------------------------------------------------------------------
 def access_token():
+    if not settings.is_personal():
+        raise GoogleError(settings.off_text("Google"))
     with _token_lock:
         if _cache["token"] and time.time() < _cache["expires"] - 60:
             return _cache["token"]
@@ -454,6 +469,8 @@ def access_token():
 
 def api(url, params=None):
     """A GET to a Google API. A 401 refreshes the token once. Returns the JSON object of the reply."""
+    if not settings.is_personal():
+        raise GoogleError(settings.off_text("Google"))
     parts = urllib.parse.urlsplit(url)
     if parts.scheme != "https" or parts.hostname not in API_HOSTS or parts.username or parts.password:
         raise GoogleError("Friday only calls Google's own addresses.")
@@ -505,6 +522,8 @@ def can_change_mail():
 def post(url, payload=None):
     """The only way Friday changes anything. A POST to .../messages/<id>/modify (labels INBOX and UNREAD only),
     .../trash or .../untrash. Anything else is refused before any call is made, and so is a sign-in that cannot change."""
+    if not settings.is_personal():
+        raise GoogleError(settings.off_text("Google"))
     match = MESSAGE_CHANGE.fullmatch(url) if isinstance(url, str) else None
     if match is None:
         raise GoogleError("Friday only changes mail at Google's message addresses.")

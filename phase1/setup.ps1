@@ -21,7 +21,7 @@ Write-Host ""
 Write-Host "=== Checking Claude Code ==="
 where.exe claude
 if ($LASTEXITCODE -ne 0) {
-    Stop-Setup 'Can''t find Claude Code. Check that "claude --version" works in a new terminal.'
+    Write-Host 'Claude Code was not found. It is needed only on a personal computer; Friday runs without it on a work computer. On a personal computer, check that "claude --version" works in a new terminal.'
 }
 
 Write-Host ""
