@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.2.51 (branch `feat/v0.2.51-owner-name`)
+
+- Friday knows your name: every engine's instructions say who it is talking with, from the name saved on the settings screen, else the Windows first name. Claude and ChatGPT get the first name, Local the whole name. A changed name reaches Claude and ChatGPT at once; Local reads it on each request.
+- Tests: `phase1/tests/test_owner_name.py` (new).
+
 ## v0.2.49 (branch `docs/v0.2.46-plan-notes`)
 
 - Adds the improvement plan and notes of 28 December, marked out of date.

@@ -176,6 +176,14 @@ LEVEL_WINDOW_SECONDS = 0.6   # the echo level is the loudest 0.1 s played in thi
 log = logging.getLogger("friday")   # the console and friday.log; never logs what was said
 
 
+def instructions(cloud=False):
+    """The instructions every engine gets, with the owner's name (settings.call_name: the saved name, else the
+    Windows first name, else no name). cloud: Claude and ChatGPT get the first word only; Local gets it whole."""
+    name = settings.call_name()
+    owner = (name.split()[0] if name else "") if cloud else name
+    return talk.system_prompt(wake.name(), owner)
+
+
 def is_closing(text):
     """True when the words are just a closing phrase ("stop", "thanks", "that's all"), with or without the name."""
     core = wake.strip_name(text or "").lower().replace("\u2019", "'")
@@ -457,9 +465,9 @@ class Friday:
         self.commands = commandapproval.CommandApprovals(
             connected=lambda: bool(self.clients), send=self.send_from_thread,
             speak=lambda text: self.loop.call_soon_threadsafe(self._queue_command_line))
-        self.brain = brain.Brain(model=self.model, system_prompt=talk.system_prompt(wake.name()), cwd=talk.SESSION_DIR,
+        self.brain = brain.Brain(model=self.model, system_prompt=instructions(cloud=True), cwd=talk.SESSION_DIR,
                                  web_mode=settings.web_search(), command_approver=self.commands.request)
-        self.chatgpt = chatgpt.ChatGPT(system_prompt=talk.system_prompt(wake.name()))   # no Codex process until first use
+        self.chatgpt = chatgpt.ChatGPT(system_prompt=instructions(cloud=True))   # no Codex process until first use
         self.asks = websearch.Asks()                # the open "Should I search the web?" question, if any
         usage_log.maybe_prune()                    # keep 90 days of usage records
         turnlog.maybe_prune()                      # keep 90 days of turn records
@@ -2191,7 +2199,7 @@ class Friday:
                     note = "\n\n" + websearch.NO_TOOLS_NOTE
                 else:
                     note = ""
-                turn = self.local_chat.turn(text, talk.system_prompt(wake.name()) + note, model,
+                turn = self.local_chat.turn(text, instructions() + note, model,
                                             self._context_for(text), web=web, name=wake.name(),
                                             on_sentence=on_sentence, cancel=cancel)
                 before = (0, 0)
@@ -2210,6 +2218,12 @@ class Friday:
                          tokens_in=turn.tokens_in - before[0], tokens_out=turn.tokens_out - before[1],
                          duration_ms=int((time.monotonic() - started) * 1000))
         return turn, None
+
+    async def refresh_owner_name(self):
+        """The saved name changed: Claude and ChatGPT get the new instructions now (Local reads them per request)."""
+        prompt = instructions(cloud=True)
+        await asyncio.to_thread(self.brain.set_system_prompt, prompt)
+        self.chatgpt.system_prompt = prompt
 
     def _ask_claude(self, text, context, search="ask", on_sentence=None, cancel=None):
         """Claude's turn (in a worker thread). Returns (reply, query Claude wanted to search for or None,
@@ -3536,6 +3550,7 @@ async def websocket_endpoint(ws: WebSocket):
                         settings.save_stream_replies(msg["stream_replies"])
                     if msg.get("user_name") is not None:
                         settings.save_user_name(msg["user_name"])     # "" clears it: the Windows first name is used
+                        await friday.refresh_owner_name()             # Claude and ChatGPT now call you by it
                     if msg.get("web_search") is not None:
                         mode = settings.save_web_search(msg["web_search"])
                         await asyncio.to_thread(friday.brain.set_web_mode, mode)   # reconnects Claude next ask
