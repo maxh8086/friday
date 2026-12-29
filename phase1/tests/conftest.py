@@ -126,6 +126,10 @@ def isolated_google(tmp_path, monkeypatch):
     monkeypatch.setattr(google_auth, "CLIENT_FILE", tmp_path / "google" / "google_client.bin")
     monkeypatch.setattr(google_auth, "TOKEN_FILE", tmp_path / "google" / "google_token.bin")
     monkeypatch.setattr(google_auth, "request", _google_never_called)
+    import mail_actions     # the mail action list and the daily summary's state never touch data\ here
+    import daily
+    monkeypatch.setattr(mail_actions, "LOG_FILE", tmp_path / "google" / "google_actions.bin")
+    monkeypatch.setattr(daily, "STATE_FILE", tmp_path / "daily.json")
     google_auth.reset()
     yield
     google_auth.reset()

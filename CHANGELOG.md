@@ -10,7 +10,18 @@
 - Known facts go into the Local prompt (including mail and calendar facts) and into the Claude prompt (open facts only).
 - The Local engine's limits text now says the app handles the memory commands, and that it never says it saved, changed or forgot something itself.
 - A spoken "yes" to "Forget this?" is heard (it was dropped as an echo of the question). A correction must be the whole sentence.
-- Unit tests: 1735 passed, 4 skipped. Changed existing tests: the version asserts in `test_one_breath.py` and `test_turnlog.py`.
+- Unit tests after merging v0.2.32: 1900 passed, 4 skipped. Changed existing tests: the version asserts in `test_one_breath.py` and `test_turnlog.py`.
+
+## v0.2.32 (branch `feat/v0.2.32-mail-actions`)
+
+- Mail can be changed, always by a button press on the HUD. The table has a tick column, an Action column per row, filters (Today, All, Unread, LinkedIn, Promotions and social, and a search box), and an action bar for the ticked mails or for "all in this filter". "Delete" means Trash; nothing is sent or deleted. Starred, important, replied, bills and LinkedIn comment or request mail are left alone by "all".
+- Voice: "clean up my mail" (and "delete my mail") opens the table; "delete promotional mails" opens the promotions. Nothing changes until a button is pressed. "Undo today's cleanup" and "undo the cleanup" offer the Undo button.
+- Undo: `phase1/mail_actions.py` keeps an encrypted list of what Friday changed (ids, action, time; 45 days), written before each call, and puts labels back as they were.
+- Reminders from a mail row: "check a mail" on the screen, with the sender and subject kept encrypted and shown on the HUD only.
+- Daily summary: "daily summary" or the first greeting of the day gives today's event and mail counts, and what Friday did to the mail today (`phase1/daily.py`). A setting turns the greeting part off.
+- Google asks for `gmail.modify` (was `gmail.readonly`). A sign-in saved before this stays read-only until Connect Google is pressed again; the HUD says so.
+- Retries on rate limits and server errors (1, 2, 4 seconds).
+- Unit tests: 1733 passed, 4 skipped (baseline 1568 passed, 4 skipped). New `test_mail_actions.py`, `test_daily.py`, `test_google_actions_server.py`, `test_mail_fixes.py`, `test_settings_return.py`. Changed existing tests: the scope check in `test_google_auth.py`, the LinkedIn wording and row keys in `test_mail.py` and `test_google_server.py`, and the two version asserts (`0.2.32`).
 
 ## v0.2.31 (branch `fix/v0.2.31-mail-read-only`)
 

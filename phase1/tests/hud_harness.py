@@ -290,6 +290,10 @@ def main():
     memory.use_vault(tmp / "vault")
     kb_store.PATH = tmp / "memory" / "memory.db"   # the harness never writes data\\memory.db
     usage_log.DIR = tmp / "usage"                       # the harness never writes to data\usage
+    import mail_actions     # the harness never writes data\google_actions.bin or data\daily.json
+    import daily
+    mail_actions.LOG_FILE = tmp / "google" / "google_actions.bin"
+    daily.STATE_FILE = tmp / "daily.json"
     server.reminders.PATH = tmp / "reminders.json"     # the harness never writes data\reminders.json
     server.webbrowser.open = lambda *a, **k: None       # do not open a browser tab
 

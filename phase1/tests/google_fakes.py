@@ -49,12 +49,17 @@ def install(monkeypatch, scope=None, access="at-test"):
     fake.route(google_auth.TOKEN_URL, lambda m, u, h, b: json_reply(
         {"access_token": access, "expires_in": 3600, "scope": granted, "refresh_token": REFRESH_TOKEN}))
     monkeypatch.setattr(google_auth, "request", fake)
+    monkeypatch.setattr(google_auth, "RETRY_WAITS", (0, 0, 0))   # a retry never sleeps in a test
     return fake
 
 
-def connect():
-    """A client imported and a sign-in saved, in the temporary google folder (conftest redirects the paths)."""
+def connect(scopes=True):
+    """A client imported and a sign-in saved, in the temporary google folder (conftest redirects the paths).
+    scopes=False saves a sign-in from before mail could be changed (no "scopes" list): it can read, not change."""
     google_auth.CLIENT_JSON.parent.mkdir(parents=True, exist_ok=True)
     google_auth.CLIENT_JSON.write_text(json.dumps(CLIENT), encoding="utf-8")
     google_auth.load_client()
-    google_auth._write_protected(google_auth.TOKEN_FILE, json.dumps({"refresh_token": REFRESH_TOKEN}).encode())
+    token = {"refresh_token": REFRESH_TOKEN}
+    if scopes:
+        token["scopes"] = list(google_auth.SCOPES)
+    google_auth._write_protected(google_auth.TOKEN_FILE, json.dumps(token).encode())

@@ -56,7 +56,7 @@ LIMITS = (                     # the Devanagari form of local_chat.LIMITS
     "'remember that ...', 'forget ... about ...' और 'what do you know about ...' को भी app खुद संभालता है, वह तुम तक "
     "नहीं आते। कभी मत कहो कि तुमने कुछ सेव, बदला या भूला है; इसके लिए उपयोगकर्ता से इनमें से कोई एक वाक्य कहने को कहो। "
     "आप उपयोगकर्ता का मेल या कैलेंडर नहीं देख सकते। 'check my mail', 'show my LinkedIn mail' और "
-    "'what's on my calendar today' को ऐप खुद आप तक पहुँचने से पहले संभाल लेता है; मेल या मीटिंग के बारे में किसी और बात "
+    "'what's on my calendar today', 'clean up my mail' और 'daily summary' को ऐप खुद आप तक पहुँचने से पहले संभाल लेता है; मेल या मीटिंग के बारे में किसी और बात "
     "के लिए उपयोगकर्ता से इनमें से कोई एक कहने को कहो, और कभी भी कोई मेल या मीटिंग न बनाओ।")
 HINGLISH_RULES = (
     "बोलने के नियम (सबसे ज़रूरी):\n"

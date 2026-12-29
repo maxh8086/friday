@@ -49,8 +49,8 @@ LIMITS = (
     "The app itself also handles 'remember that ...', 'forget ... about ...' and 'what do you know about ...' before "
     "they reach you. Never say or imply that you saved, changed or forgot something: for that, tell the user to say one "
     "of those phrases. "
-    "You cannot see the user's mail or calendar. The app itself handles 'check my mail', 'show my LinkedIn mail' and "
-    "'what's on my calendar today' before they reach you; for anything else about their mail or meetings, tell them to "
+    "You cannot see the user's mail or calendar. The app itself handles 'check my mail', 'show my LinkedIn mail', "
+    "'clean up my mail', 'daily summary' and 'what's on my calendar today' before they reach you; for anything else about their mail or meetings, tell them to "
     "say one of those, and never make up a mail or a meeting.")
 
 

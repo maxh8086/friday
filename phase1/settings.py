@@ -169,6 +169,19 @@ def save_follow_up(flag):
     return bool(flag)
 
 
+DAILY_SUMMARY_KEY = "daily_summary"
+
+
+def daily_summary():
+    """Whether the first greeting of the day also says the daily summary (on unless turned off)."""
+    return _read_preferences().get(DAILY_SUMMARY_KEY) is not False
+
+
+def save_daily_summary(flag):
+    _save_preference(DAILY_SUMMARY_KEY, bool(flag))
+    return bool(flag)
+
+
 SENTENCE_PAUSE_KEY = "sentence_pause"
 SENTENCE_PAUSES = (0.5, 0.7, 1.0)          # seconds between sentences of a reply
 DEFAULT_SENTENCE_PAUSE = 0.7

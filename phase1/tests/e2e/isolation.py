@@ -29,4 +29,8 @@ def isolate(tmp: Path) -> Path:
     google_auth.CLIENT_JSON = tmp / "google" / "google_client.json"
     google_auth.CLIENT_FILE = tmp / "google" / "google_client.bin"
     google_auth.TOKEN_FILE = tmp / "google" / "google_token.bin"
+    import mail_actions     # the mail action list and the daily summary's state stay in the temporary folder
+    import daily
+    mail_actions.LOG_FILE = tmp / "google" / "google_actions.bin"
+    daily.STATE_FILE = tmp / "daily.json"
     return tmp
