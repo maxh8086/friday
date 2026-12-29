@@ -165,6 +165,7 @@ class _LifeFriday:
         self.tray = None
         self.quitting = threading.Event()
         self.brain = self
+        self.chatgpt = self
         self.stopped = False
 
         async def idle():

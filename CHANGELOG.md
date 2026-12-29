@@ -1,13 +1,21 @@
 # Changelog
 
-## v0.2.40 (branch `feat/v0.2.40-work-profile`)
+## v0.2.41 (branch `feat/v0.2.40-work-profile`)
 
 - Friday asks once whether this is a personal computer or a work computer, and saves the answer (`phase1/settings.py`, `hud/index.html`). It can't be dismissed without a choice.
 - Until a choice is made, Friday acts as on a work computer. That is the safe default.
-- On a work computer, or before a choice, Claude and Google are off: chat, "ask Claude", background tasks, calendar, mail and the daily summary, and the Google sign-in. The local model, memory, reminders, research and web search stay on. The gates are in `brain.py` and `google_auth.py`, so no caller can get round them.
+- On a work computer, or before a choice, Claude, ChatGPT and Google are off: chat, "ask Claude", background tasks, ChatGPT's sign-in and chat, calendar, mail and the daily summary, and the Google sign-in. A ChatGPT sign-in on an office computer is not supported yet. The local model, memory, reminders, research and web search stay on. The gates are in `brain.py` and `google_auth.py`, so no caller can get round them.
 - Friday starts without Claude Code on a work computer. `setup.ps1` only warns about it.
 - The HUD makes no request to Google Fonts on a work computer; it uses the system fonts.
-- Adds `tests/test_profile.py` (53 tests). Changed existing tests: the version asserts, the test that expects no preferences file, and the shared test setup, which now saves a personal computer. Full run: 2065 passed, 4 skipped (was 2012 passed, 4 skipped).
+- Adds `tests/test_profile.py` (66 tests). Changed existing tests: the version asserts, the test that expects no preferences file, the shared test setup, which now saves a personal computer, the profile panel text, and the ChatGPT settings test, which now sets the personal profile. Full run: 2155 passed, 4 skipped (was 2089 passed, 4 skipped).
+## v0.2.38 (branch `feat/v0.2.36-chatgpt-engine`)
+
+- ChatGPT is a third engine, next to Claude and Local. It answers on your ChatGPT plan through Codex, for chat only (`phase1/chatgpt.py`, the `openai-codex==0.180.0` package).
+- Codex's shell, file, browser, plugin and agent tools are switched off. The thread is read-only with no environments, and every request Codex makes to Friday is declined. A turn that starts any other kind of item is stopped and not stored.
+- ChatGPT never gets your mail or calendar, and the private facts stay out of its prompt. It does no web search.
+- Settings has a ChatGPT block: sign in, sign out and the plan shown. Stop and talk-over interrupt the answer, and the reply is spoken while it is written.
+- `phase1/chatgpt_lockcheck.py` is run by hand after the package is updated. It tries to read files, write a file, ask a helper agent and reach a local address, and it fails if any of them gets through.
+- Tests: 2089 passed, 4 skipped (before: 2012 passed, 4 skipped). 77 are new, in `tests/test_chatgpt.py`.
 
 ## v0.2.37 (branch `feat/v0.2.37-meaning-search`)
 

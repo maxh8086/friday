@@ -27,7 +27,7 @@ import usage_log
 HERE = Path(__file__).parent
 DIR = HERE / "data" / "turns"      # read at call time; tests point it at a temporary folder
 KEEP_DAYS = 90
-VERSION = "0.2.40"
+VERSION = "0.2.41"
 SCHEMA = 1
 
 TRIGGERS = ("wake", "wake_one_breath", "talk", "follow_up", "typed", "barge", "answer")
@@ -35,7 +35,7 @@ LISTEN_ENDS = ("silence", "nothing", "limit", "hand", "cancel", "dead_mic")
 OUTCOMES = ("ok", "nothing_heard", "noise", "other_voice", "busy", "cancelled", "error")
 HEAR_ENGINES = ("gemma", "whisper")
 FALLBACKS = ("busy", "down", "timeout", "error", "empty", "rejected")
-ROUTES = ("instant", "command", "research", "task", "claude", "local", "search_question")
+ROUTES = ("instant", "command", "research", "task", "claude", "local", "chatgpt", "search_question")
 SCRIPTS = ("latin", "devanagari", "mixed")
 CUTS = ("stop", "talk_over")
 

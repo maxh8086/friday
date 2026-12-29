@@ -246,9 +246,12 @@ def main():
     except Exception as error:
         print("Conversation sweep failed, carrying on:", error)
     claude_brain = brain.Brain(model=settings.claude_model(), system_prompt=SYSTEM_PROMPT, cwd=SESSION_DIR)
+    import chatgpt   # the ChatGPT engine (chatgpt.py): the user's plan through Codex, chat only
     local = local_chat.LocalChat() if settings.engine() == "local" else None
+    chatgpt_brain = chatgpt.ChatGPT(system_prompt=SYSTEM_PROMPT) if settings.is_personal() and settings.engine() == "chatgpt" else None
     usage_log.maybe_prune()
-    print("Conversation: Local (llama-server on this computer)" if local else "Conversation: Claude")
+    print("Conversation: Local (llama-server on this computer)" if local else
+          "Conversation: ChatGPT (chat only)" if chatgpt_brain else "Conversation: Claude")
     memory.setup()
 
     print("Loading voice and ears (first run downloads Whisper, give it a minute)...")
@@ -264,6 +267,8 @@ def main():
         if typed.lower() in ("q", "quit", "exit"):
             speak(kokoro, "Shutting down.")
             claude_brain.stop()                # keeps the saved conversation for next time
+            if chatgpt_brain is not None:
+                chatgpt_brain.stop()
             break
 
         if typed:
@@ -287,6 +292,8 @@ def main():
             reply, tier = reminder_reply(message), 1
         elif brain.is_close_command(message):    # "close the conversation": next question starts fresh
             claude_brain.end_conversation()    # one new conversation; the store is shared by both engines
+            if chatgpt_brain is not None:
+                chatgpt_brain.end_conversation()
             reply, tier = "Conversation closed. Next time we talk, it starts fresh.", 1
         else:
             reply = router.route(message)      # Tier 1: can the vault answer it instantly?
@@ -304,6 +311,9 @@ def main():
                             name=settings.wake_name())
                     except local_chat.LocalError as error:
                         reply, model = str(error), None     # said aloud; no cloud call instead
+                elif chatgpt_brain is not None:
+                    reply = chatgpt_brain.ask(message, memory.context())
+                    model = local_chat.route_label("chatgpt")
                 else:
                     reply = claude_brain.ask(message, memory.context())   # off text on a work computer
                     model = local_chat.route_label("claude", settings.claude_model()) if settings.is_personal() else None

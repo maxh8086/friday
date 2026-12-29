@@ -65,11 +65,27 @@ To learn your habits, Friday keeps each mail's sender and subject (never the tex
 
 - The first time Friday opens its window, it asks: **My personal computer** or **A work computer**. The choice is saved once, and Friday does not ask again.
 - Until you choose, Friday treats the computer as a work computer. That is the safe default.
-- **Personal:** Claude and Google are on, as before.
-- **Work, or not chosen yet:** Claude (chat, "ask Claude", background tasks) and Google (calendar, mail, sign-in, summary) are off. The local model, memory, reminders, research and web search stay on. Claude Code is not needed.
+- **Personal:** Claude, ChatGPT and Google are on, as before.
+- **Work, or not chosen yet:** Claude (chat, "ask Claude", background tasks), ChatGPT (chat, sign-in) and Google (calendar, mail, sign-in, summary) are off. The local model, memory, reminders, research and web search stay on. Claude Code is not needed.
 - Outlook is not connected yet.
+- Signing in to ChatGPT on an office computer is not supported yet.
 - To change the choice, close Friday and remove the `"profile"` line from `data\preferences.json`. Then open Friday again and choose.
 - Ask your company before installing Friday on a work computer.
+## ChatGPT (the third engine)
+
+Choose **ChatGPT** under Connection, or in the Default model list. Open Settings and press **Sign in with ChatGPT**.
+A page opens in your browser and signs you in with your ChatGPT plan. Friday never sees your password.
+
+- **Chat only.** ChatGPT gets the earlier chat of the conversation. It never gets your mail, calendar or private facts.
+  Codex's commands, files, browser and plugins are switched off, and every request Codex makes to Friday is declined.
+- **No web search** with ChatGPT.
+- **Plan limits apply.** Your ChatGPT plan's allowance is shared with your other Codex use. When it runs out, Friday
+  says it couldn't answer just now.
+- Codex keeps its own settings folder, `data\chatgpt_home`, and uses an empty working folder, `data\chatgpt_work`.
+- The bundled Codex takes about 555 MB of disk space.
+- After you update the `openai-codex` package, run `.venv\Scripts\python.exe chatgpt_lockcheck.py` by hand. It must
+  print PASS before you use ChatGPT.
+
 
 ## Web search
 

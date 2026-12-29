@@ -1,7 +1,8 @@
 """
 Friday preferences, saved in data\\preferences.json on this computer. Nothing here holds a key or a password.
 
-The chat engine is Claude or Local (Ollama on this computer). Whisper and Kokoro handle the voice.
+The chat engine is Claude, Local (Ollama on this computer) or ChatGPT (the user's ChatGPT plan through Codex, chat
+only). Whisper and Kokoro handle the voice.
 Every function reads the file at call time, so a change applies at once.
 """
 
@@ -53,8 +54,8 @@ def research_refine_model():
     return _research_model(RESEARCH_REFINE_KEY, DEFAULT_RESEARCH_REFINE_MODEL)
 
 
-ENGINE_KEY = "engine"                        # "claude" | "local": who answers the conversation
-ENGINES = ("claude", "local")
+ENGINE_KEY = "engine"                        # "claude" | "local" | "chatgpt": who answers the conversation
+ENGINES = ("claude", "local", "chatgpt")
 DEFAULT_ENGINE = "local"
 LOCAL_MODEL_KEY = "local_model"              # the Ollama chat model used by the Local engine
 DEFAULT_LOCAL_MODEL = "hf.co/unsloth/gemma-4-E4B-it-GGUF:Q4_K_M"
@@ -103,7 +104,7 @@ def off_text(what):
 
 
 def engine():
-    """'claude' or 'local'. Local when unset, unknown, not allowed on this computer, or from the removed Gemini engine."""
+    """'claude', 'local' or 'chatgpt'. Local when unset, unknown, not allowed on this computer, or from the removed Gemini engine."""
     value = _read_preferences().get(ENGINE_KEY)
     return value if value in allowed_engines() else DEFAULT_ENGINE
 
@@ -112,7 +113,7 @@ def save_engine(name):
     if name not in ENGINES:
         raise ValueError("Pick one of: " + ", ".join(ENGINES) + ".")
     if name not in allowed_engines():
-        raise ValueError(off_text("Claude"))
+        raise ValueError(off_text("ChatGPT" if name == "chatgpt" else "Claude"))
     _save_preference(ENGINE_KEY, name)
     return name
 

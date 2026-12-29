@@ -1,5 +1,5 @@
 """
-Personal or work computer (v0.2.40): the choice is saved once; on a work computer, or before a choice, Claude and
+Personal or work computer (v0.2.41): the choice is saved once; on a work computer, or before a choice, Claude and
 Google are off, and everything else stays on. Covers settings.py, brain.py, google_auth.py, server.py, talk.py, the
 HUD page (hud\\index.html), setup.ps1 and the version. No network, no Claude, no Google: every Claude and Google call
 is a fake that fails the test if it is reached.
@@ -17,6 +17,8 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 import brain           # noqa: E402
+import chatgpt        # noqa: E402
+import chatgpt_lockcheck   # noqa: E402
 import conversations   # noqa: E402
 import google_auth     # noqa: E402
 import server          # noqa: E402
@@ -28,6 +30,7 @@ from test_listening import env, run, TIMEOUT   # noqa: F401,E402
 
 PHASE1 = Path(__file__).parent.parent
 HUD = PHASE1 / "hud" / "index.html"
+REAL_MAKE_CLIENT = chatgpt.make_client   # captured before conftest replaces it
 REAL_REQUEST = google_auth.request          # captured at import, before conftest replaces it per test
 OFF_PROFILES = ["work", ""]                 # a work computer, and one that is not chosen yet
 
@@ -377,7 +380,7 @@ def test_hud_fonts_have_system_fallbacks():
 def test_hud_profile_panel_text_and_choices():
     html = HUD.read_text(encoding="utf-8")
     for text in ("What kind of computer is this?", "My personal computer", "A work computer",
-                 "Work: Claude and Google are off. The local model answers and web search stays on. "
+                 "Work: Claude, ChatGPT and Google are off. The local model answers and web search stays on. "
                  "Outlook is not connected yet.",
                  "You choose this once.", "set_profile"):
         assert text in html, text
@@ -389,5 +392,93 @@ def test_setup_ps1_missing_claude_code_is_a_warning():
     assert "Stop-Setup 'Can''t find Claude Code" not in text
 
 
-def test_version_is_0_2_40():
-    assert turnlog.VERSION == "0.2.40"
+def test_version_is_0_2_41():
+    assert turnlog.VERSION == "0.2.41"
+
+
+# ---------------------------------------------------------------------------
+# ChatGPT (v0.2.41): off on a work computer or before a choice, whatever calls it
+# ---------------------------------------------------------------------------
+def chatgpt_refuse(*args, **kwargs):
+    raise AssertionError("a ChatGPT or Codex call was reached")
+
+
+@pytest.mark.parametrize("profile", OFF_PROFILES)
+def test_save_engine_names_the_right_service_when_off(profile):
+    use_profile(profile)
+    with pytest.raises(ValueError) as refused:
+        settings.save_engine("chatgpt")
+    assert str(refused.value) == off(profile, "ChatGPT")
+    with pytest.raises(ValueError) as refused:
+        settings.save_engine("claude")
+    assert str(refused.value) == off(profile, "Claude")
+    assert settings.engine() == "local"
+
+
+@pytest.mark.parametrize("profile", OFF_PROFILES)
+def test_choose_default_chatgpt_is_refused_when_off(profile, env):
+    use_profile(profile)
+    with pytest.raises(ValueError) as refused:
+        run(env, lambda: asyncio.wait_for(env.j.choose_default("chatgpt:"), TIMEOUT))
+    assert str(refused.value) == off(profile, "ChatGPT")
+    assert settings.engine() == "local"
+
+
+def test_chatgpt_is_allowed_when_personal():
+    use_profile("personal", engine="chatgpt")
+    assert settings.engine() == "chatgpt"
+    assert settings.save_engine("chatgpt") == "chatgpt"
+
+
+@pytest.mark.parametrize("profile", OFF_PROFILES)
+def test_make_client_raises_when_off(profile):
+    use_profile(profile)
+    with pytest.raises(RuntimeError) as refused:
+        REAL_MAKE_CLIENT()
+    assert str(refused.value) == off(profile, "ChatGPT")
+
+
+@pytest.mark.parametrize("profile", OFF_PROFILES)
+def test_chatgpt_module_does_nothing_when_off(profile):
+    use_profile(profile)
+    chat = chatgpt.ChatGPT(system_prompt="test", client_factory=chatgpt_refuse)
+    assert chat.account() == ("signed_out", "")
+    opened, done = [], []
+    chat.sign_in(lambda url: opened.append(url), lambda ok, message: done.append((ok, message)))
+    assert opened == []
+    assert done == [(False, off(profile, "ChatGPT"))]
+    assert chat.signing_in() is False
+    assert chat.ask("hello", "") == off(profile, "ChatGPT")
+    assert chat.last_reply == ""
+    assert chat.probe("hello") == (off(profile, "ChatGPT"), [])
+    chat.sign_out()
+    assert chat._client is None
+
+
+@pytest.mark.parametrize("profile", OFF_PROFILES)
+def test_server_chatgpt_answers_off_without_the_engine(profile, env, monkeypatch):
+    use_profile(profile)
+    expected = {"type": "chatgpt", "state": "signed_out", "plan": "", "message": off(profile, "ChatGPT")}
+    for name in ("account", "sign_in", "sign_out", "ask", "probe"):
+        monkeypatch.setattr(env.j.chatgpt, name, chatgpt_refuse)
+    assert env.j.chatgpt_status_message() == expected
+    assert env.j.chatgpt_sign_in() == expected
+    assert env.j.chatgpt_sign_out() == expected
+
+
+def test_lockcheck_needs_a_personal_computer(capsys, monkeypatch):
+    use_profile("work")
+    monkeypatch.setattr(chatgpt_lockcheck.chatgpt, "make_client", chatgpt_refuse)
+    assert chatgpt_lockcheck.main() == 1
+    out = capsys.readouterr().out
+    assert "personal computer" in out
+
+
+def test_hud_chatgpt_controls_are_personal_only():
+    html = HUD.read_text(encoding="utf-8")
+    assert re.search(r'data-choice="chatgpt"[^>]*data-chatgpt-only[^>]*hidden', html)
+    assert "[data-claude-only], [data-chatgpt-only]" in html
+    assert "$('chatgpt-sign-in').disabled = !personal;" in html
+    assert "Work: Claude, ChatGPT and Google are off." in html
+    option = html.index('<option value="chatgpt:">')
+    assert html.rfind("if (profileKind !== 'personal'", 0, option) != -1 or "const chatgpt = profileKind !== 'personal'" in html
