@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.2.52 (branch `fix/v0.2.52-hindi-replies`)
+
+- Mail, LinkedIn mail, calendar, the daily summary and the reminder list now answer in Hindi when the request is
+  Hindi (Devanagari, or two or more romanised Hindi words), and in English otherwise. Error sentences stay English.
+- New `phase1/hindi_replies.py` holds the Hindi sentences; they carry counts and times only, never a sender, subject or title.
+
 ## v0.2.50 (branch `feat/v0.2.50-local-picker`)
 
 - Stage 1 of 1.2: when no fixed phrase or vault answer matches, the local model (Gemma) picks one of four actions:
