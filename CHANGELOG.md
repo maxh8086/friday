@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.2.40 (branch `feat/v0.2.40-mail-first-look`)
+
+- Mail first look: after Google connects (or "look at my mail again", typed or said), Friday reads the last 30 days of mail once and shows a screen to correct: groups of senders, a tick box each, Save my choices, Not now, and Trash, Archive and Tag their mail now, each with a confirm and Undo. Nothing changes until Confirm (`phase1/server.py`, `hud/index.html`, `mail_first_look.py`).
+- Saved choices in `kb_store.py`; `mail_actions.py` gains the `tag` action with its undo; `google_auth.py` accepts your own tags only.
+- Docs: `phase1/README.md`, the memory design (4.6, privacy, `mail_action`), and the first-look design it links to.
+- Tests: new `phase1/tests/test_first_look_server.py` (34 tests); version asserts in `test_turnlog.py` and `test_one_breath.py` are 0.2.40. Full run: 2088 passed, 4 skipped.
+
 ## v0.2.38 (branch `feat/v0.2.36-chatgpt-engine`)
 
 - ChatGPT is a third engine, next to Claude and Local. It answers on your ChatGPT plan through Codex, for chat only (`phase1/chatgpt.py`, the `openai-codex==0.180.0` package).

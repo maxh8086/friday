@@ -122,7 +122,7 @@ def _events(records):
                 if not isinstance(message.get("id"), str):
                     continue
                 for label in (item or {}).get("labelIds") or []:
-                    if label in TRACKED:
+                    if label in TRACKED or google_auth.USER_LABEL.fullmatch(label):
                         events.append(_event(number, message["id"], message, sign, sign, label))
     return events
 
@@ -232,6 +232,8 @@ def _sync(now):
             want(ev["id"], "archive")
         elif ev["key"] == "remove:UNREAD":
             want(ev["id"], "read")
+        elif ev["kind"] == "add" and ev["label"] and google_auth.USER_LABEL.fullmatch(ev["label"]):
+            want(ev["id"], "tag:" + ev["label"])     # a tag you added in Gmail (never Friday's own: want() skips it)
     for mid in replied_ids:
         want(mid, "replied")
 

@@ -25,7 +25,7 @@ HERE = Path(__file__).parent
 LOG_FILE = HERE / "data" / "google_actions.bin"   # module global: the tests and the e2e isolation point it elsewhere
 KEEP_SECONDS = 45 * 86400
 WORKERS = 4                                        # calls to Google at the same time
-ACTIONS = ("trash", "archive", "read", "unread")
+ACTIONS = ("trash", "archive", "read", "unread", "tag")   # tag: adds one of your own tags (label id Label_...)
 NEEDED = ("at", "batch", "id", "action", "was_unread", "was_inbox")
 log = logging.getLogger(__name__)
 _lock = threading.RLock()
@@ -83,7 +83,16 @@ def _url(mail_id, action):
     return f"{mail.LIST_URL}/{mail_id}/{action}"
 
 
-def _skip(action, mail_row):
+def _check_label(action, label):
+    """A tag needs one of the user's own label ids; no other action takes a label."""
+    if action == "tag":
+        if not isinstance(label, str) or google_auth.USER_LABEL.fullmatch(label) is None:
+            raise ValueError("a tag needs one of your own label ids")
+    elif label is not None:
+        raise ValueError("only a tag takes a label")
+
+
+def _skip(action, mail_row, label=None):
     """A mail already in the state the action makes it is not touched, and not logged."""
     if action == "archive":
         return not mail_row.get("inbox")
@@ -91,21 +100,31 @@ def _skip(action, mail_row):
         return not mail_row.get("unread")
     if action == "unread":
         return bool(mail_row.get("unread"))
+    if action == "tag":
+        return label in (mail_row.get("labels") or [])
     return False
 
 
-def _change(action, mail_row):
+def _request(action, mail_id, label=None):
+    """(url, payload) for an action on one mail. An unknown action raises ValueError: it never becomes another one."""
+    if action == "trash":
+        return _url(mail_id, "trash"), None
+    if action == "archive":
+        return _url(mail_id, "modify"), {"removeLabelIds": ["INBOX"]}
+    if action == "read":
+        return _url(mail_id, "modify"), {"removeLabelIds": ["UNREAD"]}
+    if action == "unread":
+        return _url(mail_id, "modify"), {"addLabelIds": ["UNREAD"]}
+    if action == "tag":
+        return _url(mail_id, "modify"), {"addLabelIds": [label]}
+    raise ValueError("unknown mail action")
+
+
+def _change(action, mail_row, label=None):
     """"ok", "fail" (this mail could not be changed) or "stop" (no sign-in that can change mail)."""
+    url, payload = _request(action, mail_row["id"], label)
     try:
-        mail_id = mail_row["id"]
-        if action == "trash":
-            google_auth.post(_url(mail_id, "trash"), None)
-        elif action == "archive":
-            google_auth.post(_url(mail_id, "modify"), {"removeLabelIds": ["INBOX"]})
-        elif action == "read":
-            google_auth.post(_url(mail_id, "modify"), {"removeLabelIds": ["UNREAD"]})
-        else:
-            google_auth.post(_url(mail_id, "modify"), {"addLabelIds": ["UNREAD"]})
+        google_auth.post(url, payload)
         return "ok"
     except google_auth.NotConnected:
         return "stop"
@@ -116,21 +135,23 @@ def _change(action, mail_row):
         return "fail"
 
 
-def apply(action, mails, batch):
+def apply(action, mails, batch, label=None):
     """Changes the mails (the metadata from mail.fetch or mail.page). Returns (done_ids, failed_ids). A mail already
     in the state the action makes it is neither done nor failed. Up to WORKERS calls at a time; a sign-in that cannot
-    change mail stops everything at once."""
+    change mail stops everything at once. A tag takes label (one of your Label_ ids); the others take none."""
     if action not in ACTIONS:
         raise ValueError("unknown mail action")
-    todo = [m for m in mails if not _skip(action, m)]
+    _check_label(action, label)
+    todo = [m for m in mails if not _skip(action, m, label)]
     if not todo:
         return [], []
     mail_habits.note_friday([m["id"] for m in todo])   # before any call to Google: never counted as yours
     now = time.time()
     with _lock:
         entries = _pruned(_load(), now)
-        entries += [{"at": now, "batch": batch, "id": m["id"], "action": action,
-                     "was_unread": bool(m.get("unread")), "was_inbox": bool(m.get("inbox"))} for m in todo]
+        entries += [dict({"at": now, "batch": batch, "id": m["id"], "action": action,
+                          "was_unread": bool(m.get("unread")), "was_inbox": bool(m.get("inbox"))},
+                         **({"label": label} if action == "tag" else {})) for m in todo]
         _save(entries)                       # written before any call: a later undo can tell these apart
     results, stopped = {}, False
     for start in range(0, len(todo), WORKERS):
@@ -139,7 +160,7 @@ def apply(action, mails, batch):
             results.update({m["id"]: "stop" for m in chunk})
             continue
         with ThreadPoolExecutor(max_workers=WORKERS) as pool:
-            outcomes = list(pool.map(lambda m: _change(action, m), chunk))
+            outcomes = list(pool.map(lambda m: _change(action, m, label), chunk))
         for m, outcome in zip(chunk, outcomes):
             results[m["id"]] = outcome
             stopped = stopped or outcome == "stop"
@@ -153,8 +174,11 @@ def apply(action, mails, batch):
 
 
 def _revert(entry):
-    """Puts one mail back as it was. "ok", "fail" or "stop" as in _change."""
+    """Puts one mail back as it was. "ok", "fail" or "stop" as in _change. An entry with an unknown action raises
+    ValueError before any call: it is never counted as put back."""
     mail_id, action = entry["id"], entry["action"]
+    if action not in ACTIONS:
+        raise ValueError("unknown mail action in the list")
     try:
         if action == "trash":
             google_auth.post(_url(mail_id, "untrash"), None)
@@ -171,6 +195,9 @@ def _revert(entry):
         elif action == "unread":
             if not entry["was_unread"]:
                 google_auth.post(_url(mail_id, "modify"), {"removeLabelIds": ["UNREAD"]})
+        elif action == "tag":
+            _check_label("tag", entry.get("label"))
+            google_auth.post(_url(mail_id, "modify"), {"removeLabelIds": [entry["label"]]})
         return "ok"
     except google_auth.NotConnected:
         return "stop"

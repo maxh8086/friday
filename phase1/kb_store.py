@@ -404,6 +404,11 @@ def meta_set(key, value):
                      "value = excluded.value", (key, str(value)))
 
 
+def meta_delete(key):
+    with _db() as conn:
+        conn.execute("DELETE FROM meta WHERE key = ?", (key,))
+
+
 # ---------------------------------------------------------------------------
 # Mail habits (M2). Only mail_habits.py calls these. Senders and subjects are kept; bodies never are, and nothing
 # from mail goes into search_text, thing, alias or link.
@@ -574,3 +579,30 @@ def forget_senders(sender_ids):
         conn.execute(f"DELETE FROM daily_count WHERE sender_id IN ({marks})", ids)
         conn.execute(f"DELETE FROM mail_sender WHERE id IN ({marks})", ids)
     return removed
+
+
+CHOICE_STATUSES = ("confirmed", "refused")
+
+
+def save_choices(items):
+    """Saves what you decided on the first look: items {"address", "name", "action", "status", "seen", "matched"}.
+    action is trash, archive or tag:<label id>; status is confirmed or refused. One habit row per sender and action
+    (category "any"); a later choice replaces an earlier one."""
+    with _db() as conn:
+        for item in items:
+            if item["status"] not in CHOICE_STATUSES:
+                raise ValueError("unknown choice status")
+            sid = _sender_id(conn, item["address"], item.get("name") or "")
+            conn.execute("INSERT INTO habit (sender_id, category, action, seen, matched, status) "
+                         "VALUES (?, 'any', ?, ?, ?, ?) ON CONFLICT(sender_id, category, action) DO UPDATE SET "
+                         "seen = excluded.seen, matched = excluded.matched, status = excluded.status",
+                         (sid, item["action"], int(item["seen"]), int(item["matched"]), item["status"]))
+
+
+def choices():
+    """{(address, action): status} for every confirmed or refused choice saved by save_choices."""
+    with _db() as conn:
+        rows = conn.execute("SELECT s.address, h.action, h.status FROM habit h "
+                            "JOIN mail_sender s ON s.id = h.sender_id "
+                            "WHERE h.category = 'any' AND h.status IN ('confirmed', 'refused')").fetchall()
+    return {(address, action): status for address, action, status in rows}
