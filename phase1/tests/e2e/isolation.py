@@ -8,6 +8,7 @@ from pathlib import Path
 import brain
 import conversations
 import google_auth
+import kb_store
 import local_chat
 import memory
 import settings
@@ -21,6 +22,7 @@ def isolate(tmp: Path) -> Path:
     usage_log.DIR = tmp / "usage"
     conversations.DIR = tmp / "conversations"
     memory.use_vault(tmp / "vault")
+    kb_store.PATH = tmp / "memory" / "memory.db"
     local_chat.HISTORY_FILE = tmp / "local_history.json"
     talk.SESSION_DIR = tmp / "session"
     brain.DEFAULT_SESSION_FILE = tmp / "claude_session.json"

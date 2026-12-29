@@ -182,6 +182,20 @@ Your memory lives in `data/vault/` as plain markdown. Open that folder in Obsidi
 
 Run the tests: `.venv\Scripts\python.exe -m pip install -r requirements-dev.txt`, then `.venv\Scripts\python.exe -m pytest`
 
+## Memory (kb_commands.py, kb_store.py)
+
+Friday keeps facts you tell it in `data\memory.db`. A fact is your own sentence, stored as you said it. Saving needs the local model running (llama-server), because the model turns the sentence into one fact.
+
+| Say | Hindi or Hinglish |
+| --- | --- |
+| "Remember that Ravi helps with the SVM project" | "याद रखो कि रवि SVM पर काम करता है" / "yaad rakho ki Ravi ..." |
+| "Forget that about Ravi" (Friday asks yes or no first) | "Ravi के बारे में भूल जाओ" / "Ravi ke baare mein bhool jao" |
+| "What do you know about Ravi?" | "Ravi के बारे में क्या पता है" / "Ravi ke baare mein kya pata hai" |
+| "How do you know that?" (right after a fact) | "यह तुम्हें कैसे पता" / "tumhe kaise pata" |
+| "That's wrong, Priya is helping me with SVM" (right after a fact, the whole sentence) | "गलत है, प्रिया SVM में मेरी मदद कर रही है" / "galat hai, Priya SVM mein meri help kar rahi hai" |
+
+"Remember to ..." is a task or a reminder, not a memory. Forgetting removes the fact; the chat transcript still shows the words.
+
 ## End-to-end voice tests (tests/e2e)
 
 - Voice round trip with real Kokoro and Whisper (needs models): `set FRIDAY_E2E=1` and `set FRIDAY_MODELS=<models folder>`, then `.venv\Scripts\python.exe -m pytest tests\e2e -q -s`.

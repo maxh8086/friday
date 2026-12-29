@@ -13,7 +13,9 @@ import brain          # noqa: E402
 import conversations  # noqa: E402
 import google_auth    # noqa: E402
 import google_fakes   # noqa: E402
+import kb_store      # noqa: E402
 import llama          # noqa: E402
+import memory        # noqa: E402
 import reminders      # noqa: E402
 import local_chat     # noqa: E402
 import settings       # noqa: E402
@@ -159,3 +161,20 @@ def no_ollama(monkeypatch):
     monkeypatch.setattr(local_chat, "request", _no_ollama)
     monkeypatch.setattr(llama, "stream_chat", lambda body, timeout=10, on_delta=None, cancel=None: _no_ollama(None))
     yield
+
+
+@pytest.fixture(autouse=True)
+def isolated_memory_db(tmp_path, monkeypatch):
+    """The memory database goes to a temporary folder, never to phase1\\data\\memory.db."""
+    monkeypatch.setattr(kb_store, "PATH", tmp_path / "memory" / "memory.db")
+    yield
+
+
+@pytest.fixture(autouse=True)
+def isolated_vault(tmp_path):
+    """Friday's vault (to-do list, study log, daily notes) points at a temporary folder, never at phase1\\data\\vault.
+    The folder that was in use is put back when the test ends."""
+    previous = memory.VAULT
+    memory.use_vault(tmp_path / "vault")
+    yield
+    memory.use_vault(previous)

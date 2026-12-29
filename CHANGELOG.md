@@ -1,5 +1,17 @@
 # Changelog
 
+## v0.2.33 (branch `feat/v0.2.33-memory`)
+
+- Memory, part A: the storage (`phase1/kb_store.py`, `data\memory.db`), the vocabulary and the model's one-fact answer (`phase1/kb_ontology.py`), and the word search that goes into the prompt as "Known facts" (`phase1/kb_search.py`).
+- Memory, part B: the spoken commands (`phase1/kb_commands.py`): "remember ...", "forget ... about ...", "what do you know about ...", "how do you know that", "that's wrong, ...", in English, Hindi and Hinglish. They are answered by the app before any model.
+- Facts are your own words. Friday says "saved", "changed" or "forgotten" only after the database has confirmed it.
+- Saving needs the local model running. Forgetting asks yes or no first.
+- The chat transcript still holds the words after "forget".
+- Known facts go into the Local prompt (including mail and calendar facts) and into the Claude prompt (open facts only).
+- The Local engine's limits text now says the app handles the memory commands, and that it never says it saved, changed or forgot something itself.
+- A spoken "yes" to "Forget this?" is heard (it was dropped as an echo of the question). A correction must be the whole sentence.
+- Unit tests after merging v0.2.32: 1900 passed, 4 skipped. Changed existing tests: the version asserts in `test_one_breath.py` and `test_turnlog.py`.
+
 ## v0.2.32 (branch `feat/v0.2.32-mail-actions`)
 
 - Mail can be changed, always by a button press on the HUD. The table has a tick column, an Action column per row, filters (Today, All, Unread, LinkedIn, Promotions and social, and a search box), and an action bar for the ticked mails or for "all in this filter". "Delete" means Trash; nothing is sent or deleted. Starred, important, replied, bills and LinkedIn comment or request mail are left alone by "all".
