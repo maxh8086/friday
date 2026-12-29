@@ -8,7 +8,16 @@
 - Announcing a reminder keeps its event, so other PCs still say it; cancelling a reminder deletes its event. `data\reminders.json` stays the working list, so reminders still ring offline and offline changes are sent later.
 - The list is locked while a reminder is parsed, stored, announced or cancelled, and while the calendar sync reads and applies changes, so neither can lose the other's write. An event insert can carry only its own keys: never attendees or invitations.
 - A reminder made from a mail copies the sender and subject into the event description only; they are never logged.
-- Unit tests: new `test_calendar_sync.py`, and `calendar_write` refusals in `test_google_auth.py`. Changed existing tests: the version asserts, the scope list, the status message in `test_google_actions_server.py`, and the background loop list in `test_ws_auth.py`. 2053 passed, 4 skipped (was 2012 passed, 4 skipped).
+- Unit tests: new `test_calendar_sync.py`, and `calendar_write` refusals in `test_google_auth.py`. Changed existing tests: the version asserts, the scope list, the status message in `test_google_actions_server.py`, and the background loop list in `test_ws_auth.py`. 2130 passed, 4 skipped (was 2089 passed, 4 skipped).
+
+## v0.2.38 (branch `feat/v0.2.36-chatgpt-engine`)
+
+- ChatGPT is a third engine, next to Claude and Local. It answers on your ChatGPT plan through Codex, for chat only (`phase1/chatgpt.py`, the `openai-codex==0.180.0` package).
+- Codex's shell, file, browser, plugin and agent tools are switched off. The thread is read-only with no environments, and every request Codex makes to Friday is declined. A turn that starts any other kind of item is stopped and not stored.
+- ChatGPT never gets your mail or calendar, and the private facts stay out of its prompt. It does no web search.
+- Settings has a ChatGPT block: sign in, sign out and the plan shown. Stop and talk-over interrupt the answer, and the reply is spoken while it is written.
+- `phase1/chatgpt_lockcheck.py` is run by hand after the package is updated. It tries to read files, write a file, ask a helper agent and reach a local address, and it fails if any of them gets through.
+- Tests: 2089 passed, 4 skipped (before: 2012 passed, 4 skipped). 77 are new, in `tests/test_chatgpt.py`.
 
 ## v0.2.37 (branch `feat/v0.2.37-meaning-search`)
 

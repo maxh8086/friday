@@ -8,6 +8,7 @@ from pathlib import Path
 
 import brain
 import calendar_state
+import chatgpt
 import conversations
 import google_auth
 import kb_embed
@@ -32,6 +33,8 @@ def isolate(tmp: Path) -> Path:
     local_chat.HISTORY_FILE = tmp / "local_history.json"
     talk.SESSION_DIR = tmp / "session"
     brain.DEFAULT_SESSION_FILE = tmp / "claude_session.json"
+    chatgpt.HOME = tmp / "chatgpt_home"
+    chatgpt.WORK = tmp / "chatgpt_work"
     google_auth.CLIENT_JSON = tmp / "google" / "google_client.json"
     google_auth.CLIENT_FILE = tmp / "google" / "google_client.bin"
     google_auth.TOKEN_FILE = tmp / "google" / "google_token.bin"

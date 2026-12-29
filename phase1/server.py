@@ -40,6 +40,7 @@ import normalizer   # the speech normaliser and the sentence splitter for speech
 import router   # Phase 2: instant answers without AI
 import talk     # the ears, brain and voice from Phase 1
 import brain    # one long-lived Claude conversation
+import chatgpt  # ChatGPT as an engine: the user's plan through Codex, chat only (chatgpt.py)
 import wake     # the wake word: hears 'Friday' while idle
 import settings # preferences: engine, models, voice (no keys)
 import sounds   # the listening sounds: ready to listen, and done (sounds.py)
@@ -441,6 +442,7 @@ class Friday:
             speak=lambda text: self.loop.call_soon_threadsafe(self._queue_command_line))
         self.brain = brain.Brain(model=self.model, system_prompt=talk.system_prompt(wake.name()), cwd=talk.SESSION_DIR,
                                  web_mode=settings.web_search(), command_approver=self.commands.request)
+        self.chatgpt = chatgpt.ChatGPT(system_prompt=talk.system_prompt(wake.name()))   # no Codex process until first use
         self.asks = websearch.Asks()                # the open "Should I search the web?" question, if any
         usage_log.maybe_prune()                    # keep 90 days of usage records
         turnlog.maybe_prune()                      # keep 90 days of turn records
@@ -987,6 +989,35 @@ class Friday:
             log.error("Google request failed: %s", type(error).__name__)
             return "I couldn't read that from Google.", None
 
+    # ----- ChatGPT: the Settings block (status, sign in, sign out) ------------------------------
+    def _chatgpt_answer(self, state, plan="", message=""):
+        return {"type": "chatgpt", "state": state, "plan": plan, "message": message}
+
+    def chatgpt_status_message(self):
+        """Blocking (a worker thread): the ChatGPT state and plan. signing_in while a browser sign-in waits."""
+        state, plan = self.chatgpt.account()
+        if state == "signed_out" and self.chatgpt.signing_in():
+            state = "signing_in"
+        return self._chatgpt_answer(state, plan)
+
+    def chatgpt_sign_in(self):
+        """Settings: the browser sign-in. Returns at once; the answer comes later on the socket."""
+        state, plan = self.chatgpt.account()
+        if state == "connected":
+            return self._chatgpt_answer(state, plan)
+
+        def done(ok, message):
+            now, now_plan = self.chatgpt.account()
+            self.send_from_thread(self._chatgpt_answer(now, now_plan, message))
+
+        self.chatgpt.sign_in(webbrowser.open, done)
+        return self._chatgpt_answer("signing_in")
+
+    def chatgpt_sign_out(self):
+        """Blocking (a worker thread): log out of ChatGPT and forget the threads."""
+        self.chatgpt.sign_out()
+        return self._chatgpt_answer("signed_out", "", "Signed out of ChatGPT.")
+
     def google_connect(self):
         """The Settings button (worker thread): the browser sign-in. Its answer comes back on the HUD socket."""
         def done(ok, message):
@@ -1278,7 +1309,14 @@ class Friday:
             return store_engine
         if tier == 1:
             return "command"
-        return "local" if settings.engine() == "local" else "claude"
+        return {"local": "local", "chatgpt": "chatgpt"}.get(settings.engine(), "claude")
+
+    def _engine_model(self):
+        """The model that answered this turn: the Local model, the ChatGPT model or the Claude model."""
+        engine = settings.engine()
+        if engine == "local":
+            return settings.local_model()
+        return self.chatgpt.model if engine == "chatgpt" else self.model
 
     def _end_turn_lock(self, keep):
         """A turn is over. The caller's lock ends unless a follow-up or a listen is coming (keep), or an interrupt's
@@ -1600,7 +1638,7 @@ class Friday:
         await self.broadcast_engine(refresh=name == "local")
 
     async def choose_default(self, choice):
-        """The Default model dropdown: 'claude:haiku', 'claude:sonnet' or 'local:<llama-server model>'. Saved at once."""
+        """The Default model dropdown: 'claude:haiku', 'claude:sonnet', 'local:<llama-server model>' or 'chatgpt:'. Saved at once."""
         kind, _, value = str(choice or "").partition(":")
         if kind == "claude" and value in settings.CLAUDE_MODELS:
             settings.save_claude_model(value)
@@ -1609,6 +1647,8 @@ class Friday:
         elif kind == "local" and value.strip():
             await self._use_local_model(value.strip())
             settings.save_engine("local")
+        elif kind == "chatgpt" and not value:
+            settings.save_engine("chatgpt")
         else:
             raise ValueError("Pick a model from the list.")
         await self.broadcast_engine(refresh=kind == "local")
@@ -2278,6 +2318,7 @@ class Friday:
             elif brain.is_close_command(text):               # "close the conversation": next question starts fresh
                 # One new conversation: the brain's end_conversation creates it, and both engines share the store.
                 self.brain.end_conversation()
+                self.chatgpt.end_conversation()
                 self.memory_book.clear()         # an open forget question and the last fact belong to the old one
                 reply, tier = "Conversation closed. Next time we talk, it starts fresh.", 1
                 reload_view = True                   # the Transcript now shows the new, empty conversation
@@ -2312,6 +2353,19 @@ class Friday:
                             searches_made = turn.searches
                             answered_by = label_local + (websearch.SEARCHED_LABEL if turn.searches else "")
                             shown = research.transcript_text(reply, turn.sources) if turn.sources else None
+                    elif settings.engine() == "chatgpt":      # ChatGPT, chat only: no web search, no Claude, no private facts
+                        context = await asyncio.to_thread(self._context_for, text, True)
+                        if settings.stream_replies() and brain.streams("off", text, conversations.current()):
+                            stream = ReplyStream(self)        # the ChatGPT reply is spoken while it is written
+                            stream.start()
+                        reply = await asyncio.to_thread(self.chatgpt.ask, text, context,
+                                                        stream.push if stream else None,
+                                                        stream.cancel if stream else None)
+                        streamed = self.chatgpt.streamed_chars   # None: the spoken text is not the reply's start
+                        errored = reply == chatgpt.SORRY        # an error after speech began is abandoned
+                        if errored and stream is not None and stream.cancel.is_set():   # Stop, not a fault in ChatGPT
+                            reply = "Stopped."
+                        answered_by = local_chat.route_label("chatgpt")
                     else:
                         context = await asyncio.to_thread(self._context_for, text, True)   # no private facts to Claude
                         if settings.stream_replies() and brain.streams(settings.web_search(), text, conversations.current()):
@@ -2361,7 +2415,7 @@ class Friday:
             rec.set(route=self._route_code(store_engine, ask_id, tier), answer_ms=int(secs * 1000),
                     speak_ms=int((time.monotonic() - speak_started) * 1000),
                     engine=settings.engine() if tier == 2 else "",
-                    model=(settings.local_model() if settings.engine() == "local" else self.model) if tier == 2 else "",
+                    model=self._engine_model() if tier == 2 else "",
                     searches=searches_made,
                     cut="stop" if self.stop_speaking and not rec.has("cut") else "")
             self._finish_turn("ok", turn=rec)
@@ -2772,6 +2826,8 @@ def _model_label(turn):
         label = local_chat.route_label("claude", model)
     elif engine == "local":
         label = local_chat.route_label("local", model)
+    elif engine == "chatgpt":
+        label = local_chat.route_label("chatgpt")
     else:
         label = model
     return label + (websearch.SEARCHED_LABEL if turn.get("searched") else "")
@@ -3009,6 +3065,7 @@ async def lifespan(app):
         if friday.wake_task is not None:
             friday.wake_task.cancel()
         friday.brain.stop()                            # keeps the saved conversation for next time
+        friday.chatgpt.stop()                          # closes the Codex connection; the ChatGPT conversations are kept
 
 
 app = FastAPI(lifespan=lifespan)
@@ -3084,6 +3141,12 @@ async def websocket_endpoint(ws: WebSocket):
                 await ws.send_json(friday.google_status_message())
             elif kind == "google_connect":                             # Settings: the browser sign-in, in a thread
                 asyncio.create_task(asyncio.to_thread(friday.google_connect))
+            elif kind == "chatgpt_status":                             # Settings: is ChatGPT connected, on which plan?
+                await ws.send_json(await asyncio.to_thread(friday.chatgpt_status_message))
+            elif kind == "chatgpt_sign_in":                            # Settings: the browser sign-in (answered at once, then later)
+                await ws.send_json(await asyncio.to_thread(friday.chatgpt_sign_in))
+            elif kind == "chatgpt_sign_out":                           # Settings: sign out of ChatGPT
+                await ws.send_json(await asyncio.to_thread(friday.chatgpt_sign_out))
             elif kind in MAIL_MESSAGES:                                # the mail table: its own task, never the socket
                 asyncio.create_task(friday.mail_message(msg))
             elif kind == "command_answer":                             # the Yes / No buttons on a command question

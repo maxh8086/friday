@@ -215,6 +215,8 @@ def route_label(route, model=""):
         return "instant"
     if route == "claude":
         return "Claude " + model.capitalize()
+    if route == "chatgpt":
+        return "ChatGPT"
     if route == "local":
         return friendly_name(model)
     if route == "research":
