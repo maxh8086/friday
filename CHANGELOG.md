@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.2.48 (branch `feat/v0.2.47-start-chime`)
+
+- A soft two-note chime (0.39 s) replaces the start beep, the same for either voice (`phase1/sounds.py`). It also plays before a reminder, as the beep did. The send sound is unchanged.
+- `docs/PLAN.md`: results of the first real-account checks, and the Hindi and Hinglish phrasing bug they found (1.2).
+
 ## v0.2.46 (branch `docs/v0.2.46-plan-review`)
 
 - `docs/PLAN.md` after a review: the state is at v0.2.46, the Hinglish hearing score is listed (0.6), and the first-look account bug (1.4) is marked to be reproduced first. No behaviour change.
