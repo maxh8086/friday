@@ -18,6 +18,7 @@ so the harness never calls the real Ollama by default. Claude is the real Claude
 import argparse
 import datetime as dt
 import json
+import os
 import random
 import sys
 import tempfile
@@ -33,6 +34,7 @@ sys.path.insert(0, str(HERE.parent))
 import brain        # noqa: E402
 import conversations  # noqa: E402
 import google_auth  # noqa: E402
+import kb_embed     # noqa: E402
 import kb_store     # noqa: E402
 import local_chat   # noqa: E402
 import memory       # noqa: E402
@@ -289,6 +291,9 @@ def main():
     google_auth.TOKEN_FILE = tmp / "google" / "google_token.bin"
     memory.use_vault(tmp / "vault")
     kb_store.PATH = tmp / "memory" / "memory.db"   # the harness never writes data\\memory.db
+    os.environ["FRIDAY_EMBED_MODEL"] = str(tmp / "no-model" / kb_embed.MODEL_NAME)   # no embedding model
+    kb_embed.ensure_started = lambda: None          # the harness never starts a llama-server
+    kb_embed.ready = lambda: False                  # and never calls port 11435
     usage_log.DIR = tmp / "usage"                       # the harness never writes to data\usage
     import mail_actions     # the harness never writes data\google_actions.bin or data\daily.json
     import daily
