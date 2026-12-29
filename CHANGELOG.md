@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.2.38 (branch `feat/v0.2.36-chatgpt-engine`)
+
+- ChatGPT is a third engine, next to Claude and Local. It answers on your ChatGPT plan through Codex, for chat only (`phase1/chatgpt.py`, the `openai-codex==0.180.0` package).
+- Codex's shell, file, browser, plugin and agent tools are switched off. The thread is read-only with no environments, and every request Codex makes to Friday is declined. A turn that starts any other kind of item is stopped and not stored.
+- ChatGPT never gets your mail or calendar, and the private facts stay out of its prompt. It does no web search.
+- Settings has a ChatGPT block: sign in, sign out and the plan shown. Stop and talk-over interrupt the answer, and the reply is spoken while it is written.
+- `phase1/chatgpt_lockcheck.py` is run by hand after the package is updated. It tries to read files, write a file, ask a helper agent and reach a local address, and it fails if any of them gets through.
+- Tests: 2089 passed, 4 skipped (before: 2012 passed, 4 skipped). 77 are new, in `tests/test_chatgpt.py`.
+
 ## v0.2.37 (branch `feat/v0.2.37-meaning-search`)
 
 - Memory lookup finds a fact by meaning as well as by the same words (`phase1/kb_embed.py`, `kb_search.py`, `kb_store.py`).
