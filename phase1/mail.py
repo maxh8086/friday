@@ -12,6 +12,7 @@ from email.utils import parseaddr
 from urllib.parse import quote
 
 import google_auth
+import hindi_replies
 
 LIST_URL = "https://gmail.googleapis.com/gmail/v1/users/me/messages"
 MAX_MAILS = 50
@@ -241,8 +242,10 @@ def today(now=None):
     return {"mails": mails, "more": bool(listing.get("nextPageToken"))}
 
 
-def spoken(result):
-    """Counts only: never a sender or a subject."""
+def spoken(result, hindi=False):
+    """Counts only: never a sender or a subject. hindi=True gives the Hindi sentences."""
+    if hindi:
+        return hindi_replies.mail_spoken(result)
     mails = result.get("mails") or []
     more = bool(result.get("more"))
     if not mails and not more:
@@ -262,8 +265,10 @@ def spoken(result):
     return " ".join(sentences)
 
 
-def linkedin_spoken(result):
+def linkedin_spoken(result, hindi=False):
     """The reply to a LinkedIn request: counts only; the mails themselves are on the screen."""
+    if hindi:
+        return hindi_replies.linkedin_spoken(result)
     mails = result.get("mails") or []
     tail = " I only looked at the newest 50 mails." if result.get("more") else ""
     if not mails:

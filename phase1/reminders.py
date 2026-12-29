@@ -27,6 +27,7 @@ from pathlib import Path
 import router
 import google_auth
 import calendar_state
+import hindi_replies
 
 HERE = Path(__file__).parent
 PATH = HERE / "data" / "reminders.json"
@@ -322,22 +323,29 @@ def _timer_minutes(text):
     return minutes
 
 
-def _list(now_dt):
+def _list(now_dt, hindi=False):
     items = sorted(_load(), key=lambda i: i["due"])
     if not items:
-        return "You have no reminders or timers."
+        return hindi_replies.reminders_none() if hindi else "You have no reminders or timers."
     parts = []
     for item in items:
         dt = datetime.fromtimestamp(item["due"])
+        if hindi:
+            day = {"today": "आज", "tomorrow": "कल"}.get(_day_word(dt, now_dt), _day_word(dt, now_dt).removeprefix("on "))
+            parts.append(f"{item['text']}, {day} {_clock_full(dt)} बजे")
+            continue
         parts.append(f"{item['text']} at {_clock_full(dt)} {_day_word(dt, now_dt)}")
+    if hindi:
+        return hindi_replies.reminders_list(len(items), parts)
     return f"You have {len(items)}: " + "; ".join(parts) + "."
 
 
-def listing(now=None):
-    """The reply to "list reminders" (the saved reminders and timers), the same text the fixed command gives."""
+def listing(now=None, hindi=False):
+    """The reply to "list reminders" (the saved reminders and timers), the same text the fixed command gives.
+    hindi=True gives the Hindi text."""
     now_ts = time.time() if now is None else now
     with _lock:
-        return _list(datetime.fromtimestamp(now_ts))
+        return _list(datetime.fromtimestamp(now_ts), hindi)
 
 
 def _cancel_all():
@@ -404,22 +412,22 @@ def is_request(text):
                 or _cancel_match(s) or TIMER_BARE.match(s) or OTHER_COMMAND.search(s) or HINDI_COMMAND.search(s))
 
 
-def handle(text, now=None):
+def handle(text, now=None, hindi=False):
     """The reply to a reminder request (and it is stored), or None when the text is not one. The whole parse-and-store
     runs under the list lock, so a calendar sync's write cannot be lost or undo a cancel."""
     if not is_request(text):
         return None
     with _lock:
-        return _handle(text, now)
+        return _handle(text, now, hindi)
 
 
-def _handle(text, now):
+def _handle(text, now, hindi=False):
     now_ts = time.time() if now is None else now
     now_dt = datetime.fromtimestamp(now_ts)
     s = _tidy(text)
     try:
         if LIST.match(s):
-            return _list(now_dt)
+            return _list(now_dt, hindi)
         if CANCEL_ALL.match(s):
             return _cancel_all()
         if OTHER_COMMAND.search(s):

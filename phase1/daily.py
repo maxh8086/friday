@@ -14,6 +14,7 @@ import calendar_read
 import mail
 import mail_actions
 import google_auth
+import hindi_replies
 
 HERE = Path(__file__).parent
 STATE_FILE = HERE / "data" / "daily.json"   # module global: the tests point it elsewhere; only a date is kept
@@ -39,8 +40,9 @@ def _counts(items, unit):
     return f"{len(items)} {unit}" + ("" if len(items) == 1 else "s")
 
 
-def build(now=None):
-    """(spoken, view) for today: counts only in the spoken line; the view has the events, then the main mail."""
+def build(now=None, hindi=False):
+    """(spoken, view) for today: counts only in the spoken line; the view has the events, then the main mail.
+    hindi=True gives the Hindi spoken line; the view is the same."""
     now = google_auth.naive_local(now) if now is not None else datetime.now()
     midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
     events = calendar_read.today(now)
@@ -78,6 +80,10 @@ def build(now=None):
     note = ("With Friday you " + joined + ".") if parts else ""
     spoken = f"Today you have {event_part} and {mail_part}. " + (note + " " if note else "") + \
         "Details are on the screen."
+    if hindi:
+        unread_mails = sum(1 for m in mail_list if m["unread"])
+        spoken = hindi_replies.daily_spoken(len(event_list), events["more"], len(mail_list), mails["more"],
+                                            unread_mails, [(a, counts[a]) for a in ("trash", "archive", "read", "unread")])
 
     rows = [{"left": e["when"], "main": e["title"], "sub": "Event", "unread": False, "linkedin": False}
             for e in event_list]

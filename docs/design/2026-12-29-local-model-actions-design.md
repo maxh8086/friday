@@ -114,7 +114,7 @@ The model can invent details: asked only "reminder सेट कर सकती
 ## Limits
 
 - One action per request; "check mail and my calendar" opens one.
-- Replies from the existing commands are in English.
+- Mail, calendar, summary and reminder-list replies are in Hindi when asked in Hindi; error sentences are in English.
 - It overlaps the [check-first](2026-12-29-check-first-offer-design.md) draft: clear other wordings are handled here,
   which leaves check-first the unclear ones.
 

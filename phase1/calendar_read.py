@@ -7,6 +7,7 @@ import re
 from datetime import datetime, timedelta
 
 import google_auth
+import hindi_replies
 
 CALENDAR_URL = "https://www.googleapis.com/calendar/v3/calendars/primary/events"
 MAX_EVENTS = 50
@@ -115,8 +116,10 @@ def _join(items):
     return ", ".join(items[:-1]) + " and " + items[-1]
 
 
-def spoken(result):
-    """Counts and times only: never a title or a place."""
+def spoken(result, hindi=False):
+    """Counts and times only: never a title or a place. hindi=True gives the Hindi sentence."""
+    if hindi:
+        return hindi_replies.calendar_spoken(result)
     events = result.get("events") or []
     more = bool(result.get("more"))
     if not events and not more:

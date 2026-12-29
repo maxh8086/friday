@@ -56,6 +56,7 @@ import bargein       # talking over Friday while it speaks: the voice detector a
 import voicelock     # caller voice lock: follow-ups, talk-over and wake words must match the caller's voice
 import askclaude     # "ask Claude ..." from the Local engine: shown first, sent only after a yes (askclaude.py)
 import commandapproval  # a background task's shell command: the owner's Yes or No on the HUD (commandapproval.py)
+import hindi_replies  # Hindi replies for the fixed mail, calendar, summary and reminder answers (hindi_replies.py)
 import reminders       # reminders and timers: "remind me ...", "set a timer ..." (reminders.py)
 import intent          # the local model picks an action when no fixed phrase matches (intent.py)
 import calendar_sync  # copies reminders to the Friday calendar in Google Calendar (calendar_sync.py)
@@ -976,11 +977,11 @@ class Friday:
             self.turn = None
         turn.finish(outcome, error=error)
 
-    async def _google_turn(self, google):
+    async def _google_turn(self, google, hindi=False):
         """Runs a calendar, mail or daily-summary request the same way whether a fixed phrase or the picker asked:
         the reply, the HUD view, mail counting and the Undo result. No model is called. Returns the reply."""
         await self.set_state("working")
-        reply, view = await asyncio.to_thread(self._google_reply, *google)
+        reply, view = await asyncio.to_thread(self._google_reply, *google, hindi=hindi)
         if google[0] == "mail":
             mail_habits.start_background()   # counts what you do with mail, in the background
         if view is not None:
@@ -989,8 +990,9 @@ class Friday:
             await self.send(self._mail_result(reply, undo=google[1] == "undo_last"))
         return reply
 
-    def _google_reply(self, module_name, kind):
-        """The reply and the HUD view for a calendar or mail request. Runs in a worker thread; no model is called."""
+    def _google_reply(self, module_name, kind, hindi=False):
+        """The reply and the HUD view for a calendar or mail request. Runs in a worker thread; no model is called.
+        hindi=True gives the spoken reply in Hindi; the view is the same."""
         if not settings.is_personal():
             return settings.off_text("Google"), None
         if kind == "other_day":
@@ -998,12 +1000,12 @@ class Friday:
             return f"I can only read today's {what} for now.", None
         try:
             if module_name == "daily":
-                spoken, view = daily.build(datetime.now())
+                spoken, view = daily.build(datetime.now(), hindi=hindi)
                 daily.mark_shown()                  # asked for: no need to say it again at the greeting
                 return spoken, view
             if module_name == "calendar":
                 result = calendar_read.today()
-                reply = calendar_read.spoken(result)
+                reply = calendar_read.spoken(result, hindi=hindi)
                 rows = [{"left": e["when"], "main": e["title"], "sub": e["location"],
                          "unread": False, "linkedin": False} for e in result["events"]]
                 view = {"type": "google_view", "kind": "calendar", "title": "Calendar today", "rows": rows,
@@ -1020,9 +1022,9 @@ class Friday:
                 return REVIEW_LINE, view
             if kind == "linkedin":
                 view, mails, more = self._mail_open("linkedin")
-                return mail.linkedin_spoken({"mails": mails, "more": more}), view
+                return mail.linkedin_spoken({"mails": mails, "more": more}, hindi=hindi), view
             view, mails, more = self._mail_open("today")
-            return mail.spoken({"mails": mails, "more": more}), view
+            return mail.spoken({"mails": mails, "more": more}, hindi=hindi), view
         except google_auth.NotConnected:
             if google_auth.status() == "expired":
                 return "Your Google sign-in has expired. Open Settings and connect Google again.", None
@@ -2495,6 +2497,7 @@ class Friday:
 
     async def handle(self, text, source="typed", label=None):
         self.user_spoke = True                   # the user is talking or typing: the logon greeting is skipped
+        in_hindi = hindi_replies.wants(text)     # a Hindi request gets the fixed mail, calendar, summary and list replies in Hindi
         route = websearch.route_answer(self.asks.current() is not None, wake.strip_name(text or ""),
                                        self.busy, self.state)
         if route in ("stop_and_answer", "wait_and_answer"):
@@ -2573,8 +2576,8 @@ class Friday:
                 store_engine = "instant"
                 answered_by = local_chat.route_label("instant")
                 tier = 1
-                reply = await self._google_turn(google)
-            elif not yes_only and (reminder := reminders.handle(text)) is not None:
+                reply = await self._google_turn(google, hindi=in_hindi)
+            elif not yes_only and (reminder := reminders.handle(text, hindi=in_hindi)) is not None:
                 self.wake_calendar()             # the Friday calendar copy is made now, not at the next minute
                 reply = reminder                 # "remind me ...", "set a timer ...", list and cancel: no model
                 answered_by = local_chat.route_label("instant")
@@ -2659,9 +2662,9 @@ class Friday:
                         store_engine = "instant"
                         tier = 1
                         if google is not None:
-                            reply = await self._google_turn(google)
+                            reply = await self._google_turn(google, hindi=in_hindi)
                         else:
-                            reply = reminders.listing()
+                            reply = reminders.listing(hindi=in_hindi)
                 if reply is not None:
                     answered_by = local_chat.route_label("instant")
                     store_engine = "instant"
