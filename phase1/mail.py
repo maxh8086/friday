@@ -201,20 +201,30 @@ def replied_threads():
     return threads
 
 
-def protected(mail_row, replied):
-    """True for mail "all in this filter" never trashes: starred or important, a thread the user replied in, bills
-    and money and security mail, and LinkedIn mail about comments, replies, mentions, messages or invitations."""
-    if mail_row.get("starred") or mail_row.get("important"):
-        return True
+def protection(mail_row, replied):
+    """Why a mail is protected ("" when it is not): "starred", "marked important", "you replied" (its thread), "bill
+    or security", or "LinkedIn" (comments, replies, mentions, messages, invitations). "all in this filter" never trashes
+    protected mail."""
+    if mail_row.get("starred"):
+        return "starred"
+    if mail_row.get("important"):
+        return "marked important"
     if mail_row.get("thread") in replied:
-        return True
+        return "you replied"
     subject = mail_row.get("subject") or ""
     if PROTECTED_SUBJECT.search(subject):
-        return True
+        return "bill or security"
     if not mail_row.get("linkedin"):
-        return False
+        return ""
     local_part = (mail_row.get("address") or "").partition("@")[0]
-    return bool(PROTECTED_LINKEDIN.search(subject) or PROTECTED_LINKEDIN_SENDER.search(local_part))
+    if PROTECTED_LINKEDIN.search(subject) or PROTECTED_LINKEDIN_SENDER.search(local_part):
+        return "LinkedIn"
+    return ""
+
+
+def protected(mail_row, replied):
+    """True for mail "all in this filter" never trashes (see protection)."""
+    return bool(protection(mail_row, replied))
 
 
 def today(now=None):

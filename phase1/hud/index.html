@@ -391,6 +391,12 @@
   .google-bar-row button:disabled { opacity: 0.45; cursor: default; }
   .settings-card input.google-search { width: 15em; padding: 6px 8px; font-size: 11px; }
   .google-status { min-height: 1.5em; margin: 10px 0 0; }
+  .first-look-lines p { margin: 2px 0; font-size: 11px; color: var(--dim); overflow-wrap: anywhere; }
+  .google-table td.first-look-group { color: var(--dim); letter-spacing: 0.12em; text-transform: uppercase; font-size: 9.5px; padding-top: 12px; }
+  #first-look-table th.col-tick, #first-look-table td.col-tick { width: 3.5em; min-width: 3.5em; white-space: nowrap; }
+  #first-look-table th:nth-child(2), #first-look-table td:nth-child(2) { width: auto; }
+  #first-look-table th:nth-child(3), #first-look-table td:nth-child(3) { width: 6.5em; white-space: nowrap; }
+  #first-look-table th:nth-child(4), #first-look-table td:nth-child(4) { width: 30%; }
   .settings-card label { display: block; font-size: 9.5px; letter-spacing: 0.18em; text-transform: uppercase; color: var(--dim); margin-bottom: 6px; }
   .settings-card input {
     width: 100%; font: 400 12px var(--mono); color: var(--text); background: rgba(0,0,0,0.4);
@@ -687,10 +693,11 @@
     </div>
     <label>Google</label>
     <p class="note" id="google-state" role="status">Checking…</p>
-    <p class="settings-note">Friday reads your calendar and mail, and changes mail only when you press a button. Delete means Trash. Nothing is sent to a model. To learn your habits, Friday keeps each mail's sender and subject (never the text) on this computer, subjects for 90 days. It also keeps an encrypted list of what it changed, so it can undo, and the reminders you add. Reminders you add are also written to a calendar named Friday in your Google Calendar (a reminder made from a mail includes its sender and subject), so every PC signed in to this account says them. They go to no model.</p>
+    <p class="settings-note">Friday reads your calendar and mail, and changes mail only when you press a button. Delete means Trash. Nothing is sent to a model. To learn your habits, Friday keeps each mail's sender and subject (never the text) on this computer, subjects for 90 days. It also keeps an encrypted list of what it changed, so it can undo, and the reminders you add. Reminders you add are also written to a calendar named Friday in your Google Calendar (a reminder made from a mail includes its sender and subject), so every PC signed in to this account says them. They go to no model. The first look also reads the names of your tags, and keeps the choices you save on its screen. When you confirm a button, Friday can add your own tags to mail; it never creates, renames or deletes a tag.</p>
     <label class="check"><input id="set-daily-summary" type="checkbox"> Summary with the first greeting of the day</label>
     <div class="settings-actions">
       <button id="google-connect" type="button">Connect Google</button>
+      <button id="first-look-again" type="button">Look at my mail again</button>
       <button id="close-settings" type="button">Close</button>
     </div>
   </div>
@@ -755,6 +762,43 @@
       <button id="google-summary-btn" type="button">Today's summary</button>
       <button id="google-undo-today" type="button">Undo today</button>
       <button id="google-close" type="button">Close</button>
+    </div>
+  </div>
+</div>
+<div id="first-look-popup" class="settings" role="dialog" aria-modal="true" aria-labelledby="first-look-title" hidden>
+  <div class="settings-card google-card">
+    <h2 id="first-look-title">Your mail, last 30 days</h2>
+    <p class="note" id="first-look-state" role="status"></p>
+    <div class="first-look-lines" id="first-look-head"></div>
+    <div class="google-scroll">
+      <table class="google-table" id="first-look-table">
+        <thead><tr><th class="col-tick">Tick</th><th class="col-from">From</th><th>Mails</th><th>What you did</th></tr></thead>
+        <tbody id="first-look-rows"></tbody>
+      </table>
+    </div>
+    <div class="google-bar">
+      <div class="google-bar-row">
+        <button id="first-look-save" type="button" disabled>Save my choices</button>
+        <button id="first-look-later" type="button" disabled>Not now</button>
+      </div>
+      <div class="google-bar-row">
+        <button id="first-look-trash" type="button" disabled>Trash their mail now</button>
+        <button id="first-look-archive" type="button" disabled>Archive their mail now</button>
+        <button id="first-look-tag" type="button" disabled>Tag their mail now</button>
+      </div>
+      <div class="google-bar-row google-confirm" id="first-look-confirm" role="group" aria-label="Confirm" hidden>
+        <span id="first-look-confirm-text"></span>
+        <button type="button" id="first-look-confirm-yes">Confirm</button>
+        <button type="button" id="first-look-confirm-no">Cancel</button>
+      </div>
+    </div>
+    <p class="note google-readonly" id="first-look-readonly" hidden>Press Connect Google to allow changing mail.</p>
+    <div class="google-bar-row google-status" id="first-look-status" role="status">
+      <span id="first-look-status-text"></span>
+      <button type="button" id="first-look-undo" hidden>Undo</button>
+    </div>
+    <div class="settings-actions">
+      <button id="first-look-close" type="button">Close</button>
     </div>
   </div>
 </div>
@@ -898,8 +942,10 @@ function onMessage(m) {
     case 'conversation': closeGoogle(); loadTranscript(m.lines || [], m.title); break;
     case 'google_view': renderGoogle(m); break;
     case 'google_confirm': googleConfirmAsk(m); break;
-    case 'google_progress': googleProgress(m); break;
-    case 'google_result': googleResult(m); break;
+    case 'google_progress': if (m.first_look) firstLookProgress(m); else googleProgress(m); break;
+    case 'google_result': if (m.first_look || firstLookUndo) { firstLookUndo = false; firstLookResult(m); } else googleResult(m); break;
+    case 'first_look': renderFirstLook(m); break;
+    case 'first_look_confirm': firstLookConfirmAsk(m); break;
     case 'google': renderGoogleState(m); break;
     case 'chatgpt': renderChatGPTState(m); break;
     case 'conversations': renderConversations(m); break;
@@ -1246,6 +1292,10 @@ document.addEventListener('keydown', e => {
     if (e.key === 'Escape') closeGoogle();
     return;
   }
+  if (firstLookOpen()) {                            // the first look panel is open: Esc hides it (the look stays)
+    if (e.key === 'Escape') $('first-look-popup').hidden = true;
+    return;
+  }
   if (!$('settings').hidden) {                      // while Settings is open, keys only close it
     if (e.key === 'Escape') closeSettings();
     return;
@@ -1503,6 +1553,182 @@ function renderGoogle(m) {
   $('google-popup').hidden = false;
   $('google-close').focus();
 }
+/* ---------- the mail first look: the panel after Google connects, or "Look at my mail again" ---------- */
+let firstLook = null;             // the look on screen: the server's ready message (it carries no Gmail ids)
+let firstLookTicked = new Set();  // row keys ticked on the panel
+let firstLookBusy = false;        // a change is running on the server
+let firstLookPending = null;      // {token} while the Confirm line is open
+let firstLookUndo = false;        // the next google_result answers this panel's Undo
+const FIRST_LOOK_HEADS = {
+  tag: 'TAG (you put these under the same tag)',
+  trash: 'TRASH (you almost always trash these)',
+  archive: 'ARCHIVE (you almost always archive these)',
+  usually_trash: 'YOU USUALLY TRASH THESE',
+  usually_archive: 'YOU USUALLY ARCHIVE THESE',
+  unread: 'YOU LEAVE THESE UNREAD (unread now; may have been read elsewhere)',
+  read: 'YOU READ THESE (left alone)',
+  never_trashed: 'NEVER TRASHED',
+};
+const FIRST_LOOK_SHARE = { trash: 'trashed', usually_trash: 'trashed', archive: 'archived',
+  usually_archive: 'archived', unread: 'unread', read: 'read' };
+function firstLookOpen() { return !$('first-look-popup').hidden; }
+function firstLookKind(row) { return row.action ? row.action.split(':')[0] : ''; }
+function firstLookRows() {
+  return firstLook ? firstLook.screen.groups.flatMap(g => g.rows.map(r => Object.assign({ group: g.key }, r))) : [];
+}
+function firstLookCount(kind) {
+  return firstLookRows().filter(r => firstLookTicked.has(r.key) && firstLookKind(r) === kind).length;
+}
+function firstLookWhat(row) {
+  if (row.group === 'never_trashed') return row.reason || '';
+  let text = row.group === 'tag' ? `${row.percent}% tagged ${row.tag || ''}` : `${row.percent}% ${FIRST_LOOK_SHARE[row.group] || ''}`;
+  if (row.refused_before) text += ' · you said no before';
+  return text.trim();
+}
+function firstLookCheck(label, checked, onChange) {
+  const input = document.createElement('input');
+  input.type = 'checkbox';
+  input.checked = checked;
+  input.disabled = firstLookBusy;
+  input.setAttribute('aria-label', label);
+  input.addEventListener('change', onChange);
+  return input;
+}
+function firstLookRowEl(row) {
+  const tr = document.createElement('tr');
+  const tick = document.createElement('td');
+  tick.className = 'col-tick';
+  if (row.action) {
+    tick.appendChild(firstLookCheck(`Tick: ${row.sender || 'sender'}`, firstLookTicked.has(row.key), e => {
+      if (e.target.checked) firstLookTicked.add(row.key); else firstLookTicked.delete(row.key);
+      drawFirstLookButtons();
+    }));
+  }
+  tr.appendChild(tick);
+  tr.appendChild(googleCell(row.sender));
+  tr.appendChild(googleCell(`${row.count} mails`));
+  tr.appendChild(googleCell(firstLookWhat(row)));
+  return tr;
+}
+function firstLookLine(parent, text) {
+  const p = document.createElement('p');
+  p.textContent = text;
+  parent.appendChild(p);
+}
+function drawFirstLook() {
+  const head = $('first-look-head');
+  const table = $('first-look-rows');
+  head.replaceChildren();
+  table.replaceChildren();
+  if (!firstLook) return;
+  const s = firstLook.screen;
+  const p = s.percent;
+  firstLookLine(head, `${s.total} mails from ${s.senders} senders`);
+  firstLookLine(head, `Trash ${p.trash}%   Inbox ${p.inbox}%   Archived ${p.archived}%   Spam ${p.spam}%   (these add to 100%)   Unread ${p.unread}%`);
+  firstLookLine(head, `Your tags in use: ${s.tags_used.length ? s.tags_used.map(t => `${t.name} (${t.count})`).join(', ') : 'none'}`);
+  let gmail = `Gmail already sent ${s.spam_count} mails to Spam.`;
+  if (firstLook.capped) gmail += '  [capped: the newest 5,000]';
+  if (firstLook.missed) gmail += `  [${firstLook.missed} could not be read]`;
+  firstLookLine(head, gmail);
+  firstLookLine(head, 'A mail in Trash, or out of the inbox, may have been put there by a Gmail filter, not by you. Friday cannot tell.');
+  firstLookLine(head, 'Gmail empties Trash after 30 days, so there is nothing older to learn from.');
+  s.groups.forEach(group => {
+    const tr = document.createElement('tr');
+    const td = document.createElement('td');
+    td.className = 'first-look-group';
+    td.colSpan = 4;
+    td.textContent = FIRST_LOOK_HEADS[group.key] || group.key;
+    tr.appendChild(td);
+    table.appendChild(tr);
+    group.rows.forEach(row => table.appendChild(firstLookRowEl(Object.assign({ group: group.key }, row))));
+  });
+  drawFirstLookButtons();
+}
+function drawFirstLookButtons() {
+  const canChange = !!firstLook && firstLook.can_change !== false;
+  $('first-look-readonly').hidden = !(firstLook && !canChange);
+  $('first-look-save').disabled = !firstLook || firstLookBusy;
+  $('first-look-later').disabled = !firstLook || firstLookBusy;
+  ['trash', 'archive', 'tag'].forEach(kind => {
+    $(`first-look-${kind}`).disabled = !firstLook || firstLookBusy || !canChange || firstLookCount(kind) === 0;
+  });
+  $('first-look-rows').querySelectorAll('input[type="checkbox"]').forEach(box => { box.disabled = firstLookBusy; });
+}
+function firstLookStatus(text, opts = {}) {
+  $('first-look-status-text').textContent = text || '';
+  $('first-look-undo').hidden = !opts.undo;
+}
+function firstLookAct(kind) {
+  if (!firstLook || firstLookBusy) return;
+  const ticked = firstLookRows().filter(r => firstLookTicked.has(r.key) && firstLookKind(r) === kind).map(r => r.key);
+  if (!ticked.length) return;
+  firstLookBusy = true;
+  drawFirstLookButtons();
+  firstLookStatus('Checking the mail again…');
+  send({ type: 'first_look_act', look: firstLook.look, kind, ticked });
+}
+function firstLookConfirmAsk(m) {
+  firstLookPending = { token: m.token };
+  const verb = { trash: `Move ${m.total} mails to Trash: `, archive: `Archive ${m.total} mails: `, tag: `Tag ${m.total} mails: ` }[m.kind] || '';
+  const parts = (m.senders || []).map(s => `${s.count} from ${s.sender}${s.tag ? ` (tag ${s.tag})` : ''}`);
+  $('first-look-confirm-text').textContent = verb + parts.join('; ') + '.';
+  $('first-look-confirm').hidden = false;
+  firstLookStatus('Check the count, then Confirm or Cancel.');
+  $('first-look-confirm-yes').focus();
+}
+function firstLookProgress(m) {
+  firstLookStatus(`Working… ${m.done} of ${m.total}.`);
+}
+function firstLookResult(m) {
+  firstLookBusy = false;
+  firstLookPending = null;
+  $('first-look-confirm').hidden = true;
+  firstLookStatus(m.message || '', { undo: !!m.undo });
+  drawFirstLookButtons();
+}
+function renderFirstLook(m) {
+  if (m.state === 'reading') {
+    firstLook = null;
+    firstLookTicked = new Set();
+    firstLookBusy = false;
+    firstLookPending = null;
+    $('first-look-confirm').hidden = true;
+    $('first-look-state').textContent = 'Reading your last 30 days of mail. Nothing will be changed.';
+    firstLookStatus('');
+    $('first-look-popup').hidden = false;
+    drawFirstLook();
+    return;
+  }
+  if (m.state === 'ready') {
+    firstLook = m;
+    firstLookTicked = new Set(m.screen.groups.flatMap(g => g.rows).filter(r => r.ticked).map(r => r.key));
+    firstLookBusy = false;
+    firstLookPending = null;
+    $('first-look-confirm').hidden = true;
+    $('first-look-state').textContent = 'Nothing has been changed. Tick the rows you want, then press a button.';
+    firstLookStatus('');
+    $('first-look-popup').hidden = false;
+    drawFirstLook();
+    return;
+  }
+  if (m.state === 'failed') {
+    firstLookBusy = false;
+    $('first-look-popup').hidden = false;
+    $('first-look-state').textContent = m.message || "I couldn't read your mail.";
+    drawFirstLookButtons();
+    return;
+  }
+  if (m.state === 'saved') { firstLookStatus(m.message || 'Saved your choices.'); return; }
+  if (m.state === 'closed') {
+    firstLook = null;
+    firstLookTicked = new Set();
+    firstLookBusy = false;
+    firstLookPending = null;
+    $('first-look-popup').hidden = true;
+    drawFirstLook();
+  }
+}
+
 function closeGoogle() {
   $('google-popup').hidden = true;
   $('google-rows').replaceChildren();
@@ -1556,6 +1782,35 @@ $('google-undo-today').onclick = () => send({ type: 'google_undo', scope: 'today
 $('google-summary-btn').onclick = () => send({ type: 'google_summary' });
 $('google-close').onclick = closeGoogle;
 $('google-connect').onclick = () => send({ type: 'google_connect' });
+$('first-look-again').onclick = () => send({ type: 'first_look_run' });
+$('first-look-save').onclick = () => {
+  if (!firstLook || firstLookBusy) return;
+  firstLookStatus('Saving…');
+  send({ type: 'first_look_save', look: firstLook.look, ticked: [...firstLookTicked] });
+};
+$('first-look-later').onclick = () => { if (firstLook && !firstLookBusy) send({ type: 'first_look_dismiss', look: firstLook.look }); };
+$('first-look-trash').onclick = () => firstLookAct('trash');
+$('first-look-archive').onclick = () => firstLookAct('archive');
+$('first-look-tag').onclick = () => firstLookAct('tag');
+$('first-look-confirm-yes').onclick = () => {
+  if (!firstLookPending) return;
+  const token = firstLookPending.token;
+  firstLookPending = null;
+  $('first-look-confirm').hidden = true;
+  firstLookBusy = true;
+  drawFirstLookButtons();
+  firstLookStatus('Working…');
+  send({ type: 'first_look_confirm_yes', token });
+};
+$('first-look-confirm-no').onclick = () => {
+  firstLookPending = null;
+  $('first-look-confirm').hidden = true;
+  firstLookBusy = false;
+  firstLookStatus('');
+  drawFirstLookButtons();
+};
+$('first-look-undo').onclick = () => { $('first-look-undo').hidden = true; firstLookUndo = true; send({ type: 'google_undo', scope: 'last' }); };
+$('first-look-close').onclick = () => { $('first-look-popup').hidden = true; };
 $('chatgpt-sign-in').onclick = () => send({ type: 'chatgpt_sign_in' });
 $('chatgpt-sign-out').onclick = () => send({ type: 'chatgpt_sign_out' });
 

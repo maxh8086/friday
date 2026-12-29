@@ -45,6 +45,8 @@ Friday can read today's calendar and mail, and change mail when you press a butt
 - Voice never changes mail. "Clean up my mail" and "delete my mail" open the table; "undo today's cleanup" offers the Undo button.
 - Undo puts back the last change, or today's changes, as they were. Friday keeps an encrypted list of its own changes for 45 days, so an undo touches only what Friday did.
 - "Daily summary", or the first greeting of the day, says today's event and mail counts and what Friday moved or archived. Settings can turn off the greeting part.
+- **The first look.** After you connect Google, or say or type "look at my mail again", Friday reads your last 30 days of mail once and shows what it learned on a screen: senders in groups, a tick box each, and Trash, Archive and Tag buttons. Nothing changes until you press a button and Confirm. **Save my choices** keeps what you ticked; **Not now** saves nothing.
+- The first look reads your tag names and can add your own tags when you confirm. It never creates, renames or deletes a tag. Only your choices are kept; last month's mail is held in memory for the screen.
 - Google asks you to approve changing mail (`gmail.modify`). If you signed in before v0.2.32, mail stays read-only until you press **Connect Google** again.
 
 1. Create the client at https://console.cloud.google.com/auth/overview/personal. Choose a Desktop app and download the JSON in that dialog. Google shows the secret only once.
@@ -55,7 +57,7 @@ If Personal mode is not offered: set the audience to External, **publish the app
 
 Google asks you to approve reading your calendar, reading and changing your mail (labels and Trash only: Friday has no code that sends or deletes mail), and using the files Friday itself makes in Drive (for a later log sheet).
 
-**Reminders on your calendar (v0.2.39).** Google also asks you to allow `calendar.app.created`. With it, Friday copies each reminder (not timers) to a secondary calendar named **Friday** in your Google Calendar, so every PC signed in to the same account says it, and your phone's calendar app can notify too. Only that Friday calendar can be written: Friday cannot change your other calendars. If you signed in before v0.2.39, press **Connect Google** once more to allow it; until then nothing is copied. Announcing a reminder keeps its event, so other PCs still say it; cancelling a reminder deletes its event. Timers stay on this computer. `data\reminders.json` stays the working list, so reminders still ring offline, and changes made offline are sent when Google can be reached again. Nothing is sent to a model.
+**Reminders on your calendar (v0.2.41).** Google also asks you to allow `calendar.app.created`. With it, Friday copies each reminder (not timers) to a secondary calendar named **Friday** in your Google Calendar, so every PC signed in to the same account says it, and your phone's calendar app can notify too. Only that Friday calendar can be written: Friday cannot change your other calendars. If you signed in before v0.2.41, press **Connect Google** once more to allow it; until then nothing is copied. Announcing a reminder keeps its event, so other PCs still say it; cancelling a reminder deletes its event. Timers stay on this computer. `data\reminders.json` stays the working list, so reminders still ring offline, and changes made offline are sent when Google can be reached again. Nothing is sent to a model.
 
 What you can say: "what's on my calendar", "check my mail", "show my LinkedIn mail", "clean up my mail", "undo today's cleanup", "daily summary".
 
