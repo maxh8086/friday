@@ -28,6 +28,7 @@ Test command, from `phase1\`: `.venv\Scripts\python.exe -m pytest tests -q -p no
 | App | tray icon, Ctrl+Space, restart after a crash, turn log, tests on every pull request, release tags | |
 | Security | `/ws` needs its origin and a per-run key; chat loads no Claude settings; request log expires | v0.2.12–v0.2.17 |
 | Mail and calendar | read today, mail table, Trash/Archive/Read with Undo, daily summary | v0.2.29–v0.2.32 |
+| Mail groups | today's mail by group (bank, bills, health, LinkedIn, social, promotions, other), spoken group and action requests with a yes or no, Skip | v0.2.53 |
 | Memory | remember/forget/correct (M1), mail counting (M2), meaning search (M3), mail actions (M4) | v0.2.33–v0.2.37 |
 | Mail first look | last 30 days on first connect: senders, tags, saved choices | v0.2.40 |
 | Reminders on Google Calendar | copied to a calendar named Friday | v0.2.41 |

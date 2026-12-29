@@ -59,6 +59,7 @@ import commandapproval  # a background task's shell command: the owner's Yes or 
 import hindi_replies  # Hindi replies for the fixed mail, calendar, summary and reminder answers (hindi_replies.py)
 import reminders       # reminders and timers: "remind me ...", "set a timer ..." (reminders.py)
 import intent          # the local model picks an action when no fixed phrase matches (intent.py)
+import mail_groups     # mail by group: the sorting, "next" and the spoken actions on a group (v0.2.53)
 import calendar_sync  # copies reminders to the Friday calendar in Google Calendar (calendar_sync.py)
 import tray            # the tray icon, its menu and the Talk hotkey (tray.py)
 import greeting         # the logon greeting: good morning, afternoon or evening, then the Hindi question (greeting.py)
@@ -264,6 +265,7 @@ FIRST_LOOK_MESSAGES = ("first_look_run", "first_look_save", "first_look_dismiss"
                        "first_look_confirm_yes")
 FIRST_LOOK_BUTTONS = ("trash", "archive", "tag")
 FIRST_LOOK_NAME = "first look"     # the announcement name of the spoken line (not stored, no toast)
+GROUP_SECONDS = 600                # a mail group session ("next" and the spoken actions on its group) lasts this long
 
 
 def first_look_request(text):
@@ -487,6 +489,7 @@ class Friday:
         self.greet_task = None       # the logon greeting, once (logon_greeting)
         self.mail_view = None        # the mail table on screen: id, filter, query, next page, key -> mail (in memory)
         self.mail_confirm = None     # the pending "all in this filter" confirm: token, view, action, ids
+        self.mail_group = None       # the mail group on screen (v0.2.53): group, view, language, handled ids, time
         self.mail_stop = threading.Event()   # the HUD's Stop: checked between chunks of an "all" change
         self.mail_job_lock = threading.Lock()   # one mail job at a time
         self.first_look = None       # the held first look: id, screen (with the Gmail ids), replied, tags, capped, missed
@@ -999,6 +1002,10 @@ class Friday:
             what = "calendar" if module_name == "calendar" else "mail"
             return f"I can only read today's {what} for now.", None
         try:
+            if module_name == "group":           # mail by group (v0.2.53): "next", or the group's name
+                if kind == "next":
+                    return self._group_next(hindi)
+                return self._group_open(kind, hindi)
             if module_name == "daily":
                 spoken, view = daily.build(datetime.now(), hindi=hindi)
                 daily.mark_shown()                  # asked for: no need to say it again at the greeting
@@ -1025,15 +1032,20 @@ class Friday:
                 return mail.linkedin_spoken({"mails": mails, "more": more}, hindi=hindi), view
             view, mails, more = self._mail_open("today")
             return mail.spoken({"mails": mails, "more": more}, hindi=hindi), view
-        except google_auth.NotConnected:
+        except Exception as error:
+            return self._google_failure(error), None
+
+    @staticmethod
+    def _google_failure(error):
+        """The sentence for a Google request that failed. The type only is logged: an error text can hold a sender."""
+        if isinstance(error, google_auth.NotConnected):
             if google_auth.status() == "expired":
-                return "Your Google sign-in has expired. Open Settings and connect Google again.", None
-            return "Google isn't connected. Open Settings and press Connect Google.", None
-        except google_auth.GoogleError as error:
-            return str(error), None
-        except Exception as error:   # the type only: the text of an error can hold a title or a sender
-            log.error("Google request failed: %s", type(error).__name__)
-            return "I couldn't read that from Google.", None
+                return "Your Google sign-in has expired. Open Settings and connect Google again."
+            return "Google isn't connected. Open Settings and press Connect Google."
+        if isinstance(error, google_auth.GoogleError):
+            return str(error)
+        log.error("Google request failed: %s", type(error).__name__)
+        return "I couldn't read that from Google."
 
     # ----- ChatGPT: the Settings block (status, sign in, sign out) ------------------------------
     def _chatgpt_answer(self, state, plan="", message=""):
@@ -1351,7 +1363,8 @@ class Friday:
             text = {"trash": f"Moved {counted(done, 'mail')} to Trash.",
                     "archive": f"Archived {counted(done, 'mail')}.",
                     "read": f"Marked {counted(done, 'mail')} read.",
-                    "unread": f"Marked {counted(done, 'mail')} unread."}[action]
+                    "unread": f"Marked {counted(done, 'mail')} unread.",
+                    "skip": f"Skipped {counted(done, 'mail')}."}[action]
         if failed:
             text += f" {failed} could not be changed."
         return text
@@ -1434,9 +1447,9 @@ class Friday:
             emit(self._mail_result(STALE_TEXT))
             return
         action = msg.get("action")
-        if action not in ("trash", "archive", "read", "unread", "remind"):
+        if action not in ("trash", "archive", "read", "unread", "remind", "skip"):
             return
-        if action != "remind" and not google_auth.can_change_mail():
+        if action not in ("remind", "skip") and not google_auth.can_change_mail():
             emit(self._mail_result(google_auth.CHANGE_TEXT))   # a read-only sign-in: nothing is attempted
             return
         keys = msg.get("keys") if isinstance(msg.get("keys"), list) else []
@@ -1478,7 +1491,7 @@ class Friday:
             if item["id"] not in done_ids:
                 continue
             key = keys_by_id.get(item["id"])
-            if action in ("trash", "archive"):
+            if action in ("trash", "archive", "skip"):
                 item["inbox"] = False
                 if key:
                     removed.append(key)
@@ -1492,7 +1505,10 @@ class Friday:
 
     def _make_confirm(self, state, action, emit):
         """"All in this filter": counts the mails and keeps a one-time token. Nothing is changed here."""
-        found, capped = mail.ids(state["filter"], state["query"], CONFIRM_CAP)
+        if state.get("group"):                   # a mail group: its own mails on screen, nothing more
+            found, capped = [item["id"] for item in state["rows"].values()], False
+        else:
+            found, capped = mail.ids(state["filter"], state["query"], CONFIRM_CAP)
         token = secrets.token_urlsafe(16)
         self.mail_confirm = {"token": token, "view": state["id"], "action": action, "ids": found, "capped": capped}
         emit({"type": "google_confirm", "view": state["id"], "token": token, "action": action,
@@ -1511,7 +1527,7 @@ class Friday:
             return list(pool.map(one, mail_ids))
 
     def _job_confirm(self, msg, emit):
-        if not google_auth.can_change_mail():
+        if not google_auth.can_change_mail() and not (self.mail_confirm and self.mail_confirm["action"] == "skip"):
             emit(self._mail_result(google_auth.CHANGE_TEXT))
             return
         pending, state = self.mail_confirm, self.mail_view
@@ -1545,7 +1561,7 @@ class Friday:
         removed, changed = [], {}
         for mail_id in done_all:
             key = keys_by_id.get(mail_id)
-            if action in ("trash", "archive"):
+            if action in ("trash", "archive", "skip"):
                 if key:
                     removed.append(key)
                     state["rows"].pop(key, None)
@@ -1576,6 +1592,160 @@ class Friday:
             raise
         except Exception as error:
             log.error("Daily summary failed, carrying on: %s", type(error).__name__)
+
+    # ----- mail by group (v0.2.53): the table of one group, "next", and the spoken actions on it ----
+    def _group_sorted(self, handled):
+        """Today's inbox without the skipped and the handled mail, sorted into groups. Runs in a worker thread."""
+        skipped = mail_actions.skipped_ids()
+        mails = [item for item in mail.today()["mails"] if item["id"] not in skipped and item["id"] not in handled]
+        return mail_groups.sort(mails)
+
+    def _group_show(self, group, mails):
+        """The group as the mail table (kind "mail", the same row keys). The keys are kept as the current view."""
+        names = {"promotions": "Promotions", "social": "Social"}
+        keyed, rows = {}, []
+        for item in mails:
+            key = secrets.token_hex(4)
+            keyed[key] = item
+            rows.append({"key": key, "left": item["sender"], "main": item["subject"],
+                         "sub": names.get(item["category"], ""), "unread": item["unread"],
+                         "linkedin": item["linkedin"], "keep": bool(item["starred"] or item["important"])})
+        view_id = secrets.token_hex(6)
+        self.mail_view = {"id": view_id, "filter": "group", "query": "", "next": None, "rows": keyed, "group": group}
+        return {"type": "google_view", "kind": "mail", "view": view_id, "title": mail_groups.TITLES[group],
+                "filter": "group", "query": "", "rows": rows, "more": False,
+                "can_change": google_auth.can_change_mail(), "can_calendar": google_auth.can_write_calendar()}
+
+    def _group_open(self, group, hindi=False):
+        """A group request: its table and the count spoken. Starts a new group session. Returns (reply, view)."""
+        mails = self._group_sorted(set())[group]
+        view = self._group_show(group, mails)
+        self.mail_group = {"group": group, "view": view["view"], "hindi": hindi, "handled": set(),
+                           "at": time.monotonic()}
+        reply = mail_groups.shown_line(group, len(mails), hindi) if mails else mail_groups.empty_line(group, hindi)
+        return reply, view
+
+    def _group_next(self, hindi=False):
+        """"next": the next group with mail left, in GROUPS order, wrapping. Returns (reply, view)."""
+        session = self.mail_group
+        grouped = self._group_sorted(session["handled"])
+        start = mail_groups.GROUPS.index(session["group"])
+        for step in range(1, len(mail_groups.GROUPS) + 1):
+            group = mail_groups.GROUPS[(start + step) % len(mail_groups.GROUPS)]
+            if grouped[group]:
+                break
+        else:
+            return mail_groups.NOTHING_LEFT.strip() if not hindi else mail_groups.NOTHING_LEFT_HI.strip(), None
+        mails = grouped[group]
+        view = self._group_show(group, mails)
+        session.update(group=group, view=view["view"], hindi=hindi)   # the session's time is kept
+        reply = mail_groups.shown_line(group, len(mails), hindi) if mails else mail_groups.empty_line(group, hindi)
+        return reply, view
+
+    def _group_pick(self, text):
+        """("group", name), ("group", "next") or ("action", name) when the words are a group request, else None.
+        Sync and cheap: it reads no mail. "next" and the actions need a session under GROUP_SECONDS old; an action
+        also needs the group's table to be the one on screen. Otherwise the words are an ordinary request."""
+        session = self.mail_group
+        fresh = session is not None and time.monotonic() - session["at"] < GROUP_SECONDS
+        word = mail_groups.request(text)
+        if word == "next":
+            return ("group", "next") if fresh else None
+        if word is not None:
+            return ("group", word)
+        name = mail_groups.action(text)
+        if name is not None and fresh and self.mail_view is not None and self.mail_view.get("id") == session["view"]:
+            return ("action", name)
+        return None
+
+    def _group_question(self, name, hindi=False):
+        """The yes or no before a spoken action on the shown group. Returns (sentence, question or None). Nothing
+        is changed here. Runs in a worker thread; the same sign-in sentences as other Google requests."""
+        try:
+            if not settings.is_personal():
+                return settings.off_text("Google"), None
+            view, session = self.mail_view, self.mail_group
+            if view is None or session is None or view["id"] != session["view"]:
+                return STALE_TEXT, None
+            if name != "skip" and not google_auth.can_change_mail():
+                return google_auth.CHANGE_TEXT, None      # skip needs no permission to change mail
+            rows = list(view["rows"].values())
+            if name == "archive":
+                wanted = [item for item in rows if item["inbox"]]
+            elif name == "read":
+                wanted = [item for item in rows if item["unread"]]
+            else:
+                wanted = rows
+            protected = 0
+            if name == "trash":                    # the same protection as "all in this filter"
+                replied = mail.replied_threads()
+                kept = [item for item in wanted if not mail.protection(item, replied)]
+                protected, wanted = len(wanted) - len(kept), kept
+            if not wanted:
+                return (mail_groups.NOTHING_TO_CHANGE_HI if hindi else mail_groups.NOTHING_TO_CHANGE), None
+            text = mail_groups.ask_line(name, session["group"], len(wanted), protected, hindi)
+            return text, {"text": text, "kind": "mail_group", "query": "", "context": "", "pending": None,
+                          "action": name, "view": view["id"], "mails": wanted, "hindi": hindi}
+        except Exception as error:
+            return self._google_failure(error), None
+
+    async def _group_answer(self, asked, yes):
+        """The yes or no to a spoken group action. Only yes changes mail; the table is refreshed through the result.
+        Returns (sentence, None, None) like the other answers. Busy when another mail job runs."""
+        hindi = asked.get("hindi", False)
+        if not yes:
+            return mail_groups.no_line(hindi), None, None
+        if not settings.is_personal():             # switched to a work computer since the question: nothing changes
+            return settings.off_text("Google"), None, None
+        if not self.mail_job_lock.acquire(blocking=False):
+            return BUSY_MAIL_TEXT, None, None
+        try:
+            text, removed, changed, done = await asyncio.to_thread(self._group_apply, asked)
+        finally:
+            self.mail_job_lock.release()
+        await self.send(self._mail_result(text, undo=bool(done), removed=removed, changed=changed))
+        return text, None, None
+
+    def _group_apply(self, asked):
+        """The change for one yes. Returns (sentence, removed keys, changed rows, done ids). Worker thread."""
+        try:
+            name, hindi = asked["action"], asked.get("hindi", False)
+            view, session = self.mail_view, self.mail_group
+            if view is None or view["id"] != asked["view"]:
+                return STALE_TEXT, [], {}, []
+            if name != "skip" and not google_auth.can_change_mail():
+                return google_auth.CHANGE_TEXT, [], {}, []
+            on_screen = {item["id"] for item in view["rows"].values()}
+            mails = [item for item in asked["mails"] if item["id"] in on_screen]
+            done, failed = mail_actions.apply(name, mails, mail_actions.new_batch())
+            keys_by_id = {item["id"]: key for key, item in view["rows"].items()}
+            removed, changed = [], {}
+            for mail_id in done:
+                key = keys_by_id.get(mail_id)
+                if name in ("trash", "archive", "skip"):
+                    if key:
+                        removed.append(key)
+                        view["rows"].pop(key, None)
+                elif key:
+                    view["rows"][key]["unread"] = False
+                    changed[key] = {"unread": False}
+            if session is not None:
+                session["handled"].update(done)
+                grouped = self._group_sorted(session["handled"])
+                left = {group: len(items) for group, items in grouped.items()}
+            else:
+                left = {}
+            if done:
+                text = mail_groups.done_line(name, len(done), len(failed), hindi)
+            else:
+                text = mail_groups.no_line(hindi)
+                if failed:
+                    text += (f" {len(failed)} नहीं बदले जा सके।" if hindi else f" {len(failed)} could not be changed.")
+            if session is not None:
+                text += mail_groups.left_line(left, hindi)
+            return text, removed, changed, done
+        except Exception as error:
+            return self._google_failure(error), [], {}, []
 
     def _route_code(self, store_engine, ask_id, tier):
         if ask_id is not None:
@@ -2267,6 +2437,7 @@ class Friday:
         """The conversation is switched or started from the HUD: the open search question and the numbered pick
         belong to the one left, so both end here. A later yes or no must not answer them inside the new one."""
         self.pick = None
+        self.mail_group = None                   # a mail group session belongs to the conversation left too
         self.last_question = ""                  # "ask Claude" with no words must not offer the request of the conversation left
         self.last_search_text = ""
         self.memory_book.clear()                 # an open forget question and the last fact belong to the one left
@@ -2293,6 +2464,8 @@ class Friday:
         """The yes or no to the open search question. Returns (reply, answered_by, shown) where shown is the
         transcript text (with sources) when it differs from what is spoken."""
         yes = answer == "yes"
+        if asked["kind"] == "mail_group":          # a spoken action on a mail group: only yes changes mail
+            return await self._group_answer(asked, yes)
         if asked["kind"] in ("send_claude", "claude") and not settings.is_personal():
             return settings.off_text("Claude"), None, None     # Claude is off here: nothing is sent or stored
         if asked["kind"] == "send_claude":
@@ -2550,6 +2723,7 @@ class Friday:
             if asked is not None and answer is not None:          # the answer to "Should I search the web?"
                 await self.set_state("working")                   # the search and the answer can take minutes
                 reply, answered_by, shown = await self._answer_ask(asked, answer)
+                private = private or asked["kind"] == "mail_group"   # a group action's turns are private too
                 tier = 2
             elif yes_only:                       # only the name: answer, then listen once; no model
                 reply, tier = "Yes?", 1
@@ -2577,6 +2751,19 @@ class Friday:
                 answered_by = local_chat.route_label("instant")
                 tier = 1
                 reply = await self._google_turn(google, hindi=in_hindi)
+            elif not yes_only and (group := self._group_pick(text)) is not None:
+                # Mail by group (v0.2.53): a group, "next", or a spoken action that opens a yes or no. Private like
+                # the Google requests above: nothing is stored, logged or sent to a model.
+                private = True
+                store_engine = "instant"
+                answered_by = local_chat.route_label("instant")
+                tier = 1
+                if group[0] == "action":
+                    reply, question = await asyncio.to_thread(self._group_question, group[1], in_hindi)
+                    if question is not None:
+                        ask_id = self.asks.open(question)    # Yes and No on the line; 30 seconds, as for a search
+                else:
+                    reply = await self._google_turn(group, hindi=in_hindi)
             elif not yes_only and (reminder := reminders.handle(text, hindi=in_hindi)) is not None:
                 self.wake_calendar()             # the Friday calendar copy is made now, not at the next minute
                 reply = reminder                 # "remind me ...", "set a timer ...", list and cancel: no model
@@ -2650,7 +2837,9 @@ class Friday:
                     tool, args = await asyncio.to_thread(intent.pick, text)
                     pick_outcome = tool
                     google = None
-                    if tool == "show_mail":
+                    if tool == "show_mail" and args["which"] in mail_groups.PICKED:
+                        google = ("group", args["which"])
+                    elif tool == "show_mail":
                         google = ("mail", args["which"])
                     elif tool == "show_calendar":
                         google = ("calendar", "today")

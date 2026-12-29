@@ -1,6 +1,7 @@
 """
 Mail from Google (mail.py): recognises a mail request (the inbox, LinkedIn mail, a review, an undo), lists mail for the
-HUD table, and says the counts aloud. Senders and subjects go to the HUD only, never to a model, the request log or
+HUD table, and says the counts aloud. Senders and subjects go to the HUD (and, for mail the sorting rules cannot place, to the
+local model: mail_groups.py), never to Claude, ChatGPT, the request log or
 the store. The sender and subject are saved in memory.db (mail_habits.py), never the body. Changing mail is in mail_actions.py and google_auth.post(); this module only reads.
 """
 

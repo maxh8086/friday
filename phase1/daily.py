@@ -87,8 +87,9 @@ def build(now=None, hindi=False):
 
     rows = [{"left": e["when"], "main": e["title"], "sub": "Event", "unread": False, "linkedin": False}
             for e in event_list]
+    skipped = mail_actions.skipped_ids()     # left off the screen rows (the counts above stay as they are)
     rows += [{"left": m["sender"], "main": m["subject"], "sub": "Mail", "unread": m["unread"],
-              "linkedin": m["linkedin"]} for m in mail_list if m["category"] == "main"]
+              "linkedin": m["linkedin"]} for m in mail_list if m["category"] == "main" and m.get("id") not in skipped]
     view = {"type": "google_view", "kind": "summary", "title": "Today", "rows": rows, "note": note,
             "more": bool(events["more"] or mails["more"])}
     return spoken, view
