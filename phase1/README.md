@@ -59,6 +59,21 @@ What you can say: "what's on my calendar", "check my mail", "show my LinkedIn ma
 
 The sign-in happens on Google's page in the browser, where a passkey (Windows Hello) works. Friday never sees it. Friday stores only the client and the sign-in, both encrypted for this Windows user (`data\google_client.bin` and `data\google_token.bin`). What it reads is shown on the HUD and is never sent to a model or saved in the logs.
 
+## ChatGPT (the third engine)
+
+Choose **ChatGPT** under Connection, or in the Default model list. Open Settings and press **Sign in with ChatGPT**.
+A page opens in your browser and signs you in with your ChatGPT plan. Friday never sees your password.
+
+- **Chat only.** ChatGPT gets the earlier chat of the conversation. It never gets your mail, calendar or private facts.
+  Codex's commands, files, browser and plugins are switched off, and every request Codex makes to Friday is declined.
+- **No web search** with ChatGPT.
+- **Plan limits apply.** Your ChatGPT plan's allowance is shared with your other Codex use. When it runs out, Friday
+  says it couldn't answer just now.
+- Codex keeps its own settings folder, `data\chatgpt_home`, and uses an empty working folder, `data\chatgpt_work`.
+- The bundled Codex takes about 555 MB of disk space.
+- After you update the `openai-codex` package, run `.venv\Scripts\python.exe chatgpt_lockcheck.py` by hand. It must
+  print PASS before you use ChatGPT.
+
 ## Web search
 
 Settings > Web search: Ask me first (default), Search automatically, or Off.

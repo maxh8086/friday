@@ -18,6 +18,7 @@ RUNTIME_PINS = {
     "ddgs": "9.16.1",
     "num2words": "0.5.14",
     "sherpa-onnx": "2.0.4",
+    "openai-codex": "0.180.0",
 }
 
 # Model names the code asks for by default (settings.py); the sample must provide each as a section or alias.

@@ -10,6 +10,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 import brain          # noqa: E402
+import chatgpt        # noqa: E402
 import conversations  # noqa: E402
 import google_auth    # noqa: E402
 import google_fakes   # noqa: E402
@@ -167,6 +168,19 @@ def no_ollama(monkeypatch):
 def isolated_memory_db(tmp_path, monkeypatch):
     """The memory database goes to a temporary folder, never to phase1\\data\\memory.db."""
     monkeypatch.setattr(kb_store, "PATH", tmp_path / "memory" / "memory.db")
+    yield
+
+
+def _no_codex():
+    raise RuntimeError("tests never start the Codex process for ChatGPT")
+
+
+@pytest.fixture(autouse=True)
+def isolated_chatgpt(tmp_path, monkeypatch):
+    """ChatGPT's folders go to a temporary folder, and no test starts the Codex process (make_client raises)."""
+    monkeypatch.setattr(chatgpt, "HOME", tmp_path / "chatgpt_home")
+    monkeypatch.setattr(chatgpt, "WORK", tmp_path / "chatgpt_work")
+    monkeypatch.setattr(chatgpt, "make_client", _no_codex)
     yield
 
 
