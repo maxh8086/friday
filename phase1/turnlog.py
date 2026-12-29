@@ -38,6 +38,7 @@ FALLBACKS = ("busy", "down", "timeout", "error", "empty", "rejected")
 ROUTES = ("instant", "command", "research", "task", "claude", "local", "chatgpt", "search_question")
 SCRIPTS = ("latin", "devanagari", "mixed")
 CUTS = ("stop", "talk_over")
+TOOLS = ("show_mail", "show_calendar", "daily_summary", "list_reminders", "none", "skipped")   # what the picker chose
 
 CODES = {
     "trigger": TRIGGERS,
@@ -48,6 +49,7 @@ CODES = {
     "route": ROUTES,
     "script": SCRIPTS,
     "cut": CUTS,
+    "tool": TOOLS,
 }
 SHORT_TEXT = ("engine", "model", "error")       # short codes or model names only (see _CODE)
 COUNTS = ("words_after_name", "searches", "hear_ms", "answer_ms", "tts_first_ms", "first_audio_ms", "speak_ms")

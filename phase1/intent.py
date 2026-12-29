@@ -1,0 +1,101 @@
+"""
+The local model picks an action when no fixed phrase matches (server.py, handle).
+
+pick(text) asks Gemma, the model llama-server already has loaded, which of four actions the user means, through one
+short tool-calling request. It never loads or unloads a model, and it never sends history, memory or mail. The
+reply only chooses a tool: the result is produced by the code that already runs that command, never by a model.
+
+pick returns (tool, args): tool is one of the four names, "none" (the model answered without a usable call) or
+"skipped" (too long, model not loaded or without tools, server error, timeout, or a malformed reply). It never raises.
+"""
+
+import json
+from datetime import datetime
+
+import llama
+import settings
+
+MAX_CHARS = 300                       # longer requests are not sent: they are sentences, not a short command
+TIMEOUT = 3                           # seconds; the server is shared with research and hearing
+MAX_TOKENS = 80
+SHOW_MAIL_WHICH = ("today", "linkedin")
+
+TOOLS = [
+    {"type": "function", "function": {
+        "name": "show_mail",
+        "description": "Show the user's own mail: today's inbox, or only their LinkedIn mail.",
+        "parameters": {"type": "object", "properties": {
+            "which": {"type": "string", "enum": list(SHOW_MAIL_WHICH), "description": "today or linkedin"}},
+            "required": ["which"]}}},
+    {"type": "function", "function": {
+        "name": "show_calendar",
+        "description": "Show the user's calendar for today.",
+        "parameters": {"type": "object", "properties": {}}}},
+    {"type": "function", "function": {
+        "name": "daily_summary",
+        "description": "Give the user their daily summary: mail and calendar.",
+        "parameters": {"type": "object", "properties": {}}}},
+    {"type": "function", "function": {
+        "name": "list_reminders",
+        "description": "List the user's saved reminders and timers.",
+        "parameters": {"type": "object", "properties": {}}}},
+]
+TOOL_NAMES = tuple(tool["function"]["name"] for tool in TOOLS)
+
+SYSTEM = (
+    "You route a voice assistant's requests. If the user asks to see their own mail or calendar, hear their "
+    "daily summary, or list their reminders, call the matching tool. The user may speak English, Hindi or "
+    "Hinglish. For anything else, including general questions about email, calendars or reminders, requests "
+    "to write, delete or change something, and requests to set a new reminder, call no tool and reply with the "
+    "word NONE.")
+
+
+def pick(text, now=None):
+    """(tool, args) for a request no fixed phrase matched. Never raises: any failure is "skipped"."""
+    try:
+        return _pick(text, now)
+    except Exception:
+        return ("skipped", {})
+
+
+def _pick(text, now):
+    if not text or len(text) > MAX_CHARS:
+        return ("skipped", {})
+    if not _model_ready():
+        return ("skipped", {})
+    now = now or datetime.now()
+    system = f"{SYSTEM} Now it is {now:%A %d %B %Y, %H:%M}."
+    body = {
+        "model": settings.DEFAULT_LOCAL_MODEL,
+        "messages": [{"role": "system", "content": system}, {"role": "user", "content": text}],
+        "tools": TOOLS,
+        "temperature": 0,
+        "max_tokens": MAX_TOKENS,
+        "stream": False,
+        "chat_template_kwargs": {"enable_thinking": False},
+    }
+    answer = llama.reply(llama.call("/v1/chat/completions", body, timeout=TIMEOUT))
+    calls = answer.get("tool_calls") or []
+    if not calls:
+        return ("none", {})
+    function = calls[0].get("function") or {}          # only the first call counts
+    name = function.get("name")
+    args = function.get("arguments") if isinstance(function.get("arguments"), dict) else {}
+    if name == "show_mail":
+        which = args.get("which")
+        if which not in SHOW_MAIL_WHICH:
+            return ("none", {})
+        return ("show_mail", {"which": which})
+    if name in TOOL_NAMES:
+        return (name, {})
+    return ("none", {})
+
+
+def _model_ready():
+    """True when Gemma is loaded and can call tools. Only reads llama-server's model list."""
+    entries = llama.call("/v1/models", timeout=TIMEOUT).get("data") or []
+    for entry in entries:
+        if settings.DEFAULT_LOCAL_MODEL in [entry.get("id")] + list(entry.get("aliases") or []):
+            loaded = (entry.get("status") or {}).get("value") == "loaded"
+            return loaded and "tools" in llama.capabilities(entry)
+    return False

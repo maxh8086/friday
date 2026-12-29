@@ -53,7 +53,7 @@ The automated tests fake Google and ChatGPT. None of these is confirmed to work 
 
 | # | Item | Design | State | Size |
 |---|---|---|---|---|
-| 1.2 | Hindi and Hinglish questions such as "क्या कोई नए emails हैं" or "reminder सेट कर सकती हो" match no command, so the local model says it cannot | none needed | open bug, reproduced | M |
+| 1.2 | Hindi and Hinglish questions such as "क्या कोई नए emails हैं" or "reminder सेट कर सकती हो" match no command, so the local model says it cannot. **Stage 1 built (v0.2.50):** show mail, calendar, summary, reminders list; setting reminders (stage 2) not built | [local model actions](design/2026-12-29-local-model-actions-design.md) | stage 1 built, stage 2 open | M |
 | 1.3 | Check first: "I last checked your mail 40 minutes ago. Shall I check now?" | [check-first](design/2026-12-29-check-first-offer-design.md) | designed, **not approved** | M |
 | 1.4 | "Look at my mail again" then Save does not record the account, so a later reconnect runs the first look again | none needed | reported; reading the code, Save records the account noted at connect, so it may only happen if none was noted (a connection made before v0.2.40). Reproduce first | S |
 | 1.5 | A Claude that is not signed in says "had a problem" instead of saying it is not signed in | none needed | open | S |
@@ -121,5 +121,6 @@ today you act by button. M5 removes only senders that your habits or your ticks 
 | [device sync and profiles](design/2026-12-29-friday-device-sync-design.md) | profiles and reminders built; tasks, sync and Outlook open |
 | [browsing learning](design/2026-12-29-friday-browsing-learning-design.md) | approved, not built |
 | [check first](design/2026-12-29-check-first-offer-design.md) | draft, not approved |
+| [local model actions](design/2026-12-29-local-model-actions-design.md) | approved; stage 1 built (v0.2.50), stage 2 not built |
 | [next improvements](design/2026-12-28-next-improvements-plan.md) | out of date; stage 1 built apart from local fonts (1.6) |
 | [improvement notes](notes/2026-12-28-improvement-notes.md) | out of date; what is still open is listed above |

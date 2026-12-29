@@ -333,6 +333,13 @@ def _list(now_dt):
     return f"You have {len(items)}: " + "; ".join(parts) + "."
 
 
+def listing(now=None):
+    """The reply to "list reminders" (the saved reminders and timers), the same text the fixed command gives."""
+    now_ts = time.time() if now is None else now
+    with _lock:
+        return _list(datetime.fromtimestamp(now_ts))
+
+
 def _cancel_all():
     items = _load()
     if not items:
