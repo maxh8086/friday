@@ -366,6 +366,9 @@
   .google-filters button[aria-pressed="true"] { border-color: rgba(var(--accent), 0.7); color: var(--accent-ink, var(--text)); }
   .google-scroll { max-height: 60vh; overflow: auto; border: 1px solid var(--line-strong); background: rgba(0,0,0,0.25); }
   .google-table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 11px; line-height: 1.45; }
+  .google-explain { margin: 0 0 0.6em; font-size: 12px; line-height: 1.45; }
+  .google-explain-mail { max-height: 9em; overflow-y: auto; white-space: pre-wrap; border: 1px solid var(--line-strong); padding: 0.4em; margin-top: 0.4em; }
+  .google-explain[hidden] { display: none; }
   .google-table th, .google-table td { text-align: left; padding: 7px 9px; vertical-align: top; border-bottom: 1px solid var(--line); white-space: normal; overflow-wrap: anywhere; }
   .google-table th { position: sticky; top: 0; background: rgba(10,12,16,0.96); font-weight: 500; color: var(--dim); letter-spacing: 0.12em; text-transform: uppercase; font-size: 9.5px; }
   .google-table th.col-tick, .google-table td.col-tick { width: 5%; text-align: center; }
@@ -693,7 +696,7 @@
     </div>
     <label>Google</label>
     <p class="note" id="google-state" role="status">Checking…</p>
-    <p class="settings-note">Friday reads your calendar and mail, and changes mail only when you press a button or say yes to a question Friday asks you. Delete means Trash. Nothing is sent to Claude or ChatGPT. The local model on this PC may read the sender and subject of mail the fixed rules cannot sort, never the text. To learn your habits, Friday keeps each mail's sender and subject (never the text) on this computer, subjects for 90 days. It also keeps an encrypted list of what it changed, so it can undo, and the reminders you add. Reminders you add are also written to a calendar named Friday in your Google Calendar (a reminder made from a mail includes its sender and subject), so every PC signed in to this account says them. They go to no model. The first look also reads the names of your tags, and keeps the choices you save on its screen. When you confirm a button, Friday can add your own tags to mail; it never creates, renames or deletes a tag.</p>
+    <p class="settings-note">Friday reads your calendar and mail, and changes mail only when you press a button or say yes to a question Friday asks you. Delete means Trash. Nothing is sent to Claude or ChatGPT. The local model on this PC may read the sender and subject of mail the fixed rules cannot sort, and the text of one mail when you ask to have it explained. Nothing from that text is saved. To learn your habits, Friday keeps each mail's sender and subject (never the text) on this computer, subjects for 90 days. It also keeps an encrypted list of what it changed, so it can undo, and the reminders you add. Reminders you add are also written to a calendar named Friday in your Google Calendar (a reminder made from a mail includes its sender and subject), so every PC signed in to this account says them. They go to no model. The first look also reads the names of your tags, and keeps the choices you save on its screen. When you confirm a button, Friday can add your own tags to mail; it never creates, renames or deletes a tag.</p>
     <label class="check"><input id="set-daily-summary" type="checkbox"> Summary with the first greeting of the day</label>
     <label class="check"><input id="set-understand-wordings" type="checkbox"> Understand other wordings</label>
     <div class="settings-actions">
@@ -759,6 +762,12 @@
     </div>
     <p class="note google-readonly" id="google-readonly" hidden>Read only. Open Settings and press Connect Google to allow changes.</p>
     <p class="note google-note" id="google-note" hidden></p>
+    <div class="google-explain" id="google-explain" hidden>
+      <p id="google-explain-head"></p>
+      <p id="google-explain-subject"></p>
+      <p id="google-explain-said"></p>
+      <div class="google-explain-mail" id="google-explain-mail" tabindex="0" aria-label="The text of the mail"></div>
+    </div>
     <div class="google-scroll">
       <table class="google-table" id="google-table">
         <thead id="google-head"></thead>
@@ -1598,6 +1607,21 @@ function renderGoogle(m) {
   $('google-next').hidden = !m.more;
   setGoogleStatus('');
   hideGoogleConfirm();
+  // One mail explained (v0.2.55): the sender, date, subject, the explanation and the mail's text, all set as text.
+  // The row starts ticked; "All in this filter" is not offered for it.
+  const explained = !!m.explain;
+  $('google-explain').hidden = !explained;
+  if (explained) $('google-filters').hidden = true;
+  const allRow = $('google-bar').querySelector('[data-all]');
+  if (allRow) allRow.closest('.google-bar-row').hidden = explained;
+  if (explained) {
+    const e = m.explain;
+    $('google-explain-head').textContent = [e.sender, e.date].filter(Boolean).join(' · ');
+    $('google-explain-subject').textContent = e.subject || '';
+    $('google-explain-said').textContent = e.explanation || '';
+    $('google-explain-mail').textContent = e.text || '';
+    googleTicked = new Set((m.rows || []).map(r => r.key));
+  }
   drawGoogleRows();
   $('google-popup').hidden = false;
   $('google-close').focus();

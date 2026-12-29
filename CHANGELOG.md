@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.2.55 (branch `feat/v0.2.55-mail-explain`)
+
+- Explain one person's mail: "explain Meera Kulkarni's mail" or "मीरा कुलकर्णी का ईमेल समझाओ" finds that sender's mail of the last 90 days (at most 20), reads the newest one in full (its plain text, never attachments or links, at most 8,000 characters), and asks the local model once, with no tools, for at most four sentences. Several senders: "Which one?", held 30 seconds, answered by a number, an ordinal, a name in full, or "cancel". A sign-in code, password or reset mail is shown on the screen only, with no model call.
+- Nothing from the mail is stored or logged: the transcript gets "The explanation is on the screen.", the explanation is spoken and shown only in the mail panel, and no engine sees the request. No follow-up window opens after an explanation. "All in this filter" acts on that one mail only.
+- The picker names the person (`explain_mail`). When it cannot run, a mail word joined to a person gets "I can't explain mail right now." and goes to no engine.
+- The Settings note now says the text of one mail is read when you ask for it to be explained, and nothing from that text is saved.
+
 ## v0.2.54 (branch `fix/v0.2.54-settings-note`)
 
 - The Google note in Settings said mail changes only when you press a button. It now also says: or say yes to a

@@ -39,6 +39,13 @@ TOOLS = [
         "description": "Give the user their daily summary: mail and calendar.",
         "parameters": {"type": "object", "properties": {}}}},
     {"type": "function", "function": {
+        "name": "explain_mail",
+        "description": "Explain or tell what a mail the user received from one person or company says. Not for "
+                       "writing, sending, replying to or deleting mail.",
+        "parameters": {"type": "object", "properties": {
+            "sender": {"type": "string", "description": "that name written in English letters"}},
+            "required": ["sender"]}}},
+    {"type": "function", "function": {
         "name": "list_reminders",
         "description": "List the user's saved reminders and timers.",
         "parameters": {"type": "object", "properties": {}}}},
@@ -47,7 +54,8 @@ TOOL_NAMES = tuple(tool["function"]["name"] for tool in TOOLS)
 
 SYSTEM = (
     "You route a voice assistant's requests. If the user asks to see their own mail or calendar, hear their "
-    "daily summary, or list their reminders, call the matching tool. The user may speak English, Hindi or "
+    "daily summary, or list their reminders, call the matching tool. If the user asks what a mail from one person "
+    "or company says, call explain_mail with that name in English letters. The user may speak English, Hindi or "
     "Hinglish. For anything else, including general questions about email, calendars or reminders, requests "
     "to write, delete or change something, and requests to set a new reminder, call no tool and reply with the "
     "word NONE.")
@@ -89,6 +97,10 @@ def _pick(text, now):
         if which not in SHOW_MAIL_WHICH:
             return ("none", {})
         return ("show_mail", {"which": which})
+    if name == "explain_mail":
+        import mail_explain      # imported here: mail_explain imports mail_groups, which imports this module
+        sender = mail_explain.clean_name(args.get("sender"))
+        return ("explain_mail", {"sender": sender}) if sender else ("none", {})
     if name in TOOL_NAMES:
         return (name, {})
     return ("none", {})
