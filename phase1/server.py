@@ -60,6 +60,7 @@ import hindi_replies  # Hindi replies for the fixed mail, calendar, summary and 
 import reminders       # reminders and timers: "remind me ...", "set a timer ..." (reminders.py)
 import intent          # the local model picks an action when no fixed phrase matches (intent.py)
 import mail_groups     # mail by group: the sorting, "next" and the spoken actions on a group (v0.2.53)
+import mail_explain    # explain one person's mail with the local model: the search, the text, the call (v0.2.55)
 import calendar_sync  # copies reminders to the Friday calendar in Google Calendar (calendar_sync.py)
 import tray            # the tray icon, its menu and the Talk hotkey (tray.py)
 import greeting         # the logon greeting: good morning, afternoon or evening, then the Hindi question (greeting.py)
@@ -171,6 +172,7 @@ CLOSING_PHRASES = ("stop", "thanks", "thank you", "that's all", "thats all", "ne
 HOLD_PHRASES = ("wait", "hold on", "ruko", "रुको")   # a spoken hold cuts the reply and still opens the follow-up window
 PICK_SECONDS = 30.0          # a numbered "which one?" question (conversations) waits this long for the number
 PICK_ROWS = 5                # at most this many conversations are read out in a numbered question
+EXPLAIN_PICK_SECONDS = 30.0  # "which one?" about one person's mail (mail_explain.py) waits this long for the answer
 OLLAMA_SECONDS = 60.0        # how often llama-server (its running state and chat models) is checked
 TEST_PHRASE = "Testing one two three"   # the Test button speaks this with Kokoro and hears it back with Whisper
 HOLD_SECONDS = 25.0          # a barge-in hold releases itself after this long, if nothing else releases it
@@ -491,6 +493,7 @@ class Friday:
         self.mail_view = None        # the mail table on screen: id, filter, query, next page, key -> mail (in memory)
         self.mail_confirm = None     # the pending "all in this filter" confirm: token, view, action, ids
         self.mail_group = None       # the mail group on screen (v0.2.53): group, view, language, handled ids, time
+        self.explain_pick = None     # "which one?" about one person's mail (v0.2.55): the groups, the time
         self.mail_stop = threading.Event()   # the HUD's Stop: checked between chunks of an "all" change
         self.mail_job_lock = threading.Lock()   # one mail job at a time
         self.first_look = None       # the held first look: id, screen (with the Gmail ids), replied, tags, capped, missed
@@ -1519,7 +1522,7 @@ class Friday:
 
     def _make_confirm(self, state, action, emit):
         """"All in this filter": counts the mails and keeps a one-time token. Nothing is changed here."""
-        if state.get("group"):                   # a mail group: its own mails on screen, nothing more
+        if state.get("group") or state.get("explain"):   # a mail group or one explained mail: the mails on screen only
             found, capped = [item["id"] for item in state["rows"].values()], False
         else:
             found, capped = mail.ids(state["filter"], state["query"], CONFIRM_CAP)
@@ -1760,6 +1763,87 @@ class Friday:
             return text, removed, changed, done
         except Exception as error:
             return self._google_failure(error), [], {}, []
+
+    # ----- one person's mail, explained (v0.2.55, mail_explain.py) -------------------
+    def _explain_start(self, sender, hindi=False):
+        """The picker's explain_mail. Returns (spoken, screen, view, asks). Worker thread. One sender is explained now;
+        several are asked about first (no body is read until one is chosen); none gets its sentence. asks is True for
+        "which one?". Google's sign-in sentences as for the other requests."""
+        try:
+            if not settings.is_personal():
+                line = settings.off_text("Google")
+                return line, line, None, False
+            groups = mail_explain.find(sender)
+        except Exception as error:
+            line = self._google_failure(error)
+            return line, line, None, False
+        if not groups:
+            line = mail_explain.line("none", hindi)
+            return line, line, None, False
+        if len(groups) > 1:
+            self.explain_pick = {"groups": groups, "at": time.monotonic()}
+            line = mail_explain.several_line([group["sender"] for group in groups], hindi)
+            return line, line, None, True
+        spoken, screen, view = self._explain_group(groups[0], hindi)
+        return spoken, screen, view, False
+
+    def _explain_take(self, text):
+        """The answer to an open "which one?" about mail: ("pick", group), ("cancel", None) or None. Any reply closes
+        the question. Only the first three senders read out can be picked."""
+        pick, self.explain_pick = self.explain_pick, None
+        if pick is None or (getattr(self, "state", "") != "speaking"
+                            and time.monotonic() - pick["at"] > EXPLAIN_PICK_SECONDS):
+            return None
+        names = [group["sender"] for group in pick["groups"][:3]]
+        found = mail_explain.choice(text, names)
+        if found is None:
+            return None
+        if found == "cancel":
+            return ("cancel", None)
+        return ("pick", pick["groups"][found])
+
+    def _explain_group(self, group, hindi=False):
+        """(spoken, screen, view) for one sender's newest mail: its text is read, checked for a code or a reset, and
+        explained by one call to the local model. The view shows the mail; its explanation is "" for a code, a reset or
+        a failure. Worker thread. Nothing is stored or logged."""
+        item = group["mails"][0]
+        try:
+            try:
+                ready = intent.model_ready()
+            except Exception:
+                ready = False
+            if not ready:
+                line = mail_explain.line("unavailable", hindi)
+                return line, line, None
+            text, cut = mail_explain.body_text(item["id"])
+            if mail_explain.looks_secret(item["subject"], text):
+                line = mail_explain.line("secret", hindi)
+                return line, line, self._explain_show(item, "", text)
+            answer = mail_explain.explain(item["sender"], item["subject"], text, hindi)
+            if not answer:
+                line = mail_explain.line("failed", hindi)
+                return line, line, self._explain_show(item, "", text)
+            explanation = answer + (mail_explain.line("cut", hindi) if cut else "")
+            return explanation, mail_explain.line("screen", hindi), self._explain_show(item, explanation, text)
+        except Exception as error:
+            line = self._google_failure(error)
+            return line, line, None
+
+    def _explain_show(self, item, explanation, text):
+        """The mail table with the one explained mail (the same row keys and marks), kept as the current view, and
+        the explanation and the mail's text for the panel. The view is not a filter: "all in this filter" acts on it
+        alone (_make_confirm)."""
+        key = secrets.token_hex(4)
+        view_id = secrets.token_hex(6)
+        self.mail_view = {"id": view_id, "filter": "explain", "query": "", "next": None, "rows": {key: item},
+                          "explain": True}
+        row = {"key": key, "left": item["sender"], "main": item["subject"], "sub": "", "unread": item["unread"],
+               "linkedin": item["linkedin"], "keep": bool(item["starred"] or item["important"])}
+        return {"type": "google_view", "kind": "mail", "view": view_id, "title": "Mail explained",
+                "filter": "explain", "query": "", "rows": [row], "more": False,
+                "can_change": google_auth.can_change_mail(), "can_calendar": google_auth.can_write_calendar(),
+                "explain": {"sender": item["sender"], "date": mail_explain.date_text(item["received"]),
+                            "subject": item["subject"], "explanation": explanation, "text": text}}
 
     def _route_code(self, store_engine, ask_id, tier):
         if ask_id is not None:
@@ -2452,6 +2536,7 @@ class Friday:
         belong to the one left, so both end here. A later yes or no must not answer them inside the new one."""
         self.pick = None
         self.mail_group = None                   # a mail group session belongs to the conversation left too
+        self.explain_pick = None                 # so does a "which one?" about mail
         self.last_question = ""                  # "ask Claude" with no words must not offer the request of the conversation left
         self.last_search_text = ""
         self.memory_book.clear()                 # an open forget question and the last fact belong to the one left
@@ -2733,8 +2818,10 @@ class Friday:
             if not memory_here:
                 self.memory_book.drop_pending()  # any other request ends an open forget question
             chosen = None if yes_only else self._take_pick(text)   # a number that answers an open "which one?"
+            explain_chosen = None if yes_only else self._explain_take(text)   # the same, for "which one?" about mail
             conv_cmd = None if yes_only or chosen is not None else conversations.parse_command(text)
             reload_view = False                  # the Transcript is replaced by the conversation now current
+            explain_window = None                # an explain_mail turn: True when it asks "which one?", False when it explains
             # "ask Claude ..." only from the Local engine; with Claude as the engine the words are just a request
             ask_question = None if yes_only or settings.engine() != "local" else askclaude.parse(text)
             if ask_question is None and asked is None:
@@ -2762,6 +2849,18 @@ class Friday:
                 else:
                     self.start_first_look()      # a second request while reading starts nothing new
                     reply = FIRST_LOOK_LINE
+            elif explain_chosen is not None:     # the answer to "which one?" about one person's mail: private, as the request
+                private = True
+                store_engine = "instant"
+                answered_by = local_chat.route_label("instant")
+                tier = 1
+                if explain_chosen[0] == "cancel":
+                    reply, shown = mail_explain.line("cancelled", in_hindi), None
+                else:
+                    reply, shown, view = await asyncio.to_thread(self._explain_group, explain_chosen[1], in_hindi)
+                    if view is not None:
+                        await self.send(view)
+                explain_window = False
             elif not yes_only and (google := google_request(text)) is not None:
                 # Calendar and mail from Google: read here and shown on the HUD only. Nothing from them, and not the
                 # request either, goes to a model, the request log, the daily note, the conversation store or the turn log.
@@ -2851,28 +2950,45 @@ class Friday:
                 previous_question = self.last_question
                 self.last_question = text            # only a request the router or a model answers can be "ask Claude"ed
                 reply, tier = router.route(text), 1      # Tier 1: answer from the vault, instantly
-                if reply is None and not yes_only and settings.understand_wordings():
+                if reply is None and not yes_only:
                     # no fixed phrase and no vault answer: the local model may pick one of the actions (intent.py)
-                    tool, args = await asyncio.to_thread(intent.pick, text)
-                    pick_outcome = tool
-                    google = None
-                    if tool == "show_mail" and args["which"] in mail_groups.PICKED:
-                        google = ("group", args["which"])
-                    elif tool == "show_mail":
-                        google = ("mail", args["which"])
-                    elif tool == "show_calendar":
-                        google = ("calendar", "today")
-                    elif tool == "daily_summary":
-                        google = ("daily", "summary")
-                    if google is not None or tool == "list_reminders":
-                        self.last_question = previous_question   # a picked request is not "ask Claude"-able either
-                        private = google is not None             # the same rules as the fixed command
+                    tool, args = "skipped", {}
+                    if settings.understand_wordings():
+                        tool, args = await asyncio.to_thread(intent.pick, text)
+                        pick_outcome = tool
+                    if tool == "explain_mail" or (tool == "skipped" and mail_explain.person_mail_request(text)):
+                        # one person's mail (mail_explain.py): private, no engine. When the picker cannot run, a mail
+                        # word joined to a person gets the one sentence and goes to no engine.
+                        self.last_question = previous_question
+                        private = True
                         store_engine = "instant"
                         tier = 1
-                        if google is not None:
-                            reply = await self._google_turn(google, hindi=in_hindi)
+                        if tool == "explain_mail":
+                            reply, shown, view, explain_window = await asyncio.to_thread(
+                                self._explain_start, args["sender"], in_hindi)
+                            if view is not None:
+                                await self.send(view)
                         else:
-                            reply = reminders.listing(hindi=in_hindi)
+                            reply, explain_window = mail_explain.line("unavailable", in_hindi), False
+                    else:
+                        google = None
+                        if tool == "show_mail" and args["which"] in mail_groups.PICKED:
+                            google = ("group", args["which"])
+                        elif tool == "show_mail":
+                            google = ("mail", args["which"])
+                        elif tool == "show_calendar":
+                            google = ("calendar", "today")
+                        elif tool == "daily_summary":
+                            google = ("daily", "summary")
+                        if google is not None or tool == "list_reminders":
+                            self.last_question = previous_question   # a picked request is not "ask Claude"-able either
+                            private = google is not None             # the same rules as the fixed command
+                            store_engine = "instant"
+                            tier = 1
+                            if google is not None:
+                                reply = await self._google_turn(google, hindi=in_hindi)
+                            else:
+                                reply = reminders.listing(hindi=in_hindi)
                 if reply is not None:
                     answered_by = local_chat.route_label("instant")
                     store_engine = "instant"
@@ -2967,11 +3083,16 @@ class Friday:
                     tool=pick_outcome or "",
                     cut="stop" if self.stop_speaking and not rec.has("cut") else "")
             self._finish_turn("ok", turn=rec)
+            if self.explain_pick is not None:        # a "which one?" about mail: its 30 s start after it is read
+                self.explain_pick["at"] = time.monotonic()
             if self.pick is not None:                # a numbered question this turn opened: its 30 s start after it is read
                 self.pick["at"] = time.monotonic()
             reopen = (source == "voice" or self.window_wanted) and not yes_only and (
                 not self.stop_speaking or self.window_wanted) and (
                 settings.follow_up() or ask_id is not None)   # a search question always gets a listen for yes or no; Stop and a hold still open it
+            if explain_window is not None:           # an explanation never opens the window; "which one?" does
+                reopen = explain_window and (source == "voice" or self.window_wanted) and not yes_only and (
+                    not self.stop_speaking or self.window_wanted)
             self.follow_pending = reopen and not listen_again     # the follow-up window is due (see the safety net)
             self._end_turn_lock(keep=reopen or listen_again)     # no window or listen: the lock ends before idle
             await self.set_state("idle")
@@ -3288,6 +3409,9 @@ class Friday:
 
     def pick_open(self):
         """True while a numbered question is open: for PICK_SECONDS after it was read, and all the time it is spoken."""
+        if self.explain_pick is not None and (getattr(self, "state", "") == "speaking"
+                                              or time.monotonic() - self.explain_pick["at"] <= EXPLAIN_PICK_SECONDS):
+            return True                              # "which one?" about mail is open too: a number answers it
         if self.pick is None:
             return False
         return getattr(self, "state", "") == "speaking" or time.monotonic() - self.pick["at"] <= PICK_SECONDS

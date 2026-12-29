@@ -32,7 +32,7 @@ from test_google_server import events, inbox, no_model, ask, friday_lines, views
 REAL_PICK = intent.pick          # conftest replaces intent.pick with a "skipped" fake; these tests use the real one
 MODEL = settings.DEFAULT_LOCAL_MODEL
 NOW = datetime(2026, 12, 29, 14, 5)
-TOOL_NAMES = {"show_mail", "show_calendar", "daily_summary", "list_reminders"}
+TOOL_NAMES = {"show_mail", "show_calendar", "daily_summary", "list_reminders", "explain_mail"}
 
 
 @pytest.fixture(autouse=True)
@@ -243,7 +243,8 @@ def test_the_system_text_keeps_its_wording_and_gives_the_time(fake_llama):
     system = body["messages"][0]["content"]
     assert system.startswith(
         "You route a voice assistant's requests. If the user asks to see their own mail or calendar, hear their "
-        "daily summary, or list their reminders, call the matching tool. The user may speak English, Hindi or "
+        "daily summary, or list their reminders, call the matching tool. If the user asks what a mail from one person "
+        "or company says, call explain_mail with that name in English letters. The user may speak English, Hindi or "
         "Hinglish. For anything else, including general questions about email, calendars or reminders, requests "
         "to write, delete or change something, and requests to set a new reminder, call no tool and reply with the "
         "word NONE.")

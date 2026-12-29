@@ -39,7 +39,7 @@ FALLBACKS = ("busy", "down", "timeout", "error", "empty", "rejected")
 ROUTES = ("instant", "command", "research", "task", "claude", "local", "chatgpt", "search_question")
 SCRIPTS = ("latin", "devanagari", "mixed")
 CUTS = ("stop", "talk_over")
-TOOLS = ("show_mail", "show_calendar", "daily_summary", "list_reminders", "none", "skipped")   # what the picker chose
+TOOLS = ("show_mail", "show_calendar", "daily_summary", "list_reminders", "explain_mail", "none", "skipped")   # what the picker chose
 BARGE_PHASES = ("playing", "quiet")         # the phase a talk-over was heard in (bargein.BargeDetector.trigger_phase)
 
 CODES = {

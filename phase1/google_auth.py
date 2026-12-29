@@ -476,8 +476,9 @@ def access_token():
         return reply["access_token"]
 
 
-def api(url, params=None):
-    """A GET to a Google API. A 401 refreshes the token once. Returns the JSON object of the reply."""
+def api(url, params=None, timeout=None):
+    """A GET to a Google API. A 401 refreshes the token once. Returns the JSON object of the reply.
+    timeout (seconds) is optional; None keeps the default."""
     if not settings.is_personal():
         raise GoogleError(settings.off_text("Google"))
     parts = urllib.parse.urlsplit(url)
@@ -486,7 +487,7 @@ def api(url, params=None):
     full = url + ("?" + urllib.parse.urlencode(params, doseq=True) if params else "")
     for attempt in (1, 2):
         headers = {"Authorization": f"Bearer {access_token()}", "Accept": "application/json"}
-        status_code, body = _send("GET", full, headers)
+        status_code, body = _send("GET", full, headers, timeout=timeout)
         if status_code == 401 and attempt == 1:
             with _token_lock:
                 _cache.update(token="", expires=0.0)
@@ -507,15 +508,20 @@ def _rate_limited(body):
     return any(word in text for word in RATE_LIMIT_WORDS)
 
 
-def _send(method, url, headers, body=None):
-    """request(), with the retries: a rate limit or a server error waits RETRY_WAITS and is tried again."""
-    status_code, reply = request(method, url, headers, body)
+def _send(method, url, headers, body=None, timeout=None):
+    """request(), with the retries: a rate limit or a server error waits RETRY_WAITS and is tried again.
+    timeout: seconds for each try (None keeps request's own)."""
+    def once():
+        if timeout is None:
+            return request(method, url, headers, body)
+        return request(method, url, headers, body, timeout=timeout)
+    status_code, reply = once()
     for wait in RETRY_WAITS:
         retry = status_code in RETRY_STATUS or (status_code == 403 and _rate_limited(reply))
         if not retry:
             break
         time.sleep(wait)
-        status_code, reply = request(method, url, headers, body)
+        status_code, reply = once()
     return status_code, reply
 
 

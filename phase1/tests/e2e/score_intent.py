@@ -48,6 +48,9 @@ ACTIONS = {
         "aaj ka summary do"],
     "list_reminders": [
         "what reminders do i have", "which alerts did i set", "मैंने कौन से reminder लगाए हैं", "mere reminders batao"],
+    "explain_mail": [
+        "explain Meera Kulkarni's mail", "what does the mail from Example Bank say", "मीरा कुलकर्णी का ईमेल क्या है, एक्सप्लेन करो",
+        "tell me what Ravi's email says"],
 }
 NONE = [
     "tell me a joke", "how does email encryption work", "email mein CC aur BCC mein kya farak hai",
@@ -58,6 +61,7 @@ NONE = [
     "ईमेल का पासवर्ड कैसे बदलते हैं", "gmail kya hota hai", "calendar app kaise banate hain", "open the pod bay doors",
     "how are you today", "translate good morning into hindi", "what is two plus two", "summarise the french revolution",
     "मौसम के बारे में बताओ",
+    "how does email work", "send a mail to Ravi", "delete Meera's mail", "reply to John's mail",
 ]
 
 
