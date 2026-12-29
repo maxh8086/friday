@@ -4,9 +4,6 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Friday - AI Assistant</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@300;400;500&display=swap" rel="stylesheet">
 <style>
   :root {
     --bg: #07080a;
@@ -77,6 +74,7 @@
   .local-model { display: block; width: 100%; margin-top: 8px; background: rgba(0,0,0,0.3); color: var(--text); border: 1px solid var(--line-strong); border-radius: 6px; padding: 5px 8px; font: 11px var(--sans); }
   .local-model[hidden] { display: none; }
   .seg button[data-choice="claude"][aria-pressed="true"] { box-shadow: inset 0 0 0 2px #e8b44c; }
+  [data-claude-only][hidden] { display: none !important; }   /* Claude controls are hidden on a work computer */
   .seg button[data-choice="chatgpt"][aria-pressed="true"] { box-shadow: inset 0 0 0 2px #74aa9c; }
   .seg button:disabled { opacity: 0.45; cursor: default; }
   .pills span.mode-pill[data-mode="claude"] { color: #e8b44c; border-color: #e8b44c; }
@@ -452,9 +450,9 @@
     <div class="panel">
       <div class="label"><b>Connection</b><i id="conn-tag">server</i></div>
       <div class="seg" role="group" aria-label="Who answers">
-        <button type="button" data-choice="claude" aria-pressed="false">Claude</button>
+        <button type="button" data-choice="claude" data-claude-only aria-pressed="false" hidden>Claude</button>
         <button type="button" data-choice="local" aria-pressed="false">Local</button>
-        <button type="button" data-choice="chatgpt" aria-pressed="false">ChatGPT</button>
+        <button type="button" data-choice="chatgpt" data-chatgpt-only aria-pressed="false" hidden>ChatGPT</button>
       </div>
       <select id="local-model" class="local-model" hidden aria-label="Local model"></select>
       <div class="actions" style="margin-top:8px">
@@ -699,6 +697,17 @@
       <button id="google-connect" type="button">Connect Google</button>
       <button id="first-look-again" type="button">Look at my mail again</button>
       <button id="close-settings" type="button">Close</button>
+    </div>
+  </div>
+</div>
+<div id="profile-panel" class="settings" role="dialog" aria-modal="true" aria-labelledby="profile-title" hidden>
+  <div class="settings-card">
+    <h2 id="profile-title">What kind of computer is this?</h2>
+    <p class="settings-note">Work: Claude, ChatGPT and Google are off. The local model answers and web search stays on. Outlook is not connected yet.</p>
+    <p class="settings-note">You choose this once.</p>
+    <div class="settings-actions">
+      <button id="profile-personal" type="button">My personal computer</button>
+      <button id="profile-work" type="button">A work computer</button>
     </div>
   </div>
 </div>
@@ -1007,7 +1016,38 @@ function answererLabel() {
   return engine.engine === 'local' ? 'Local \u00b7 ' + localLabel(engine.local_model) : 'Claude \u00b7 ' + engine.claude_model;
 }
 // Engine info from the status, hello and engine messages.
+// Personal or work (v0.2.42). Until the server says "personal", the page acts as on a work computer (fail closed).
+// Work or not chosen: Claude and Google are off, and the Google Fonts stylesheet is not loaded (no request to Google).
+const FONTS_URL = 'https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@300;400;500&display=swap';
+let profileKind = '';            // '' until chosen; then 'personal' or 'work'
+function loadFonts(kind) {
+  if (kind !== 'personal' || document.querySelector('link[data-fonts]')) return;
+  const link = document.createElement('link');
+  link.rel = 'stylesheet'; link.href = FONTS_URL; link.dataset.fonts = '1';
+  document.head.appendChild(link);
+}
+function applyProfile(value) {
+  profileKind = value || '';
+  const personal = profileKind === 'personal';
+  loadFonts(profileKind);
+  $('profile-panel').hidden = profileKind !== '';              // shown until chosen; it cannot be dismissed
+  document.querySelectorAll('[data-claude-only], [data-chatgpt-only]').forEach(el => { el.hidden = !personal; });
+  $('google-connect').disabled = !personal;
+  $('chatgpt-sign-in').disabled = !personal;
+  $('chatgpt-sign-out').disabled = !personal;
+  if (!personal) $('chatgpt-state').textContent = profileKind === 'work'
+    ? 'ChatGPT is off on this work computer.'
+    : "ChatGPT is off until you choose Personal or Work in Friday's window.";
+  if (!personal) $('google-state').textContent = profileKind === 'work'
+    ? 'Google is off on this work computer.'
+    : "Google is off until you choose Personal or Work in Friday's window.";
+  if (profileKind === '') $('profile-personal').focus();
+  renderEngine();
+}
+$('profile-personal').onclick = () => send({ type: 'set_profile', profile: 'personal' });
+$('profile-work').onclick = () => send({ type: 'set_profile', profile: 'work' });
 function applyEngine(m) {
+  if ('profile' in m) applyProfile(m.profile);
   if (m.engine) engine.engine = m.engine;
   if (m.claude_model) { engine.claude_model = m.claude_model; S.model = m.claude_model; }
   if (m.local_model) engine.local_model = m.local_model;
@@ -1042,12 +1082,13 @@ function renderEngine() {
 // Settings: the Default model dropdown groups Claude (Haiku, Sonnet) and llama-server (local).
 function fillDefaultModel() {
   const ollama = engine.ollama || { running: false, models: [] };
-  const claude = ['haiku', 'sonnet'].map(m => `<option value="claude:${m}">${m === 'haiku' ? 'Haiku' : 'Sonnet'}</option>`).join('');
+  const chatgpt = profileKind !== 'personal' ? '' : '<optgroup label="ChatGPT"><option value="chatgpt:">ChatGPT (chat only)</option></optgroup>';
+  const claude = profileKind !== 'personal' ? '' : ['haiku', 'sonnet'].map(m => `<option value="claude:${m}">${m === 'haiku' ? 'Haiku' : 'Sonnet'}</option>`).join('');
   const local = ollama.running
     ? ((ollama.models || []).length ? ollama.models.map(n => `<option value="local:${esc(n)}">${esc(localLabel(n))}</option>`).join('')
         : '<option disabled>No chat models installed</option>')
     : '<option disabled>llama-server is not running</option>';
-  $('default-model').innerHTML = `<optgroup label="Claude">${claude}</optgroup><optgroup label="llama-server (local)">${local}</optgroup><optgroup label="ChatGPT"><option value="chatgpt:">ChatGPT (chat only)</option></optgroup>`;
+  $('default-model').innerHTML = (claude ? `<optgroup label="Claude">${claude}</optgroup>` : '') + `<optgroup label="llama-server (local)">${local}</optgroup>` + chatgpt;
   $('default-model').value = engine.engine === 'chatgpt' ? 'chatgpt:' : engine.engine === 'local' ? 'local:' + engine.local_model : 'claude:' + engine.claude_model;
 }
 
@@ -1288,6 +1329,7 @@ $('ask-input').addEventListener('keydown', e => {
   if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('ask').requestSubmit(); }
 });
 document.addEventListener('keydown', e => {
+  if (!$('profile-panel').hidden) return;          // the first-run choice cannot be dismissed: keys do nothing here
   if (!$('google-popup').hidden) {                  // the Google table is open: Esc closes it; no Talk, no cancel
     if (e.key === 'Escape') closeGoogle();
     return;
@@ -1332,8 +1374,8 @@ function renderChatGPTState(m) {
   const plan = m.plan ? ` · ${m.plan} plan` : '';
   const text = m.state === 'connected' ? `Connected${plan}.` : (CHATGPT_STATE_TEXT[m.state] || '');
   $('chatgpt-state').textContent = m.message ? `${text} ${m.message}` : text;
-  $('chatgpt-sign-in').disabled = m.state === 'connected' || m.state === 'signing_in';
-  $('chatgpt-sign-out').disabled = m.state !== 'connected';
+  $('chatgpt-sign-in').disabled = profileKind !== 'personal' || m.state === 'connected' || m.state === 'signing_in';
+  $('chatgpt-sign-out').disabled = profileKind !== 'personal' || m.state !== 'connected';
 }
 function renderGoogleState(m) {
   const text = GOOGLE_STATE_TEXT[m.state] || '';

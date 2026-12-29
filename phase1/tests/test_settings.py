@@ -20,6 +20,7 @@ import settings  # noqa: E402
 # Wake name: always Friday; a saved wake_name preference is ignored
 # ---------------------------------------------------------------------------
 def test_wake_name_is_friday_with_no_file():
+    settings.PREFERENCES_FILE.unlink(missing_ok=True)   # the conftest saves a profile; this test is about no file at all
     assert not settings.PREFERENCES_FILE.exists()
     assert settings.wake_name() == "Friday"
 

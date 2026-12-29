@@ -236,7 +236,8 @@ def reminder_reply(message):
 
 def main():
     print("Starting Friday...")
-    claude = find_claude()
+    if settings.is_personal():               # Claude Code is needed only on a personal computer
+        find_claude()
     download_voice_model()
     SESSION_DIR.mkdir(exist_ok=True)
     brain.import_first_start(local_history_file=local_chat.HISTORY_FILE)   # first start only: old Claude session and Local history
@@ -247,7 +248,7 @@ def main():
     claude_brain = brain.Brain(model=settings.claude_model(), system_prompt=SYSTEM_PROMPT, cwd=SESSION_DIR)
     import chatgpt   # the ChatGPT engine (chatgpt.py): the user's plan through Codex, chat only
     local = local_chat.LocalChat() if settings.engine() == "local" else None
-    chatgpt_brain = chatgpt.ChatGPT(system_prompt=SYSTEM_PROMPT) if settings.engine() == "chatgpt" else None
+    chatgpt_brain = chatgpt.ChatGPT(system_prompt=SYSTEM_PROMPT) if settings.is_personal() and settings.engine() == "chatgpt" else None
     usage_log.maybe_prune()
     print("Conversation: Local (llama-server on this computer)" if local else
           "Conversation: ChatGPT (chat only)" if chatgpt_brain else "Conversation: Claude")
@@ -314,8 +315,8 @@ def main():
                     reply = chatgpt_brain.ask(message, memory.context())
                     model = local_chat.route_label("chatgpt")
                 else:
-                    reply = claude_brain.ask(message, memory.context())
-                    model = local_chat.route_label("claude", settings.claude_model())
+                    reply = claude_brain.ask(message, memory.context())   # off text on a work computer
+                    model = local_chat.route_label("claude", settings.claude_model()) if settings.is_personal() else None
         secs = round(time.time() - started, 1)
         print(f"  {settings.wake_name()}: {reply}   (tier {tier}, {secs}s)")
         memory.log_request(message, reply, tier, secs, model=model)

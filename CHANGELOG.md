@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.2.42 (branch `feat/v0.2.40-work-profile`)
+
+- Friday asks once whether this is a personal computer or a work computer, and saves the answer (`phase1/settings.py`, `hud/index.html`). It can't be dismissed without a choice.
+- Until a choice is made, Friday acts as on a work computer. That is the safe default.
+- On a work computer, or before a choice, Claude, ChatGPT and Google are off: chat, "ask Claude", background tasks, ChatGPT's sign-in and chat, calendar, mail and the daily summary, and the Google sign-in. A ChatGPT sign-in on an office computer is not supported yet. The local model, memory, reminders, research and web search stay on. The mail first look is off there too. The gates are in `brain.py` and `google_auth.py`, so no caller can get round them.
+- Friday starts without Claude Code on a work computer. `setup.ps1` only warns about it.
+- The HUD makes no request to Google Fonts on a work computer; it uses the system fonts.
+- Adds `tests/test_profile.py` (74 tests). Changed existing tests: the version asserts, the test that expects no preferences file, the shared test setup, which now saves a personal computer, the profile panel text, and the ChatGPT settings test, which now sets the personal profile. Full run: 2280 passed, 4 skipped (was 2206 passed, 4 skipped).
+
 ## v0.2.41 (branch `feat/v0.2.39-calendar-reminders`)
 
 - Reminders are copied to a secondary calendar named Friday in your Google Calendar (`phase1/calendar_sync.py`, state in `calendar_state.py`), so every PC signed in to the same Google account says them, and the phone's calendar app can notify too. Timers stay on this computer.

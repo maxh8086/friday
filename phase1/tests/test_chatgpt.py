@@ -591,7 +591,7 @@ def _chatgpt_engine(env, monkeypatch, chat=None):
 
 def test_settings_accepts_chatgpt(monkeypatch):
     assert "chatgpt" in settings.ENGINES
-    monkeypatch.setattr(settings, "_read_preferences", lambda: {"engine": "chatgpt"})
+    monkeypatch.setattr(settings, "_read_preferences", lambda: {"engine": "chatgpt", "profile": "personal"})
     assert settings.engine() == "chatgpt"
     settings.save_engine("chatgpt")
     assert settings.engine() == "chatgpt"
