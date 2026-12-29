@@ -7,7 +7,19 @@
 - ChatGPT never gets your mail or calendar, and the private facts stay out of its prompt. It does no web search.
 - Settings has a ChatGPT block: sign in, sign out and the plan shown. Stop and talk-over interrupt the answer, and the reply is spoken while it is written.
 - `phase1/chatgpt_lockcheck.py` is run by hand after the package is updated. It tries to read files, write a file, ask a helper agent and reach a local address, and it fails if any of them gets through.
-- Tests: 1977 passed, 4 skipped (before: 1900 passed, 4 skipped). 77 are new, in `tests/test_chatgpt.py`.
+- Tests: 2030 passed, 4 skipped (before: 1953 passed, 4 skipped). 77 are new, in `tests/test_chatgpt.py`.
+
+## v0.2.35 (branch `feat/v0.2.35-mail-observer`)
+
+- Friday counts what you do with mail (`phase1/mail_habits.py`): read, trash, archive, restore and replied, by sender and category. Counting only: no rule, and no mail is changed.
+- Only senders and subjects are kept (subjects for 90 days), never mail text. The counts are in `data\memory.db`, which is not encrypted.
+- Friday's own trash, archive, read and undo are never counted as yours.
+- Checks a minute after start, at most once a day after that, and after a mail request. Read requests only.
+- Gmail gives no time for a change, so "more than 20 in a minute" cannot be measured: a change is treated as bulk when more than 20 mails change in one history entry, or since a check less than 10 minutes before. A bulk change between two checks further apart is counted.
+- "forget about <sender>" removes that sender's mails and counts after a yes or no.
+- The HUD and the README say what is kept.
+- Tried with a made-up Gmail only, not a real mailbox.
+- Unit tests: 1953 passed, 4 skipped. Changed existing tests: the HUD note text, the version asserts, and the startup test's list of background loops.
 
 ## v0.2.33 (branch `feat/v0.2.33-memory`)
 

@@ -51,7 +51,24 @@ SCHEMA = [
     # The tokenizer keeps Hindi words whole: the default one splits them into letters.
     "CREATE VIRTUAL TABLE IF NOT EXISTS search_text USING fts5(body, link_id UNINDEXED, private UNINDEXED, "
     "tokenize=\"unicode61 categories 'L* N* Co M*'\")",
+    # Mail habits (M2): senders and subjects only, never a body. thing_id stays NULL: no thing is made for a sender.
+    "CREATE TABLE IF NOT EXISTS mail_sender (id INTEGER PRIMARY KEY, address TEXT UNIQUE, name TEXT, "
+    "thing_id INTEGER NULL)",
+    "CREATE TABLE IF NOT EXISTS mail_item (msg_id TEXT PRIMARY KEY, thread_id TEXT, sender_id INTEGER, "
+    "category TEXT, subject TEXT, received_at REAL, unread INTEGER, inbox INTEGER, trash INTEGER)",
+    "CREATE TABLE IF NOT EXISTS mail_action (id INTEGER PRIMARY KEY, msg_id TEXT, action TEXT, actor TEXT, at REAL)",
+    "CREATE INDEX IF NOT EXISTS mail_action_msg ON mail_action (msg_id)",
+    "CREATE INDEX IF NOT EXISTS mail_item_thread ON mail_item (thread_id)",
+    "CREATE INDEX IF NOT EXISTS mail_item_sender ON mail_item (sender_id)",
+    "CREATE TABLE IF NOT EXISTS habit (id INTEGER PRIMARY KEY, sender_id INTEGER, category TEXT, action TEXT, "
+    "seen INTEGER, matched INTEGER, status TEXT, UNIQUE (sender_id, category, action))",
+    "CREATE TABLE IF NOT EXISTS daily_count (day TEXT, what TEXT, category TEXT, sender_id INTEGER, "
+    "thing_id INTEGER, count INTEGER)",
 ]
+DAY = 86400
+SUBJECT_DAYS = 90            # subjects of older mail are blanked
+MAIL_DAYS = 400              # mail, its actions and its daily counts older than this are deleted
+FRIDAY_DAYS = 45             # Friday's own change rows older than this are deleted
 
 _FACT_SQL = (
     "SELECT l.id, l.note, s.name, l.rel, o.name, l.source_kind, l.created_at, l.private "
@@ -286,8 +303,11 @@ def forget(fact_ids):
     with _db() as conn:
         removed = conn.execute(f"DELETE FROM link WHERE id IN ({marks})", ids).rowcount
         conn.execute(f"DELETE FROM search_text WHERE link_id IN ({marks})", ids)
+        gone = [r[0] for r in conn.execute(f"SELECT id FROM thing WHERE id NOT IN ({used})")]
         conn.execute(f"DELETE FROM alias WHERE thing_id NOT IN ({used})")
         conn.execute(f"DELETE FROM thing WHERE id NOT IN ({used})")
+        if gone:
+            conn.execute(f"DELETE FROM daily_count WHERE thing_id IN ({','.join('?' * len(gone))})", gone)
     return removed
 
 
@@ -302,3 +322,175 @@ def replace(fact_id, parsed, said):
         conn.execute("DELETE FROM search_text WHERE link_id = ?", (fact_id,))
         lid = _add(conn, parsed, str(said or "").strip(), "said", "", now)
         return _load(conn, lid)
+
+
+# ---------------------------------------------------------------------------
+# Mail habits (M2). Only mail_habits.py calls these. Senders and subjects are kept; bodies never are, and nothing
+# from mail goes into search_text, thing, alias or link.
+# ---------------------------------------------------------------------------
+def _day(moment):
+    return time.strftime("%Y-%m-%d", time.localtime(moment))
+
+
+def _mail_row(r):
+    return {"msg_id": r[0], "thread": r[1], "category": r[2], "address": r[3] or "", "unread": bool(r[4]),
+            "inbox": bool(r[5]), "trash": bool(r[6]), "received": r[7]}
+
+
+_MAIL_SQL = ("SELECT m.msg_id, m.thread_id, m.category, s.address, m.unread, m.inbox, m.trash, m.received_at "
+             "FROM mail_item m LEFT JOIN mail_sender s ON s.id = m.sender_id")
+
+
+def meta_get(key):
+    with _db() as conn:
+        row = conn.execute("SELECT value FROM meta WHERE key = ?", (key,)).fetchone()
+    return row[0] if row else None
+
+
+def _sender_id(conn, address, name):
+    conn.execute("INSERT INTO mail_sender (address, name, thing_id) VALUES (?, ?, NULL) "
+                 "ON CONFLICT(address) DO UPDATE SET name = excluded.name", (address, name))
+    return conn.execute("SELECT id FROM mail_sender WHERE address = ?", (address,)).fetchone()[0]
+
+
+def _bump(conn, day, what, category, sender_id, count):
+    updated = conn.execute("UPDATE daily_count SET count = count + ? WHERE day = ? AND what = ? AND category IS ? "
+                           "AND sender_id IS ? AND thing_id IS NULL",
+                           (count, day, what, category, sender_id)).rowcount
+    if not updated:
+        conn.execute("INSERT INTO daily_count (day, what, category, sender_id, thing_id, count) "
+                     "VALUES (?, ?, ?, ?, NULL, ?)", (day, what, category, sender_id, count))
+
+
+def write_sync(mails=(), states=(), actions=(), counts=(), meta=None):
+    """One sync's writes in ONE transaction: mails (with their senders), state changes, actions by you or by Friday,
+    daily counts and the sync position (meta, a dict). Nothing is written when one part fails."""
+    with _db() as conn:
+        for m in mails:
+            sid = _sender_id(conn, m["address"], m["name"])
+            conn.execute("INSERT OR REPLACE INTO mail_item (msg_id, thread_id, sender_id, category, subject, "
+                         "received_at, unread, inbox, trash) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                         (m["msg_id"], m["thread_id"], sid, m["category"], m["subject"], m["received_at"],
+                          int(m["unread"]), int(m["inbox"]), int(m["trash"])))
+        for s in states:
+            conn.execute("UPDATE mail_item SET unread = ?, inbox = ?, trash = ? WHERE msg_id = ?",
+                         (int(s["unread"]), int(s["inbox"]), int(s["trash"]), s["msg_id"]))
+        for a in actions:
+            conn.execute("INSERT INTO mail_action (msg_id, action, actor, at) VALUES (?, ?, ?, ?)",
+                         (a["msg_id"], a["action"], a["actor"], a["at"]))
+        for c in counts:
+            row = conn.execute("SELECT id FROM mail_sender WHERE address = ?", (c["address"],)).fetchone()
+            _bump(conn, c["day"], c["what"], c["category"], row[0] if row else None, c["n"])
+        for key, value in (meta or {}).items():
+            conn.execute("INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET "
+                         "value = excluded.value", (key, str(value)))
+
+
+def mail_known(msg_ids):
+    """{msg_id: row} for the mails already saved among msg_ids."""
+    ids = list(dict.fromkeys(msg_ids))
+    found = {}
+    with _db() as conn:
+        for start in range(0, len(ids), 500):
+            chunk = ids[start:start + 500]
+            marks = ",".join("?" * len(chunk))
+            for r in conn.execute(f"{_MAIL_SQL} WHERE m.msg_id IN ({marks})", chunk):
+                found[r[0]] = _mail_row(r)
+    return found
+
+
+def mails_in_threads(thread_ids):
+    ids = list(dict.fromkeys(thread_ids))
+    if not ids:
+        return []
+    marks = ",".join("?" * len(ids))
+    with _db() as conn:
+        return [r[0] for r in conn.execute(f"SELECT msg_id FROM mail_item WHERE thread_id IN ({marks})", ids)]
+
+
+def known_mails_since(since, limit):
+    """Saved mails that arrived at or after since and are not in Trash, newest first."""
+    with _db() as conn:
+        return [_mail_row(r) for r in conn.execute(f"{_MAIL_SQL} WHERE m.received_at >= ? AND m.trash = 0 "
+                                                   "ORDER BY m.received_at DESC LIMIT ?", (since, int(limit)))]
+
+
+def friday_ids_since(since):
+    """The mail ids Friday changed at or after since (its own changes are never counted as yours)."""
+    with _db() as conn:
+        return {r[0] for r in conn.execute("SELECT DISTINCT msg_id FROM mail_action "
+                                           "WHERE actor = 'friday' AND at >= ?", (since,))}
+
+
+def add_friday_changes(msg_ids, at):
+    """Record that Friday is about to change these mails. Written before Google is called."""
+    with _db() as conn:
+        conn.executemany("INSERT INTO mail_action (msg_id, action, actor, at) VALUES (?, 'change', 'friday', ?)",
+                         [(m, at) for m in msg_ids])
+
+
+def recount_habits():
+    """Rebuilds the counts per sender and category: mails held (seen) and mails you trashed or archived (matched).
+    A habit that is already suggested, confirmed, refused or paused keeps its status."""
+    with _db() as conn:
+        conn.execute("DELETE FROM habit WHERE status = 'counting'")
+        pairs = conn.execute("SELECT DISTINCT sender_id, category FROM mail_item "
+                             "WHERE sender_id IS NOT NULL").fetchall()
+        for sid, category in pairs:
+            seen = conn.execute("SELECT COUNT(*) FROM mail_item WHERE sender_id = ? AND category = ?",
+                                (sid, category)).fetchone()[0]
+            for action in ("trash", "archive"):
+                matched = conn.execute(
+                    "SELECT COUNT(DISTINCT a.msg_id) FROM mail_action a JOIN mail_item m ON m.msg_id = a.msg_id "
+                    "WHERE m.sender_id = ? AND m.category = ? AND a.action = ? AND a.actor = 'you'",
+                    (sid, category, action)).fetchone()[0]
+                conn.execute("INSERT INTO habit (sender_id, category, action, seen, matched, status) "
+                             "VALUES (?, ?, ?, ?, ?, 'counting') ON CONFLICT(sender_id, category, action) "
+                             "DO UPDATE SET seen = excluded.seen, matched = excluded.matched",
+                             (sid, category, action, seen, matched))
+
+
+def prune(now=None):
+    """Blanks the subjects of mail older than 90 days; deletes mail older than 400 days with its actions and daily
+    counts; deletes Friday's change rows older than 45 days."""
+    now = time.time() if now is None else now
+    with _db() as conn:
+        conn.execute("UPDATE mail_item SET subject = '' WHERE received_at < ? AND subject != ''",
+                     (now - SUBJECT_DAYS * DAY,))
+        conn.execute("DELETE FROM mail_action WHERE msg_id IN "
+                     "(SELECT msg_id FROM mail_item WHERE received_at < ?)", (now - MAIL_DAYS * DAY,))
+        conn.execute("DELETE FROM mail_item WHERE received_at < ?", (now - MAIL_DAYS * DAY,))
+        conn.execute("DELETE FROM mail_action WHERE actor = 'friday' AND at < ?", (now - FRIDAY_DAYS * DAY,))
+        conn.execute("DELETE FROM daily_count WHERE day < ?", (_day(now - MAIL_DAYS * DAY),))
+
+
+def senders_matching(text):
+    """The mail senders whose name or address has the words of text as whole words:
+    [{"id", "name", "address", "mails"}], the mails counted for each."""
+    want = _words(text)
+    if not want:
+        return []
+    out = []
+    with _db() as conn:
+        for sid, address, name in conn.execute("SELECT id, address, name FROM mail_sender ORDER BY id").fetchall():
+            if _contains(_words(name or "") + _words(address or ""), want):
+                mails = conn.execute("SELECT COUNT(*) FROM mail_item WHERE sender_id = ?", (sid,)).fetchone()[0]
+                out.append({"id": sid, "name": name or "", "address": address or "", "mails": mails})
+    return out
+
+
+def forget_senders(sender_ids):
+    """Deletes these senders with their mails, what was done to those mails, their habits and daily counts.
+    Returns how many mails were removed."""
+    ids = [int(i) for i in sender_ids]
+    if not ids:
+        return 0
+    marks = ",".join("?" * len(ids))
+    with _db() as conn:
+        conn.execute(f"DELETE FROM mail_action WHERE msg_id IN "
+                     f"(SELECT msg_id FROM mail_item WHERE sender_id IN ({marks}))", ids)
+        removed = conn.execute(f"DELETE FROM mail_item WHERE sender_id IN ({marks})", ids).rowcount
+        conn.execute(f"DELETE FROM habit WHERE sender_id IN ({marks})", ids)
+        conn.execute(f"DELETE FROM daily_count WHERE sender_id IN ({marks})", ids)
+        conn.execute(f"DELETE FROM mail_sender WHERE id IN ({marks})", ids)
+    return removed

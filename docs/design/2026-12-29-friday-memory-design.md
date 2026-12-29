@@ -1,8 +1,8 @@
 # Friday's memory: design and definitions
 
-Date: 2026-12-29. Status: **approved**, with "yes" to D1 to D5 (all steps, in the order of section 9). M1 is built (v0.2.33); the other steps are not. Six reviewers checked it and it was revised before approval.
+Date: 2026-12-29. Status: **approved**, with "yes" to D1 to D5 (all steps, in the order of section 9). M1 (v0.2.33) and M2 (v0.2.35) are built; the other steps are not. Six reviewers checked it and it was revised before approval.
 
-**Next:** M2, after the M1 pull request is merged.
+**Next:** M3, after the M2 pull request is merged.
 
 ## 1. What this is for
 
@@ -195,6 +195,8 @@ It does not depend on Gemma choosing to use a tool.
 **What is seen.** At each sync (on a mail request, and once a day) Friday reads what changed from Gmail's history list, using read requests only. Removing `UNREAD` means read, adding `TRASH` means deleted, removing `INBOX` means archived, removing `TRASH` means restored. A reply from you counts as `replied`. If Gmail no longer has the history (usually after a week or more), Friday compares the mails it knows and marks the gap. Gmail's categories (primary, social, promotions, updates, forums, spam) come from its labels.
 
 **What is ignored.** Friday's own actions, which it records before calling Google, so it never learns from itself. Bulk changes such as "mark all as read" (more than 20 mails in the same minute).
+
+**Limit found while building M2:** Gmail's history gives no time for a change. A change is treated as bulk when more than 20 mails change in one history entry, or since a check less than 10 minutes before; a bulk change between two checks further apart is counted. Only mail is counted so far, not meetings or what you ask about (those wait for M5b and M6).
 
 **From habit to rule**
 

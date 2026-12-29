@@ -19,6 +19,7 @@ from pathlib import Path
 
 import google_auth
 import mail
+import mail_habits
 
 HERE = Path(__file__).parent
 LOG_FILE = HERE / "data" / "google_actions.bin"   # module global: the tests and the e2e isolation point it elsewhere
@@ -124,6 +125,7 @@ def apply(action, mails, batch):
     todo = [m for m in mails if not _skip(action, m)]
     if not todo:
         return [], []
+    mail_habits.note_friday([m["id"] for m in todo])   # before any call to Google: never counted as yours
     now = time.time()
     with _lock:
         entries = _pruned(_load(), now)
@@ -221,6 +223,7 @@ def undo(scope, on_progress=None, should_stop=None):
     for entry in chosen:                  # newest first inside each mail
         groups.setdefault(entry["id"], []).append(entry)
     mail_ids = list(groups)
+    mail_habits.note_friday(mail_ids)   # before any call to Google: Friday's own undo is never counted as yours
     total, done, failed = len(mail_ids), 0, 0
     for start in range(0, total, UNDO_CHUNK):
         if should_stop and should_stop():

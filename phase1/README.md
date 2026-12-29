@@ -59,6 +59,8 @@ What you can say: "what's on my calendar", "check my mail", "show my LinkedIn ma
 
 The sign-in happens on Google's page in the browser, where a passkey (Windows Hello) works. Friday never sees it. Friday stores only the client and the sign-in, both encrypted for this Windows user (`data\google_client.bin` and `data\google_token.bin`). What it reads is shown on the HUD and is never sent to a model or saved in the logs.
 
+To learn your habits, Friday keeps each mail's sender and subject (never the text) in `data\memory.db`, subjects for 90 days, with counts of what you did with it: read, Trash, archive, restore and replied. That file is not encrypted. It checks a minute after it starts, at most once a day after that, and after a mail request. Say "forget about <sender>" to remove what was counted. Gmail does not say when a change was made, so a bulk change (such as "mark all as read") is only left out when Friday can tell it was one.
+
 ## ChatGPT (the third engine)
 
 Choose **ChatGPT** under Connection, or in the Default model list. Open Settings and press **Sign in with ChatGPT**.
@@ -73,6 +75,7 @@ A page opens in your browser and signs you in with your ChatGPT plan. Friday nev
 - The bundled Codex takes about 555 MB of disk space.
 - After you update the `openai-codex` package, run `.venv\Scripts\python.exe chatgpt_lockcheck.py` by hand. It must
   print PASS before you use ChatGPT.
+
 
 ## Web search
 

@@ -63,6 +63,7 @@ import google_auth     # Google sign-in for the calendar and mail reads (google_
 import calendar_read   # today's calendar from Google, spoken as counts and times (calendar_read.py)
 import mail            # mail from Google: the HUD table, LinkedIn, reviews, counts (mail.py)
 import mail_actions    # what Friday changed in the mail, encrypted, and the undo (mail_actions.py)
+import mail_habits     # counts what you do with mail: read, trash, archive, replied (mail_habits.py)
 import daily           # the daily summary: today's events and mail as counts (daily.py)
 import kb_commands     # "remember ...", "forget ...", "what do you know about ..." (kb_commands.py)
 import kb_search       # the Known facts text put into the Local and Claude prompts (kb_search.py)
@@ -1144,6 +1145,7 @@ class Friday:
         if filter_ == "search" and not query.strip():
             emit(self._mail_result("Type words to search for."))
             return
+        mail_habits.start_background()     # counts in the background; the table is not held up
         view, _, _ = self._mail_open(filter_, query, token)
         emit(view)
 
@@ -1845,6 +1847,15 @@ class Friday:
             await asyncio.to_thread(self.sweep_store)
             await asyncio.to_thread(self.prune_log)
 
+    async def mail_loop(self):
+        """Count what changed in the mail once a day at most (mail_habits does nothing unless Google is connected).
+        The first look is a minute after the start, so a short session is not missed."""
+        await asyncio.sleep(60)
+        while True:
+            if await asyncio.to_thread(mail_habits.due):
+                await asyncio.to_thread(mail_habits.sync)
+            await asyncio.sleep(3600)
+
     def _queue_announcement(self, name, text, ok, speak=None, model=None, conv_id=None):
         self.announcements.append((name, text, ok, speak, model, conv_id))
         asyncio.create_task(self.send({"type": "toast", "text": f"Background task {name} finished"}))
@@ -2211,6 +2222,8 @@ class Friday:
                 tier = 1
                 await self.set_state("working")
                 reply, view = await asyncio.to_thread(self._google_reply, *google)
+                if google[0] == "mail":
+                    mail_habits.start_background()   # counts what you do with mail, in the background
                 if view is not None:
                     await self.send(view)
                 if google[1] in UNDO_LINES and view is not None:   # the Undo button on the table does the undo
@@ -2989,6 +3002,7 @@ async def lifespan(app):
     friday.ollama_task = asyncio.create_task(friday.ollama_loop())
     friday.sessions_task = asyncio.create_task(friday.sessions_loop())
     friday.sweep_task = asyncio.create_task(friday.sweep_loop())
+    friday.mail_task = asyncio.create_task(friday.mail_loop())
     friday.tray = maybe_start_tray(friday)
     url = hud_url()
     if friday.logon_start:
@@ -3006,6 +3020,7 @@ async def lifespan(app):
             friday.greet_task.cancel()
         friday.sessions_task.cancel()
         friday.sweep_task.cancel()
+        friday.mail_task.cancel()
         friday.ollama_task.cancel()
         friday.quitting.set()                          # the wake listener thread sees this in stop() and ends
         friday._close_wake_mic()                       # and its microphone stream is closed

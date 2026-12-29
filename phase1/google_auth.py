@@ -60,7 +60,12 @@ _cache = {"token": "", "expires": 0.0}
 
 
 class GoogleError(Exception):
-    """Its message is safe to show, speak and log: never a URL, a query, a body, a token or mail text."""
+    """Its message is safe to show, speak and log: never a URL, a query, a body, a token or mail text. status is the HTTP
+    status when Google answered with one (None otherwise)."""
+
+    def __init__(self, message="", status=None):
+        super().__init__(message)
+        self.status = status
 
 
 class NotConnected(GoogleError):
@@ -464,7 +469,7 @@ def api(url, params=None):
     if status_code == 403 and not _rate_limited(body):
         raise GoogleError(REFUSED_TEXT)
     if status_code != 200:
-        raise GoogleError(f"Google returned error {status_code}.")
+        raise GoogleError(f"Google returned error {status_code}.", status=status_code)
     data = _json_object(body)
     if data is None:
         raise GoogleError("Google sent a reply Friday couldn't read.")
