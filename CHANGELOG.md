@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.2.42 (branch `fix/v0.2.42-mail-questions`)
+
+- Mail and calendar questions: "am i free today", "show my latest emails", "what emails did i get" and "mail check karo" now run the same check as "check my mail"; "am i free tomorrow" follows the other-day calendar path (`phase1/calendar_read.py`, `phase1/mail.py`).
+- Grounding for every connected service: Claude and ChatGPT say they do not know, and never guess, about mail, calendar, reminders, tasks, remembered facts, files or any connected service they cannot see; they name a command such as "check my mail" (`phase1/askclaude.py` `GROUNDING`, used by `phase1/talk.py` and the Claude engine's `SYSTEM`).
+- Tests: new `phase1/tests/test_mail_questions.py`; version asserts in `test_turnlog.py` and `test_one_breath.py` are 0.2.42.
+
 ## v0.2.40 (branch `feat/v0.2.40-mail-first-look`)
 
 - Mail first look: after Google connects (or "look at my mail again", typed or said), Friday reads the last 30 days of mail once and shows a screen to correct: groups of senders, a tick box each, Save my choices, Not now, and Trash, Archive and Tag their mail now, each with a confirm and Undo. Nothing changes until Confirm (`phase1/server.py`, `hud/index.html`, `mail_first_look.py`).
