@@ -3,6 +3,8 @@
 Friday is a Windows voice assistant with a browser HUD, built on the Claude Agent SDK. Repository: [maxh8086/friday](https://github.com/maxh8086/friday).
 
 ![Friday HUD](docs/hud.png)
+
+**Plan and status:** [docs/PLAN.md](docs/PLAN.md), everything built and planned, in order.
 <sub>The HUD running with test data.</sub>
 
 Based on [iTzDovit92x/jarvis](https://github.com/iTzDovit92x/jarvis) (MIT). The MIT licence and copyright notice are kept in [LICENSE](LICENSE).

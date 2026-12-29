@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.2.44 (branch `docs/v0.2.44-master-plan`)
+
+- `docs/PLAN.md`: one master plan with the state, priority and order of everything planned, checked against the code.
+- Stale status lines in the design documents corrected; the check-first draft design added. No behaviour change.
+- One test failed about 1 run in 800: encrypted text can hold the letters of the made-up sender's name. It now looks for text that cannot appear by chance.
+
 ## v0.2.43 (branch `fix/v0.2.42-mail-questions`)
 
 - Mail and calendar questions: "am i free today", "show my latest emails", "what emails did i get" and "mail check karo" now run the same check as "check my mail"; "am i free tomorrow" follows the other-day calendar path (`phase1/calendar_read.py`, `phase1/mail.py`).

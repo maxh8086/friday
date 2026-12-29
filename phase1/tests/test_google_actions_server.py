@@ -217,7 +217,8 @@ def test_a_reminder_holds_no_sender_or_subject_in_clear_or_when_spoken(env, mail
     [item] = reminders._load()
     assert item["text"] == "check a mail"
     raw = reminders.PATH.read_bytes()
-    assert b"Lunch" not in raw and b"Sam" not in raw and SENTINEL.encode() not in raw
+    # "Sam <" and "@" cannot appear in the encrypted (base64) text; the bare letters "Sam" sometimes do
+    assert b"Lunch " not in raw and b"Sam <" not in raw and b"@example.com" not in raw and SENTINEL.encode() not in raw
     lines, spoken = reminders.announcement([item], now=item["due"])
     assert "Sam" not in spoken and "Lunch" not in spoken and SENTINEL not in spoken
 

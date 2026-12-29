@@ -3,7 +3,8 @@
 Status: **approved 2026-12-29 for the Personal profile, unreviewed** (the EGM review has not been run). The Work
 profile's Microsoft side (section 11) goes through classic Outlook and was approved for building on 2026-12-29.
 
-Build order: reminders in Google Calendar (v0.2.39), then tasks, then sync.
+Built: reminders in Google Calendar (v0.2.41) and the Work or Personal choice (v0.2.42). Not built: tasks, sync,
+the classic Outlook connection. State and order: [the master plan](../PLAN.md).
 
 ## 1. What this is for
 

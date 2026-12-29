@@ -1,6 +1,6 @@
 # Friday: conversation history, caller voice lock, Hindi and Hinglish
 
-Status: approved by the owner on 2026-12-27. Paths are under `phase1\`.
+Status: approved by the owner on 2026-12-27. Paths are under `phase1\`. Built.
 
 ## Problems
 
