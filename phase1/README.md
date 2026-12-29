@@ -45,6 +45,7 @@ Friday can read today's calendar and mail, and change mail when you press a butt
 - Voice never changes mail. "Clean up my mail" and "delete my mail" open the table; "undo today's cleanup" offers the Undo button.
 - Undo puts back the last change, or today's changes, as they were. Friday keeps an encrypted list of its own changes for 45 days, so an undo touches only what Friday did.
 - "Daily summary", or the first greeting of the day, says today's event and mail counts and what Friday moved or archived. Settings can turn off the greeting part.
+- The greeting says your name. It comes from "What should I call you?" in Settings; with nothing saved it is your Windows first name (never your login name). Clear the box to use the Windows name again.
 - **The first look.** After you connect Google, or say or type "look at my mail again", Friday reads your last 30 days of mail once and shows what it learned on a screen: senders in groups, a tick box each, and Trash, Archive and Tag buttons. Nothing changes until you press a button and Confirm. **Save my choices** keeps what you ticked; **Not now** saves nothing.
 - The first look reads your tag names and can add your own tags when you confirm. It never creates, renames or deletes a tag. Only your choices are kept; last month's mail is held in memory for the screen.
 - Google asks you to approve changing mail (`gmail.modify`). If you signed in before v0.2.32, mail stays read-only until you press **Connect Google** again.

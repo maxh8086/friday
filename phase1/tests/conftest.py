@@ -155,6 +155,7 @@ def isolated_preferences(tmp_path_factory, monkeypatch):
     folder = tmp_path_factory.mktemp("preferences")
     monkeypatch.setattr(settings, "PREFERENCES_FILE", folder / "preferences.json", raising=False)
     (folder / "preferences.json").write_text('{"profile": "personal"}', encoding="utf-8")
+    monkeypatch.setattr(settings, "_windows_full_name_raw", lambda: "", raising=False)   # no test reads this account's name
     yield
 
 

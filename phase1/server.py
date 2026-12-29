@@ -1945,7 +1945,8 @@ class Friday:
                    "sentence_pause": settings.sentence_pause(), "talk_interrupt": settings.talk_interrupt(),
                    "sounds": settings.sounds(), "one_breath": settings.one_breath(), "web_search": settings.web_search(),
                    "stream_replies": settings.stream_replies(),
-                   "end_wait": settings.end_wait(), "daily_summary": settings.daily_summary()}
+                   "end_wait": settings.end_wait(), "daily_summary": settings.daily_summary(),
+                   "user_name": settings.user_name(), "windows_name": settings.windows_first_name()}
         if error:
             message["error"] = error
         return message
@@ -2789,7 +2790,7 @@ class Friday:
         if self.user_spoke:
             log.info("logon greeting skipped: the user spoke first")
             return
-        text = greeting.greeting(now)
+        text = greeting.greeting(now, settings.call_name())
         self.last_greet = time.time()
         self.busy = True
         try:
@@ -3533,6 +3534,8 @@ async def websocket_endpoint(ws: WebSocket):
                         settings.save_one_breath(msg["one_breath"])
                     if msg.get("stream_replies") is not None:
                         settings.save_stream_replies(msg["stream_replies"])
+                    if msg.get("user_name") is not None:
+                        settings.save_user_name(msg["user_name"])     # "" clears it: the Windows first name is used
                     if msg.get("web_search") is not None:
                         mode = settings.save_web_search(msg["web_search"])
                         await asyncio.to_thread(friday.brain.set_web_mode, mode)   # reconnects Claude next ask

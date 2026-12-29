@@ -8,12 +8,15 @@ from datetime import datetime
 QUESTION = "आज का दिन आप कैसे आगे बढ़ाना चाहेंगे?"
 
 
-def greeting(now: datetime) -> str:
+def greeting(now: datetime, name: str = "") -> str:
+    """The greeting, with the name after the time of day when there is one: "Good morning, Asha! ..."."""
     hour = now.hour
     if hour < 12:
-        word = "Good morning!"
+        word = "Good morning"
     elif hour < 17:
-        word = "Good afternoon!"
+        word = "Good afternoon"
     else:
-        word = "Good evening!"
-    return f"{word} {QUESTION}"
+        word = "Good evening"
+    if name:
+        return f"{word}, {name}! {QUESTION}"
+    return f"{word}! {QUESTION}"

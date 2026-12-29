@@ -7,6 +7,9 @@ Every function reads the file at call time, so a change applies at once.
 """
 
 import json
+import os
+import sys
+import unicodedata
 from pathlib import Path
 
 import wake   # the wake name (always Friday)
@@ -375,3 +378,97 @@ def keeps_for_hearing(model):
     """True when model is the Gemma that hears Hinglish: it stays in Ollama's memory while listening is English
     and Hindi, so no unload (engine switch, model change, research) may drop it."""
     return listen_language() == "en+hi" and model == DEFAULT_LOCAL_MODEL
+
+
+USER_NAME_KEY = "user_name"
+USER_NAME_MAX = 40
+NAME_REFUSAL = ("A name can use letters, spaces, apostrophes, hyphens and full stops only, "
+                "and at most 40 characters.")
+
+
+def _clean_name(name):
+    """Trims and collapses the spaces. Raises ValueError (a plain sentence) for anything but letters and combining
+    marks (any script, so Hindi works), spaces, apostrophes, hyphens and full stops, up to 40 characters. "" is fine."""
+    if not isinstance(name, str):
+        raise ValueError("Type your name.")
+    cleaned = " ".join(name.split())
+    if len(cleaned) > USER_NAME_MAX or any(
+            not (unicodedata.category(ch)[0] in "LM" or ch in " '-.") for ch in cleaned):
+        raise ValueError(NAME_REFUSAL)
+    return cleaned
+
+
+def user_name():
+    """The name Friday calls you, saved with save_user_name. "" when unset or when the saved value is not a valid name."""
+    value = _read_preferences().get(USER_NAME_KEY)
+    if not isinstance(value, str):
+        return ""
+    try:
+        return _clean_name(value)
+    except ValueError:
+        return ""
+
+
+def save_user_name(name):
+    """Saves the name ("" clears it, so the Windows first name is used). Raises ValueError and saves nothing for a
+    refused name. Returns the saved value."""
+    cleaned = _clean_name(name)
+    _save_preference(USER_NAME_KEY, cleaned)
+    return cleaned
+
+
+def _windows_full_name_raw():
+    """The Windows account's full (display) name, or "". Looked up with secur32 (GetUserNameEx, NameDisplay), then
+    netapi32 (NetUserGetInfo level 10) for the same account. Never the login name. Tests fake this function."""
+    if sys.platform != "win32":
+        return ""
+    import ctypes
+    from ctypes import wintypes
+
+    secur32 = ctypes.WinDLL("secur32")
+    secur32.GetUserNameExW.argtypes = [ctypes.c_int, wintypes.LPWSTR, ctypes.POINTER(wintypes.DWORD)]
+    secur32.GetUserNameExW.restype = wintypes.BOOLEAN
+    size = wintypes.DWORD(0)
+    secur32.GetUserNameExW(3, None, ctypes.byref(size))      # NameDisplay: first call only sizes the buffer
+    if size.value:
+        buffer = ctypes.create_unicode_buffer(size.value)
+        if secur32.GetUserNameExW(3, buffer, ctypes.byref(size)) and buffer.value:
+            return buffer.value
+
+    class _UserInfo10(ctypes.Structure):
+        _fields_ = [("usri10_name", wintypes.LPWSTR), ("usri10_comment", wintypes.LPWSTR),
+                    ("usri10_usr_comment", wintypes.LPWSTR), ("usri10_full_name", wintypes.LPWSTR)]
+
+    netapi32 = ctypes.WinDLL("netapi32")
+    netapi32.NetUserGetInfo.argtypes = [wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.DWORD,
+                                        ctypes.POINTER(ctypes.c_void_p)]
+    netapi32.NetUserGetInfo.restype = wintypes.DWORD
+    netapi32.NetApiBufferFree.argtypes = [ctypes.c_void_p]
+    netapi32.NetApiBufferFree.restype = wintypes.DWORD
+    login = os.environ.get("USERNAME", "")
+    pointer = ctypes.c_void_p()
+    if login and netapi32.NetUserGetInfo(None, login, 10, ctypes.byref(pointer)) == 0 and pointer.value:
+        try:
+            info = ctypes.cast(pointer, ctypes.POINTER(_UserInfo10)).contents
+            return info.usri10_full_name or ""
+        finally:
+            netapi32.NetApiBufferFree(pointer)
+    return ""
+
+
+def windows_first_name():
+    """The first name on the Windows account: the first word of the full name ("Last, First" gives First). "" when
+    there is none, on a non-Windows system, or on any error. Never the login name."""
+    try:
+        full = _windows_full_name_raw() or ""
+        if "," in full:
+            full = full.split(",", 1)[1]
+        words = full.split()
+        return _clean_name(words[0]) if words else ""
+    except Exception:
+        return ""
+
+
+def call_name():
+    """What Friday calls you: the saved name, else the Windows first name, else ""."""
+    return user_name() or windows_first_name()
