@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.2.46 (branch `docs/v0.2.46-plan-review`)
+
+- `docs/PLAN.md` after a review: the state is at v0.2.46, the Hinglish hearing score is listed (0.6), and the first-look account bug (1.4) is marked to be reproduced first. No behaviour change.
+
 ## v0.2.45 (branch `feat/v0.2.45-greeting-name`)
 
 - The greeting says your name ("Good morning, Asha! ..."): a "What should I call you?" box in Settings (`phase1/settings.py` `save_user_name`, `call_name`; `phase1/greeting.py`), else the Windows first name, never the login name.
