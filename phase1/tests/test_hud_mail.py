@@ -96,8 +96,9 @@ def test_read_only_message_is_shown_and_the_old_wording_is_gone():
 def test_the_google_settings_note_describes_the_new_rules():
     text = page_text()
     assert ("Friday reads your calendar and mail, and changes mail only when you press a button. "
-            "Delete means Trash. Nothing is sent to a model. Friday keeps an encrypted list of what it changed, "
-            "so it can undo, and the reminders you add.") in text
+            "Delete means Trash. Nothing is sent to a model. To learn your habits, Friday keeps each mail's sender and "
+            "subject (never the text) on this computer, subjects for 90 days. It also keeps an encrypted list of what it "
+            "changed, so it can undo, and the reminders you add.") in text
 
 
 def test_the_daily_summary_checkbox_is_in_settings():
