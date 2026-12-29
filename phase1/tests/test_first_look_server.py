@@ -138,7 +138,10 @@ def test_look_again_is_answered_at_once_without_a_model(env, monkeypatch, no_mod
 
 
 @pytest.mark.parametrize("text", ["look at my mail", "look at my mail again tomorrow", "check my mail again"])
-def test_other_mail_words_are_not_the_look(env, monkeypatch, no_model, text):
+def test_other_mail_words_are_not_the_look(env, monkeypatch, text):
+    # not a command Friday knows, so it goes to the model, faked here
+    monkeypatch.setattr(server.settings, "engine", lambda: "local")
+    monkeypatch.setattr(server.Friday, "_ask_local", lambda self, *a, **k: (None, "All good."))
     started = []
     monkeypatch.setattr(server.Friday, "start_first_look", lambda self: started.append(1))
     monkeypatch.setattr(server.Friday, "_google_reply", lambda self, *a: (NOT_CONNECTED, None))

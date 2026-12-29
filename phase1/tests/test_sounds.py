@@ -82,14 +82,15 @@ def fake_sd(monkeypatch):
 # ---------------------------------------------------------------------------
 # The tones
 # ---------------------------------------------------------------------------
-def test_ready_is_a_short_gentle_rising_pair(fake_sd):
+def test_ready_is_a_soft_two_note_chime_rising(fake_sd):
     sounds.ready()
     samples = played_samples(fake_sd)
 
-    assert len(samples) / sounds.RATE < 0.15, "each tone is under 150 ms"
-    assert 0.19 <= float(np.abs(samples).max()) <= 0.2001, "gentle level, peak about 0.2"
+    assert 0.35 < len(samples) / sounds.RATE < 0.45, "short: under half a second"
+    assert 0.24 <= float(np.abs(samples).max()) <= 0.2501, "gentle level, as picked from the sample"
     assert abs(float(samples[0])) < 1e-3 and abs(float(samples[-1])) < 1e-3, "faded in and out: no click"
-    assert peak_hz(samples[-int(0.06 * sounds.RATE):]) > peak_hz(samples[:int(0.06 * sounds.RATE)]), "rising"
+    assert abs(peak_hz(samples[:int(0.08 * sounds.RATE)]) - 659.3) < 30, "first note"
+    assert abs(peak_hz(samples[-int(0.2 * sounds.RATE):]) - 987.8) < 30, "second, higher note"
 
 
 def test_done_is_one_short_low_tone(fake_sd):

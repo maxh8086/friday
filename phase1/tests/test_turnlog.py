@@ -43,7 +43,7 @@ def test_record_has_schema_id_time_version_and_outcome():
     turn.finish("ok")
     (row,) = rows()
     assert row["schema"] == 1
-    assert row["version"] == turnlog.VERSION == "0.2.47"
+    assert row["version"] == turnlog.VERSION == "0.2.49"
     assert row["id"] == turn.id and len(row["id"]) == 8
     assert row["trigger"] == "typed"
     assert row["outcome"] == "ok"
