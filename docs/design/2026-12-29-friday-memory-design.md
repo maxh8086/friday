@@ -1,8 +1,8 @@
 # Friday's memory: design and definitions
 
-Date: 2026-12-29. Status: **approved**, with "yes" to D1 to D5 (all steps, in the order of section 9). M1 (v0.2.33) and M2 (v0.2.35) are built; the other steps are not. Six reviewers checked it and it was revised before approval.
+Date: 2026-12-29. Status: **approved**, with "yes" to D1 to D5 (all steps, in the order of section 9). M1 (v0.2.33), M2 (v0.2.35) and M3 (v0.2.37) are built; the other steps are not. Six reviewers checked it and it was revised before approval.
 
-**Next:** M3, after the M2 pull request is merged.
+**Next:** the step after M3 (mail actions, M4, are already in as T11; so M5), after the M3 pull request is merged.
 
 ## 1. What this is for
 

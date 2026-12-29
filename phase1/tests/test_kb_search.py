@@ -94,3 +94,163 @@ def test_kberror_gives_empty_text(monkeypatch):
         raise KBError("cannot open")
     monkeypatch.setattr(kb_store, "find_things", broken)
     assert kb_search.known_facts("Ravi") == ""
+
+
+# ---------------------------------------------------------------------------
+# Meaning search (M3). The embedding server is faked: each text has a fixed vector, so the test chooses
+# which texts mean the same thing. The vector store is the stand-in sqlite_vec from conftest.py.
+# ---------------------------------------------------------------------------
+import kb_embed  # noqa: E402
+
+VEC = {
+    "Ravi is helping me with SVM.": [1.0, 0.0, 0.0],
+    "who is coaching me on machine learning?": [1.0, 0.0, 0.0],   # same meaning, other words
+    "Priya works on the Lantern app.": [0.0, 1.0, 0.0],
+    "what is for dinner?": [0.0, 0.0, 1.0],                        # no fact answers this
+}
+
+
+class Meaning:
+    def __init__(self):
+        self.embeds = []     # (texts, kind, timeout) for every embed call
+        self.starts = 0      # how many times a lookup asked for the server to start
+        self.backfills = 0   # how many times a lookup started the background backfill
+
+
+@pytest.fixture
+def meaning(real_sqlite_vec, tmp_path, monkeypatch):
+    state = Meaning()
+    model = tmp_path / kb_embed.MODEL_NAME            # a stand-in file: meaning search needs a model to be there
+    model.write_bytes(b"made up")
+    monkeypatch.setenv("FRIDAY_EMBED_MODEL", str(model))
+
+    def fake_embed(texts, kind="query", timeout=0.4):
+        state.embeds.append((list(texts), kind, timeout))
+        return [VEC.get(t, [0.0, 0.0, 1.0]) for t in texts]
+
+    def fake_ensure():
+        state.starts += 1
+
+    def fake_backfill():
+        state.backfills += 1
+
+    monkeypatch.setattr(kb_embed, "ready", lambda: True)
+    monkeypatch.setattr(kb_embed, "embed", fake_embed)
+    monkeypatch.setattr(kb_embed, "ensure_started", fake_ensure)
+    monkeypatch.setattr(kb_search, "_start_backfill", fake_backfill)
+    yield state
+
+
+def test_a_question_in_other_words_finds_the_fact(meaning):
+    kb_store.remember(parsed("Ravi", "helps_with", "SVM"), "Ravi is helping me with SVM.", now=SAVED)
+    kb_search.backfill_vectors()
+    text = kb_search.known_facts("who is coaching me on machine learning?")
+    assert "Ravi is helping me with SVM." in text
+
+
+def test_without_the_server_the_same_question_finds_nothing(monkeypatch):
+    monkeypatch.setattr(kb_embed, "ready", lambda: False)
+    kb_store.remember(parsed("Ravi", "helps_with", "SVM"), "Ravi is helping me with SVM.", now=SAVED)
+    assert kb_search.known_facts("who is coaching me on machine learning?") == ""
+
+
+def test_a_down_server_gives_word_search_and_asks_for_a_start(meaning, monkeypatch):
+    monkeypatch.setattr(kb_embed, "ready", lambda: False)
+    kb_store.remember(parsed("Ravi", "helps_with", "SVM"), "Ravi is helping me with SVM.", now=SAVED)
+    text = kb_search.known_facts("tell me about the SVM")
+    assert "Ravi is helping me with SVM." in text
+    assert meaning.starts == 1
+    assert meaning.embeds == []
+
+
+def test_no_saved_facts_do_not_start_the_server(meaning, monkeypatch):
+    checked = []
+    monkeypatch.setattr(kb_embed, "ready", lambda: checked.append(1) or False)
+    assert kb_search.known_facts("what do you know about Ravi?") == ""
+    assert meaning.starts == 0
+    assert meaning.embeds == []
+    assert checked == []
+
+
+def test_the_query_is_embedded_with_the_0_4_second_timeout(meaning):
+    kb_store.remember(parsed("Ravi", "helps_with", "SVM"), "Ravi is helping me with SVM.", now=SAVED)
+    kb_search.known_facts("who is coaching me on machine learning?")
+    assert meaning.embeds == [(["who is coaching me on machine learning?"], "query", 0.4)]
+
+
+def test_a_slow_embedding_gives_word_search(meaning, monkeypatch):
+    monkeypatch.setattr(kb_embed, "embed", lambda texts, kind="query", timeout=0.4: None)
+    kb_store.remember(parsed("Ravi", "helps_with", "SVM"), "Ravi is helping me with SVM.", now=SAVED)
+    assert "Ravi is helping me with SVM." in kb_search.known_facts("SVM project")
+
+
+def test_a_fact_found_by_both_searches_is_listed_once(meaning):
+    kb_store.remember(parsed("Ravi", "helps_with", "SVM"), "Ravi is helping me with SVM.", now=SAVED)
+    kb_search.backfill_vectors()
+    text = kb_search.known_facts("Ravi is coaching me with SVM")
+    assert text.count("Ravi is helping me with SVM.") == 1
+
+
+def test_a_lookup_starts_the_backfill_only_when_the_server_is_ready(meaning, monkeypatch):
+    kb_store.remember(parsed("Ravi", "helps_with", "SVM"), "Ravi is helping me with SVM.", now=SAVED)
+    kb_search.known_facts("who is coaching me on machine learning?")
+    assert meaning.backfills == 1
+    monkeypatch.setattr(kb_embed, "ready", lambda: False)
+    kb_search.known_facts("who is coaching me on machine learning?")
+    assert meaning.backfills == 1
+
+
+def test_backfill_embeds_the_facts_in_batches_of_32(meaning):
+    for i in range(40):
+        kb_store.remember(parsed(f"Friend{i}", "note", "topic", o_type="Topic"),
+                          f"Friend{i} is my friend.", now=SAVED + i)
+    kb_search.backfill_vectors()
+    assert [len(texts) for texts, kind, timeout in meaning.embeds] == [32, 8]
+    assert all(kind == "document" for _, kind, _ in meaning.embeds)
+    assert kb_store.facts_without_vectors(100) == []
+
+
+def test_backfill_does_nothing_while_the_server_is_down(meaning, monkeypatch):
+    monkeypatch.setattr(kb_embed, "ready", lambda: False)
+    kb_store.remember(parsed("Ravi", "helps_with", "SVM"), "Ravi is helping me with SVM.", now=SAVED)
+    kb_search.backfill_vectors()
+    assert meaning.embeds == []
+    assert len(kb_store.facts_without_vectors(100)) == 1
+
+
+def test_private_facts_are_left_out_of_meaning_hits_when_open_only(meaning):
+    kb_store.remember(parsed("Ravi", "note", "interview", o_type="Event"), "Ravi is helping me with SVM.",
+                      source_kind="mail", now=SAVED)
+    kb_search.backfill_vectors()
+    assert "Ravi is helping me with SVM." in kb_search.known_facts("who is coaching me on machine learning?")
+    assert kb_search.known_facts("who is coaching me on machine learning?", open_only=True) == ""
+
+
+def test_similarity_threshold_is_0_35():
+    assert kb_search.MIN_SIMILARITY == 0.35
+
+
+def test_a_question_that_no_fact_answers_gets_no_meaning_hit(meaning):
+    kb_store.remember(parsed("Ravi", "helps_with", "SVM"), "Ravi is helping me with SVM.", now=SAVED)
+    kb_search.backfill_vectors()
+    assert kb_search.known_facts("what is for dinner?") == ""
+
+
+def test_rank_merge_puts_a_fact_found_by_both_first():
+    def fact(i):
+        return kb_store.Fact(i, f"fact {i}", "S", "note", "O", "said", SAVED, False)
+    merged = kb_search._fuse([fact(1), fact(2)], [fact(2), fact(3)])
+    assert [f.id for f in merged] == [2, 1, 3]
+
+
+# ----- found in review -----------------------------------------------------------
+def test_without_a_model_file_a_lookup_never_waits_for_the_server(monkeypatch):
+    """Meaning search is optional: with no model, no reply may spend time asking port 11435 whether it is up."""
+    kb_store.remember({"subject": {"name": "Ravi", "type": "Person", "other_names": []}, "link": "helps_with",
+                       "object": {"name": "SVM project", "type": "Project", "other_names": []}},
+                      "Ravi is helping me with SVM")
+    asked = []
+    monkeypatch.setattr(kb_search.kb_embed, "ready", lambda: asked.append(1) or False)
+
+    assert "Ravi is helping me with SVM" in kb_search.known_facts("is Ravi helping me?")
+    assert asked == []

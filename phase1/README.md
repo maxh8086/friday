@@ -188,6 +188,8 @@ Run the tests: `.venv\Scripts\python.exe -m pip install -r requirements-dev.txt`
 
 Friday keeps facts you tell it in `data\memory.db`. A fact is your own sentence, stored as you said it. Saving needs the local model running (llama-server), because the model turns the sentence into one fact.
 
+**Search by meaning.** A question can find a fact in other words ("who is coaching me on machine learning?" finds "Ravi is helping me with SVM"). It needs the embedding model file `embeddinggemma-300M-Q8_0.gguf` in `phase1\data\models\`. Friday starts a llama-server for it on this computer's processor, on port 11435, and never uses the graphics card for it. Without the model or the server, word search works as before. The sqlite-vec package (in requirements.txt) is needed too.
+
 | Say | Hindi or Hinglish |
 | --- | --- |
 | "Remember that Ravi helps with the SVM project" | "याद रखो कि रवि SVM पर काम करता है" / "yaad rakho ki Ravi ..." |

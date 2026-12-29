@@ -1,0 +1,805 @@
+{
+ "_about": "Made-up paraphrases for meaning search. The facts are those of kb_cases.json. Each question asks for a fact in DIFFERENT words from the fact (few shared content words). 'unanswerable' lists questions that no fact answers: any meaning match for them is a false match. Used only by tools/measure_meaning.py.",
+ "facts": [
+  {
+   "id": "F01",
+   "said": "Kavya helps with the SVM project.",
+   "parsed": {
+    "subject": {
+     "name": "Kavya",
+     "type": "Person",
+     "other_names": [
+      "कव्या"
+     ]
+    },
+    "link": "helps_with",
+    "object": {
+     "name": "SVM project",
+     "type": "Project",
+     "other_names": [
+      "एसवीएम प्रोजेक्ट"
+     ]
+    }
+   }
+  },
+  {
+   "id": "F02",
+   "said": "Arjun is a member of Northwind Labs.",
+   "parsed": {
+    "subject": {
+     "name": "Arjun",
+     "type": "Person",
+     "other_names": [
+      "अर्जुन"
+     ]
+    },
+    "link": "member_of",
+    "object": {
+     "name": "Northwind Labs",
+     "type": "Organisation",
+     "other_names": [
+      "नॉर्थविंड लैब्स"
+     ]
+    }
+   }
+  },
+  {
+   "id": "F03",
+   "said": "Meera likes Carnatic music.",
+   "parsed": {
+    "subject": {
+     "name": "Meera",
+     "type": "Person",
+     "other_names": [
+      "मीरा"
+     ]
+    },
+    "link": "likes",
+    "object": {
+     "name": "Carnatic music",
+     "type": "Topic",
+     "other_names": [
+      "कर्नाटक संगीत"
+     ]
+    }
+   }
+  },
+  {
+   "id": "F04",
+   "said": "Dev dislikes early morning meetings.",
+   "parsed": {
+    "subject": {
+     "name": "Dev",
+     "type": "Person",
+     "other_names": [
+      "देव"
+     ]
+    },
+    "link": "dislikes",
+    "object": {
+     "name": "early morning meetings",
+     "type": "Topic",
+     "other_names": [
+      "सुबह की मीटिंग"
+     ]
+    }
+   }
+  },
+  {
+   "id": "F05",
+   "said": "Priya works on the Lantern app.",
+   "parsed": {
+    "subject": {
+     "name": "Priya",
+     "type": "Person",
+     "other_names": [
+      "प्रिया"
+     ]
+    },
+    "link": "works_on",
+    "object": {
+     "name": "Lantern app",
+     "type": "Project",
+     "other_names": [
+      "लैंटर्न ऐप"
+     ]
+    }
+   }
+  },
+  {
+   "id": "F06",
+   "said": "My birthday is on 14 March.",
+   "parsed": {
+    "subject": {
+     "name": "You",
+     "type": "Person",
+     "other_names": []
+    },
+    "link": "note",
+    "object": {
+     "name": "birthday 14 March",
+     "type": "Event",
+     "other_names": [
+      "जन्मदिन 14 मार्च"
+     ]
+    }
+   }
+  },
+  {
+   "id": "F07",
+   "said": "The SVM exam is in March.",
+   "parsed": {
+    "subject": {
+     "name": "SVM exam",
+     "type": "Event",
+     "other_names": [
+      "एसवीएम परीक्षा"
+     ]
+    },
+    "link": "note",
+    "object": {
+     "name": "March",
+     "type": "Event",
+     "other_names": [
+      "मार्च"
+     ]
+    }
+   }
+  },
+  {
+   "id": "F08",
+   "said": "Ananya attends the Jaipur tech meetup.",
+   "parsed": {
+    "subject": {
+     "name": "Ananya",
+     "type": "Person",
+     "other_names": [
+      "अनन्या"
+     ]
+    },
+    "link": "attends",
+    "object": {
+     "name": "Jaipur tech meetup",
+     "type": "Event",
+     "other_names": [
+      "जयपुर टेक मीटअप"
+     ]
+    }
+   }
+  },
+  {
+   "id": "F09",
+   "said": "Sameer is my flatmate.",
+   "parsed": {
+    "subject": {
+     "name": "Sameer",
+     "type": "Person",
+     "other_names": [
+      "समीर"
+     ]
+    },
+    "link": "note",
+    "object": {
+     "name": "flatmate",
+     "type": "Topic",
+     "other_names": [
+      "रूममेट"
+     ]
+    }
+   }
+  },
+  {
+   "id": "F10",
+   "said": "Tara prefers tea without sugar.",
+   "parsed": {
+    "subject": {
+     "name": "Tara",
+     "type": "Person",
+     "other_names": [
+      "तारा"
+     ]
+    },
+    "link": "note",
+    "object": {
+     "name": "tea without sugar",
+     "type": "Preference",
+     "other_names": [
+      "बिना चीनी की चाय"
+     ]
+    }
+   }
+  },
+  {
+   "id": "F11",
+   "said": "Rahul works at Bluepeak Logistics.",
+   "parsed": {
+    "subject": {
+     "name": "Rahul",
+     "type": "Person",
+     "other_names": [
+      "राहुल"
+     ]
+    },
+    "link": "note",
+    "object": {
+     "name": "Bluepeak Logistics",
+     "type": "Organisation",
+     "other_names": [
+      "ब्लूपीक लॉजिस्टिक्स"
+     ]
+    }
+   }
+  },
+  {
+   "id": "F12",
+   "said": "The Diwali party is on 2 November at Kabir's place.",
+   "parsed": {
+    "subject": {
+     "name": "Diwali party",
+     "type": "Event",
+     "other_names": [
+      "दिवाली पार्टी"
+     ]
+    },
+    "link": "note",
+    "object": {
+     "name": "2 November at Kabir's place",
+     "type": "Event",
+     "other_names": [
+      "2 नवंबर"
+     ]
+    }
+   }
+  },
+  {
+   "id": "F13",
+   "said": "Nina lives in Pune.",
+   "parsed": {
+    "subject": {
+     "name": "Nina",
+     "type": "Person",
+     "other_names": [
+      "नीना"
+     ]
+    },
+    "link": "note",
+    "object": {
+     "name": "Pune",
+     "type": "Topic",
+     "other_names": [
+      "पुणे"
+     ]
+    }
+   }
+  },
+  {
+   "id": "F14",
+   "said": "Imran helps me with Python lessons.",
+   "parsed": {
+    "subject": {
+     "name": "Imran",
+     "type": "Person",
+     "other_names": [
+      "इमरान"
+     ]
+    },
+    "link": "helps_with",
+    "object": {
+     "name": "Python lessons",
+     "type": "Topic",
+     "other_names": [
+      "पाइथन"
+     ]
+    }
+   }
+  },
+  {
+   "id": "F15",
+   "said": "Vikram likes cricket more than football.",
+   "parsed": {
+    "subject": {
+     "name": "Vikram",
+     "type": "Person",
+     "other_names": [
+      "विक्रम"
+     ]
+    },
+    "link": "likes",
+    "object": {
+     "name": "cricket",
+     "type": "Topic",
+     "other_names": [
+      "क्रिकेट"
+     ]
+    }
+   }
+  },
+  {
+   "id": "F16",
+   "said": "The budget review is every Friday at 4 pm.",
+   "parsed": {
+    "subject": {
+     "name": "budget review",
+     "type": "Event",
+     "other_names": [
+      "बजट रिव्यू"
+     ]
+    },
+    "link": "note",
+    "object": {
+     "name": "every Friday at 4 pm",
+     "type": "Event",
+     "other_names": [
+      "हर शुक्रवार शाम 4 बजे"
+     ]
+    }
+   }
+  },
+  {
+   "id": "F17",
+   "said": "Leena's mother is a doctor in Chennai.",
+   "parsed": {
+    "subject": {
+     "name": "Leena's mother",
+     "type": "Person",
+     "other_names": [
+      "लीना की माँ"
+     ]
+    },
+    "link": "note",
+    "object": {
+     "name": "doctor in Chennai",
+     "type": "Topic",
+     "other_names": [
+      "चेन्नई में डॉक्टर"
+     ]
+    }
+   }
+  },
+  {
+   "id": "F18",
+   "said": "Kiran wants the Q3 report by Monday.",
+   "parsed": {
+    "subject": {
+     "name": "Kiran",
+     "type": "Person",
+     "other_names": [
+      "किरण"
+     ]
+    },
+    "link": "note",
+    "object": {
+     "name": "Q3 report due Monday",
+     "type": "Task",
+     "other_names": [
+      "Q3 रिपोर्ट सोमवार तक"
+     ]
+    }
+   }
+  },
+  {
+   "id": "F19",
+   "said": "Dadi lives in Jaipur.",
+   "parsed": {
+    "subject": {
+     "name": "Dadi",
+     "type": "Person",
+     "other_names": [
+      "दादी"
+     ]
+    },
+    "link": "note",
+    "object": {
+     "name": "Jaipur",
+     "type": "Topic",
+     "other_names": [
+      "जयपुर"
+     ]
+    }
+   }
+  },
+  {
+   "id": "F20",
+   "said": "I am allergic to peanuts.",
+   "parsed": {
+    "subject": {
+     "name": "You",
+     "type": "Person",
+     "other_names": []
+    },
+    "link": "note",
+    "object": {
+     "name": "peanut allergy",
+     "type": "Topic",
+     "other_names": [
+      "मूंगफली से एलर्जी"
+     ]
+    }
+   }
+  }
+ ],
+ "questions": [
+  {
+   "lang": "en",
+   "fact": "F01",
+   "text": "Who is assisting me with the support vector classifier?"
+  },
+  {
+   "lang": "en",
+   "fact": "F02",
+   "text": "Which firm employs Arjun?"
+  },
+  {
+   "lang": "en",
+   "fact": "F03",
+   "text": "What sort of songs does Meera find enjoyable?"
+  },
+  {
+   "lang": "en",
+   "fact": "F04",
+   "text": "Does Dev want to attend meetings at dawn?"
+  },
+  {
+   "lang": "en",
+   "fact": "F05",
+   "text": "What software is Priya building these days?"
+  },
+  {
+   "lang": "en",
+   "fact": "F06",
+   "text": "When do I celebrate turning a year older?"
+  },
+  {
+   "lang": "en",
+   "fact": "F07",
+   "text": "When will the classifier test take place?"
+  },
+  {
+   "lang": "en",
+   "fact": "F08",
+   "text": "Which gathering in Jaipur is Ananya going to?"
+  },
+  {
+   "lang": "en",
+   "fact": "F09",
+   "text": "Who shares my apartment?"
+  },
+  {
+   "lang": "en",
+   "fact": "F10",
+   "text": "How does Tara like her chai?"
+  },
+  {
+   "lang": "en",
+   "fact": "F11",
+   "text": "Where is Rahul employed?"
+  },
+  {
+   "lang": "en",
+   "fact": "F12",
+   "text": "Where will the festival-of-lights celebration happen?"
+  },
+  {
+   "lang": "en",
+   "fact": "F13",
+   "text": "In which city does Nina reside?"
+  },
+  {
+   "lang": "en",
+   "fact": "F14",
+   "text": "Who tutors me in the scripting language I am learning?"
+  },
+  {
+   "lang": "en",
+   "fact": "F15",
+   "text": "Which bat-and-ball game does Vikram prefer over soccer?"
+  },
+  {
+   "lang": "en",
+   "fact": "F16",
+   "text": "When is the finance check-in held each week?"
+  },
+  {
+   "lang": "en",
+   "fact": "F17",
+   "text": "What is the job of Leena's parent?"
+  },
+  {
+   "lang": "en",
+   "fact": "F18",
+   "text": "What deadline has been set for the quarterly write-up?"
+  },
+  {
+   "lang": "en",
+   "fact": "F19",
+   "text": "Where does my grandmother live?"
+  },
+  {
+   "lang": "en",
+   "fact": "F20",
+   "text": "Which nuts must I avoid eating?"
+  },
+  {
+   "lang": "hinglish",
+   "fact": "F01",
+   "text": "Mujhe support vector wale kaam mein kaun madad kar raha hai?"
+  },
+  {
+   "lang": "hinglish",
+   "fact": "F02",
+   "text": "Arjun kis firm mein kaam karta hai?"
+  },
+  {
+   "lang": "hinglish",
+   "fact": "F03",
+   "text": "Meera ko kaunse sur ya gaane achhe lagte hain?"
+  },
+  {
+   "lang": "hinglish",
+   "fact": "F04",
+   "text": "Dev ko subah jaldi wali baithak pasand hai kya?"
+  },
+  {
+   "lang": "hinglish",
+   "fact": "F05",
+   "text": "Priya aajkal kaunsa software bana rahi hai?"
+  },
+  {
+   "lang": "hinglish",
+   "fact": "F06",
+   "text": "Mera janamdin kab aata hai?"
+  },
+  {
+   "lang": "hinglish",
+   "fact": "F07",
+   "text": "Classifier wala imtihan kab hoga?"
+  },
+  {
+   "lang": "hinglish",
+   "fact": "F08",
+   "text": "Ananya Jaipur mein kis gathering mein jaati hai?"
+  },
+  {
+   "lang": "hinglish",
+   "fact": "F09",
+   "text": "Mere saath flat mein kaun rehta hai?"
+  },
+  {
+   "lang": "hinglish",
+   "fact": "F10",
+   "text": "Tara ko chai kaise pasand hai?"
+  },
+  {
+   "lang": "hinglish",
+   "fact": "F11",
+   "text": "Rahul ki naukri kahan hai?"
+  },
+  {
+   "lang": "hinglish",
+   "fact": "F12",
+   "text": "Roshni ka tyohar party kis jagah hogi?"
+  },
+  {
+   "lang": "hinglish",
+   "fact": "F13",
+   "text": "Nina kis shahar mein rehti hai?"
+  },
+  {
+   "lang": "hinglish",
+   "fact": "F14",
+   "text": "Mujhe coding ki bhasha kaun sikhata hai?"
+  },
+  {
+   "lang": "hinglish",
+   "fact": "F15",
+   "text": "Vikram ko bat-ball wala khel kaisa lagta hai?"
+  },
+  {
+   "lang": "hinglish",
+   "fact": "F16",
+   "text": "Har hafte finance ki samiksha kab hoti hai?"
+  },
+  {
+   "lang": "hinglish",
+   "fact": "F17",
+   "text": "Leena ki maa ka pesha kya hai?"
+  },
+  {
+   "lang": "hinglish",
+   "fact": "F18",
+   "text": "Quarterly likhne ki aakhri tareekh kya hai?"
+  },
+  {
+   "lang": "hinglish",
+   "fact": "F19",
+   "text": "Meri dadi kis shahar mein rehti hain?"
+  },
+  {
+   "lang": "hinglish",
+   "fact": "F20",
+   "text": "Kaunse meve mere liye hanikarak hain?"
+  },
+  {
+   "lang": "hi",
+   "fact": "F01",
+   "text": "मेरे सपोर्ट वेक्टर वाले काम में कौन मदद कर रहा है?"
+  },
+  {
+   "lang": "hi",
+   "fact": "F02",
+   "text": "अर्जुन किस फर्म में काम करता है?"
+  },
+  {
+   "lang": "hi",
+   "fact": "F03",
+   "text": "मीरा को किस तरह के गाने अच्छे लगते हैं?"
+  },
+  {
+   "lang": "hi",
+   "fact": "F04",
+   "text": "देव को सुबह-सुबह की बैठकें पसंद हैं क्या?"
+  },
+  {
+   "lang": "hi",
+   "fact": "F05",
+   "text": "प्रिया आजकल कौन सा सॉफ्टवेयर बना रही है?"
+  },
+  {
+   "lang": "hi",
+   "fact": "F06",
+   "text": "मेरा जन्मदिन कब आता है?"
+  },
+  {
+   "lang": "hi",
+   "fact": "F07",
+   "text": "क्लासिफायर वाला इम्तिहान कब होगा?"
+  },
+  {
+   "lang": "hi",
+   "fact": "F08",
+   "text": "अनन्या जयपुर में किस समारोह में जाएगी?"
+  },
+  {
+   "lang": "hi",
+   "fact": "F09",
+   "text": "मेरे फ्लैट में मेरे साथ कौन रहता है?"
+  },
+  {
+   "lang": "hi",
+   "fact": "F10",
+   "text": "तारा अपनी चाय कैसे पीना पसंद करती है?"
+  },
+  {
+   "lang": "hi",
+   "fact": "F11",
+   "text": "राहुल की नौकरी कहाँ है?"
+  },
+  {
+   "lang": "hi",
+   "fact": "F12",
+   "text": "रोशनी के त्योहार का जश्न कहाँ मनेगा?"
+  },
+  {
+   "lang": "hi",
+   "fact": "F13",
+   "text": "नीना किस शहर में रहती है?"
+  },
+  {
+   "lang": "hi",
+   "fact": "F14",
+   "text": "मुझे कोडिंग की भाषा कौन सिखा रहा है?"
+  },
+  {
+   "lang": "hi",
+   "fact": "F15",
+   "text": "विक्रम को बैट-बॉल वाला खेल कैसा लगता है?"
+  },
+  {
+   "lang": "hi",
+   "fact": "F16",
+   "text": "हर हफ्ते वित्तीय समीक्षा कब होती है?"
+  },
+  {
+   "lang": "hi",
+   "fact": "F17",
+   "text": "लीना की माँ का पेशा क्या है?"
+  },
+  {
+   "lang": "hi",
+   "fact": "F18",
+   "text": "त्रैमासिक लेख की आखिरी तारीख क्या है?"
+  },
+  {
+   "lang": "hi",
+   "fact": "F19",
+   "text": "मेरी दादी किस शहर में रहती हैं?"
+  },
+  {
+   "lang": "hi",
+   "fact": "F20",
+   "text": "मुझे कौन से मेवे खाने से बचना चाहिए?"
+  }
+ ],
+ "unanswerable": [
+  {
+   "lang": "en",
+   "text": "What will the weather be like tomorrow?"
+  },
+  {
+   "lang": "en",
+   "text": "Who won the match last night?"
+  },
+  {
+   "lang": "en",
+   "text": "How many calories are in a banana?"
+  },
+  {
+   "lang": "en",
+   "text": "Where can I buy a used bicycle?"
+  },
+  {
+   "lang": "en",
+   "text": "What time does the sun set in July?"
+  },
+  {
+   "lang": "en",
+   "text": "Which phone should I buy next?"
+  },
+  {
+   "lang": "en",
+   "text": "Can you recommend a good novel?"
+  },
+  {
+   "lang": "hinglish",
+   "text": "Kal baarish hogi kya?"
+  },
+  {
+   "lang": "hinglish",
+   "text": "Aaj ka khana kya banaun?"
+  },
+  {
+   "lang": "hinglish",
+   "text": "Mera pasandida film kaunsi hai?"
+  },
+  {
+   "lang": "hinglish",
+   "text": "Bazaar mein sabzi sasti kab hoti hai?"
+  },
+  {
+   "lang": "hinglish",
+   "text": "Kya mujhe naya laptop lena chahiye?"
+  },
+  {
+   "lang": "hinglish",
+   "text": "Is mahine ka share bazaar kaisa rahega?"
+  },
+  {
+   "lang": "hinglish",
+   "text": "Kal ki train kitne baje hai?"
+  },
+  {
+   "lang": "hi",
+   "text": "कल बारिश होगी क्या?"
+  },
+  {
+   "lang": "hi",
+   "text": "आज रात का खाना क्या बनाऊँ?"
+  },
+  {
+   "lang": "hi",
+   "text": "सबसे अच्छी किताब कौन सी है?"
+  },
+  {
+   "lang": "hi",
+   "text": "नया फोन कौन सा लूँ?"
+  },
+  {
+   "lang": "hi",
+   "text": "दिल्ली से मुंबई की ट्रेन कितने बजे चलती है?"
+  },
+  {
+   "lang": "hi",
+   "text": "क्या आज छुट्टी है?"
+  }
+ ]
+}

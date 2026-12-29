@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.2.37 (branch `feat/v0.2.37-meaning-search`)
+
+- Memory lookup finds a fact by meaning as well as by the same words (`phase1/kb_embed.py`, `kb_search.py`, `kb_store.py`).
+- Uses the embedding model `embeddinggemma-300M-Q8_0.gguf` in `phase1\data\models\`, run on the processor on port 11435. Without the model or the server, word search works as before.
+- Facts are embedded in the background; a reply never waits for it. Forgotten and corrected facts lose their vectors.
+- Adds `sqlite-vec==0.1.9` to the requirements. Without it, meaning search is off.
+- Measured on one laptop with the real model on 20 made-up facts, right fact in the first 5: same words 60 of 60; other words 56 of 60 (English 20/20, Hindi 19/20, Hinglish 17/20; word search alone found 50 to 65%). The cut-off (0.35) was chosen on these same questions, so real use is likely a little worse.
+- About 40 to 60 ms added to a reply once the server is up; the server uses about 364 MB of memory and no graphics memory.
+- Unit tests: new `test_kb_embed.py`, meaning-search cases in `test_kb_store.py` and `test_kb_search.py`. Changed existing tests: the version asserts and the pinned packages list. 2012 passed, 4 skipped.
+
 ## v0.2.35 (branch `feat/v0.2.35-mail-observer`)
 
 - Friday counts what you do with mail (`phase1/mail_habits.py`): read, trash, archive, restore and replied, by sender and category. Counting only: no rule, and no mail is changed.
