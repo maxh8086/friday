@@ -1,7 +1,7 @@
 # Friday on more than one PC (design)
 
 Status: **approved 2026-12-29 for the Personal profile, unreviewed** (the EGM review has not been run). The Work
-profile's Microsoft side (section 11) is proposed and not approved.
+profile's Microsoft side (section 11) goes through classic Outlook and is not yet approved for building.
 
 Build order: reminders in Google Calendar (v0.2.39), then tasks, then sync.
 
@@ -163,7 +163,7 @@ and reset passphrase; newer database version refused; no readable text in an upl
 memory writes and runs no rules; calendar writes go only to the Friday calendar; reminders ring offline. No test
 calls Google.
 
-## 11. Microsoft on a Work PC (proposed, not approved)
+## 11. Microsoft on a Work PC (classic Outlook; not yet approved for building)
 
 **What limits it.** Microsoft's recommended consent setting does not let users approve an app that asks to read mail or
 calendar ([app consent policies](https://learn.microsoft.com/en-us/entra/identity/enterprise-apps/manage-app-consent-policies)).
@@ -175,10 +175,26 @@ So signing Friday in to a work account through Microsoft Graph usually needs the
 | B. Microsoft Graph sign-in | an app registration and administrator approval | the same, with either Outlook | depends on the company saying yes |
 | C. No Microsoft connection | nothing | local model, web search, memory copies in OneDrive, reminders on the PC | no work mail or calendar |
 
-**Proposal:** A where classic Outlook is installed, C otherwise, and B only if the company offers it. Reminders made in
-A are Outlook appointments, so they reach the phone's Outlook. Mail text goes to no model, as on a Personal PC. A
-company security setting can make Outlook ask before another program reads it.
+**Decided:** A. The work computer has classic Outlook (confirmed 2026-12-29).
+
+| What Friday does | On the Work PC |
+|---|---|
+| "What's on my calendar", daily summary | reads the Outlook calendar and Inbox on the PC |
+| Reminders | Outlook appointments with a reminder, in a calendar folder named Friday, so they reach the phone's Outlook |
+| Tasks | Outlook tasks, which Microsoft To Do also shows |
+| Mail | the same buttons as for Gmail: read, archive, move to Deleted Items. No sending, no permanent delete |
+| Memory copies | a folder in OneDrive |
+| Answers | the local model; ChatGPT only with the office sign-in, if the company allows it |
+| Web search | on |
+| Claude and Google | off; no Google sign-in is offered |
+
+- Friday talks to the running Outlook program through Windows automation (`pywin32`, to be listed in
+  `requirements.txt` at a fixed version). It holds no Microsoft password or token.
+- Mail and calendar text goes to no model, request log or conversation store, as on a Personal PC.
+- A company security setting can make Outlook ask before another program reads it. Friday does not work around it.
+- If Outlook is later replaced by the new Outlook, this stops working; classic is supported until at least 2029.
+
+**Build order:** the Work or Personal choice at first start, then calendar and reminders, then mail.
 
 **Before building:** the company must allow Friday to be installed and to read work mail and calendar. Being
-technically possible does not make it allowed. Not yet checked: which Outlook the work computer has.
-
+technically possible does not make it allowed.
