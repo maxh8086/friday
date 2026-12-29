@@ -173,6 +173,15 @@ def no_speaker_model(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def no_picker(monkeypatch):
+    """No test reaches llama-server through the picker: it answers "skipped" unless a test replaces intent.pick
+    (test_intent.py keeps the real one for its own tests)."""
+    import intent
+    monkeypatch.setattr(intent, "pick", lambda text, now=None: ("skipped", {}))
+    yield
+
+
+@pytest.fixture(autouse=True)
 def no_ollama(monkeypatch):
     """No test reaches the real Ollama (and so never loads Gemma). A test that needs Ollama replaces request.
     The streamed Local reply (llama.stream_chat) is guarded the same way."""
