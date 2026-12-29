@@ -31,6 +31,8 @@ _PATTERNS = [re.compile(base + _DAY) for base in (
     r"आज कोई (?:मीटिंग|इवेंट)(?: है)?(?: क्या)?",
     r"मेरा (?:कैलेंडर|शेड्यूल)(?: दिखाओ| बताओ)?",
 )]
+# "am i free" needs its day: a bare "am i free" or "am i free to talk about python" is not a calendar request.
+_PATTERNS.append(re.compile(r"am i free (?:for )?(?P<day>today|tomorrow|yesterday|this week|next week)"))
 
 
 def request_kind(text):

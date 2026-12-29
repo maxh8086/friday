@@ -28,6 +28,7 @@ import memory   # Phase 2: your vault of markdown files
 import router   # Phase 2: instant answers without AI
 import reminders  # reminders and timers: the HUD server keeps them, so the terminal only says so (reminders.py)
 import brain    # one long-lived Claude conversation
+import askclaude     # the shared grounding sentence (askclaude.GROUNDING)
 import conversations    # the shared conversation store (instant replies are stored here)
 import normalizer   # the speech normaliser: numbers, units, file names, pronunciations (normalizer.py)
 import settings      # preferences: engine, models, voice (no keys)
@@ -64,6 +65,7 @@ def system_prompt(name):
         "Answer as fully as the question needs; there is no length limit. "
         "End with a brief offer or question only when it is useful. "
         "Use tools only when you have them and the request needs them. Never claim to have done something you did not. "
+        + askclaude.GROUNDING +
         "Do not read long code aloud: say that it is on screen. "
         "When you answer in Hindi or Hinglish, always write the Hindi words in Devanagari script (देवनागरी), "
         "never in English letters, even if earlier replies or the request used English letters. "

@@ -50,6 +50,9 @@ _MAIL = [re.compile(base + _DAY) for base in (
     r"koi (?:naya |nayi |new )?(?:mail|mails|email|emails)(?: hai| hain)?(?: kya)?",
     r"मेरे (?:ईमेल|मेल)(?: दिखाओ| बताओ)?",
     r"कोई नया (?:मेल|ईमेल)(?: आया है)?(?: क्या)?",
+    r"(?:show|check|read|see) (?:me )?(?:my|the) latest (?:mail|mails|email|emails)",
+    r"what (?:mail|mails|email|emails) did i get",
+    r"mail check karo",
 )]
 
 
