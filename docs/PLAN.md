@@ -1,7 +1,7 @@
 # Friday: master plan
 
 One list of everything planned, its state, and the order to build it in. Checked against the code, `CHANGELOG.md` and
-the design documents on **29 December 2026**, at v0.2.43. Where this file and a design disagree about **state**, this
+the design documents on **29 December 2026**, at v0.2.45. Where this file and a design disagree about **state**, this
 file is right; for **how** something works, the design is.
 
 The priorities and order below are **proposed**; the owner has not confirmed them.
@@ -46,6 +46,7 @@ The automated tests fake Google and ChatGPT. None of these is confirmed to work 
 | 0.3 | Set a reminder and see it on the phone |
 | 0.4 | Sign in with ChatGPT and ask one question by voice |
 | 0.5 | Ask "do I have any new emails", with Google connected and not |
+| 0.6 | Record 30–50 short Hinglish clips of your own and score the hearing with `phase1\tests\e2e\score_hinglish.py` (never done; needs your voice) |
 
 ## Priority 1: small fixes and requests
 
@@ -65,6 +66,9 @@ The automated tests fake Google and ChatGPT. None of these is confirmed to work 
 | 2.2 | Sync memory to a second PC (Google Drive or OneDrive, passphrase). Replaces memory step M8 | [device sync](design/2026-12-29-friday-device-sync-design.md) §3–§10 | approved, not built, unreviewed | 2.1 | L |
 
 ## Priority 3: memory learns habits
+
+Your first mail rule (remove promotions and social mail, keep LinkedIn comments and requests) does not run by itself:
+today you act by button. M5 removes only senders that your habits or your ticks confirm.
 
 | # | Item | Design | State | Needs | Size |
 |---|---|---|---|---|---|
@@ -93,6 +97,7 @@ The automated tests fake Google and ChatGPT. None of these is confirmed to work 
 | 5.7 | Smaller research model on 8 GB cards; read-only file search for Local | improvement notes | idea |
 | 5.8 | Split `server.py` (about 3,600 lines) and `hud/index.html` (about 2,450) | improvement notes | idea |
 | 5.9 | Phone app with its own model | [issue 9](https://github.com/maxh8086/friday/issues/9) | parked |
+| 5.10 | Let a background task work in a project folder you name (today it runs in Friday's session folder). Needs a design: it edits files | improvement notes, 14 | idea |
 
 ## Loose ends
 
@@ -115,6 +120,5 @@ The automated tests fake Google and ChatGPT. None of these is confirmed to work 
 | [device sync and profiles](design/2026-12-29-friday-device-sync-design.md) | profiles and reminders built; tasks, sync and Outlook open |
 | [browsing learning](design/2026-12-29-friday-browsing-learning-design.md) | approved, not built |
 | [check first](design/2026-12-29-check-first-offer-design.md) | draft, not approved |
-
-The "next improvements" plan and notes of 28 December are kept on the owner's PC only. Their stage 1 is built apart
-from local fonts (1.6); what else was open in them is listed above.
+| [next improvements](design/2026-12-28-next-improvements-plan.md) | out of date; stage 1 built apart from local fonts (1.6) |
+| [improvement notes](notes/2026-12-28-improvement-notes.md) | out of date; what is still open is listed above |

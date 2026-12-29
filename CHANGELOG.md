@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.2.46 (branch `docs/v0.2.46-plan-notes`)
+
+- Adds the improvement plan and notes of 28 December, marked out of date.
+- `docs/PLAN.md`: adds what was still open in them (scoring Hinglish with your own clips, background tasks in your
+  project folders, the first mail cleanup rule). No behaviour change.
+
 ## v0.2.45 (branch `feat/v0.2.45-greeting-name`)
 
 - The greeting says your name ("Good morning, Asha! ..."): a "What should I call you?" box in Settings (`phase1/settings.py` `save_user_name`, `call_name`; `phase1/greeting.py`), else the Windows first name, never the login name.
