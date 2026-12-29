@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.2.54 (branch `fix/v0.2.54-settings-note`)
+
+- The Google note in Settings said mail changes only when you press a button. It now also says: or say yes to a
+  question Friday asks you (the spoken actions on a mail group, v0.2.53).
+
 ## v0.2.53 (branch `feat/v0.2.53-mail-groups`)
 
 - Mail by group: today's inbox is sorted into bank, bills, health, LinkedIn, social, promotions and other. Say "let's check banking mails first", "social media mails first", "next", or "पहले बैंक के मेल दिखाओ". The table shows that group and Friday speaks only the count.

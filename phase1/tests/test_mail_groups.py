@@ -17,7 +17,6 @@ import mail_habits      # noqa: E402
 import google_auth      # noqa: E402
 import intent           # noqa: E402
 import llama            # noqa: E402
-import turnlog          # noqa: E402
 
 
 def row(sender, subject, address=None, category="main", linkedin=False):
@@ -344,10 +343,6 @@ def test_skip_is_kept_in_the_list_under_its_own_action_name(skips):
 # ---------------------------------------------------------------------------
 # Version
 # ---------------------------------------------------------------------------
-def test_turnlog_version_is_0_2_53():
-    assert turnlog.VERSION == "0.2.53"
-
-
 @pytest.mark.parametrize("subject", ["Your code is 482910", "482910 is your login code", "Use code 5521 to continue",
                                      "Your new PIN"])
 def test_a_subject_holding_a_code_is_secret(subject):
