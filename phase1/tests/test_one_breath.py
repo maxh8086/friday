@@ -154,7 +154,7 @@ def test_one_breath_is_on_by_default_and_follows_the_saved_setting(monkeypatch):
 
 
 def test_turn_log_knows_the_one_breath_trigger_and_the_new_fields():
-    assert turnlog.VERSION == "0.2.45"
+    assert turnlog.VERSION == "0.2.46"
     turn = turnlog.Turn("wake_one_breath")
     assert turn._base["trigger"] == "wake_one_breath"
     turn.set(words_after_name=4, script="mixed")
