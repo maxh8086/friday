@@ -1,7 +1,7 @@
 # Friday: master plan
 
 One list of everything planned, its state, and the order to build it in. Checked against the code, `CHANGELOG.md` and
-the design documents on **29 December 2026**, at v0.2.47. Where this file and a design disagree about **state**, this
+the design documents on **29 December 2026**, at v0.2.48. Where this file and a design disagree about **state**, this
 file is right; for **how** something works, the design is.
 
 The priorities and order below are **proposed**; the owner has not confirmed them.
@@ -34,7 +34,7 @@ Test command, from `phase1\`: `.venv\Scripts\python.exe -m pytest tests -q -p no
 | Work or Personal computer | a work PC has Claude, ChatGPT and Google off | v0.2.42 |
 | Asking and guessing | more mail/calendar phrasings; models told to say they do not know | v0.2.43 |
 | Greeting by name | a "What should I call you?" setting, else the Windows first name | v0.2.45 |
-| Start chime | a soft two-note chime replaces the start beep, the same for either voice | v0.2.47 |
+| Start chime | a soft two-note chime replaces the start beep, the same for either voice | v0.2.48 |
 
 ## Priority 0: try what is built with real accounts
 
