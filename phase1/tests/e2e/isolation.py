@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 
 import brain
+import calendar_state
 import chatgpt
 import conversations
 import google_auth
@@ -37,6 +38,7 @@ def isolate(tmp: Path) -> Path:
     google_auth.CLIENT_JSON = tmp / "google" / "google_client.json"
     google_auth.CLIENT_FILE = tmp / "google" / "google_client.bin"
     google_auth.TOKEN_FILE = tmp / "google" / "google_token.bin"
+    calendar_state.STATE = tmp / "reminders" / "reminders_sync.json"
     import mail_actions     # the mail action list and the daily summary's state stay in the temporary folder
     import daily
     mail_actions.LOG_FILE = tmp / "google" / "google_actions.bin"
