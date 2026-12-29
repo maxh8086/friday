@@ -4,7 +4,7 @@
 
 - Mail and calendar questions: "am i free today", "show my latest emails", "what emails did i get" and "mail check karo" now run the same check as "check my mail"; "am i free tomorrow" follows the other-day calendar path (`phase1/calendar_read.py`, `phase1/mail.py`).
 - Grounding for every connected service: Claude and ChatGPT say they do not know, and never guess, about mail, calendar, reminders, tasks, remembered facts, files or any connected service they cannot see; they name a command such as "check my mail" (`phase1/askclaude.py` `GROUNDING`, used by `phase1/talk.py` and the Claude engine's `SYSTEM`).
-- Tests: new `phase1/tests/test_mail_questions.py`; version asserts in `test_turnlog.py` and `test_one_breath.py` are 0.2.42.
+- Tests: new `phase1/tests/test_mail_questions.py`; version asserts in `test_turnlog.py` and `test_one_breath.py` are 0.2.43.
 
 ## v0.2.41 (branch `feat/v0.2.39-calendar-reminders`)
 
