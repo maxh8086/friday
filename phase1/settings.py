@@ -227,6 +227,19 @@ def save_daily_summary(flag):
     return bool(flag)
 
 
+UNDERSTAND_WORDINGS_KEY = "understand_wordings"
+
+
+def understand_wordings():
+    """Whether the local model picks an action for a request no fixed phrase matches (on unless turned off)."""
+    return _read_preferences().get(UNDERSTAND_WORDINGS_KEY) is not False
+
+
+def save_understand_wordings(flag):
+    _save_preference(UNDERSTAND_WORDINGS_KEY, bool(flag))
+    return bool(flag)
+
+
 SENTENCE_PAUSE_KEY = "sentence_pause"
 SENTENCE_PAUSES = (0.5, 0.7, 1.0)          # seconds between sentences of a reply
 DEFAULT_SENTENCE_PAUSE = 0.7

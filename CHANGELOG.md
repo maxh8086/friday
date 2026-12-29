@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.2.50 (branch `feat/v0.2.50-local-picker`)
+
+- Stage 1 of 1.2: when no fixed phrase or vault answer matches, the local model (Gemma) picks one of four actions:
+  today's mail (or LinkedIn), today's calendar, the daily summary, or the list of reminders. It runs through the same
+  code as the fixed commands, and the turn is private like them. Setting "Understand other wordings" turns it off.
+- Turn log: a `tool` code (show_mail, show_calendar, daily_summary, list_reminders, none, skipped).
+- Setting reminders by voice (stage 2) is not built.
+
 ## v0.2.49 (branch `docs/v0.2.46-plan-notes`)
 
 - Adds the improvement plan and notes of 28 December, marked out of date.

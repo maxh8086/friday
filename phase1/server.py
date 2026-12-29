@@ -57,6 +57,7 @@ import voicelock     # caller voice lock: follow-ups, talk-over and wake words m
 import askclaude     # "ask Claude ..." from the Local engine: shown first, sent only after a yes (askclaude.py)
 import commandapproval  # a background task's shell command: the owner's Yes or No on the HUD (commandapproval.py)
 import reminders       # reminders and timers: "remind me ...", "set a timer ..." (reminders.py)
+import intent          # the local model picks an action when no fixed phrase matches (intent.py)
 import calendar_sync  # copies reminders to the Friday calendar in Google Calendar (calendar_sync.py)
 import tray            # the tray icon, its menu and the Talk hotkey (tray.py)
 import greeting         # the logon greeting: good morning, afternoon or evening, then the Hindi question (greeting.py)
@@ -966,6 +967,19 @@ class Friday:
         if self.turn is turn:
             self.turn = None
         turn.finish(outcome, error=error)
+
+    async def _google_turn(self, google):
+        """Runs a calendar, mail or daily-summary request the same way whether a fixed phrase or the picker asked:
+        the reply, the HUD view, mail counting and the Undo result. No model is called. Returns the reply."""
+        await self.set_state("working")
+        reply, view = await asyncio.to_thread(self._google_reply, *google)
+        if google[0] == "mail":
+            mail_habits.start_background()   # counts what you do with mail, in the background
+        if view is not None:
+            await self.send(view)
+        if google[1] in UNDO_LINES and view is not None:   # the Undo button on the table does the undo
+            await self.send(self._mail_result(reply, undo=google[1] == "undo_last"))
+        return reply
 
     def _google_reply(self, module_name, kind):
         """The reply and the HUD view for a calendar or mail request. Runs in a worker thread; no model is called."""
@@ -1946,6 +1960,7 @@ class Friday:
                    "sounds": settings.sounds(), "one_breath": settings.one_breath(), "web_search": settings.web_search(),
                    "stream_replies": settings.stream_replies(),
                    "end_wait": settings.end_wait(), "daily_summary": settings.daily_summary(),
+                   "understand_wordings": settings.understand_wordings(),
                    "user_name": settings.user_name(), "windows_name": settings.windows_first_name()}
         if error:
             message["error"] = error
@@ -2496,6 +2511,7 @@ class Friday:
             searches_made = 0                    # searches this turn made, for the turn record
             store_engine = None                  # "instant", "research" or "task": replies the engines do not store themselves
             private = False                      # a Google calendar or mail request: its text is not logged or stored
+            pick_outcome = None                  # what the local picker chose, when it ran (the turn record's tool code)
             shown = None                         # transcript text when it differs from the spoken reply (sources)
             ask_id = None                        # the search question this turn opens, if any
             asked, answer = None, None
@@ -2543,14 +2559,7 @@ class Friday:
                 store_engine = "instant"
                 answered_by = local_chat.route_label("instant")
                 tier = 1
-                await self.set_state("working")
-                reply, view = await asyncio.to_thread(self._google_reply, *google)
-                if google[0] == "mail":
-                    mail_habits.start_background()   # counts what you do with mail, in the background
-                if view is not None:
-                    await self.send(view)
-                if google[1] in UNDO_LINES and view is not None:   # the Undo button on the table does the undo
-                    await self.send(self._mail_result(reply, undo=google[1] == "undo_last"))
+                reply = await self._google_turn(google)
             elif not yes_only and (reminder := reminders.handle(text)) is not None:
                 self.wake_calendar()             # the Friday calendar copy is made now, not at the next minute
                 reply = reminder                 # "remind me ...", "set a timer ...", list and cancel: no model
@@ -2616,8 +2625,29 @@ class Friday:
                 reload_view = True                   # the Transcript now shows the new, empty conversation
                 self.voice_lock.end()                # "close the conversation" ends the caller's lock
             else:
+                previous_question = self.last_question
                 self.last_question = text            # only a request the router or a model answers can be "ask Claude"ed
                 reply, tier = router.route(text), 1      # Tier 1: answer from the vault, instantly
+                if reply is None and not yes_only and settings.understand_wordings():
+                    # no fixed phrase and no vault answer: the local model may pick one of the actions (intent.py)
+                    tool, args = await asyncio.to_thread(intent.pick, text)
+                    pick_outcome = tool
+                    google = None
+                    if tool == "show_mail":
+                        google = ("mail", args["which"])
+                    elif tool == "show_calendar":
+                        google = ("calendar", "today")
+                    elif tool == "daily_summary":
+                        google = ("daily", "summary")
+                    if google is not None or tool == "list_reminders":
+                        self.last_question = previous_question   # a picked request is not "ask Claude"-able either
+                        private = google is not None             # the same rules as the fixed command
+                        store_engine = "instant"
+                        tier = 1
+                        if google is not None:
+                            reply = await self._google_turn(google)
+                        else:
+                            reply = reminders.listing()
                 if reply is not None:
                     answered_by = local_chat.route_label("instant")
                     store_engine = "instant"
@@ -2709,6 +2739,7 @@ class Friday:
                     engine=settings.engine() if tier == 2 else "",
                     model=self._engine_model() if tier == 2 else "",
                     searches=searches_made,
+                    tool=pick_outcome or "",
                     cut="stop" if self.stop_speaking and not rec.has("cut") else "")
             self._finish_turn("ok", turn=rec)
             if self.pick is not None:                # a numbered question this turn opened: its 30 s start after it is read
@@ -3522,6 +3553,8 @@ async def websocket_endpoint(ws: WebSocket):
                         settings.save_follow_up(msg["follow_up"])
                     if msg.get("daily_summary") is not None:
                         settings.save_daily_summary(msg["daily_summary"])
+                    if msg.get("understand_wordings") is not None:
+                        settings.save_understand_wordings(msg["understand_wordings"])
                     if msg.get("sentence_pause") is not None:
                         settings.save_sentence_pause(msg["sentence_pause"])
                     if msg.get("end_wait") is not None:
