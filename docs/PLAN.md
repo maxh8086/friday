@@ -1,7 +1,7 @@
 # Friday: master plan
 
 One list of everything planned, its state, and the order to build it in. Checked against the code, `CHANGELOG.md` and
-the design documents on **29 December 2026**, at v0.2.45. Where this file and a design disagree about **state**, this
+the design documents on **29 December 2026**, at v0.2.46. Where this file and a design disagree about **state**, this
 file is right; for **how** something works, the design is.
 
 The priorities and order below are **proposed**; the owner has not confirmed them.
@@ -37,7 +37,7 @@ Test command, from `phase1\`: `.venv\Scripts\python.exe -m pytest tests -q -p no
 
 ## Priority 0: try what is built with real accounts
 
-The automated tests fake Google and ChatGPT. None of these is confirmed to work for real. No code; an hour of use.
+The automated tests fake Google and ChatGPT. None of these is confirmed to work for real. No code; an hour of use for 0.1–0.5, and the recordings for 0.6.
 
 | # | Check |
 |---|---|
@@ -46,7 +46,7 @@ The automated tests fake Google and ChatGPT. None of these is confirmed to work 
 | 0.3 | Set a reminder and see it on the phone |
 | 0.4 | Sign in with ChatGPT and ask one question by voice |
 | 0.5 | Ask "do I have any new emails", with Google connected and not |
-| 0.6 | Record 30–50 short Hinglish clips of your own and score the hearing with `phase1\tests\e2e\score_hinglish.py` (never done; needs your voice) |
+| 0.6 | Score Hinglish hearing: record 30–50 short clips with their text in `phase1\tests\e2e\clips\`, then run `tests\e2e\score_hinglish.py`. No result is recorded yet |
 
 ## Priority 1: small fixes and requests
 
@@ -54,7 +54,7 @@ The automated tests fake Google and ChatGPT. None of these is confirmed to work 
 |---|---|---|---|---|
 | 1.1 | A short hum instead of the start beep, female or male like the voice (adds about half a second) | needs a pick of sample | asked by voice, not built | S |
 | 1.3 | Check first: "I last checked your mail 40 minutes ago. Shall I check now?" | [check-first](design/2026-12-29-check-first-offer-design.md) | designed, **not approved** | M |
-| 1.4 | "Look at my mail again" then Save does not record the account, so a later reconnect runs the first look again | none needed | open bug | S |
+| 1.4 | "Look at my mail again" then Save does not record the account, so a later reconnect runs the first look again | none needed | reported; reading the code, Save records the account noted at connect, so it may only happen if none was noted (a connection made before v0.2.40). Reproduce first | S |
 | 1.5 | A Claude that is not signed in says "had a problem" instead of saying it is not signed in | none needed | open | S |
 | 1.6 | The screen loads Google Fonts on a personal PC; ship the fonts with it | plan T4 | open | S |
 

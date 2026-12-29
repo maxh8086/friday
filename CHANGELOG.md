@@ -1,10 +1,14 @@
 # Changelog
 
-## v0.2.46 (branch `docs/v0.2.46-plan-notes`)
+## v0.2.47 (branch `docs/v0.2.46-plan-notes`)
 
 - Adds the improvement plan and notes of 28 December, marked out of date.
-- `docs/PLAN.md`: adds what was still open in them (scoring Hinglish with your own clips, background tasks in your
-  project folders, the first mail cleanup rule). No behaviour change.
+- `docs/PLAN.md`: adds what was still open in them (background tasks in your project folders, the first mail
+  cleanup rule). No behaviour change.
+
+## v0.2.46 (branch `docs/v0.2.46-plan-review`)
+
+- `docs/PLAN.md` after a review: the state is at v0.2.46, the Hinglish hearing score is listed (0.6), and the first-look account bug (1.4) is marked to be reproduced first. No behaviour change.
 
 ## v0.2.45 (branch `feat/v0.2.45-greeting-name`)
 
