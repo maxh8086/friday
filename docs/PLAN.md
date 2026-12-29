@@ -33,6 +33,7 @@ Test command, from `phase1\`: `.venv\Scripts\python.exe -m pytest tests -q -p no
 | Reminders on Google Calendar | copied to a calendar named Friday | v0.2.41 |
 | Work or Personal computer | a work PC has Claude, ChatGPT and Google off | v0.2.42 |
 | Asking and guessing | more mail/calendar phrasings; models told to say they do not know | v0.2.43 |
+| Greeting by name | a "What should I call you?" setting, else the Windows first name | v0.2.45 |
 
 ## Priority 0: try what is built with real accounts
 
@@ -51,7 +52,6 @@ The automated tests fake Google and ChatGPT. None of these is confirmed to work 
 | # | Item | Design | State | Size |
 |---|---|---|---|---|
 | 1.1 | A short hum instead of the start beep, female or male like the voice (adds about half a second) | needs a pick of sample | asked by voice, not built | S |
-| 1.2 | Greeting uses your name: a "What should I call you?" setting, else the Windows first name | none needed | asked by voice, not built | S |
 | 1.3 | Check first: "I last checked your mail 40 minutes ago. Shall I check now?" | [check-first](design/2026-12-29-check-first-offer-design.md) | designed, **not approved** | M |
 | 1.4 | "Look at my mail again" then Save does not record the account, so a later reconnect runs the first look again | none needed | open bug | S |
 | 1.5 | A Claude that is not signed in says "had a problem" instead of saying it is not signed in | none needed | open | S |

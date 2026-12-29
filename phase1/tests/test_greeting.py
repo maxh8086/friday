@@ -20,6 +20,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 import conversations  # noqa: E402
 import greeting       # noqa: E402
 import server         # noqa: E402
+import settings       # noqa: E402
 from test_listening import env, run, silence, _until, TIMEOUT   # noqa: F401,E402
 
 QUESTION = "आज का दिन आप कैसे आगे बढ़ाना चाहेंगे?"
@@ -45,6 +46,34 @@ def test_greeting_never_says_night():
     for hour in range(24):
         text = greeting.greeting(datetime(2026, 12, 28, hour, 30)).lower()
         assert "night" not in text
+
+
+# ---------------------------------------------------------------------------
+# The name in the greeting
+# ---------------------------------------------------------------------------
+@pytest.mark.parametrize("hour, word", [(9, "Good morning"), (14, "Good afternoon"), (20, "Good evening")])
+def test_greeting_with_a_name_says_it_after_the_time_of_day(hour, word):
+    assert greeting.greeting(datetime(2026, 12, 28, hour, 0), "Asha") == f"{word}, Asha! {QUESTION}"
+
+
+def test_greeting_with_a_hindi_name():
+    assert greeting.greeting(datetime(2026, 12, 28, 9, 0), "आशा") == f"Good morning, आशा! {QUESTION}"
+
+
+def test_greeting_without_a_name_is_exactly_the_old_text():
+    assert greeting.greeting(NOW) == f"Good morning! {QUESTION}"
+    assert greeting.greeting(NOW, "") == f"Good morning! {QUESTION}"
+
+
+def test_the_server_greets_with_the_saved_name(hud):
+    j = hud.j
+    settings.save_user_name("Asha")
+
+    async def body():
+        await asyncio.wait_for(j.logon_greeting(NOW), TIMEOUT)
+
+    run(hud, body)
+    assert hud.spoken == [f"Good morning, Asha! {QUESTION}"]
 
 
 # ---------------------------------------------------------------------------

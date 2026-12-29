@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.2.45 (branch `feat/v0.2.45-greeting-name`)
+
+- The greeting says your name ("Good morning, Asha! ..."): a "What should I call you?" box in Settings (`phase1/settings.py` `save_user_name`, `call_name`; `phase1/greeting.py`), else the Windows first name, never the login name.
+- Letters of any script, spaces, apostrophes, hyphens and full stops, up to 40 characters; an empty box uses the Windows name again.
+
 ## v0.2.44 (branch `docs/v0.2.44-master-plan`)
 
 - `docs/PLAN.md`: one master plan with the state, priority and order of everything planned, checked against the code.
