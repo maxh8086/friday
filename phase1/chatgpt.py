@@ -19,6 +19,7 @@ from pathlib import Path
 import brain
 import conversations
 import hindi
+import settings
 import turnlog
 import usage_log
 from sentence_stream import Sentences
@@ -76,6 +77,8 @@ def make_client():
     approval handler. The low-level client is used: openai_codex.Codex would accept command and file requests.
     The library is imported here, so tests can run without it starting. Closes the client if start-up fails."""
     from openai_codex.client import CodexClient, CodexConfig
+    if not settings.is_personal():                  # the gate: no Codex process on a work computer or before a choice
+        raise RuntimeError(settings.off_text("ChatGPT"))
     HOME.mkdir(parents=True, exist_ok=True)
     WORK.mkdir(parents=True, exist_ok=True)
     client = CodexClient(
@@ -173,6 +176,8 @@ class ChatGPT:
     def account(self):
         """("connected", plan) for a ChatGPT sign-in; ("signed_out", "") otherwise, including an API key. Never raises;
         the e-mail address is never read out or logged."""
+        if not settings.is_personal():
+            return "signed_out", ""
         if self._client is None and self.client_factory is None and not HOME.exists():
             return "signed_out", ""              # nothing was ever signed in: no Codex process just for Settings
         client = None
@@ -196,6 +201,9 @@ class ChatGPT:
     def sign_in(self, open_url, on_done):
         """Returns at once. A thread starts the ChatGPT sign-in, opens its page with open_url, waits for the answer
         and calls on_done(ok, message) once. A second call while one waits opens the same page again."""
+        if not settings.is_personal():
+            on_done(False, settings.off_text("ChatGPT"))
+            return
         with self._login_lock:
             if self._signing:
                 url = (self._login or {}).get("url")
@@ -247,6 +255,8 @@ class ChatGPT:
 
     def sign_out(self):
         """Log out of ChatGPT and forget the threads."""
+        if not settings.is_personal():
+            return
         client = None
         try:
             client = self._get_client()
@@ -274,6 +284,8 @@ class ChatGPT:
         """Blocking; call it from a worker thread. The reply, or SORRY, or NOT_SIGNED_IN. on_sentence(text) and
         cancel (a threading.Event): the reply is spoken while it is written, and Stop interrupts the turn.
         After the call, streamed_chars is the length of the reply already spoken (0: none; None: not its start)."""
+        if not settings.is_personal():
+            return settings.off_text("ChatGPT")      # nothing is sent or stored
         with self._turn_lock:
             reply = self._ask(text, context, on_sentence, cancel)
         self.last_reply = reply
@@ -443,6 +455,8 @@ class ChatGPT:
     def probe(self, text):
         """The lock check only (chatgpt_lockcheck.py): one turn on a fresh thread with no history. Nothing is stored
         and nothing is stopped; returns (reply, the item types seen, without repeats)."""
+        if not settings.is_personal():
+            return settings.off_text("ChatGPT"), []
         with self._turn_lock:
             client = None
             deadline, _fired = self._arm_deadline()

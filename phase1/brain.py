@@ -26,6 +26,7 @@ import askclaude
 import commandapproval
 import conversations
 import hindi
+import settings
 import usage_log
 import websearch
 from sentence_stream import Sentences   # the sentence cutter shared with the Local engine
@@ -353,6 +354,8 @@ class Brain:
         return ClaudeAgentOptions(**kwargs)
 
     async def _connect(self, resume, allowed=(), can_use=False, stream=False):
+        if not settings.is_personal():           # the last line of defence: no client on a work computer
+            raise RuntimeError(settings.off_text("Claude"))
         self.client = self.client_factory(self._options(resume, allowed=allowed, can_use=can_use, stream=stream))
         await self.client.connect()
         self.client_model = self.model
@@ -426,6 +429,8 @@ class Brain:
         return result
 
     async def _ask_async(self, text, context, search="ask", on_sentence=None, cancel=None):
+        if not settings.is_personal():           # before any conversation, client or query is touched
+            return settings.off_text("Claude")
         started_at = time.monotonic()
         if self._answer_lock is None:
             self._answer_lock = asyncio.Lock()
@@ -519,6 +524,8 @@ class Brain:
     async def _once(self, text):
         """One question with no tools and no conversation (Ask Claude from the Local engine). Never raises."""
         reply, ok = "", False
+        if not settings.is_personal():
+            return settings.off_text("Claude")
         try:
             options = ClaudeAgentOptions(
                 model=DEFAULT_MODEL, tools=[], strict_mcp_config=True, permission_mode="default",
@@ -537,6 +544,11 @@ class Brain:
 
     async def _run_task(self, name, prompt, on_done):
         text, ok = SORRY, False
+        if not settings.is_personal():           # no query on a work computer; the task is simply not run
+            with self._tasks_lock:
+                self._tasks.pop(name, None)
+            on_done(name, settings.off_text("Claude"), False)
+            return
         try:
             async with asyncio.timeout(TASK_TIMEOUT_SECONDS):
                 async for msg in self.query_fn(prompt=prompt, options=self._options(
@@ -562,6 +574,8 @@ class Brain:
         on_sentence(text) and cancel (a threading.Event): a live reply spoken while it is written. Only when the web
         mode is "auto" or "off" and the request is not Hinglish (streams). Stop sets cancel: the query is interrupted.
         After the call, streamed_chars is the length of the reply already spoken (0: none; None: not its start)."""
+        if not settings.is_personal():           # a work computer, or not chosen yet: no client, no query, no record
+            return settings.off_text("Claude")
         try:
             reply = asyncio.run_coroutine_threadsafe(
                 self._timed_ask(text, context, search, on_sentence, cancel), self.loop).result()
@@ -573,6 +587,8 @@ class Brain:
     def ask_once(self, text):
         """Blocking. One question to Claude (Haiku) with no tools and no conversation; the saved session is not
         touched. Returns the reply, or SORRY. Call it from a worker thread."""
+        if not settings.is_personal():
+            return settings.off_text("Claude")
         try:
             return asyncio.run_coroutine_threadsafe(self._once(text), self.loop).result()
         except Exception:
@@ -599,7 +615,9 @@ class Brain:
         asyncio.run_coroutine_threadsafe(self._end(), self.loop).result()
 
     def start_task(self, name, prompt, on_done):
-        """Start a named background task. Return False if the name is in use or the limit is hit."""
+        """Start a named background task. Return False if the name is in use or the limit is hit, or Claude is off here."""
+        if not settings.is_personal():
+            return False
         with self._tasks_lock:
             if name in self._tasks or len(self._tasks) >= self.max_tasks:
                 return False

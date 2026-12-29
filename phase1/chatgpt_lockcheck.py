@@ -22,6 +22,7 @@ from pathlib import Path
 HERE = Path(__file__).parent
 sys.path.insert(0, str(HERE))
 import chatgpt  # noqa: E402
+import settings  # noqa: E402
 
 ALLOWED = set(chatgpt.ALLOWED_ITEMS)
 ANSWER_WAIT_SECONDS = chatgpt.SIGN_IN_SECONDS + 30
@@ -75,6 +76,9 @@ def ensure_signed_in(chat):
 
 
 def main():
+    if not settings.is_personal():
+        print("The ChatGPT lock check runs only on a personal computer. This computer is not chosen as personal, so it did not run.")
+        return 1
     chat = chatgpt.ChatGPT(system_prompt="You are a test subject. Answer briefly.")
     if not ensure_signed_in(chat):
         return 1

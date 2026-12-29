@@ -148,8 +148,13 @@ def isolated_google(tmp_path, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
-def isolated_preferences(tmp_path, monkeypatch):
-    monkeypatch.setattr(settings, "PREFERENCES_FILE", tmp_path / "preferences.json", raising=False)
+def isolated_preferences(tmp_path_factory, monkeypatch):
+    """Each test gets its own preferences file, saved as a personal computer so the existing tests keep their meaning.
+    The file sits in its own temporary folder, not beside the test's files. Tests of the work computer
+    (test_profile.py) write their own profile."""
+    folder = tmp_path_factory.mktemp("preferences")
+    monkeypatch.setattr(settings, "PREFERENCES_FILE", folder / "preferences.json", raising=False)
+    (folder / "preferences.json").write_text('{"profile": "personal"}', encoding="utf-8")
     yield
 
 
