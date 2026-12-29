@@ -313,6 +313,22 @@ def is_reply_echo(text, spoken):
     return sum(w in spoken_words for w in words) / len(words) >= ECHO_SHARE
 
 
+def reply_share(text, spoken):
+    """Share (0..1) of the transcript's normalized words that also occur in the reply just spoken. None when the
+    transcript or the spoken text has no words. Used for the turn record's reply_echo (words are never stored)."""
+    words = normalize(text)
+    spoken_words = set(normalize(spoken))
+    if not words or not spoken_words:
+        return None
+    return sum(w in spoken_words for w in words) / len(words)
+
+
+def word_overlap(a, b):
+    """Jaccard overlap of two word sets (0..1). Both empty gives 0.0. Used for the turn record's repeat_prev."""
+    union = a | b
+    return len(a & b) / len(union) if union else 0.0
+
+
 def classify(text, spoken, question_open, echo_possible, pick_open=False, in_reply=False):
     """Sort a barge-in capture: "ignore", "name", "stop", "yes_no", or "request".
     spoken is the last two sentences of the reply; echo_possible is True when the capture began while it played.

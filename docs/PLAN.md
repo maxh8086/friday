@@ -61,6 +61,21 @@ The automated tests fake Google and ChatGPT. None of these is confirmed to work 
 | 1.5 | A Claude that is not signed in says "had a problem" instead of saying it is not signed in | none needed | open | S |
 | 1.6 | The screen loads Google Fonts on a personal PC; ship the fonts with it | plan T4 | open | S |
 
+## Voice: who is speaking
+
+State on **30 December 2026**. **In progress** here means being discussed with the owner: nothing is being coded. The
+order among these is not decided. Discussion comes first, then plan and design, design review, and code.
+
+| # | Item | Design | State | Needs |
+|---|---|---|---|---|
+| V.1 | Friday knows the owner's name | [speaker profiles](design/2026-12-29-speaker-profiles-design.md) stage 1 | **built** (v0.2.51) | |
+| V.2 | Measure whether voices separate on this laptop: owner, relatives, TV, Hindi and English | speaker profiles stage 2 | **pending** | |
+| V.3 | Owner enrolment with saved voice prints, owner check, private lock, access gate | speaker profiles stage 3 | **pending** | V.2 |
+| V.4 | Recognise relatives and guests, ask a new voice its name, relationships | speaker profiles stage 4 | **pending** | V.3 |
+| V.5 | Friday hears its own voice and answers it, again and again. Cause seen in the log: a short sound in a pause between sentences is taken as talk-over, is not treated as echo, and is too short for the voice check | needs design | **pending** (cause found, not fixed) | |
+| V.6 | Save Friday's own voice as a voice print that is always ignored. On its own it would probably miss clips under 1 second | needs design; not in the speaker profiles design | **in progress** (discussion) | V.5 |
+| V.7 | A personality for each person, including guest | needs design; not in the speaker profiles design | **in progress** (discussion) | V.4 |
+
 ## Priority 2: finish the approved calendar and sync work
 
 | # | Item | Design | State | Needs | Size |
@@ -115,6 +130,7 @@ today you act by button. M5 removes only senders that your habits or your ticks 
 | Document | State |
 |---|---|
 | [memory, voice, Hindi](design/2026-12-27-memory-voice-hindi.md) | built |
+| [speaker profiles](design/2026-12-29-speaker-profiles-design.md) | approved; stage 1 built (v0.2.51), stages 2–4 pending |
 | [timing, sounds, one-breath](design/2026-12-28-timing-sounds-one-breath.md) | built |
 | [reminders](design/2026-12-28-reminders-design.md) | built |
 | [memory](design/2026-12-29-friday-memory-design.md) | M1–M4 built; M5–M7 open; M8 replaced by sync |
