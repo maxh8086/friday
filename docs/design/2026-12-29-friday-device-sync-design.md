@@ -1,7 +1,7 @@
 # Friday on more than one PC (design)
 
 Status: **approved 2026-12-29 for the Personal profile, unreviewed** (the EGM review has not been run). The Work
-profile's Microsoft side (section 11) goes through classic Outlook and is not yet approved for building.
+profile's Microsoft side (section 11) goes through classic Outlook and was approved for building on 2026-12-29.
 
 Build order: reminders in Google Calendar (v0.2.39), then tasks, then sync.
 
@@ -163,7 +163,7 @@ and reset passphrase; newer database version refused; no readable text in an upl
 memory writes and runs no rules; calendar writes go only to the Friday calendar; reminders ring offline. No test
 calls Google.
 
-## 11. Microsoft on a Work PC (classic Outlook; not yet approved for building)
+## 11. Microsoft on a Work PC (classic Outlook; approved)
 
 **What limits it.** Microsoft's recommended consent setting does not let users approve an app that asks to read mail or
 calendar ([app consent policies](https://learn.microsoft.com/en-us/entra/identity/enterprise-apps/manage-app-consent-policies)).
