@@ -1,7 +1,7 @@
 # Friday: master plan
 
 One list of everything planned, its state, and the order to build it in. Checked against the code, `CHANGELOG.md` and
-the design documents on **29 December 2026**, at v0.2.46. Where this file and a design disagree about **state**, this
+the design documents on **29 December 2026**, at v0.2.47. Where this file and a design disagree about **state**, this
 file is right; for **how** something works, the design is.
 
 The priorities and order below are **proposed**; the owner has not confirmed them.
@@ -20,7 +20,7 @@ Test command, from `phase1\`: `.venv\Scripts\python.exe -m pytest tests -q -p no
 
 | Area | What | Since |
 |---|---|---|
-| Voice | wake name, Talk, one-breath commands, listening beeps, talk-over, voice lock | up to v0.2.27 |
+| Voice | wake name, Talk, one-breath commands, listening sounds, talk-over, voice lock | up to v0.2.27 |
 | Voice | replies spoken while written (Local and Claude); quiet-wait setting | v0.2.19–v0.2.22 |
 | Engines | Local (llama-server, the default), Claude, ChatGPT | ChatGPT v0.2.38 |
 | Chat | conversations kept on the PC, history recall, Hindi and Hinglish | |
@@ -34,6 +34,7 @@ Test command, from `phase1\`: `.venv\Scripts\python.exe -m pytest tests -q -p no
 | Work or Personal computer | a work PC has Claude, ChatGPT and Google off | v0.2.42 |
 | Asking and guessing | more mail/calendar phrasings; models told to say they do not know | v0.2.43 |
 | Greeting by name | a "What should I call you?" setting, else the Windows first name | v0.2.45 |
+| Start chime | a soft two-note chime replaces the start beep, the same for either voice | v0.2.47 |
 
 ## Priority 0: try what is built with real accounts
 
@@ -41,18 +42,18 @@ The automated tests fake Google and ChatGPT. None of these is confirmed to work 
 
 | # | Check |
 |---|---|
-| 0.1 | Choose **My personal computer**, then **Connect Google** (gives the new calendar permission) |
-| 0.2 | The mail first look: are senders in the right groups? Try Archive, then Undo |
-| 0.3 | Set a reminder and see it on the phone |
+| 0.1 | Choose **My personal computer**, then **Connect Google** (gives the new calendar permission). **Done 29 December** |
+| 0.2 | The mail first look: are senders in the right groups? Try Archive, then Undo. **Failed 29 December:** a Hindi question about mail was not recognised (1.2). Groups and Undo not yet checked |
+| 0.3 | Set a reminder and see it on the phone. **Failed 29 December** for a Hindi question (1.2). Not yet checked on the phone |
 | 0.4 | Sign in with ChatGPT and ask one question by voice |
-| 0.5 | Ask "do I have any new emails", with Google connected and not |
+| 0.5 | Ask "do I have any new emails", with Google connected and not. **Failed 29 December** in Hinglish (1.2). The English and Hindi forms are recognised in code, not yet tried by voice |
 | 0.6 | Score Hinglish hearing: record 30–50 short clips with their text in `phase1\tests\e2e\clips\`, then run `tests\e2e\score_hinglish.py`. No result is recorded yet |
 
 ## Priority 1: small fixes and requests
 
 | # | Item | Design | State | Size |
 |---|---|---|---|---|
-| 1.1 | A short hum instead of the start beep, female or male like the voice (adds about half a second) | needs a pick of sample | asked by voice, not built | S |
+| 1.2 | Hindi and Hinglish questions such as "क्या कोई नए emails हैं" or "reminder सेट कर सकती हो" match no command, so the local model says it cannot | none needed | open bug, reproduced | M |
 | 1.3 | Check first: "I last checked your mail 40 minutes ago. Shall I check now?" | [check-first](design/2026-12-29-check-first-offer-design.md) | designed, **not approved** | M |
 | 1.4 | "Look at my mail again" then Save does not record the account, so a later reconnect runs the first look again | none needed | reported; reading the code, Save records the account noted at connect, so it may only happen if none was noted (a connection made before v0.2.40). Reproduce first | S |
 | 1.5 | A Claude that is not signed in says "had a problem" instead of saying it is not signed in | none needed | open | S |

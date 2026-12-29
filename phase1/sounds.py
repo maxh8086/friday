@@ -1,8 +1,9 @@
 """
-Two short listening sounds: "ready" when Friday starts to listen, "done" when a round is sent.
+Two short listening sounds: "ready" when Friday starts to listen (and before a reminder is said), "done" when a
+round is sent.
 
-Each tone is built once at import: mono float32, under 150 ms, peak about 0.2, with a short fade in and out
-so there is no click. Each tone plays on its own sounddevice output stream, under a lock. It never calls
+Each sound is built once at import as mono float32, faded in and out so there is no click. "ready" is a soft
+two-note chime, about 0.4 s, peak about 0.25; "done" is one low tone, under 150 ms, peak about 0.2. Each plays on its own sounddevice output stream, under a lock. It never calls
 sd.play, sd.stop or sd.wait, so it cannot cut a reply that is being spoken.
 
 Both functions return at once when the "sounds" setting is off, never raise, and log a failure once.
@@ -37,11 +38,26 @@ def _beep(freq, seconds):
     return (PEAK * np.sin(2 * np.pi * freq * t) * envelope).astype(np.float32)
 
 
-def _gap(seconds):
-    return np.zeros(int(round(RATE * seconds)), dtype=np.float32)
+def _bell(freq, seconds, decay):
+    """A soft bell note: the pitch with two quiet overtones, dying away."""
+    t = np.arange(int(RATE * seconds)) / RATE
+    tone = sum(level * np.sin(2 * np.pi * k * freq * t) for k, level in ((1, 1.0), (2, 0.25), (3, 0.08)))
+    envelope = np.exp(-t / decay) * np.minimum(1, t / 0.012)
+    envelope[-240:] *= np.linspace(1, 0, 240)
+    return tone * envelope
 
 
-READY = np.concatenate([_beep(660, 0.06), _gap(0.01), _beep(880, 0.07)])   # a rising pair, 0.14 s
+def _chime(notes, step, seconds=0.3, decay=0.09, peak=0.25):
+    """Bell notes, each starting `step` seconds after the one before and ringing over it."""
+    out = np.zeros(int(RATE * (step * (len(notes) - 1) + seconds)))
+    for i, freq in enumerate(notes):
+        start = int(RATE * step * i)
+        note = _bell(freq, seconds, decay)[:len(out) - start]
+        out[start:start + len(note)] += note
+    return (peak * out / np.abs(out).max()).astype(np.float32)
+
+
+READY = _chime((659.3, 987.8), 0.09)                                        # two notes up, 0.39 s
 DONE = _beep(440, 0.12)                                                     # one low tone, 0.12 s
 
 
