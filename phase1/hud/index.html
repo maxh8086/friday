@@ -368,9 +368,27 @@
   .google-table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 11px; line-height: 1.45; }
   .google-table th, .google-table td { text-align: left; padding: 7px 9px; vertical-align: top; border-bottom: 1px solid var(--line); white-space: normal; overflow-wrap: anywhere; }
   .google-table th { position: sticky; top: 0; background: rgba(10,12,16,0.96); font-weight: 500; color: var(--dim); letter-spacing: 0.12em; text-transform: uppercase; font-size: 9.5px; }
-  .google-table th:first-child { width: 26%; }
-  .google-table th:last-child { width: 18%; }
+  .google-table th.col-tick, .google-table td.col-tick { width: 5%; text-align: center; }
+  .google-table th.col-from { width: 24%; }
+  .google-table th.col-type { width: 14%; }
+  .google-table th.col-action, .google-table td.col-action { width: 17%; }
+  .google-table td select { font: 400 11px var(--mono); max-width: 100%; }
   .google-table tr.unread td { font-weight: 700; }
+  .google-table td input[type="checkbox"], .google-table th input[type="checkbox"], .google-bar input[type="checkbox"] { width: auto; padding: 0; }
+  .google-keep { margin-left: 6px; padding: 0 4px; border: 1px solid var(--line-strong); color: var(--dim); font-size: 9px; letter-spacing: 0.08em; text-transform: uppercase; white-space: nowrap; }
+  .google-bar { display: grid; gap: 6px; margin: 0 0 10px; }
+  .google-bar[hidden], .google-readonly[hidden], .google-note[hidden], .google-status[hidden], .google-confirm[hidden] { display: none; }
+  .google-bar-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 11px; color: var(--dim); }
+  .google-bar-row label { display: inline; margin: 0; font-size: 11px; letter-spacing: 0; text-transform: none; }
+  .google-bar-row button, .google-bar-row select, .google-filters button { font-size: 11px; }
+  .google-confirm { color: var(--text); }
+  .google-bar-row button, .google-bar-row select { min-height: 30px; padding: 0 10px; font: 500 11px var(--mono); color: var(--text); background: rgba(255,255,255,0.04); border: 1px solid var(--line-strong); cursor: pointer; }
+  .google-bar-row select option, .google-table td select option { background: #101216; }
+  .google-table td select { color: var(--text); background: rgba(255,255,255,0.04); border: 1px solid var(--line-strong); }
+  .google-bar-row button:hover:not(:disabled) { border-color: rgba(var(--accent), 0.7); background: rgba(var(--accent), 0.08); }
+  .google-bar-row button:disabled { opacity: 0.45; cursor: default; }
+  .settings-card input.google-search { width: 15em; padding: 6px 8px; font-size: 11px; }
+  .google-status { min-height: 1.5em; margin: 10px 0 0; }
   .settings-card label { display: block; font-size: 9.5px; letter-spacing: 0.18em; text-transform: uppercase; color: var(--dim); margin-bottom: 6px; }
   .settings-card input {
     width: 100%; font: 400 12px var(--mono); color: var(--text); background: rgba(0,0,0,0.4);
@@ -659,7 +677,8 @@
     <p class="note">Search words are sent to several search engines through ddgs (DuckDuckGo, Brave, Yahoo, Mojeek, Startpage, Wikipedia, Grokipedia). Pages are fetched from this computer.</p>
     <label>Google</label>
     <p class="note" id="google-state" role="status">Checking…</p>
-    <p class="settings-note">Friday reads today's calendar and inbox. It changes nothing. What it reads is shown here and is never saved or sent to a model. Your calendar and mail are asked for read only; changing mail will need your approval again later. Google's screen also mentions Drive files: that covers only files Friday itself makes.</p>
+    <p class="settings-note">Friday reads your calendar and mail, and changes mail only when you press a button. Delete means Trash. Nothing is sent to a model. Friday keeps an encrypted list of what it changed, so it can undo, and the reminders you add.</p>
+    <label class="check"><input id="set-daily-summary" type="checkbox"> Summary with the first greeting of the day</label>
     <div class="settings-actions">
       <button id="google-connect" type="button">Connect Google</button>
       <button id="close-settings" type="button">Close</button>
@@ -670,18 +689,61 @@
   <div class="settings-card google-card">
     <h2 id="google-popup-title">Google</h2>
     <div class="settings-actions google-filters" id="google-filters" hidden>
-      <button type="button" data-filter="all" aria-pressed="true">All</button>
+      <button type="button" data-filter="today" aria-pressed="false">Today</button>
+      <button type="button" data-filter="all" aria-pressed="false">All</button>
+      <button type="button" data-filter="unread" aria-pressed="false">Unread</button>
       <button type="button" data-filter="linkedin" aria-pressed="false">LinkedIn</button>
       <button type="button" data-filter="social" aria-pressed="false">Promotions and social</button>
+      <input id="google-search" class="google-search" type="search" maxlength="100" placeholder="Search mail" aria-label="Search mail">
     </div>
+    <div class="google-bar" id="google-bar" hidden>
+      <div class="google-bar-row">
+        <span>Ticked (<span id="google-ticked-count">0</span>):</span>
+        <button type="button" data-tick="trash">Trash</button>
+        <button type="button" data-tick="archive">Archive</button>
+        <button type="button" data-tick="read">Mark read</button>
+        <button type="button" data-tick="unread">Mark unread</button>
+        <button type="button" data-tick="remind">Remind</button>
+      </div>
+      <div class="google-bar-row">
+        <span>All in this filter:</span>
+        <button type="button" data-all="trash">Trash</button>
+        <button type="button" data-all="archive">Archive</button>
+        <button type="button" data-all="read">Mark read</button>
+        <button type="button" data-all="unread">Mark unread</button>
+      </div>
+      <div class="google-bar-row">
+        <label for="google-when">Reminder time</label>
+        <select id="google-when">
+          <option value="1h">In 1 hour</option>
+          <option value="evening">This evening</option>
+          <option value="tomorrow">Tomorrow 9 am</option>
+        </select>
+      </div>
+      <div class="google-bar-row google-confirm" id="google-confirm" role="group" aria-label="Confirm" hidden>
+        <span id="google-confirm-text"></span>
+        <button type="button" id="google-confirm-yes">Yes, do it</button>
+        <button type="button" id="google-confirm-no">Cancel</button>
+      </div>
+    </div>
+    <p class="note google-readonly" id="google-readonly" hidden>Read only. Open Settings and press Connect Google to allow changes.</p>
+    <p class="note google-note" id="google-note" hidden></p>
     <div class="google-scroll">
       <table class="google-table" id="google-table">
         <thead id="google-head"></thead>
         <tbody id="google-rows"></tbody>
       </table>
     </div>
-    <p class="note" id="google-more" hidden>Only the first 50 are shown.</p>
+    <div class="google-bar-row google-status" id="google-status" role="status">
+      <span id="google-status-text"></span>
+      <button type="button" id="google-stop" hidden>Stop</button>
+      <button type="button" id="google-undo" hidden>Undo</button>
+    </div>
+    <p class="note" id="google-more" hidden>There are more. Use Next 50 to see them.</p>
     <div class="settings-actions">
+      <button id="google-next" type="button" hidden>Next 50</button>
+      <button id="google-summary-btn" type="button">Today's summary</button>
+      <button id="google-undo-today" type="button">Undo today</button>
       <button id="google-close" type="button">Close</button>
     </div>
   </div>
@@ -825,6 +887,9 @@ function onMessage(m) {
       S.sessions = m.sessions || []; renderSessions(); break;
     case 'conversation': closeGoogle(); loadTranscript(m.lines || [], m.title); break;
     case 'google_view': renderGoogle(m); break;
+    case 'google_confirm': googleConfirmAsk(m); break;
+    case 'google_progress': googleProgress(m); break;
+    case 'google_result': googleResult(m); break;
     case 'google': renderGoogleState(m); break;
     case 'conversations': renderConversations(m); break;
     case 'sessions': S.sessions = m.items || []; renderSessions(); break;
@@ -1184,8 +1249,9 @@ const settingsPanel = $('settings');
 function openSettings() { settingsPanel.hidden = false; send({ type: 'settings_get' }); send({ type: 'google_status' }); }
 function closeSettings() { settingsPanel.hidden = true; }
 
-/* ---------- Google: today's calendar and mail (read only, in a pop-up table) ---------- */
+/* ---------- Google: calendar, mail and today's summary (in a pop-up table) ---------- */
 // Every value from the server is written with textContent: mail subjects are written by strangers.
+// The server filters, counts and changes mail. This page sends the button presses and shows the answers.
 const GOOGLE_STATE_TEXT = {
   not_set_up: 'Not set up: save your Google client file as data\\google_client.json.',
   signed_out: 'Not connected.',
@@ -1193,57 +1259,225 @@ const GOOGLE_STATE_TEXT = {
   expired: 'Your sign-in has expired. Connect again.',
   connected: 'Connected.',
 };
-let googleView = null;                              // the table on screen: {kind, title, rows, more}
-let googleFilter = 'all';
+const GOOGLE_ACTION_WORDS = { trash: 'Trash', archive: 'Archive', read: 'Mark read', unread: 'Mark unread', remind: 'Remind me' };
+let googleView = null;          // the table on screen: the google_view message, plus what the user has done to it
+let googleTicked = new Set();   // row keys the user has ticked
+let googlePending = null;       // a request waiting for "Yes, do it": {token} from the server, or {action, keys}
+let googleBusy = false;         // an action is running on the server
+
 function renderGoogleState(m) {
   const text = GOOGLE_STATE_TEXT[m.state] || '';
   $('google-state').textContent = m.message ? `${text} ${m.message}` : text;
 }
-function googleCell(text) { const td = document.createElement('td'); td.textContent = text; return td; }
-function googleHeadRow(labels) {
+function googleCell(text) { const td = document.createElement('td'); td.textContent = text == null ? '' : String(text); return td; }
+function googleCheck(label, checked, onChange) {
+  const input = document.createElement('input');
+  input.type = 'checkbox';
+  input.checked = checked;
+  input.disabled = googleBusy;
+  input.setAttribute('aria-label', label);
+  input.onchange = onChange;
+  return input;
+}
+function googleCanChange() { return !!googleView && googleView.kind === 'mail' && googleView.can_change !== false; }
+function googleHeadRow(kind, canChange) {
   const tr = document.createElement('tr');
-  labels.forEach(label => { const th = document.createElement('th'); th.scope = 'col'; th.textContent = label; tr.appendChild(th); });
+  const add = (label, cls) => {
+    const th = document.createElement('th');
+    th.scope = 'col';
+    if (cls) th.className = cls;
+    th.textContent = label;
+    tr.appendChild(th);
+    return th;
+  };
+  if (kind === 'mail') {
+    if (canChange) {
+      const th = add('', 'col-tick');
+      const all = googleCheck('Tick all shown, except kept mails', false, e => {
+        const rows = (googleView && googleView.rows) || [];
+        googleTicked = new Set(e.target.checked ? rows.filter(r => !r.keep).map(r => r.key) : []);
+        drawGoogleRows();
+      });
+      all.id = 'google-tick-all';
+      th.replaceChildren(all);
+    }
+    add('From', 'col-from'); add('Subject'); add('Type', 'col-type');
+    if (canChange) add('Action', 'col-action');
+  } else if (kind === 'summary') {
+    add('When / From', 'col-from'); add('What'); add('Kind', 'col-type');
+  } else {
+    add('When', 'col-from'); add('Event'); add('Where', 'col-type');
+  }
   return tr;
 }
 function mailType(row) { return row.linkedin ? 'LinkedIn' : (row.sub || ''); }
-function googleRow(kind, row) {
+function googleRow(kind, row, canChange) {
   const tr = document.createElement('tr');
-  const cells = kind === 'calendar' ? [row.left, row.main, row.sub] : [row.left, row.main, mailType(row)];
-  cells.forEach(text => tr.appendChild(googleCell(text)));
-  if (kind !== 'calendar' && row.unread) tr.className = 'unread';
+  if (kind !== 'mail') {
+    [row.left, row.main, row.sub].forEach(text => tr.appendChild(googleCell(text)));
+    return tr;
+  }
+  if (row.unread) tr.className = 'unread';
+  if (canChange) {
+    const td = document.createElement('td');
+    td.className = 'col-tick';
+    td.appendChild(googleCheck(`Tick: ${row.main || 'mail'}`, googleTicked.has(row.key), e => {
+      if (e.target.checked) googleTicked.add(row.key); else googleTicked.delete(row.key);
+      updateTicked();
+    }));
+    tr.appendChild(td);
+  }
+  tr.appendChild(googleCell(row.left));
+  const subject = googleCell(row.main);
+  if (row.keep) {
+    const mark = document.createElement('span');
+    mark.className = 'google-keep';
+    mark.title = 'Starred or important: left out of the all-in-this-filter actions';
+    mark.textContent = 'keep';
+    subject.appendChild(mark);
+  }
+  tr.appendChild(subject);
+  tr.appendChild(googleCell(mailType(row)));
+  if (canChange) {
+    const td = document.createElement('td');
+    td.className = 'col-action';
+    const select = document.createElement('select');
+    select.setAttribute('aria-label', `Action for ${row.main || 'mail'}`);
+    select.disabled = googleBusy;
+    select.appendChild(new Option('Action…', ''));
+    Object.entries(GOOGLE_ACTION_WORDS).forEach(([value, label]) => select.appendChild(new Option(label, value)));
+    select.onchange = () => {
+      const action = select.value;
+      select.value = '';
+      if (action) googleAct(action, [row.key]);
+    };
+    td.appendChild(select);
+    tr.appendChild(td);
+  }
   return tr;
 }
-function visibleGoogleRows() {
-  const rows = (googleView && googleView.rows) || [];
-  if (googleFilter === 'linkedin') return rows.filter(r => r.linkedin);
-  if (googleFilter === 'social') return rows.filter(r => r.sub === 'Promotions' || r.sub === 'Social');
-  return rows;
-}
 function drawGoogleRows() {
-  const rows = visibleGoogleRows();
+  const rows = (googleView && googleView.rows) || [];
+  const canChange = googleCanChange();
   if (!rows.length) {
     const tr = document.createElement('tr');
     const td = googleCell('Nothing to show.');
-    td.colSpan = 3;
+    const head = $('google-head').firstElementChild;
+    td.colSpan = head ? head.children.length : 3;
     tr.appendChild(td);
     $('google-rows').replaceChildren(tr);
+  } else {
+    $('google-rows').replaceChildren(...rows.map(r => googleRow(googleView.kind, r, canChange)));
+  }
+  updateTicked();
+}
+// The counts, the header tick box and the buttons that need a tick or a free server.
+function updateTicked() {
+  const rows = (googleView && googleView.rows) || [];
+  const live = new Set(rows.map(r => r.key));
+  [...googleTicked].forEach(key => { if (!live.has(key)) googleTicked.delete(key); });
+  $('google-ticked-count').textContent = String(googleTicked.size);
+  const tickAll = $('google-tick-all');
+  const eligible = rows.filter(r => !r.keep);
+  if (tickAll) tickAll.checked = eligible.length > 0 && eligible.every(r => googleTicked.has(r.key));
+  $('google-bar').querySelectorAll('[data-tick]').forEach(b => { b.disabled = googleBusy || googleTicked.size === 0; });
+  $('google-bar').querySelectorAll('[data-all]').forEach(b => { b.disabled = googleBusy; });
+}
+function setGoogleFilterButtons(name) {
+  document.querySelectorAll('#google-filters [data-filter]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.filter === name)));
+}
+function setGoogleStatus(text, opts = {}) {
+  $('google-status-text').textContent = text || '';
+  $('google-stop').hidden = !opts.stop;
+  $('google-undo').hidden = !opts.undo;
+}
+function plural(n, one, many) { return n === 1 ? one : `${n} ${many}`; }
+function confirmQuestion(action, n) {
+  const mails = plural(n, '1 mail', 'mails');
+  return {
+    trash: `Move ${mails} to Trash?`,
+    archive: `Archive ${mails}?`,
+    read: `Mark ${mails} read?`,
+    unread: `Mark ${mails} unread?`,
+    remind: `Remind you about ${mails}?`,
+  }[action] || `Change ${mails}?`;
+}
+function showGoogleConfirm(text) {
+  $('google-confirm-text').textContent = text;
+  $('google-confirm').hidden = false;
+  $('google-confirm-yes').focus();
+}
+function hideGoogleConfirm() { $('google-confirm').hidden = true; }
+function runGoogleKeys(action, keys) {
+  if (!googleView || googleBusy || !keys.length) return;
+  const msg = { type: 'google_action', view: googleView.view, action, keys };
+  if (action === 'remind') msg.when = $('google-when').value;
+  googlePending = null;
+  hideGoogleConfirm();
+  googleBusy = true;
+  updateTicked();
+  drawGoogleRows();
+  send(msg);
+}
+// One row, or the ticked rows: more than one mail asks first.
+function googleAct(action, keys) {
+  if (!googleView || googleBusy || !keys.length) return;
+  if (keys.length > 1) {
+    googlePending = { action, keys };
+    showGoogleConfirm(confirmQuestion(action, keys.length));
     return;
   }
-  $('google-rows').replaceChildren(...rows.map(r => googleRow(googleView.kind, r)));
+  runGoogleKeys(action, keys);
 }
-function setGoogleFilter(name) {
-  googleFilter = name;
-  document.querySelectorAll('#google-filters button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.filter === name)));
-  drawGoogleRows();
+function googleConfirmAsk(m) {
+  if (!googleView) return;
+  if (!m.count) { setGoogleStatus('No mails match this list.'); return; }
+  googlePending = { token: m.token, action: m.action };
+  let text = confirmQuestion(m.action, m.count);
+  if (m.action === 'trash') text += ' Starred, important, replied, bills and LinkedIn comments and requests stay.';
+  if (m.capped) text += ' There are more: this run takes the first 1000.';
+  showGoogleConfirm(text);
+}
+function googleProgress(m) {
+  googleBusy = true;
+  updateTicked();
+  setGoogleStatus(`Working… ${m.done} of ${m.total}.`, { stop: true });
+}
+function googleResult(m) {
+  googleBusy = false;
+  googlePending = null;
+  hideGoogleConfirm();
+  if (googleView) {
+    const removed = new Set(m.removed || []);
+    const changed = m.changed || {};
+    const rows = (googleView.rows || []).filter(r => !removed.has(r.key));
+    rows.forEach(r => { const c = changed[r.key]; if (c && typeof c.unread === 'boolean') r.unread = c.unread; });
+    googleView.rows = rows;
+    drawGoogleRows();
+  }
+  setGoogleStatus(m.message || '', { undo: !!m.undo });
 }
 function renderGoogle(m) {
   googleView = m;
+  googleTicked = new Set();
+  googlePending = null;
+  googleBusy = false;
   $('google-popup-title').textContent = m.title || 'Google';
-  const mailView = m.kind === 'mail';
-  $('google-filters').hidden = !mailView;
-  $('google-head').replaceChildren(googleHeadRow(mailView ? ['From', 'Subject', 'Type'] : ['When', 'Event', 'Where']));
+  const mail = m.kind === 'mail';
+  const canChange = googleCanChange();
+  $('google-filters').hidden = !(mail || m.kind === 'summary');
+  $('google-bar').hidden = !canChange;
+  $('google-readonly').hidden = !mail || canChange;
+  $('google-search').value = m.filter === 'search' ? (m.query || '') : '';
+  setGoogleFilterButtons(mail ? (m.filter || 'all') : '');
+  $('google-note').hidden = !(m.kind === 'summary' && m.note);
+  $('google-note').textContent = m.kind === 'summary' ? (m.note || '') : '';
+  $('google-head').replaceChildren(googleHeadRow(m.kind, canChange));
   $('google-more').hidden = !m.more;
-  setGoogleFilter('all');
+  $('google-next').hidden = !m.more;
+  setGoogleStatus('');
+  hideGoogleConfirm();
+  drawGoogleRows();
   $('google-popup').hidden = false;
   $('google-close').focus();
 }
@@ -1252,8 +1486,52 @@ function closeGoogle() {
   $('google-rows').replaceChildren();
   $('google-head').replaceChildren();
   googleView = null;
+  googleTicked = new Set();
+  googlePending = null;
+  googleBusy = false;
+  setGoogleStatus('');
+  hideGoogleConfirm();
 }
-document.querySelectorAll('#google-filters button').forEach(b => b.onclick = () => setGoogleFilter(b.dataset.filter));
+// Filter buttons and search: the server answers with a new google_view.
+document.querySelectorAll('#google-filters [data-filter]').forEach(b => b.onclick = () => {
+  send({ type: 'google_list', filter: b.dataset.filter, query: '', next: false });
+});
+$('google-search').addEventListener('keydown', e => {
+  if (e.key === 'Enter' && !e.isComposing) {
+    e.preventDefault();
+    const query = $('google-search').value.trim().slice(0, 100);
+    if (query) send({ type: 'google_list', filter: 'search', query, next: false });
+  }
+});
+$('google-next').onclick = () => {
+  if (googleView) send({ type: 'google_list', filter: googleView.filter, query: googleView.query || '', next: true });
+};
+document.querySelectorAll('#google-bar [data-tick]').forEach(b => b.onclick = () => {
+  const rows = (googleView && googleView.rows) || [];
+  googleAct(b.dataset.tick, rows.map(r => r.key).filter(k => googleTicked.has(k)));
+});
+document.querySelectorAll('#google-bar [data-all]').forEach(b => b.onclick = () => {
+  if (!googleView || googleBusy) return;
+  send({ type: 'google_action', view: googleView.view, action: b.dataset.all, all: true });   // asks first: google_confirm
+});
+$('google-confirm-yes').onclick = () => {
+  const p = googlePending;
+  if (!p) return;
+  if (p.token) {
+    googlePending = null;
+    hideGoogleConfirm();
+    googleBusy = true;
+    updateTicked();
+    send({ type: 'google_confirm_yes', token: p.token });
+  } else {
+    runGoogleKeys(p.action, p.keys);
+  }
+};
+$('google-confirm-no').onclick = () => { googlePending = null; hideGoogleConfirm(); };
+$('google-stop').onclick = () => send({ type: 'google_stop' });
+$('google-undo').onclick = () => { $('google-undo').hidden = true; send({ type: 'google_undo', scope: 'last' }); };
+$('google-undo-today').onclick = () => send({ type: 'google_undo', scope: 'today' });
+$('google-summary-btn').onclick = () => send({ type: 'google_summary' });
 $('google-close').onclick = closeGoogle;
 $('google-connect').onclick = () => send({ type: 'google_connect' });
 
@@ -1830,6 +2108,7 @@ function showVoice(m) {
   if (typeof m.stream_replies === 'boolean') $('set-stream-replies').checked = m.stream_replies;
   if (typeof m.one_breath === 'boolean') $('set-one-breath').checked = m.one_breath;
   if (m.web_search) $('web-search').value = m.web_search;
+  if (typeof m.daily_summary === 'boolean') $('set-daily-summary').checked = m.daily_summary;
 }
 $('sentence-pause').onchange = e => send({ type: 'voice_save', sentence_pause: parseFloat(e.target.value) });
 $('set-end-wait').onchange = e => send({ type: 'voice_save', end_wait: parseFloat(e.target.value) });
@@ -1837,6 +2116,7 @@ $('talk-interrupt').onchange = e => send({ type: 'voice_save', talk_interrupt: e
 $('set-sounds').onchange = e => send({ type: 'voice_save', sounds: e.target.checked });
 $('set-stream-replies').onchange = e => send({ type: 'voice_save', stream_replies: e.target.checked });
 $('set-one-breath').onchange = e => send({ type: 'voice_save', one_breath: e.target.checked });
+$('set-daily-summary').onchange = e => send({ type: 'voice_save', daily_summary: e.target.checked });
 $('web-search').onchange = e => send({ type: 'voice_save', web_search: e.target.value });
 $('speech-speed').onchange = e => send({ type: 'voice_save', speech_speed: parseFloat(e.target.value) });
 $('listen-language').onchange = e => send({ type: 'voice_save', listen_language: e.target.value });

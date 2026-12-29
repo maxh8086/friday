@@ -60,7 +60,9 @@ import tray            # the tray icon, its menu and the Talk hotkey (tray.py)
 import greeting         # the logon greeting: good morning, afternoon or evening, then the Hindi question (greeting.py)
 import google_auth     # Google sign-in for the calendar and mail reads (google_auth.py)
 import calendar_read   # today's calendar from Google, spoken as counts and times (calendar_read.py)
-import mail            # today's mail from Google, spoken as counts (mail.py)
+import mail            # mail from Google: the HUD table, LinkedIn, reviews, counts (mail.py)
+import mail_actions    # what Friday changed in the mail, encrypted, and the undo (mail_actions.py)
+import daily           # the daily summary: today's events and mail as counts (daily.py)
 
 HERE = Path(__file__).parent
 HUD_PAGE = HERE / "hud" / "index.html"
@@ -224,8 +226,24 @@ def _taker(sentences):
 GOOGLE_SETUP_TEXT = "Save your Google client file as data\\google_client.json, then press Connect Google."
 
 
+REVIEW_LINE = ("Here is your mail. Tick the mails and pick an action, or act on the whole filter. "
+               "Nothing changes until you press a button, and you can skip.")
+MAIL_TITLES = {"today": "Mail today", "all": "Mail", "unread": "Unread mail", "linkedin": "LinkedIn mail",
+               "social": "Promotions and social", "search": "Mail search"}
+UNDO_LINES = {"undo_last": "Press Undo to put the last action back.",
+              "undo_today": "Press Undo today, below the table, to put them back."}
+MAIL_MESSAGES = ("google_list", "google_action", "google_confirm_yes", "google_stop", "google_undo", "google_summary")
+CHANGE_LIMIT = 10                                  # mails a reminder can be made for at once
+CONFIRM_CHUNK = 50                                 # "all in this filter" is changed this many mails at a time
+CONFIRM_CAP = 1000                                 # "all in this filter" covers at most this many mails
+STALE_TEXT = "That list is out of date. Open your mail again."
+BUSY_MAIL_TEXT = "I'm still working on the last mail action."
+
+
 def google_request(text):
-    """("calendar" or "mail", kind) for a calendar or mail request, else None."""
+    """("daily", "summary"), ("calendar" or "mail", kind) for a Google request, else None."""
+    if daily.is_request(text):
+        return "daily", "summary"
     kind = calendar_read.request_kind(text)
     if kind is not None:
         return "calendar", kind
@@ -233,6 +251,25 @@ def google_request(text):
     if kind is not None:
         return "mail", kind
     return None
+
+
+def reminder_due(when, now=None):
+    """The time a mail reminder is due: "1h" in one hour, "evening" 18:00 (tomorrow if past), "tomorrow" 09:00."""
+    now = now or datetime.now()
+    if when == "1h":
+        return (now + timedelta(hours=1)).timestamp()
+    if when == "evening":
+        moment = now.replace(hour=18, minute=0, second=0, microsecond=0)
+        if moment <= now:
+            moment += timedelta(days=1)
+        return moment.timestamp()
+    if when == "tomorrow":
+        return (now + timedelta(days=1)).replace(hour=9, minute=0, second=0, microsecond=0).timestamp()
+    return None
+
+
+def counted(count, word):
+    return f"{count} {word}" + ("" if count == 1 else "s")
 
 
 class ReplyStream:
@@ -412,6 +449,10 @@ class Friday:
         self.announce_task = None
         self.logon_start = False     # True when started by the sign-in task (server.py --logon): Chrome and the greeting
         self.greet_task = None       # the logon greeting, once (logon_greeting)
+        self.mail_view = None        # the mail table on screen: id, filter, query, next page, key -> mail (in memory)
+        self.mail_confirm = None     # the pending "all in this filter" confirm: token, view, action, ids
+        self.mail_stop = threading.Event()   # the HUD's Stop: checked between chunks of an "all" change
+        self.mail_job_lock = threading.Lock()   # one mail job at a time
         self.user_spoke = False      # the user talked or typed: a logon greeting not yet said is skipped
         self.greet_due = False       # the logon greeting is waiting for the turn: the wake listener steps aside
         self.wake_checking = False   # the wake listener holds a captured utterance: the greeting waits for it
@@ -900,27 +941,32 @@ class Friday:
             what = "calendar" if module_name == "calendar" else "mail"
             return f"I can only read today's {what} for now.", None
         try:
+            if module_name == "daily":
+                spoken, view = daily.build(datetime.now())
+                daily.mark_shown()                  # asked for: no need to say it again at the greeting
+                return spoken, view
             if module_name == "calendar":
                 result = calendar_read.today()
                 reply = calendar_read.spoken(result)
                 rows = [{"left": e["when"], "main": e["title"], "sub": e["location"],
                          "unread": False, "linkedin": False} for e in result["events"]]
-                title = "Calendar today"
-            else:
-                result = mail.today()
-                if kind == "linkedin":
-                    mails = [m for m in result["mails"] if m["linkedin"]]
-                    reply = mail.linkedin_spoken({"mails": mails, "more": result["more"]})
-                else:
-                    mails = result["mails"]
-                    reply = mail.spoken(result)
-                names = {"promotions": "Promotions", "social": "Social"}
-                rows = [{"left": m["sender"], "main": m["subject"], "sub": names.get(m["category"], ""),
-                         "unread": m["unread"], "linkedin": m["linkedin"]} for m in mails]
-                title = "Mail today"
-            view = {"type": "google_view", "kind": module_name, "title": title, "rows": rows,
-                    "more": bool(result["more"])}
-            return reply, view
+                view = {"type": "google_view", "kind": "calendar", "title": "Calendar today", "rows": rows,
+                        "more": bool(result["more"])}
+                return reply, view
+            if kind in UNDO_LINES:
+                view, _, _ = self._mail_open("all")    # the Undo button is on the table
+                return UNDO_LINES[kind], view
+            if kind == "review":
+                view, _, _ = self._mail_open("all")
+                return REVIEW_LINE, view
+            if kind == "review_social":
+                view, _, _ = self._mail_open("social")
+                return REVIEW_LINE, view
+            if kind == "linkedin":
+                view, mails, more = self._mail_open("linkedin")
+                return mail.linkedin_spoken({"mails": mails, "more": more}), view
+            view, mails, more = self._mail_open("today")
+            return mail.spoken({"mails": mails, "more": more}), view
         except google_auth.NotConnected:
             if google_auth.status() == "expired":
                 return "Your Google sign-in has expired. Open Settings and connect Google again.", None
@@ -944,6 +990,273 @@ class Friday:
             self.send_from_thread({"type": "google", "state": google_auth.status(), "message": str(error)})
             return
         self.send_from_thread({"type": "google", "state": "signing_in"})
+
+    # ----- the mail table: list, act on ticked rows, "all in this filter", undo ---------------------
+    def google_status_message(self):
+        """The Settings state of Google, and whether Friday may change mail (a sign-in from before that is read-only)."""
+        state = google_auth.status()
+        can_change = google_auth.can_change_mail()
+        message = {"type": "google", "state": state, "can_change": can_change}
+        if state == "connected" and not can_change:
+            message["message"] = "Read only. Press Connect Google to allow changing mail."
+        return message
+
+    def _mail_open(self, filter, query="", token=None):
+        """One page for the table, kept as the current view (in memory; keys are never Gmail ids).
+        Returns (view, mails, more). Runs in a worker thread."""
+        result = mail.page(filter, query, token)
+        mails = result["mails"]
+        if filter == "linkedin":
+            mails = [m for m in mails if m["linkedin"]]
+        names = {"promotions": "Promotions", "social": "Social"}
+        keyed, rows = {}, []
+        for item in mails:
+            key = secrets.token_hex(4)
+            keyed[key] = item
+            rows.append({"key": key, "left": item["sender"], "main": item["subject"],
+                         "sub": names.get(item["category"], ""), "unread": item["unread"],
+                         "linkedin": item["linkedin"], "keep": bool(item["starred"] or item["important"])})
+        view_id = secrets.token_hex(6)
+        self.mail_view = {"id": view_id, "filter": filter, "query": query, "next": result["next"], "rows": keyed}
+        more = bool(result["next"])
+        view = {"type": "google_view", "kind": "mail", "view": view_id, "title": MAIL_TITLES.get(filter, "Mail"),
+                "filter": filter, "query": query, "rows": rows, "more": more,
+                "can_change": google_auth.can_change_mail()}
+        return view, mails, more
+
+    @staticmethod
+    def _mail_result(message, undo=False, removed=None, changed=None):
+        return {"type": "google_result", "message": message, "undo": undo, "removed": removed or [],
+                "changed": changed or {}, "finished": True}
+
+    @staticmethod
+    def _change_message(action, done, failed):
+        if done == 0:
+            text = "No mail was changed."
+        else:
+            text = {"trash": f"Moved {counted(done, 'mail')} to Trash.",
+                    "archive": f"Archived {counted(done, 'mail')}.",
+                    "read": f"Marked {counted(done, 'mail')} read.",
+                    "unread": f"Marked {counted(done, 'mail')} unread."}[action]
+        if failed:
+            text += f" {failed} could not be changed."
+        return text
+
+    async def mail_message(self, msg):
+        """A mail message from the HUD. The work runs in a thread, one job at a time, never holds up the socket,
+        and does not wait for a model or for Friday's turn. Progress goes out as it happens."""
+        if msg.get("type") == "google_stop":
+            self.mail_stop.set()
+            return
+        if not self.mail_job_lock.acquire(blocking=False):
+            await self.send(self._mail_result(BUSY_MAIL_TEXT))
+            return
+        loop = asyncio.get_running_loop()
+
+        def emit(message):
+            asyncio.run_coroutine_threadsafe(self.send(message), loop).result(timeout=60)
+        try:
+            self.mail_stop.clear()
+            await asyncio.to_thread(self._mail_job, msg, emit)
+        except Exception as error:
+            log.error("Mail job failed: %s", type(error).__name__)   # the type only: a text can hold a sender
+            text = str(error) if isinstance(error, google_auth.GoogleError) else "I couldn't do that on Google."
+            await self.send(self._mail_result(text))
+        finally:
+            self.mail_job_lock.release()
+
+    def _mail_job(self, msg, emit):
+        kind = msg.get("type")
+        if kind == "google_list":
+            self._job_list(msg, emit)
+        elif kind == "google_action":
+            self._job_action(msg, emit)
+        elif kind == "google_confirm_yes":
+            self._job_confirm(msg, emit)
+        elif kind == "google_undo":
+            if not google_auth.can_change_mail():
+                emit(self._mail_result(google_auth.CHANGE_TEXT))
+                return
+
+            def progress(done, total):
+                emit({"type": "google_progress", "done": done, "total": total})
+            scope = "today" if msg.get("scope") == "today" else "last"
+            count, failed = mail_actions.undo(scope, on_progress=progress, should_stop=self.mail_stop.is_set)
+            if count == 0 and failed == 0:
+                text = "Nothing to put back."
+            else:
+                text = f"Put back {counted(count, 'mail')}." + (f" {failed} could not be put back." if failed else "")
+            if self.mail_stop.is_set():
+                text += " Stopped."
+            emit(self._mail_result(text))
+        elif kind == "google_summary":
+            _, view = daily.build(datetime.now())
+            daily.mark_shown()
+            emit(view)
+
+    def _job_list(self, msg, emit):
+        filter_, query, token = msg.get("filter"), msg.get("query") or "", None
+        if msg.get("next"):
+            current = self.mail_view
+            if current is None or not current.get("next"):
+                emit(self._mail_result("There are no more mails."))
+                return
+            filter_, query, token = current["filter"], current["query"], current["next"]
+        if filter_ not in mail.FILTERS or not isinstance(query, str):
+            return
+        if filter_ == "search" and not query.strip():
+            emit(self._mail_result("Type words to search for."))
+            return
+        view, _, _ = self._mail_open(filter_, query, token)
+        emit(view)
+
+    def _job_action(self, msg, emit):
+        state = self.mail_view
+        if state is None or msg.get("view") != state["id"]:
+            emit(self._mail_result(STALE_TEXT))
+            return
+        action = msg.get("action")
+        if action not in ("trash", "archive", "read", "unread", "remind"):
+            return
+        if action != "remind" and not google_auth.can_change_mail():
+            emit(self._mail_result(google_auth.CHANGE_TEXT))   # a read-only sign-in: nothing is attempted
+            return
+        keys = msg.get("keys") if isinstance(msg.get("keys"), list) else []
+        if action == "remind" and len(keys) > CHANGE_LIMIT:
+            emit(self._mail_result(f"Pick at most {CHANGE_LIMIT} mails for a reminder."))
+            return
+        if msg.get("all"):
+            if action != "remind":
+                self._make_confirm(state, action, emit)
+            return
+        mails = []
+        for key in dict.fromkeys(keys):
+            item = state["rows"].get(key) if isinstance(key, str) else None
+            if item is None:
+                emit(self._mail_result(STALE_TEXT))
+                return
+            mails.append(item)
+        if not mails:
+            emit(self._mail_result("Tick a mail first."))
+            return
+        if action == "remind":
+            due = reminder_due(msg.get("when"))
+            if due is None:
+                emit(self._mail_result("Pick a time for the reminder."))
+                return
+            for item in mails:   # the words are the same for every mail; the sender and subject stay on screen only
+                reminders.add("check a mail", due, private=f"{item['sender']}: {item['subject']}")
+            emit(self._mail_result(f"Set {counted(len(mails), 'reminder')}."))
+            return
+        done, failed = mail_actions.apply(action, mails, mail_actions.new_batch())
+        emit(self._change_result(action, state, mails, done, failed))
+
+    def _change_result(self, action, state, mails, done, failed):
+        done_ids = set(done)
+        keys_by_id = {item["id"]: key for key, item in state["rows"].items()}
+        removed, changed = [], {}
+        for item in mails:
+            if item["id"] not in done_ids:
+                continue
+            key = keys_by_id.get(item["id"])
+            if action in ("trash", "archive"):
+                item["inbox"] = False
+                if key:
+                    removed.append(key)
+                    state["rows"].pop(key, None)
+            else:
+                item["unread"] = action == "unread"
+                if key:
+                    changed[key] = {"unread": item["unread"]}
+        return self._mail_result(self._change_message(action, len(done), len(failed)), undo=bool(done),
+                                 removed=removed, changed=changed)
+
+    def _make_confirm(self, state, action, emit):
+        """"All in this filter": counts the mails and keeps a one-time token. Nothing is changed here."""
+        found, capped = mail.ids(state["filter"], state["query"], CONFIRM_CAP)
+        token = secrets.token_urlsafe(16)
+        self.mail_confirm = {"token": token, "view": state["id"], "action": action, "ids": found, "capped": capped}
+        emit({"type": "google_confirm", "view": state["id"], "token": token, "action": action,
+              "count": len(found), "capped": capped})
+
+    @staticmethod
+    def _fetch_many(mail_ids):
+        def one(mail_id):
+            try:
+                return mail.fetch(mail_id)
+            except google_auth.NotConnected:
+                raise
+            except google_auth.GoogleError:
+                return None
+        with ThreadPoolExecutor(max_workers=mail.WORKERS) as pool:
+            return list(pool.map(one, mail_ids))
+
+    def _job_confirm(self, msg, emit):
+        if not google_auth.can_change_mail():
+            emit(self._mail_result(google_auth.CHANGE_TEXT))
+            return
+        pending, state = self.mail_confirm, self.mail_view
+        if (pending is None or msg.get("token") != pending["token"] or state is None
+                or state["id"] != pending["view"]):
+            emit(self._mail_result(STALE_TEXT))
+            return
+        self.mail_confirm = None                       # one use
+        action, found_ids, total = pending["action"], pending["ids"], len(pending["ids"])
+        replied = mail.replied_threads() if action == "trash" else set()
+        batch = mail_actions.new_batch()
+        done_all, failed_total, left, stopped, processed = [], 0, 0, False, 0
+        for start in range(0, total, CONFIRM_CHUNK):
+            if self.mail_stop.is_set():
+                stopped = True
+                break
+            fetched = self._fetch_many(found_ids[start:start + CONFIRM_CHUNK])
+            found = [m for m in fetched if m is not None]
+            failed_total += len(fetched) - len(found)
+            if action == "trash":
+                keep = [m for m in found if not mail.protected(m, replied)]
+                left += len(found) - len(keep)
+            else:
+                keep = found
+            done, failed = mail_actions.apply(action, keep, batch)
+            done_all.extend(done)
+            failed_total += len(failed)
+            processed = start + min(CONFIRM_CHUNK, total - start)
+            emit({"type": "google_progress", "done": processed, "total": total})
+        keys_by_id = {item["id"]: key for key, item in state["rows"].items()}
+        removed, changed = [], {}
+        for mail_id in done_all:
+            key = keys_by_id.get(mail_id)
+            if action in ("trash", "archive"):
+                if key:
+                    removed.append(key)
+                    state["rows"].pop(key, None)
+            elif key:
+                state["rows"][key]["unread"] = action == "unread"
+                changed[key] = {"unread": action == "unread"}
+        text = self._change_message(action, len(done_all), failed_total)
+        if left:
+            text += f" {left} left alone (starred, important, replied, bills or LinkedIn comments and requests)."
+        if stopped:
+            text += " Stopped."
+        if pending["capped"]:
+            text += " There are more. Press it again to carry on."
+        emit(self._mail_result(text, undo=bool(done_all), removed=removed, changed=changed))
+
+    async def _daily_after_greeting(self):
+        """The first greeting of the day also says the daily summary: counts on the HUD and spoken. Only when Settings
+        allows it, Google is connected, and today's has not been said yet. A failure is logged by type and skipped."""
+        if not settings.daily_summary() or google_auth.status() != "connected" or not daily.due_today():
+            return
+        try:
+            spoken, view = await asyncio.to_thread(daily.build, datetime.now())
+            await self.send(view)
+            await self.say_line("friday", spoken)
+            await asyncio.to_thread(self.speak_reply, spoken)
+            daily.mark_shown()
+        except asyncio.CancelledError:
+            raise
+        except Exception as error:
+            log.error("Daily summary failed, carrying on: %s", type(error).__name__)
 
     def _route_code(self, store_engine, ask_id, tier):
         if ask_id is not None:
@@ -1321,7 +1634,7 @@ class Friday:
                    "sentence_pause": settings.sentence_pause(), "talk_interrupt": settings.talk_interrupt(),
                    "sounds": settings.sounds(), "one_breath": settings.one_breath(), "web_search": settings.web_search(),
                    "stream_replies": settings.stream_replies(),
-                   "end_wait": settings.end_wait()}
+                   "end_wait": settings.end_wait(), "daily_summary": settings.daily_summary()}
         if error:
             message["error"] = error
         return message
@@ -1837,6 +2150,8 @@ class Friday:
                 reply, view = await asyncio.to_thread(self._google_reply, *google)
                 if view is not None:
                     await self.send(view)
+                if google[1] in UNDO_LINES and view is not None:   # the Undo button on the table does the undo
+                    await self.send(self._mail_result(reply, undo=google[1] == "undo_last"))
             elif not yes_only and (reminder := reminders.handle(text)) is not None:
                 reply = reminder                 # "remind me ...", "set a timer ...", list and cancel: no model
                 answered_by = local_chat.route_label("instant")
@@ -2060,6 +2375,7 @@ class Friday:
             await self.say_line("friday", text)
             await self.set_state("speaking")
             await asyncio.to_thread(self.speak_reply, text)
+            await self._daily_after_greeting()          # once a day, after the greeting: counts only
         finally:
             self.busy = False
         reopen = settings.follow_up()
@@ -2681,10 +2997,12 @@ async def websocket_endpoint(ws: WebSocket):
                 # ordinary request, so "yes" to a search question still answers that question.
                 if not friday.typed_command_answer(msg["text"], msg.get("command_id")):
                     asyncio.create_task(friday.typed_request(msg["text"], label=msg.get("label")))
-            elif kind == "google_status":                              # Settings: is Google connected?
-                await ws.send_json({"type": "google", "state": google_auth.status()})
+            elif kind == "google_status":                              # Settings: is Google connected, may Friday change mail?
+                await ws.send_json(friday.google_status_message())
             elif kind == "google_connect":                             # Settings: the browser sign-in, in a thread
                 asyncio.create_task(asyncio.to_thread(friday.google_connect))
+            elif kind in MAIL_MESSAGES:                                # the mail table: its own task, never the socket
+                asyncio.create_task(friday.mail_message(msg))
             elif kind == "command_answer":                             # the Yes / No buttons on a command question
                 friday.commands.answer(msg.get("id"), msg.get("answer") == "yes")
             elif kind == "model" and msg.get("model") in settings.CLAUDE_MODELS:
@@ -2755,6 +3073,8 @@ async def websocket_endpoint(ws: WebSocket):
                         hearing.preload()          # Hinglish just turned on: load Gemma now, not on the first clip
                     if msg.get("follow_up") is not None:
                         settings.save_follow_up(msg["follow_up"])
+                    if msg.get("daily_summary") is not None:
+                        settings.save_daily_summary(msg["daily_summary"])
                     if msg.get("sentence_pause") is not None:
                         settings.save_sentence_pause(msg["sentence_pause"])
                     if msg.get("end_wait") is not None:

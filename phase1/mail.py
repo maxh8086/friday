@@ -1,6 +1,7 @@
 """
-Today's mail from Google (mail.py): recognises a mail request (the inbox, or LinkedIn mail), reads today's mails and
-says the counts aloud. Senders and subjects go to the HUD only, never to a model, the request log or the store.
+Mail from Google (mail.py): recognises a mail request (the inbox, LinkedIn mail, a review, an undo), lists mail for the
+HUD table, and says the counts aloud. Senders and subjects go to the HUD only, never to a model, the request log or
+the store. Changing mail is in mail_actions.py and google_auth.post(); this module only reads.
 """
 
 import re
@@ -16,8 +17,25 @@ LIST_URL = "https://gmail.googleapis.com/gmail/v1/users/me/messages"
 MAX_MAILS = 50
 WORKERS = 8
 OTHER_DAYS = ("tomorrow", "yesterday", "this week", "next week")
+FILTERS = ("today", "all", "unread", "linkedin", "social", "search")
+SEARCH_LIMIT = 100
+PROTECTED_SUBJECT = re.compile(r"receipt|invoice|payment|bank|statement|\btax\b|security|password|verification|"
+                               r"one-time|\botp\b", re.I)
+PROTECTED_LINKEDIN = re.compile(r"comment|repl(?:y|ies)|mention|message|connect|invit", re.I)
+PROTECTED_LINKEDIN_SENDER = re.compile(r"invitations|messaging|inmail|hit-reply", re.I)
 
 _DAY = r"(?: (?:for )?(?P<day>today|tomorrow|yesterday|this week|next week))?"
+_REVIEW = [re.compile(p) for p in (
+    r"(?:clean up|review|sort|archive|delete) (?:my|the) (?:mail|mails|inbox|email|emails)",
+    r"meri mail saaf karo",
+    r"मेरे मेल साफ़ करो",
+)]
+_REVIEW_SOCIAL = [re.compile(p) for p in (
+    r"(?:delete|clean up|remove) (?:my |all my |the )?(?:promotional|promotions|promotion|social media|social)"
+    r"(?: mails?| emails?)?",
+)]
+_UNDO_TODAY = [re.compile(r"undo (?:today'?s|today)(?: (?:cleanup|clean up|mail|mails|changes|actions))?")]
+_UNDO_LAST = [re.compile(r"undo (?:the )?(?:last |latest )?(?:mail )?(?:action|cleanup|clean up|change)")]
 _LINKEDIN = [re.compile(base + _DAY) for base in (
     r"(?:(?:show|check|read|see|open|any|do i have any) )?(?:me |my )?linkedin (?:mail|mails|email|emails)(?: dikhao| batao)?",
     r"लिंक्डइन के (?:मेल|ईमेल)(?: दिखाओ| बताओ)?",
@@ -36,13 +54,17 @@ _MAIL = [re.compile(base + _DAY) for base in (
 
 
 def request_kind(text):
-    """"linkedin" for LinkedIn mail, "today" for the inbox, "other_day" for another day, else None."""
+    """"review" (clean up the mail), "review_social" (the promotions and social mail), "undo_today", "undo_last",
+    "linkedin" (LinkedIn mail in the inbox), "today" (the inbox today), "other_day" for another day, else None."""
     t = google_auth.tidy_request(text)
-    for patterns, kind in ((_LINKEDIN, "linkedin"), (_MAIL, "today")):
+    for patterns, kind in ((_REVIEW, "review"), (_REVIEW_SOCIAL, "review_social"), (_UNDO_TODAY, "undo_today"),
+                           (_UNDO_LAST, "undo_last"), (_LINKEDIN, "linkedin"), (_MAIL, "today")):
         for pattern in patterns:
             match = pattern.fullmatch(t)
             if match:
-                return "other_day" if match.group("day") in OTHER_DAYS else kind
+                if kind in ("linkedin", "today") and match.group("day") in OTHER_DAYS:
+                    return "other_day"
+                return kind
     return None
 
 
@@ -59,7 +81,8 @@ def _decode(value):
         return value
 
 
-def _fetch(mail_id):
+def fetch(mail_id):
+    """One mail's metadata (sender, subject, labels). Friday reads the headers only, never the body."""
     data = google_auth.api(f"{LIST_URL}/{quote(mail_id, safe='')}",
                            [("format", "metadata"), ("metadataHeaders", "From"), ("metadataHeaders", "Subject")])
     payload = data.get("payload") if isinstance(data.get("payload"), dict) else {}
@@ -78,24 +101,120 @@ def _fetch(mail_id):
         category = "main"
     return {
         "id": mail_id,
+        "thread": data.get("threadId") if isinstance(data.get("threadId"), str) else mail_id,
         "sender": _clean(name or address, 100) or "(no sender)",
+        "address": address.lower(),
         "subject": _clean(_decode(headers.get("subject", "")), 200) or "(no subject)",
         "unread": "UNREAD" in labels,
+        "inbox": "INBOX" in labels,
+        "starred": "STARRED" in labels,
+        "important": "IMPORTANT" in labels,
         "category": category,
         "linkedin": domain == "linkedin.com" or domain.endswith(".linkedin.com"),
     }
 
 
+def _midnight_epoch(now):
+    now = google_auth.naive_local(now) if now is not None else datetime.now()
+    midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    return int(midnight.astimezone().timestamp())
+
+
+def query_for(filter, query="", now=None):
+    """The Gmail search for a filter. The words of a search are cleaned: no quotes, no backslashes, 100 characters."""
+    if filter == "today":
+        return f"in:inbox after:{_midnight_epoch(now)}"
+    if filter == "all":
+        return "in:inbox"
+    if filter == "unread":
+        return "in:inbox is:unread"
+    if filter == "linkedin":
+        return "in:inbox from:linkedin.com"
+    if filter == "social":
+        return "in:inbox {category:promotions category:social}"
+    if filter == "search":
+        words = re.sub(r"[\"\\]", "", query or "").strip()[:SEARCH_LIMIT].strip()
+        return f'in:inbox "{words}"' if words else "in:inbox"
+    raise ValueError("unknown mail filter")
+
+
+def _ids_of(listing):
+    return [item["id"] for item in listing.get("messages") or []
+            if isinstance(item, dict) and isinstance(item.get("id"), str)]
+
+
+def page(filter, query="", token=None, now=None):
+    """One page of mail for a filter: {"mails": [...], "next": token or None}. One list call, then one metadata call
+    per mail (in parallel, the order kept)."""
+    params = [("q", query_for(filter, query, now)), ("maxResults", str(MAX_MAILS))]
+    if token:
+        params.append(("pageToken", token))
+    listing = google_auth.api(LIST_URL, params)
+    ids = _ids_of(listing)
+    with ThreadPoolExecutor(max_workers=WORKERS) as pool:
+        mails = list(pool.map(fetch, ids))
+    return {"mails": mails, "next": listing.get("nextPageToken") or None}
+
+
+def ids(filter, query="", limit=1000, now=None):
+    """The ids of every mail the filter matches, up to limit: (ids, capped). Ids only, 500 to a list call."""
+    found, token = [], None
+    q = query_for(filter, query, now)
+    while True:
+        params = [("q", q), ("maxResults", "500")]
+        if token:
+            params.append(("pageToken", token))
+        listing = google_auth.api(LIST_URL, params)
+        found.extend(_ids_of(listing))
+        token = listing.get("nextPageToken") or None
+        if not token or len(found) >= limit:
+            break
+    capped = len(found) > limit or (len(found) >= limit and bool(token))
+    return found[:limit], capped
+
+
+def replied_threads():
+    """The thread ids of mail Friday's user sent in the last year (ids only, at most 2000 mails)."""
+    threads, token, seen = set(), None, 0
+    while True:
+        params = [("q", "in:sent newer_than:1y"), ("maxResults", "500")]
+        if token:
+            params.append(("pageToken", token))
+        listing = google_auth.api(LIST_URL, params)
+        for item in listing.get("messages") or []:
+            if isinstance(item, dict) and isinstance(item.get("threadId"), str):
+                threads.add(item["threadId"])
+            seen += 1
+        token = listing.get("nextPageToken") or None
+        if not token or seen >= 2000:
+            break
+    return threads
+
+
+def protected(mail_row, replied):
+    """True for mail "all in this filter" never trashes: starred or important, a thread the user replied in, bills
+    and money and security mail, and LinkedIn mail about comments, replies, mentions, messages or invitations."""
+    if mail_row.get("starred") or mail_row.get("important"):
+        return True
+    if mail_row.get("thread") in replied:
+        return True
+    subject = mail_row.get("subject") or ""
+    if PROTECTED_SUBJECT.search(subject):
+        return True
+    if not mail_row.get("linkedin"):
+        return False
+    local_part = (mail_row.get("address") or "").partition("@")[0]
+    return bool(PROTECTED_LINKEDIN.search(subject) or PROTECTED_LINKEDIN_SENDER.search(local_part))
+
+
 def today(now=None):
     """Today's inbox mails as {"mails": [...], "more": bool}: one list call, then one metadata call per mail."""
     now = google_auth.naive_local(now) if now is not None else datetime.now()
-    midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
-    epoch = int(midnight.astimezone().timestamp())
-    listing = google_auth.api(LIST_URL, [("q", f"in:inbox after:{epoch}"), ("maxResults", str(MAX_MAILS))])
-    ids = [item["id"] for item in listing.get("messages") or []
-           if isinstance(item, dict) and isinstance(item.get("id"), str)]
+    listing = google_auth.api(LIST_URL, [("q", f"in:inbox after:{_midnight_epoch(now)}"),
+                                         ("maxResults", str(MAX_MAILS))])
+    ids_found = _ids_of(listing)
     with ThreadPoolExecutor(max_workers=WORKERS) as pool:
-        mails = list(pool.map(_fetch, ids))   # the order of the list is kept
+        mails = list(pool.map(fetch, ids_found))   # the order of the list is kept
     return {"mails": mails, "more": bool(listing.get("nextPageToken"))}
 
 
@@ -125,7 +244,7 @@ def linkedin_spoken(result):
     mails = result.get("mails") or []
     tail = " I only looked at the newest 50 mails." if result.get("more") else ""
     if not mails:
-        return "There is no LinkedIn mail in your inbox today." + tail
+        return "There is no LinkedIn mail in your inbox." + tail
     if len(mails) == 1:
-        return "You have 1 LinkedIn mail today. It is on the screen." + tail
-    return f"You have {len(mails)} LinkedIn mails today. They are on the screen." + tail
+        return "You have 1 LinkedIn mail in your inbox. It is on the screen." + tail
+    return f"You have {len(mails)} LinkedIn mails in your inbox. They are on the screen." + tail

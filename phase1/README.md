@@ -39,7 +39,13 @@ While the HUD server runs, Friday has a tray icon (`tray.py`). Right-click it fo
 
 ## Google calendar and mail
 
-Friday can read today's calendar and inbox. It changes nothing: no sending, no deleting, no archiving.
+Friday can read today's calendar and mail, and change mail when you press a button on the HUD. Nothing is sent. "Delete" means Trash, never a permanent delete.
+
+- The mail table (from "check my mail", "clean up my mail", or the Mail pop-up) has filters (Today, All, Unread, LinkedIn, Promotions and social, search), a tick box and an action per row (Trash, Archive, Mark read, Mark unread, Remind me), and "all in this filter", which asks for the count first. Starred, important, replied, bills and LinkedIn comment or request mail are left alone by "all".
+- Voice never changes mail. "Clean up my mail" and "delete my mail" open the table; "undo today's cleanup" offers the Undo button.
+- Undo puts back the last change, or today's changes, as they were. Friday keeps an encrypted list of its own changes for 45 days, so an undo touches only what Friday did.
+- "Daily summary", or the first greeting of the day, says today's event and mail counts and what Friday moved or archived. Settings can turn off the greeting part.
+- Google asks you to approve changing mail (`gmail.modify`). If you signed in before v0.2.32, mail stays read-only until you press **Connect Google** again.
 
 1. Create the client at https://console.cloud.google.com/auth/overview/personal. Choose a Desktop app and download the JSON in that dialog. Google shows the secret only once.
 2. In that project, enable the **Gmail API**, the **Google Calendar API** and the **Google Sheets API**.
@@ -47,9 +53,9 @@ Friday can read today's calendar and inbox. It changes nothing: no sending, no d
 
 If Personal mode is not offered: set the audience to External, **publish the app** (do not leave it in Testing, or the sign-in expires every 7 days), create a Desktop client, and at sign-in continue past "Google hasn't verified this app".
 
-Google asks you to approve reading your calendar, reading your mail, and using the files Friday itself makes in Drive (for a later log sheet). Friday cannot send, change or delete mail with this; a later version that does will ask you to approve again.
+Google asks you to approve reading your calendar, reading and changing your mail (labels and Trash only: Friday has no code that sends or deletes mail), and using the files Friday itself makes in Drive (for a later log sheet).
 
-What you can say: "what's on my calendar", "check my mail", "show my LinkedIn mail".
+What you can say: "what's on my calendar", "check my mail", "show my LinkedIn mail", "clean up my mail", "undo today's cleanup", "daily summary".
 
 The sign-in happens on Google's page in the browser, where a passkey (Windows Hello) works. Friday never sees it. Friday stores only the client and the sign-in, both encrypted for this Windows user (`data\google_client.bin` and `data\google_token.bin`). What it reads is shown on the HUD and is never sent to a model or saved in the logs.
 
