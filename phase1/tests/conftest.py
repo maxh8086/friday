@@ -165,6 +165,17 @@ def isolated_google(tmp_path, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def isolated_portfolio(tmp_path, monkeypatch):
+    """The portfolio store and the securities list caches go to a temporary folder, never to phase1\\data."""
+    import instruments
+    import portfolio_store
+    monkeypatch.setattr(portfolio_store, "FILE", tmp_path / "portfolio" / "portfolio.bin")
+    monkeypatch.setattr(instruments, "CACHE", tmp_path / "instruments" / "instruments.csv")
+    monkeypatch.setattr(instruments, "ETF_CACHE", tmp_path / "instruments" / "etf_instruments.csv")
+    yield
+
+
+@pytest.fixture(autouse=True)
 def isolated_preferences(tmp_path_factory, monkeypatch):
     """Each test gets its own preferences file, saved as a personal computer so the existing tests keep their meaning.
     The file sits in its own temporary folder, not beside the test's files. Tests of the work computer

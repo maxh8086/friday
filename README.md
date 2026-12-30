@@ -200,6 +200,10 @@ Friday reads your calendar and mail, and changes mail only when you press a butt
 
 Friday counts what you do with mail (read, trash, archive, restore, replied) by sender and category, and those counts go into `data\memory.db`. That file is not encrypted. Say "forget about <sender>" to remove a sender, its mails and the counts about it; Friday asks yes or no first.
 
+### Portfolio quotes
+
+Ask "market ka kya status hai?" or "BEL ka kya haal hai?" and Friday reads the price with the time it was quoted. Prices come from a Google Sheet that Friday creates in your Drive; the sheet holds only company symbols and Google's price formulas. Friday downloads the NSE equity and ETF lists to match names to symbols, and NSE sees this computer's address. A company Friday has not seen before is confirmed with yes or no first. Only the local model answers these turns, and they are stored private. Needs Google connected. Prices can lag by up to about 11 minutes; older quotes in market hours are reported as unavailable. Holdings, CDSL mail, alerts and news are not built yet, and BSE-only companies are unavailable.
+
 ### Notes and known gaps
 
 - **Limits that keep turns finishing:** Claude answers in 180 s, a background task in 900 s; Local answers in 180 s; the local model gets at most `ROUNDS + 3` calls per question; research has a six-minute cap.
