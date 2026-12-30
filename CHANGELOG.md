@@ -2,6 +2,7 @@
 
 ## v0.2.75 (branch `feat/v0.2.75-hud-next`)
 
+- New page mail: the side panel, a tile with inbox counts (new `mail_counts` message), and separate Social and Promotions filters.
 - Mute button on the new page: while muted the server does not open the microphone (new `mute` socket message).
 - New HUD look at `/next` (`phase1/hud/next.html`): system light or dark theme, glass panels, the orb in a segmented ring, Transcript on the left, and Settings as tabs. `/` and its WebSocket are unchanged.
 - The new page uses system fonts only and makes no web requests; the Google Fonts loader is not in it.

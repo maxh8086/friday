@@ -263,7 +263,8 @@ GOOGLE_SETUP_TEXT = "Save your Google client file as data\\google_client.json, t
 REVIEW_LINE = ("Here is your mail. Tick the mails and pick an action, or act on the whole filter. "
                "Nothing changes until you press a button, and you can skip.")
 MAIL_TITLES = {"today": "Mail today", "all": "Mail", "unread": "Unread mail", "linkedin": "LinkedIn mail",
-               "social": "Promotions and social", "search": "Mail search"}
+               "social": "Promotions and social", "social_only": "Social mail", "promotions": "Promotions mail",
+               "other": "Other mail", "search": "Mail search"}
 UNDO_LINES = {"undo_last": "Press Undo to put the last action back.",
               "undo_today": "Press Undo today, below the table, to put them back."}
 MAIL_MESSAGES = ("google_list", "google_action", "google_confirm_yes", "google_stop", "google_undo", "google_summary")
@@ -1436,6 +1437,20 @@ class Friday:
         if state == "connected" and not can_change:
             message["message"] = "Read only. Press Connect Google to allow changing mail."
         return message
+
+    async def mail_counts_message(self):
+        """Inbox counts per category for the new HUD's mail tile. Only numbers leave this method."""
+        if not settings.is_personal() or google_auth.status() != "connected":
+            return {"type": "mail_counts", "state": "off", "counts": []}
+        try:
+            rows = await asyncio.to_thread(mail.counts)
+        except Exception as error:
+            log.warning("Mail counts failed: %s", type(error).__name__)   # the type only
+            return {"type": "mail_counts", "state": "error", "counts": []}
+        return {"type": "mail_counts", "state": "ok", "counts": rows}
+
+    async def _send_mail_counts(self, ws):
+        await ws.send_json(await self.mail_counts_message())
 
     def _focus_show(self, mails, current=None, gone=None):
         """The mails on the screen, for a follow-up about them (mail_followup.py). Kept MAIL_FOCUS_SECONDS from now.
@@ -4327,6 +4342,8 @@ async def websocket_endpoint(ws: WebSocket):
                 await ws.send_json(await asyncio.to_thread(friday.chatgpt_sign_in))
             elif kind == "chatgpt_sign_out":                           # Settings: sign out of ChatGPT
                 await ws.send_json(await asyncio.to_thread(friday.chatgpt_sign_out))
+            elif kind == "mail_counts":                                # the new page's mail tile: numbers only
+                asyncio.create_task(friday._send_mail_counts(ws))
             elif kind in MAIL_MESSAGES:                                # the mail table: its own task, never the socket
                 asyncio.create_task(friday.mail_message(msg))
             elif kind == "command_answer":                             # the Yes / No buttons on a command question

@@ -108,3 +108,27 @@ def test_new_conversation_button_sits_with_the_conversations_table():
     assert 'id="conv-pick"' in legacy and 'id="conv-title"' in legacy
     near = text[text.index('id="conv-f-archived"'):][:200]
     assert 'id="conv-new"' in near
+
+
+def test_mail_opens_as_a_side_panel_beside_the_conversation():
+    hud = Path(__file__).parent.parent / "hud"
+    text = (hud / "next.html").read_text(encoding="utf-8")
+    assert 'id="google-popup" class="mailpane"' in text and 'id="first-look-popup" class="mailpane"' in text
+    assert "function openMailPane" in text and "function syncMailPane" in text
+    assert "body.mail-open .mailpane" in text and "--mail-left" in text
+    for i in ("google-popup", "first-look-popup", "google-rows", "google-close", "settings", "transcript"):
+        assert text.count(f'id="{i}"') == 1, i
+
+
+def test_mute_and_talk_stay_reachable_while_mail_is_open():
+    text = (Path(__file__).parent.parent / "hud" / "next.html").read_text(encoding="utf-8")
+    block = text[text.index('<script id="next-mail-js">'):]
+    block = block[:block.index("</script>")]
+    assert "'mute'" in block and "'talk'" in block and ".vreset" in block
+
+
+def test_a_click_outside_the_mail_panel_closes_it():
+    text = (Path(__file__).parent.parent / "hud" / "next.html").read_text(encoding="utf-8")
+    block = text[text.index('<script id="next-mail-js">'):]
+    block = block[:block.index("</script>")]
+    assert "'.mailpane, .conv, .vreset, #mute, #talk'" in block and "closeGoogle()" in block
