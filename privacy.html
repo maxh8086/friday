@@ -16,7 +16,7 @@
 <body>
 <main>
 <h1>Friday privacy policy</h1>
-<p>Last updated 30 December 2026.</p>
+<p>Last updated 31 December 2026.</p>
 <p>Friday is an open-source program that runs on your own computer. There is no Friday server. Its authors receive none
 of your data.</p>
 
@@ -32,6 +32,10 @@ of your data.</p>
       renames or deletes a tag, and it has no code that sends or permanently deletes mail.</li>
   <li><strong>Drive, only files Friday creates:</strong> one Google Sheet named "Friday quotes", holding the ticker
       symbols of the companies you confirm and Google's price formulas. It holds none of your holdings.</li>
+  <li><strong>Drive, portfolio backup:</strong> if you tell Friday your shares, it saves a copy in your Drive, in a file
+      named "Friday portfolio backup.json". The file has your share names, quantities, prices you set and the last four
+      digits of each demat account. It is not encrypted: anyone who can open your Drive can read it. You can delete it at
+      any time.</li>
 </ul>
 
 <h2>The first look</h2>
@@ -66,13 +70,12 @@ count what you do with mail so Friday can learn your habits.</p>
   <li>The companies you confirmed and the sheet's ID, encrypted for your Windows user. Your portfolio questions and
       Friday's answers are saved in the chat record, marked private: they are <strong>not encrypted</strong> and are never
       sent to an online AI service.</li>
+  <li>Your shares and price levels are also kept on this computer, encrypted for your Windows account.</li>
 </ul>
 
 <h2>Sharing</h2>
 <p>Friday does not sell or share your Google data, and sends it nowhere but between your computer and Google. When you
-ask about a company's price, the company's ticker symbol goes to that sheet in your Drive. Friday also downloads the
-securities lists (equity and ETF) from NSE, the National Stock Exchange of India; NSE sees the address of this computer,
-not your name or any of your data. It never
+ask about a company's price, the company's ticker symbol goes to that sheet in your Drive. It never
 sends your calendar or mail to an online AI service, and no person but you reads it. To sort mail into groups, the
 AI model running on your own computer may read the sender and subject of mail that fixed rules cannot sort. It reads
 the text only of a mail you ask it to explain. If you use the Claude
