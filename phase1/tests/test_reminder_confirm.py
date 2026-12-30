@@ -73,15 +73,7 @@ def test_a_timer_is_still_immediate(env):
     assert "Yes or no?" not in friday_lines(env)[-1]
 
 
-def test_hindi_request_gets_a_hindi_question_and_reply(env, monkeypatch):
-    # the clock is frozen at NOON: the Hindi question says "आज" (today), which is false in the last minutes of a day
-    class FrozenClock:
-        def __getattr__(self, name):
-            return getattr(time, name)
-
-        def time(self):
-            return NOON
-    monkeypatch.setattr(reminders, "time", FrozenClock())
+def test_hindi_request_gets_a_hindi_question_and_reply(env):
     ask(env, "10 मिनट बाद chai याद दिलाना")
     assert friday_lines(env)[-1].startswith("आज ")
     assert "reminder लगाऊँ: chai. हाँ या नहीं?" in friday_lines(env)[-1]
