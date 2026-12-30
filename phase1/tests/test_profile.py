@@ -394,10 +394,6 @@ def test_setup_ps1_missing_claude_code_is_a_warning():
     assert "Stop-Setup 'Can''t find Claude Code" not in text
 
 
-def test_version_is_0_2_62():
-    assert turnlog.VERSION == "0.2.93"
-
-
 # ---------------------------------------------------------------------------
 # ChatGPT (v0.2.42): off on a work computer or before a choice, whatever calls it
 # ---------------------------------------------------------------------------

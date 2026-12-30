@@ -1,0 +1,66 @@
+name: release
+
+# After a merge to main: turn the notes in changelog.d/ into version headings in CHANGELOG.md (phase1/tools/release.py),
+# commit them as github-actions[bot], then tag the first "## vX.Y.Z" heading of CHANGELOG.md.
+# An existing tag is never moved or deleted. A push made with GITHUB_TOKEN starts no other workflow, so no loop.
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Assign versions from changelog.d and push
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          done_ok=0
+          for attempt in 1 2 3 4 5; do
+            python phase1/tools/release.py
+            git add -A CHANGELOG.md changelog.d
+            if git diff --cached --quiet; then
+              done_ok=1
+              break
+            fi
+            VERSION=$(grep -m1 -oP '^## \Kv[0-9]+\.[0-9]+\.[0-9]+' CHANGELOG.md || true)
+            git commit -m "release: $VERSION"
+            if git push origin HEAD:main; then
+              done_ok=1
+              break
+            fi
+            echo "Push rejected (attempt $attempt); fetching main and running again."
+            git fetch origin main
+            git reset --hard FETCH_HEAD
+          done
+          if [ "$done_ok" != 1 ]; then
+            echo "Could not push the release after 5 attempts"
+            exit 1
+          fi
+      - name: Create release tag if missing
+        run: |
+          VERSION=$(grep -m1 -oP '^## \Kv[0-9]+\.[0-9]+\.[0-9]+' CHANGELOG.md || true)
+          if [ -z "$VERSION" ]; then
+            echo "No '## vX.Y.Z' heading found in CHANGELOG.md"
+            exit 1
+          fi
+          if git ls-remote --exit-code --tags origin "refs/tags/$VERSION" >/dev/null 2>&1; then
+            echo "Tag $VERSION already exists; leaving it unchanged."
+            exit 0
+          fi
+          git tag "$VERSION"
+          git push origin "refs/tags/$VERSION"

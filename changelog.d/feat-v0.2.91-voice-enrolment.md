@@ -1,0 +1,1 @@
+- Friday can learn your voice by talking ("enrol my voice", checked with Windows Hello) and test voices. Nobody is refused yet.
