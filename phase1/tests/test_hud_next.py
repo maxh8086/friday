@@ -272,3 +272,7 @@ def test_a_service_being_down_is_said_in_words():
     start = text.index("function setSvc(")
     body = text[start:text.index("function renderServices", start)]
     assert "a11y-only" in body and "say('say-state'" in body
+
+
+def test_a_narrow_window_uses_the_short_clock_so_it_clears_the_model_buttons():
+    assert "const small = matchMedia('(max-width: 1000px)').matches;" in _next()

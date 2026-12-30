@@ -2647,8 +2647,8 @@ $('local-model').onchange = e => send({ type: 'set_local_model', model: e.target
 /* ---------- clock ---------- */
 function tick() {
   const d = new Date();
-  // a phone has no room for seconds or full names
-  const small = matchMedia('(max-width: 460px)').matches;
+  // a phone or a narrow window has no room for seconds or full names beside the model buttons
+  const small = matchMedia('(max-width: 1000px)').matches;
   $('time').textContent = d.toLocaleTimeString('en-US', small ? { hour: 'numeric', minute: '2-digit' } : { hour: 'numeric', minute: '2-digit', second: '2-digit' });
   $('date').textContent = d.toLocaleDateString('en-GB', small ? { weekday: 'short', day: 'numeric', month: 'short' } : { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
 }
