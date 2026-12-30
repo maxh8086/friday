@@ -728,8 +728,9 @@ def sheet_write(sheet_id, rows):
     base = f"{SHEETS_URL}/{sheet_id}/values"
     _sheet_change("POST", f"{base}/A2:E500:clear", {})
     if values:
-        _sheet_change("PUT", f"{base}/A2?valueInputOption=USER_ENTERED",
-                      {"range": f"A2:E{len(values) + 1}", "majorDimension": "ROWS", "values": values})
+        target = f"A2:E{len(values) + 1}"
+        _sheet_change("PUT", f"{base}/{target}?valueInputOption=USER_ENTERED",
+                      {"range": target, "majorDimension": "ROWS", "values": values})
 
 
 def sheet_read(sheet_id, count):

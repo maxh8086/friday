@@ -19,6 +19,18 @@ def test_write_accepts_ampersand(monkeypatch):
     google_auth.sheet_write("abc_1", [["NSE:M&M"]])
     assert b"GOOGLEFINANCE" in fake.calls[-1][3]
 
+def test_write_put_range_matches_body_range(monkeypatch):
+    import json
+    from urllib.parse import urlsplit, parse_qs
+    fake = google_fakes.install(monkeypatch); google_fakes.connect()
+    fake.route(google_auth.SHEETS_URL, lambda m, u, h, b: google_fakes.json_reply({}))
+    google_auth.sheet_write("abc_1", [["NSE:BEL"], ["NSE:M&M"], ["BOM:500325"]])
+    method, url, _headers, body = fake.calls[-1]
+    assert method == "PUT"
+    url_range = urlsplit(url).path.rsplit("/values/", 1)[1]
+    assert url_range == json.loads(body)["range"] == "A2:E4"
+    assert parse_qs(urlsplit(url).query)["valueInputOption"] == ["USER_ENTERED"]
+
 def test_read_refuses_bad_sheet_id(monkeypatch):
     google_fakes.install(monkeypatch); google_fakes.connect()
     with pytest.raises(google_auth.GoogleError):
