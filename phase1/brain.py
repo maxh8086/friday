@@ -52,6 +52,15 @@ COMMAND_WAIT_SECONDS = commandapproval.MAX_WAIT_SECONDS   # the owner's clock (c
 HOOK_TIMEOUT_SECONDS = COMMAND_WAIT_SECONDS + 30         # the CLI drops a hook after 60 s by default; this is longer than the wait
 SETTING_SOURCES = ["user", "project", "local"]
 SORRY = "Sorry, Claude had a problem with that. Check the terminal."
+SIGNED_OUT = "Claude isn't signed in on this computer. Open a terminal, run claude, sign in, then ask me again."
+
+def failed(reply):
+    """True when a reply is one of Friday's failure texts (not signed in, or any other problem)."""
+    return reply in (SORRY, SIGNED_OUT)
+
+def _is_signed_out(msg):
+    """The SDK reports a signed-out Claude as an AssistantMessage with this error (its own text is never used)."""
+    return type(msg).__name__ == "AssistantMessage" and getattr(msg, "error", None) == "authentication_failed"
 
 CLOSE_PATTERN = re.compile(
     # English: the whole request only ("how do I end a chat politely" is not a close)
@@ -226,6 +235,7 @@ class Brain:
         self.web_mode = web_mode if web_mode in WEB_MODES else "off"
         self.wanted_search = None    # the query Claude wanted to search for, when ask mode denied it
         self.searches = 0            # WebSearch calls made in the last answer (only when allowed)
+        self._signed_out = False     # the request in progress was refused for sign-in (see SIGNED_OUT)
         self.last_reply = ""         # the last chat reply, for the Hindi reminder (never stored or shown)
         self._turn_search = "ask"    # the search policy of the turn in progress
         self.client = None
@@ -419,6 +429,8 @@ class Brain:
                 elif what == "message_stop":
                     cutter.end()
                 continue
+            if _is_signed_out(msg):
+                self._signed_out = True
             if kind == "AssistantMessage":
                 for part in getattr(msg, "content", None) or []:
                     if type(part).__name__ == "ToolUseBlock" and part.name == "WebSearch":
@@ -446,6 +458,7 @@ class Brain:
             conv_id = conv["id"]
             session, seen = conv.get("claude_session"), int(conv.get("claude_seen") or 0)
             stream = on_sentence is not None and streams(self.web_mode, text, conv)
+            self._signed_out = False                     # a flag never carries over to the next request
             result = None
             for attempt in range(2):
                 try:
@@ -461,7 +474,7 @@ class Brain:
                         session, seen = None, 0
                         conversations.set_claude(conv_id, None, 0)
                         continue
-                    return SORRY                             # any other error keeps the session id
+                    return SIGNED_OUT if self._signed_out else SORRY   # any other error keeps the session id
             new_session = (result.session_id if result is not None and result.session_id else None) or session
             if result is not None:
                 record_claude_usage(result, self.model, "main", ok=not result.is_error,
@@ -485,7 +498,7 @@ class Brain:
                 return reply
             if not reply:
                 conversations.set_claude(conv_id, new_session, seen)
-                return SORRY
+                return SIGNED_OUT if self._signed_out else SORRY
             conversations.append({"role": "user", "text": text, "engine": "claude", "model": self.model},
                                  now=asked_at, conv_id=conv_id)
             stored = conversations.append({"role": "assistant", "text": reply, "engine": "claude",
@@ -524,7 +537,7 @@ class Brain:
 
     async def _once(self, text):
         """One question with no tools and no conversation (Ask Claude from the Local engine). Never raises."""
-        reply, ok = "", False
+        reply, ok, signed_out = "", False, False
         if not settings.is_personal():
             return settings.off_text("Claude")
         try:
@@ -535,16 +548,17 @@ class Brain:
                 hooks={"PreToolUse": [HookMatcher(matcher=None, hooks=[_deny_every_tool])]})
             async with asyncio.timeout(TIMEOUT_SECONDS):
                 async for msg in self.query_fn(prompt=text, options=options):
+                    signed_out = signed_out or _is_signed_out(msg)
                     if type(msg).__name__ == "ResultMessage":
                         ok = not msg.is_error
                         reply = (msg.result or "").strip()
                         record_claude_usage(msg, DEFAULT_MODEL, "ask", kind="ask", ok=ok)
         except Exception:
             ok = False
-        return reply if ok and reply else SORRY
+        return reply if ok and reply else (SIGNED_OUT if signed_out else SORRY)
 
     async def _run_task(self, name, prompt, on_done):
-        text, ok = SORRY, False
+        text, ok, signed_out = SORRY, False, False
         if not settings.is_personal():           # no query on a work computer; the task is simply not run
             with self._tasks_lock:
                 self._tasks.pop(name, None)
@@ -554,6 +568,7 @@ class Brain:
             async with asyncio.timeout(TASK_TIMEOUT_SECONDS):
                 async for msg in self.query_fn(prompt=prompt, options=self._options(
                         resume=None, model=DEFAULT_MODEL, note=False, background=True, task_name=name)):
+                    signed_out = signed_out or _is_signed_out(msg)
                     if type(msg).__name__ == "ResultMessage":
                         text = (msg.result or "").strip() or SORRY
                         ok = not msg.is_error
@@ -563,6 +578,8 @@ class Brain:
         finally:
             with self._tasks_lock:
                 self._tasks.pop(name, None)
+        if signed_out:                           # the CLI's own text is never spoken or stored
+            text, ok = SIGNED_OUT, False
         try:
             on_done(name, text, ok)
         except Exception as error:
