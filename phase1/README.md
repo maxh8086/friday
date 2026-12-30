@@ -127,6 +127,16 @@ Settings > Web search: Ask me first (default), Search automatically, or Off.
 - Talk-over: while a reply is in progress (pauses included), "stop" or the name is acted on, from any voice. An unnamed request talked over the reply stops it and Friday listens, keeping the words already said (the reply's own echo is removed from them); with the voice lock on, only the locked voice can do this. Yes/no or a list number without the name is ignored, and so is a follow-up with no name that repeats the reply's last words.
 - It is a noise filter, not a security control: two people talking at once, a TV or a recording can pass or block it.
 
+## Owner's voice (speakers.py)
+
+Friday can learn the owner's voice: say "enrol my voice" (or press Enrol my voice in Settings) and repeat the five
+sentences. Windows Hello confirms it is you first.
+
+- `phase1\data\voice_owner.bin`: the averaged voice print only, protected with Windows DPAPI. No audio is kept.
+- `phase1\data\voice_scores.csv`: time, kind (request, owner or other) and score only. No vectors, no audio.
+- To delete: Settings, Delete my voice (Windows Hello), or stop Friday and delete both files. Deleting the print
+  does not touch the score log.
+
 ## Ask Claude from Local (askclaude.py)
 
 - With the Local engine, say "ask Claude ...", "Claude se pucho ..." or "क्लॉड से पूछो ..." and the rest of the sentence is the question. With nothing after it, the previous request is used. A summary or explanation of the last Local answer that used web search also sends that search text.

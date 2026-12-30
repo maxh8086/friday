@@ -57,6 +57,8 @@ import bargein       # talking over Friday while it speaks: the voice detector a
 import echo          # removes Friday's own voice from the microphone while she speaks (echo.py)
 import speaker       # Friday's speech through one output stream kept open, so the speaker delay holds (speaker.py)
 import voicelock     # caller voice lock: follow-ups, talk-over and wake words must match the caller's voice
+import speakers     # the owner's voice print and score log; learning the voice by talking (speakers.py)
+import winhello     # Windows Hello: confirms it is the owner before the voice is learned or deleted (winhello.py)
 import askclaude     # "ask Claude ..." from the Local engine: shown first, sent only after a yes (askclaude.py)
 import commandapproval  # a background task's shell command: the owner's Yes or No on the HUD (commandapproval.py)
 import hindi_replies  # Hindi replies for the fixed mail, calendar, summary and reminder answers (hindi_replies.py)
@@ -493,6 +495,10 @@ class Friday:
         self.window_started = None     # time.monotonic() when the current follow-up window opened (its 20 s budget)
         self.window_wanted = False     # Stop, Esc or a spoken hold cut the reply: the window opens after it anyway
         self.follow_budget = FOLLOWUP_SECONDS   # seconds the listen that is starting may use in the window
+        self.voice_session = None      # learning or testing the owner's voice by talking (see start_voice_session)
+        self._enrol_embed = None       # the speaker model's embed function, loaded for enrolment (None: not there)
+        self._enrol_embed_tried = False
+        self.enrol_offer_done = False  # the offer to learn the voice is made once per start
         self.current_sentence = ""     # the sentence being spoken, and the one before it (barge-in echo check)
         self.previous_sentence = ""
         self._playing = False          # True while a sentence is sounding
@@ -585,6 +591,7 @@ class Friday:
         """The HUD's reset button: releases the voice print. The next name said while idle locks to that voice.
         The voice lock setting itself is not changed."""
         self.voice_lock.end()
+        self._end_voice_session("voice reset")
         log.info("voice lock: reset from the HUD")
         await self.send(self.voice_lock_message())
 
@@ -781,6 +788,8 @@ class Friday:
         self.muted = bool(muted)
         log.info("microphone %s", "muted" if self.muted else "unmuted")
         if self.muted:
+            self._end_voice_session("microphone muted")
+        if self.muted:
             self.follow_up_round = False
             self.hold.clear()
             self.barge.abort()
@@ -793,6 +802,7 @@ class Friday:
     async def start_listening(self, seed=None):
         if self.muted:                        # before anything else: no turn is logged and no window is kept
             _drop_seed(seed)
+            self._end_voice_session("listen refused: muted")
             self.follow_up_round = False
             await self.send({"type": "toast", "text": MUTED_NOTICE})
             return
@@ -807,6 +817,7 @@ class Friday:
         self._next_trigger = None
         self._round_trigger = trigger
         if not await self._open_microphone(ready_tone=not follow, seed=seed):
+            self._end_voice_session("listen could not start")
             refused_busy = self.busy or self.stream is not None or self.opening   # a round is open or opening
             turnlog.Turn(trigger).finish("busy" if refused_busy else "error")   # refused: no open turn is touched
             return
@@ -841,6 +852,10 @@ class Friday:
             self._finish_turn("error", error="dead_mic", turn=turn)
             await self.send({"type": "toast", "text": "The microphone is not sending any audio"})
             await self.stop_listening(cancel=True)
+        elif reason == "nothing" and self.voice_session is not None:
+            self._finish_turn("nothing_heard", turn=turn)
+            await self.stop_listening(cancel=True, session_silent=True)
+            await self._voice_session_heard("", None)            # a silent round: asked again, or the session ends
         elif reason == "nothing" and follow:
             self._finish_turn("nothing_heard", turn=turn)
             await self.stop_listening(cancel=True)            # the window just closes: no toast, no model
@@ -851,7 +866,164 @@ class Friday:
         else:                                     # "silence" or "limit": send what was heard
             await self.stop_listening()
 
-    async def stop_listening(self, cancel=False):
+    # ----- learning and testing the owner's voice (speakers.py, stage 3a) ------------------------
+    def _speaker_embedder(self):
+        """The speaker model's embed function, loaded once for enrolment whatever the voice lock setting is.
+        None when sherpa-onnx or the model is missing."""
+        if not self._enrol_embed_tried:
+            self._enrol_embed_tried = True
+            self._enrol_embed = voicelock.load_embedder()
+        return self._enrol_embed
+
+    def _end_voice_session(self, reason):
+        """Ends the session with nothing partial saved. Words and vectors are never logged; only the reason."""
+        if self.voice_session is not None:
+            log.info("voice session ended: %s", reason)
+            self.voice_session = None
+
+    async def _voice_say(self, text):
+        """Friday speaks a session prompt and waits until she has finished. Not written to the conversation."""
+        await asyncio.to_thread(self.speak_reply, text)
+
+    async def start_voice_session(self, kind, hindi=False):
+        """kind: 'enrol' (learn the voice), 'test_owner' or 'test_other'. hindi: the command that started it was Hindi
+        (its prompts and sentences in Hindi); a Settings or offer start is English. Checks the speaker model, then
+        (for enrol and test_owner) Windows Hello, then has her say each sentence for the owner to repeat. Nothing is
+        saved until the fifth good sentence. Commands work only on the personal computer; one session at a time."""
+        if self.voice_session is not None or not settings.is_personal():
+            return
+        lang = "hi" if hindi else "en"
+        embed = self._speaker_embedder()
+        if embed is None:
+            await self._voice_say(speakers.prompt("no_model", lang))
+            return
+        model = voicelock.MODEL_PATH.name
+        print_ = None
+        if kind in ("test_owner", "test_other"):
+            print_ = speakers.load(model)
+            if print_ is None:
+                await self._voice_say(speakers.prompt("learn_first", lang))
+                return
+        if kind in ("enrol", "test_owner"):
+            wording = "learn your voice" if kind == "enrol" else "test your voice"
+            result = await asyncio.to_thread(winhello.verify, f"Friday: confirm it is you, to {wording}")
+            if result != winhello.VERIFIED:
+                await self._voice_say(speakers.prompt("hello_failed", lang))
+                return
+        self.voice_session = {"kind": kind, "lang": lang, "vectors": [], "clips": 0, "silent": 0, "tries": 0,
+                              "sentence": "", "embed": embed, "model": model, "print": print_}
+        log.info("voice session started: %s", kind)
+        await self._voice_prompt(self.voice_session)
+
+    async def _voice_prompt(self, session, note=None):
+        """Friday says the next prompt, then listens. Enrolment: the command's language for the prompt, then the
+        sentence in its own language for the owner to repeat. Stops if the session ended while she was speaking.
+        The listen starts only after she has finished (_voice_say waits for the speech)."""
+        lang = session["lang"]
+        if session["kind"] == "enrol":
+            number = len(session["vectors"]) + 1
+            text, sentence_lang = speakers.SENTENCES[number - 1]
+            session["sentence"] = text
+            intro = " ".join(part for part in (
+                speakers.prompt("noted", lang) if note == "noted" else "",
+                speakers.prompt("got_it", lang) if note == "got_it" else "",
+                speakers.prompt("sentence", lang, n=number, total=speakers.SESSION_COUNT),
+                speakers.prompt("repeat", lang)) if part)
+            if note and note not in ("noted", "got_it"):
+                intro = speakers.prompt(note, lang) + " " + intro
+            await self._voice_say(intro)
+            await self._voice_say(text)           # her sentence, in its own language
+        else:
+            number = session["clips"] + 1
+            session["sentence"] = ""
+            intro = speakers.prompt("clip", lang, n=number, total=speakers.SESSION_COUNT)
+            if note:
+                intro = speakers.prompt(note, lang) + " " + intro
+            await self._voice_say(intro)
+        if self.voice_session is session:
+            await self._start_listening_soon()
+
+    async def _voice_retry(self, session, note):
+        """A round that does not count (silent, too short): asked again, up to MAX_TRIES such rounds in all. After
+        that the session ends with nothing saved, so it cannot listen forever."""
+        session["tries"] += 1
+        if session["tries"] >= speakers.MAX_TRIES:
+            self._end_voice_session("too many rounds that did not count")
+            await self._voice_say(speakers.prompt("too_many", session["lang"]))
+            return
+        await self._voice_prompt(session, note)
+
+    async def _voice_session_heard(self, heard, audio):
+        """One listen round of the session. heard: the transcript (may be ''); audio: the clip, or None when nothing
+        was heard. A stop word ends the session. Otherwise the clip counts when it has speech: for a sentence, at
+        least 2 s; for a test, any words, at least 1 s. The transcript is never needed for a clip to count."""
+        session = self.voice_session
+        if session is None:
+            return
+        lang = session["lang"]
+        if heard and speakers.is_stop(wake.strip_name(heard)):
+            self._end_voice_session("stopped by voice")
+            await self._voice_say(speakers.prompt("stopped", lang))
+            return
+        part = voicelock.speech_part(audio, talk.SAMPLE_RATE) if audio is not None else np.zeros(0)
+        seconds = len(part) / talk.SAMPLE_RATE
+        if seconds == 0:
+            session["silent"] += 1
+            if session["silent"] >= 2:
+                self._end_voice_session("two silent rounds")
+                await self._voice_say(speakers.prompt("silence_end", lang))
+                return
+            await self._voice_retry(session, "not_heard")
+            return
+        session["silent"] = 0
+        if session["kind"] == "enrol":
+            if seconds < 2.0:
+                await self._voice_retry(session, "too_short")
+                return
+            vector = await asyncio.to_thread(session["embed"], part, talk.SAMPLE_RATE)
+            if self.voice_session is not session:
+                return
+            session["vectors"].append(vector)
+            if len(session["vectors"]) < speakers.SESSION_COUNT:
+                await self._voice_prompt(session, "got_it")
+                return
+            await asyncio.to_thread(speakers.save, session["vectors"], session["model"])
+            self._end_voice_session("saved")
+            await self._voice_say(speakers.prompt("saved", lang))
+            return
+        if seconds < voicelock.MIN_SECONDS:
+            await self._voice_retry(session, "too_short_score")
+            return
+        vector = await asyncio.to_thread(session["embed"], part, talk.SAMPLE_RATE)
+        if self.voice_session is not session:
+            return
+        value = speakers.score(session["print"], vector)
+        speakers.log("owner" if session["kind"] == "test_owner" else "other", value)
+        session["clips"] += 1
+        if session["clips"] < speakers.SESSION_COUNT:
+            await self._voice_prompt(session, "noted")
+            return
+        self._end_voice_session("tests done")
+        await self._voice_say(speakers.prompt("tests_done", lang))
+
+    async def _log_request(self, audio):
+        try:
+            await self._log_request_score(audio)
+        except Exception as error:               # a failed score log never loses the request; no words or vectors logged
+            log.warning("request score not logged: %s", type(error).__name__)
+
+    async def _log_request_score(self, audio):
+        """A spoken request from a wake, one-breath or follow-up round, once a print is enrolled: its score is logged
+        as request (speakers.log). The clip itself is not kept. Talk-button and talk-over rounds are not logged."""
+        model = voicelock.MODEL_PATH.name
+        print_ = await asyncio.to_thread(speakers.load, model)
+        embed = self._speaker_embedder()
+        if print_ is None or embed is None:
+            return
+        value = await asyncio.to_thread(speakers.clip_score, embed, audio, talk.SAMPLE_RATE, print_)
+        await asyncio.to_thread(speakers.log, "request", value)
+
+    async def stop_listening(self, cancel=False, session_silent=False):
         if not self.stream:
             return
         self.stream.stop()
@@ -861,6 +1033,8 @@ class Friday:
         stopped = self.turn or turnlog.Turn("talk")
         self._listen_stats(stopped, "hand" if by_hand else ("cancel" if cancel else ""))
         if cancel:
+            if not session_silent:
+                self._end_voice_session("listen cancelled")
             self.voice_lock.end()                 # back to idle: the caller's lock ends
             await self.set_state("idle")
             return
@@ -888,6 +1062,12 @@ class Friday:
             return
         finally:
             self.busy = False
+        if self.voice_session is not None:       # learning or testing the owner's voice: a sentence, never a request
+            self._finish_turn("ok" if text else "nothing_heard", turn=turn)
+            await self._voice_session_heard(text, audio)     # the raw transcript: an echo strip must not touch it
+            if self.voice_session is None and self.stream is None:
+                await self.set_state("idle")
+            return
         if self.round_spoken is not None and text:
             text = bargein.strip_echo(text, self.round_spoken)     # the reply's own words, heard again, are not the request
         heard = text                                              # as heard, before the name is taken off (the guard needs it)
@@ -896,6 +1076,8 @@ class Friday:
             if rest:
                 text = rest
                 turn.set(script=wake.script_of(rest))
+        if text and self._round_trigger in ("wake", "wake_one_breath", "follow_up") and speakers.enrolled():
+            await self._log_request(audio)          # spoken request (follow-up rounds too): scored, the round runs on
         if self.listen_follow and not by_hand:
             await self._followup_heard(text, audio)
             return
@@ -912,6 +1094,10 @@ class Friday:
             await self.set_state("idle")
             return
         await self.handle(self._yes_text(text), source="voice")
+        try:
+            await self._offer_enrolment(hindi=hindi_replies.wants(text))   # the first spoken request brings the offer once
+        except Exception as error:               # the request has already run: an offer failure loses nothing
+            log.warning("voice offer not made: %s", type(error).__name__)
 
     async def _followup_heard(self, text, audio=None):
         """A follow-up window heard something. Silence or a closing phrase ends the window with no model call;
@@ -963,6 +1149,7 @@ class Friday:
         reply being spoken is stopped. Only a reply still being worked out makes it wait."""
         self.user_spoke = True
         self.follow_up_round = False
+        self._end_voice_session("typed message")
         if self.stream is not None:
             log.info("typed message: listening dropped")
             await self.stop_listening(cancel=True)
@@ -2866,6 +3053,53 @@ class Friday:
                 await asyncio.to_thread(self.speak_reply, line)
         return True
 
+    def voice_status(self):
+        """What the Settings buttons need: the personal computer, and whether a voice is enrolled."""
+        return {"personal": settings.is_personal(), "enrolled": speakers.enrolled()}
+
+    async def _offer_enrolment(self, hindi=False):
+        """After the first spoken request since Friday started: when nobody is enrolled and the speaker model loads,
+        Friday asks once whether to learn the voice. Not asked again until the next start."""
+        if self.enrol_offer_done or self.voice_session is not None or speakers.enrolled() or not settings.is_personal():
+            return
+        if (self.asks.current() is not None or self.pick is not None or self.explain_pick is not None
+                or self.mail_group is not None or self.busy or self.opening or self.stream is not None):
+            return                                    # another question, a pick, a turn or a listen is open: not now
+        if self._speaker_embedder() is None:
+            return
+        self.enrol_offer_done = True
+        lang = "hi" if hindi else "en"
+        line = speakers.prompt("offer", lang)
+        ask_id = self.asks.open(self._with_print({"text": line, "kind": "enrol_offer", "query": "", "context": "",
+                                                  "pending": None, "hindi": hindi}))
+        await self.say_line("friday", line, ask_id=ask_id)
+        await asyncio.to_thread(self.speak_reply, line)
+        asyncio.create_task(self._expire_ask(ask_id))
+
+    async def _enrol_after_reply(self, hindi=False):
+        await self._wait_until_idle(timeout=15.0)     # her yes is spoken first; the sentences come after
+        await self.start_voice_session("enrol", hindi=hindi)
+
+    async def delete_voice(self):
+        """Settings: Delete my voice. Windows Hello first; nothing is deleted without it."""
+        if not settings.is_personal() or not speakers.enrolled():
+            return
+        result = await asyncio.to_thread(winhello.verify, "Friday: confirm it is you, to delete your voice")
+        if result != winhello.VERIFIED:
+            await self.send({"type": "toast", "text": speakers.prompt("not_deleted", "en")})
+            return
+        await asyncio.to_thread(speakers.delete)
+        log.info("voice print deleted")
+        await self.send({"type": "toast", "text": speakers.prompt("deleted", "en")})
+        await self.send({"type": "voice_status", **self.voice_status()})
+
+    def client_left(self, ws):
+        """A HUD client has gone. When none is left: questions are denied and an open voice session ends, saving nothing."""
+        self.clients.discard(ws)
+        if not self.clients:
+            self.commands.deny_all()
+            self._end_voice_session("HUD closed")
+
     async def _expire_ask(self, ask_id):
         await asyncio.sleep(websearch.ANSWER_SECONDS)
         if self.asks.expire(ask_id) is not None:
@@ -2874,6 +3108,7 @@ class Friday:
     async def leave_questions(self):
         """The conversation is switched or started from the HUD: the open search question and the numbered pick
         belong to the one left, so both end here. A later yes or no must not answer them inside the new one."""
+        self._end_voice_session("conversation switch")
         self.pick = None
         self.mail_group = None                   # a mail group session belongs to the conversation left too
         self.explain_pick = None                 # so does a "which one?" about mail
@@ -2905,6 +3140,12 @@ class Friday:
         """The yes or no to the open search question. Returns (reply, answered_by, shown) where shown is the
         transcript text (with sources) when it differs from what is spoken."""
         yes = answer == "yes"
+        if asked["kind"] == "enrol_offer":         # "Shall I learn your voice?": yes starts it (Hello first), no ends the offer
+            hindi = bool(asked.get("hindi"))
+            if not yes:
+                return speakers.prompt("offer_no", "hi" if hindi else "en"), local_chat.route_label("instant"), None
+            asyncio.create_task(self._enrol_after_reply(hindi))    # after her reply has been spoken
+            return speakers.prompt("offer_yes", "hi" if hindi else "en"), local_chat.route_label("instant"), None
         if asked["kind"] == "reminder":            # a new reminder: stored only on yes
             if not yes:
                 return (hindi_replies.reminder_not_set() if asked["hindi"] else "Not set."), local_chat.route_label("instant"), None
@@ -3307,6 +3548,14 @@ class Friday:
 
     async def handle(self, text, source="typed", label=None):
         self.user_spoke = True                   # the user is talking or typing: the logon greeting is skipped
+        if self.voice_session is not None:
+            if source == "voice":               # a talk-over or wake round while the voice is learned: not a sentence, not a request
+                return
+            self._end_voice_session("typed message")
+        kind = speakers.phrase(wake.strip_name(text or "")) if text else None
+        if kind is not None and not self.busy:
+            await self.start_voice_session(kind, hindi=speakers.phrase_language(wake.strip_name(text)) == "hi")
+            return
         in_hindi = hindi_replies.wants(text)     # a Hindi request gets the fixed mail, calendar, summary and list replies in Hindi
         route = websearch.route_answer(self.asks.current() is not None, wake.strip_name(text or ""),
                                        self.busy, self.state)
@@ -4013,6 +4262,7 @@ class Friday:
     async def cancel(self, window=False):
         """Stop (the button, or Esc) and the Esc key. window=True: the reply stops and the follow-up window opens after it."""
         log.info("stop pressed")
+        self._end_voice_session("stop pressed")
         self.barge.abort()
         self.hold.clear()
         if self.stream:
@@ -4459,7 +4709,7 @@ async def websocket_endpoint(ws: WebSocket):
                         "panels": memory.panels(), "stats": stats(),
                         "transcript": turn_lines(conversations.current().get("turns") or [], unlocked=private_items.GATE.unlocked()),   # the current conversation, from the store
                         "status": friday.status_items(), "wake_name": wake.name(),
-                        "sessions": friday.sessions.items(), "muted": friday.muted,
+                        "sessions": friday.sessions.items(), "muted": friday.muted, "voice": friday.voice_status(),
                         **friday.engine_fields()})
     await ws.send_json(conversations_message())
     if friday.first_look is not None and settings.is_personal():   # a held first look is shown again (not spoken)
@@ -4483,6 +4733,10 @@ async def websocket_endpoint(ws: WebSocket):
                 asyncio.create_task(friday.private_turn("unlock"))
             elif kind == "mute":                          # the Mute button: stop or resume listening
                 await friday.set_mute(bool(msg.get("muted")))
+            elif kind == "voice_enrol":
+                asyncio.create_task(friday.start_voice_session("enrol"))   # Hello first, then the sentences
+            elif kind == "voice_delete":
+                asyncio.create_task(friday.delete_voice())                 # Hello first
             elif kind == "voice_reset":
                 await friday.reset_voice_lock()               # releases the caller's voice print; the setting stays on
             elif kind == "self_test":
@@ -4614,9 +4868,7 @@ async def websocket_endpoint(ws: WebSocket):
                 except ValueError as error:
                     await ws.send_json(friday.settings_message(error=str(error)))
     except WebSocketDisconnect:
-        friday.clients.discard(ws)
-        if not friday.clients:
-            friday.commands.deny_all()      # no HUD left to answer: every command question is denied
+        friday.client_left(ws)
 
 
 def port_in_use(port):

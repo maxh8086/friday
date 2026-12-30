@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- Owner's voice: after the first spoken request since start, Friday asks once whether to learn it. Yes starts
+  enrolment (Windows Hello first); no, or no answer, is not asked again until the next start.
+- Learning by talking: Friday says five sentences (English or Hindi) and the owner repeats each. Nothing is saved
+  until the fifth good sentence; "stop", a typed message, Stop, mute, or the HUD closing saves nothing.
+- Settings: Enrol my voice and Delete my voice (personal computer only; Delete needs Windows Hello).
+- Test voices ("test my voice" after Hello, "test this voice") log five scores each; spoken requests log their
+  score once a voice is enrolled. Scores go to data\voice_scores.csv (time, kind, score only).
+- No refusals yet: that is stage 3b.
+
 ## v0.2.89 (branch `docs/v0.2.89-enrol-plan`)
 
 - Build plan for voice-guided enrolment and voice testing. No behaviour change.
