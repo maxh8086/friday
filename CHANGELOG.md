@@ -6,6 +6,13 @@
 - Portfolio design: "silent" is a third answer to a notification; its text appears in the conversation with no voice.
 - No behaviour change.
 
+## v0.2.76 (branch `feat/v0.2.73-picked-reminders`)
+
+- Every new reminder now asks yes or no before it is kept. Friday says the words and the time, for example "Set a reminder at 6:00 pm today: paani peena. Yes or no?". Nothing is stored until you say yes.
+- Reminders can be asked in other words. When the fixed wordings cannot read a request, the local model reads the words and a simple time. Hindi clock times such as "shaam 6 baje" work this way too.
+- Reminders take no weekdays or dates: "today" or "tomorrow" with a clock time, or "in" some minutes or hours.
+- Timers and the Remind button on mail are unchanged. They still set at once.
+
 ## v0.2.74 (branch `fix/v0.2.74-private-unlock`)
 
 - "open private items", "unlock private item", "private item open karo" and "private खोलो" now unlock private items. Whole-sentence matching is kept.
