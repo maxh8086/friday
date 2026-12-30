@@ -466,3 +466,22 @@ def test_sign_in_port_is_not_fridays_own():
     import upstox_mcp_spike as spike
     assert spike.REDIRECT_PORT == 8797
     assert spike.REDIRECT_URI == "http://127.0.0.1:8797/callback"
+
+
+def test_zerodha_uses_its_own_host_and_no_refresh_grant(monkeypatch):
+    import upstox_mcp_spike as spike
+    for name in ("HOST", "ISSUER", "METADATA_URL", "MCP_URL", "GRANT_TYPES"):
+        monkeypatch.setattr(spike, name, getattr(spike, name))      # restored after the test
+    spike.set_broker("zerodha")
+    assert spike.MCP_URL == "https://mcp.kite.trade/mcp"
+    assert spike.GRANT_TYPES == ["authorization_code"]
+    spike.check_url("https://mcp.kite.trade/register")
+    with pytest.raises(spike.SpikeError):
+        spike.check_url("https://mcp.upstox.com/register")
+
+
+def test_equity_holdings_tool_is_preferred_over_mutual_funds():
+    import upstox_mcp_spike as spike
+    assert spike.pick_holdings_tool(["get_mf_holdings", "get_holdings"]) == "get_holdings"
+    assert spike.pick_holdings_tool(["get-mf-holdings", "get-holdings"]) == "get-holdings"
+    assert spike.pick_holdings_tool(["get_mf_holdings", "place_order"]) is None

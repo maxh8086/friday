@@ -39,8 +39,26 @@ CALLBACK_TIMEOUT = 300
 PROTOCOL_VERSION = "2025-06-18"
 CLIENT_NAME = "Friday"
 USER_AGENT = "Friday/1.0"
+GRANT_TYPES = ["authorization_code", "refresh_token"]
+BROKERS = {"upstox": ("mcp.upstox.com", ["authorization_code", "refresh_token"]),
+           "zerodha": ("mcp.kite.trade", ["authorization_code"])}
+EQUITY_TOOLS = ("get-holdings", "get_holdings")   # by exact name; mutual funds are never read
 FORBIDDEN_WORDS = ("place", "order", "modify", "cancel", "exit", "convert", "create", "delete", "update")
 ERROR_CODE_RE = re.compile(r"^[a-z_]{1,40}$")
+
+
+def set_broker(name):
+    """Points every request at one broker's server. Only that host is allowed afterwards."""
+    global HOST, ISSUER, METADATA_URL, TOKEN_URL, MCP_URL, GRANT_TYPES
+    HOST, GRANT_TYPES = BROKERS[name]
+    ISSUER = f"https://{HOST}"
+    METADATA_URL = ISSUER + "/.well-known/oauth-authorization-server"
+    TOKEN_URL = ISSUER + "/token"
+    MCP_URL = ISSUER + "/mcp"
+
+
+def pick_holdings_tool(names):
+    return next((name for name in names if name in EQUITY_TOOLS), None)
 
 
 class SpikeError(Exception):
@@ -141,7 +159,7 @@ def register_client(client, meta):
         "client_name": CLIENT_NAME,
         "redirect_uris": [REDIRECT_URI],
         "token_endpoint_auth_method": "none",
-        "grant_types": ["authorization_code", "refresh_token"],
+        "grant_types": list(GRANT_TYPES),
         "response_types": ["code"],
     }
     status, _, data = client.request(
@@ -459,6 +477,7 @@ def format_report(rows, show=False):
 def run(args, transport=urllib_transport, open_browser=webbrowser.open, make_callback=None, out=print):
     make_callback = make_callback or CallbackServer
     try:
+        set_broker(getattr(args, "broker", "upstox"))
         client = Client(transport)
         meta = fetch_metadata(client)
         reg = register_client(client, meta)
@@ -484,12 +503,12 @@ def run(args, transport=urllib_transport, open_browser=webbrowser.open, make_cal
         session.notify("initialized", "notifications/initialized")
         names = [t["name"] for t in session.list_tools()]
         out("tools: " + (", ".join(names) if names else "(none)"))
-        holdings_tools = [n for n in names if is_holdings_tool(n)]
-        if not holdings_tools:
+        tool = pick_holdings_tool(names)
+        if tool is None:
             out("no holdings tool in the list above; stopping without a call")
             return 1
-        out(f"calling {holdings_tools[0]} with no arguments")
-        rows = session.call_holdings(holdings_tools[0])
+        out(f"calling {tool} with no arguments")
+        rows = session.call_holdings(tool)
         for line in format_report(rows, show=args.show):
             out(line)
         return 0
@@ -507,6 +526,7 @@ def parse_args(argv=None):
     parser = argparse.ArgumentParser(description="Read-only Upstox MCP holdings spike.")
     parser.add_argument("--show", action="store_true",
                         help="also print holdings values (do not paste that part anywhere)")
+    parser.add_argument("--broker", choices=sorted(BROKERS), default="upstox")
     parser.add_argument("--register-only", action="store_true",
                         help="only fetch metadata and register the client; no browser")
     return parser.parse_args(argv)
