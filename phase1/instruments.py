@@ -1,9 +1,10 @@
-"""The securities list (NSE equity list) and matching a spoken company name to it. Standard library only.
+"""The securities lists (NSE equities and ETFs) and matching a spoken name to them. Standard library only.
 
-- listed() returns the list from data\\instruments.csv, downloaded again after 30 days. When a download fails, the old
-  copy is kept. Without any copy it returns an empty list.
-- match() gives at most three candidates: an exact symbol first, then names that share a word with what was said.
-  Friday asks which one when there is more than one; it never picks.
+- listed() returns both lists, from data\\instruments.csv and data\\etf_instruments.csv, each downloaded again after 30
+  days. When a download fails, that list's old copy is kept, and the other list is not affected. Without a copy it
+  contributes nothing.
+- match() gives at most three candidates: an exact symbol first (also when spoken with spaces, "liquid bees"), then
+  names that share a word with what was said. Friday asks which one when there is more than one; it never picks.
 """
 
 import csv
@@ -17,7 +18,9 @@ from datetime import datetime, timedelta
 import google_auth
 
 LIST_URL = "https://nsearchives.nseindia.com/content/equities/EQUITY_L.csv"
-CACHE = google_auth.DATA / "instruments.csv"   # read at call time; tests point it at a temporary file
+ETF_LIST_URL = "https://nsearchives.nseindia.com/content/equities/eq_etfseclist.csv"
+CACHE = google_auth.DATA / "instruments.csv"          # read at call time; tests point it at a temporary file
+ETF_CACHE = google_auth.DATA / "etf_instruments.csv"
 MAX_AGE = timedelta(days=30)
 MAX_CANDIDATES = 3
 TIMEOUT_SECONDS = 10
@@ -32,26 +35,30 @@ class Instrument:
     isin: str
     symbol: str   # like NSE:BEL
     name: str
+    etf: bool = False
 
 
 def parse(csv_text):
-    """The NSE list. Header names are stripped, because the file's header has spaces after some commas."""
+    """An NSE list, either header style. Header names are stripped and upper-cased; the ETF list has a SECURITYNAME
+    column and the equity list has NAME OF COMPANY."""
     reader = csv.reader(io.StringIO(csv_text.lstrip("\ufeff")))
     header = None
     found = []
     for row in reader:
         cells = [cell.strip() for cell in row]
         if header is None:
-            header = cells
+            header = [cell.upper() for cell in cells]
+            etf = "SECURITYNAME" in header
             continue
         if len(cells) != len(header):
             continue
         fields = dict(zip(header, cells))
         symbol = fields.get("SYMBOL", "")
-        name = fields.get("NAME OF COMPANY", "")
+        name = fields.get("SECURITYNAME" if etf else "NAME OF COMPANY", "")
+        isin = fields.get("ISINNUMBER", fields.get("ISIN NUMBER", ""))
         if not symbol or not name:
             continue
-        found.append(Instrument(fields.get("ISIN NUMBER", ""), f"NSE:{symbol}", name))
+        found.append(Instrument(isin, f"NSE:{symbol}", name, etf))
     return found
 
 
@@ -59,9 +66,14 @@ def _words(text):
     return WORD.findall(text.lower())
 
 
-def _score(tokens, item):
+def _joined(tokens):
+    """Every run of neighbouring words run together, so "liquid bees" can match LIQUIDBEES."""
+    return {"".join(tokens[start:end]) for start in range(len(tokens)) for end in range(start + 1, len(tokens) + 1)}
+
+
+def _score(tokens, joined, item):
     base = item.symbol.split(":", 1)[1].lower()
-    if base in tokens:
+    if base in joined:
         return 100
     name_words = _words(item.name)
     score = 0
@@ -79,7 +91,8 @@ def match(spoken, items):
     tokens = _words(spoken)
     if not tokens:
         return []
-    scored = [(_score(tokens, item), index, item) for index, item in enumerate(items)]
+    joined = _joined(tokens)
+    scored = [(_score(tokens, joined, item), index, item) for index, item in enumerate(items)]
     scored = [entry for entry in scored if entry[0] > 0]
     scored.sort(key=lambda entry: (-entry[0], entry[1]))
     return [item for _, _, item in scored[:MAX_CANDIDATES]]
@@ -91,22 +104,28 @@ def _download(url):
         return reply.read().decode("utf-8-sig", errors="replace")
 
 
-def listed(now=None):
-    """The securities list. Uses the cached copy unless it is older than 30 days or missing."""
-    now = now or datetime.now()
-    cached = None
-    if CACHE.exists():
-        cached = CACHE.read_text(encoding="utf-8", errors="replace")
-        age = now - datetime.fromtimestamp(CACHE.stat().st_mtime)
-        if age < MAX_AGE and parse(cached):
-            return parse(cached)
+def _load(path, url, now):
+    """One list: its cached copy while it is under 30 days old, else a download. A failed or empty download keeps the
+    old copy."""
+    cached = []
+    if path.exists():
+        cached = parse(path.read_text(encoding="utf-8", errors="replace"))
+        age = now - datetime.fromtimestamp(path.stat().st_mtime)
+        if cached and age < MAX_AGE:
+            return cached
     try:
-        text = _download(LIST_URL)
+        text = _download(url)
     except (OSError, ValueError):
-        return parse(cached) if cached else []
+        return cached
     found = parse(text)
     if not found:
-        return parse(cached) if cached else []
-    CACHE.parent.mkdir(parents=True, exist_ok=True)
-    CACHE.write_text(text, encoding="utf-8")
+        return cached
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
     return found
+
+
+def listed(now=None):
+    """The equity and ETF lists together, each refreshed on its own schedule."""
+    now = now or datetime.now()
+    return _load(CACHE, LIST_URL, now) + _load(ETF_CACHE, ETF_LIST_URL, now)

@@ -1,4 +1,4 @@
-"""The securities list: parsing, name matching, and the cached download. Tests never use the network."""
+"""The securities lists (NSE equities and ETFs): parsing, name matching, and the cached downloads. Tests never use the network."""
 
 import os
 import time
@@ -12,6 +12,9 @@ CSV = ("SYMBOL,NAME OF COMPANY, ISIN NUMBER\n"
        "BEL,Bharat Electronics Limited,INE000000001\n"
        "RELIANCE,Reliance Industries Limited,INE000000002\n"
        "RPOWER,Reliance Power Limited,INE000000003\n")
+ETF_CSV = ("Symbol,Underlying Asset,SecurityName,DateofListing,MarketLot,ISINNumber,FaceValue,ETF Underlying,Underlying Key\n"
+           "LIQUIDBEES,Government Securities,NIPINDETFLIQUIDBEES,16-Jul-03,1,INF732E01037,1000,DEBT,Overnight ETFs and Liquid ETF\n")
+OLD = 31 * 86400
 
 
 def test_parse_strips_headers():
@@ -36,53 +39,99 @@ def test_at_most_three_candidates():
         f"X{n},Alpha Company {n} Limited,INE00000001{n}\n" for n in range(6))
     assert len(instruments.match("alpha company", instruments.parse(csv))) == 3
 
+def test_etf_rows_parse_with_etf_header():
+    assert instruments.parse(ETF_CSV) == [
+        instruments.Instrument("INF732E01037", "NSE:LIQUIDBEES", "NIPINDETFLIQUIDBEES", True)]
+
+def test_equity_rows_are_not_etfs():
+    assert not instruments.parse(CSV)[0].etf
+
+def test_both_header_styles_in_one_parse_call_each():
+    assert len(instruments.parse(CSV)) == 3 and len(instruments.parse(ETF_CSV)) == 1
+
+def test_spaced_spoken_symbol_matches():
+    items = instruments.parse(ETF_CSV)
+    assert [i.symbol for i in instruments.match("liquid bees", items)] == ["NSE:LIQUIDBEES"]
+
 
 @pytest.fixture
 def cache(tmp_path, monkeypatch):
-    path = tmp_path / "instruments.csv"
-    monkeypatch.setattr(instruments, "CACHE", path)
+    equity_path = tmp_path / "instruments.csv"
+    etf_path = tmp_path / "etf_instruments.csv"
+    monkeypatch.setattr(instruments, "CACHE", equity_path)
+    monkeypatch.setattr(instruments, "ETF_CACHE", etf_path)
     downloads = []
+    bodies = {instruments.LIST_URL: CSV, instruments.ETF_LIST_URL: ETF_CSV}
 
     def download(url):
         downloads.append(url)
-        return CSV
+        return bodies[url]
 
     monkeypatch.setattr(instruments, "_download", download)
-    return path, downloads
+    return equity_path, etf_path, downloads
+
+
+def _age(path, seconds):
+    stamp = time.time() - seconds
+    os.utime(path, (stamp, stamp))
 
 
 def test_download_is_cached(cache):
-    path, downloads = cache
-    assert [i.symbol for i in instruments.listed()] == ["NSE:BEL", "NSE:RELIANCE", "NSE:RPOWER"]
-    assert downloads == [instruments.LIST_URL]
-    assert path.exists()
+    equity_path, etf_path, downloads = cache
+    found = instruments.listed()
+    assert [i.symbol for i in found] == ["NSE:BEL", "NSE:RELIANCE", "NSE:RPOWER", "NSE:LIQUIDBEES"]
+    assert downloads == [instruments.LIST_URL, instruments.ETF_LIST_URL]
+    assert equity_path.exists() and etf_path.exists()
 
-def test_fresh_cache_is_not_downloaded_again(cache):
-    path, downloads = cache
-    path.write_text(CSV, encoding="utf-8")
-    assert len(instruments.listed()) == 3
+def test_etfs_are_flagged(cache):
+    assert [i.etf for i in instruments.listed()] == [False, False, False, True]
+
+def test_fresh_caches_are_not_downloaded_again(cache):
+    equity_path, etf_path, downloads = cache
+    equity_path.write_text(CSV, encoding="utf-8")
+    etf_path.write_text(ETF_CSV, encoding="utf-8")
+    assert len(instruments.listed()) == 4
     assert downloads == []
 
-def test_old_cache_is_refreshed(cache):
-    path, downloads = cache
-    path.write_text(CSV, encoding="utf-8")
-    old = time.time() - 31 * 86400
-    os.utime(path, (old, old))
+def test_old_caches_are_refreshed(cache):
+    equity_path, etf_path, downloads = cache
+    equity_path.write_text(CSV, encoding="utf-8")
+    etf_path.write_text(ETF_CSV, encoding="utf-8")
+    _age(equity_path, OLD)
+    _age(etf_path, OLD)
     instruments.listed()
-    assert downloads == [instruments.LIST_URL]
+    assert downloads == [instruments.LIST_URL, instruments.ETF_LIST_URL]
 
-def test_failed_refresh_keeps_old_copy(cache, monkeypatch):
-    path, _ = cache
-    path.write_text(CSV, encoding="utf-8")
-    old = time.time() - 31 * 86400
-    os.utime(path, (old, old))
+def test_failed_refresh_keeps_old_copies(cache, monkeypatch):
+    equity_path, etf_path, _ = cache
+    equity_path.write_text(CSV, encoding="utf-8")
+    etf_path.write_text(ETF_CSV, encoding="utf-8")
+    _age(equity_path, OLD)
+    _age(etf_path, OLD)
 
     def broken(url):
         raise OSError("no network")
 
     monkeypatch.setattr(instruments, "_download", broken)
-    assert len(instruments.listed()) == 3
-    assert path.read_text(encoding="utf-8") == CSV
+    assert len(instruments.listed()) == 4
+    assert equity_path.read_text(encoding="utf-8") == CSV
+    assert etf_path.read_text(encoding="utf-8") == ETF_CSV
+
+def test_failed_etf_download_does_not_block_equities(cache, monkeypatch):
+    equity_path, etf_path, _ = cache
+    etf_path.write_text(ETF_CSV, encoding="utf-8")
+    _age(etf_path, OLD)
+    bodies = {instruments.LIST_URL: CSV}
+
+    def download(url):
+        if url not in bodies:
+            raise OSError("no network")
+        return bodies[url]
+
+    monkeypatch.setattr(instruments, "_download", download)
+    found = instruments.listed()
+    assert [i.symbol for i in found] == ["NSE:BEL", "NSE:RELIANCE", "NSE:RPOWER", "NSE:LIQUIDBEES"]
+    assert equity_path.read_text(encoding="utf-8") == CSV
 
 def test_failed_download_without_cache_is_empty(cache, monkeypatch):
     def broken(url):
@@ -92,8 +141,9 @@ def test_failed_download_without_cache_is_empty(cache, monkeypatch):
     assert instruments.listed() == []
 
 def test_refresh_uses_now_argument(cache):
-    path, downloads = cache
-    path.write_text(CSV, encoding="utf-8")
-    later = datetime.fromtimestamp(path.stat().st_mtime) + timedelta(days=31)
+    equity_path, etf_path, downloads = cache
+    equity_path.write_text(CSV, encoding="utf-8")
+    etf_path.write_text(ETF_CSV, encoding="utf-8")
+    later = datetime.fromtimestamp(equity_path.stat().st_mtime) + timedelta(days=31)
     instruments.listed(now=later)
-    assert downloads == [instruments.LIST_URL]
+    assert downloads == [instruments.LIST_URL, instruments.ETF_LIST_URL]
