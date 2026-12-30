@@ -147,3 +147,21 @@ def test_refresh_uses_now_argument(cache):
     later = datetime.fromtimestamp(equity_path.stat().st_mtime) + timedelta(days=31)
     instruments.listed(now=later)
     assert downloads == [instruments.LIST_URL, instruments.ETF_LIST_URL]
+
+
+def test_cached_reads_the_disk_copies_only(cache):
+    equity_path, etf_path, downloads = cache
+    assert instruments.cached() == []                      # no copy yet: nothing, and no download
+    equity_path.write_text(CSV, encoding="utf-8")
+    etf_path.write_text(ETF_CSV, encoding="utf-8")
+    found = instruments.cached()
+    assert [item.symbol for item in found] == ["NSE:BEL", "NSE:RELIANCE", "NSE:RPOWER", "NSE:LIQUIDBEES"]
+    assert downloads == []
+
+
+def test_cached_keeps_an_old_copy_and_never_downloads(cache):
+    equity_path, etf_path, downloads = cache
+    equity_path.write_text(CSV, encoding="utf-8")
+    _age(equity_path, OLD)
+    assert len(instruments.cached()) == 3
+    assert downloads == []

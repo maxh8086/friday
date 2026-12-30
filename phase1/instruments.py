@@ -129,3 +129,19 @@ def listed(now=None):
     """The equity and ETF lists together, each refreshed on its own schedule."""
     now = now or datetime.now()
     return _load(CACHE, LIST_URL, now) + _load(ETF_CACHE, ETF_LIST_URL, now)
+
+
+def _cached_list(path):
+    """One list's disk copy, read as it is (any age). Nothing when there is no copy or it cannot be read."""
+    if not path.exists():
+        return []
+    try:
+        return parse(path.read_text(encoding="utf-8", errors="replace"))
+    except OSError:
+        return []
+
+
+def cached():
+    """The two lists as they were last saved, from disk only: routing uses this, so it never downloads. A list with
+    no copy contributes nothing."""
+    return _cached_list(CACHE) + _cached_list(ETF_CACHE)
