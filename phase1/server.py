@@ -10,6 +10,7 @@ Start it with run_hud.ps1. It opens http://localhost:8765 for you.
 
 import argparse
 import asyncio
+import contextlib
 import collections
 import json
 import logging
@@ -3375,7 +3376,7 @@ class Friday:
         held = self.kept if self.pause_hold else None      # a pause is open: its kept reply (pause_words.Kept)
         self.pause_hold, self.kept = False, None           # a new request drops the paused reply (see _keep_interrupted)
         if held is not None and not self.busy and pause_words.is_resume(text or ""):
-            await self._resume_after_pause(held, ask_model=False)   # "continue": at once, no model call
+            await self._resume_after_pause(held)                    # "continue": at once; an unfinished reply continues
             return
         self.busy = True
         self.reply_open = True                   # a pause word from now until the reply ends cuts it (_cut_reply)
@@ -3386,6 +3387,7 @@ class Friday:
         muting = False                           # "mute yourself" (or the picker's mute): the microphone is muted after the line
         discarded = False                        # a late answer dropped after a pause cut (see the engine block)
         cut_epoch = self.pause_epoch
+        unrecorded_turn = contextlib.ExitStack() # the note for a dropped reply is not stored (see conversations.unrecorded)
         stream = None                           # the Local reply spoken while it is written (ReplyStream), if any
         streamed, errored = 0, False             # characters of the reply already spoken; the Local answer failed
         try:
@@ -3641,7 +3643,7 @@ class Friday:
                         tool, args = await asyncio.to_thread(intent.pick, *picked)
                         pick_outcome = tool
                         if tool == "resume_reply" and held is not None:      # "carry on": the kept part, no model call
-                            await self._resume_after_pause(held, ask_model=False)
+                            await self._resume_after_pause(held)
                             return
                     if tool == "explain_mail" or (tool == "skipped" and mail_explain.person_mail_request(text)):
                         # one person's mail (mail_explain.py): private, no engine. When the picker cannot run, a mail
@@ -3708,6 +3710,7 @@ class Friday:
                     await self.set_state("working")
                     if held is not None:
                         text = pause_words.interrupted_text(text)   # the engine is told the reply was dropped
+                        unrecorded_turn.enter_context(conversations.unrecorded())
                     cut_epoch = self.pause_epoch           # a pause cut while the engine writes: see the check below
                     if settings.engine() == "local":       # this computer only: no cloud call, no fallback
                         label_local = local_chat.route_label("local", settings.local_model())
@@ -3784,6 +3787,12 @@ class Friday:
                         self._generation_cut = True
                         if stream is None:                 # no stream: the late result cannot be stopped, so it is dropped
                             discarded = True
+                    unrecorded_turn.close()
+            if held is not None and tier == 2:      # the turn the note was for: the user's words and Friday's reply only
+                conversations.append({"role": "user", "text": original, "engine": settings.engine(), "model": ""})
+                if not discarded and reply:
+                    conversations.append({"role": "assistant", "text": reply, "engine": settings.engine(),
+                                          "model": answered_by or ""})
             if discarded:
                 self._finish_turn("cut", turn=rec)        # never spoken or shown; the pause keeps what was not spoken
                 self.follow_pending = settings.follow_up()
@@ -3862,6 +3871,7 @@ class Friday:
             await asyncio.sleep(2)
             await self.set_state("idle")
         finally:
+            unrecorded_turn.close()
             if self.reply_stream is not None:        # never left running: the worker is joined on every path
                 await asyncio.to_thread(self.reply_stream.abandon)
             self.reply_open = False
@@ -3995,10 +4005,9 @@ class Friday:
                 max(self._words_at, self.last_speech_at), time.monotonic()):
             await self._resume_after_pause()
 
-    async def _resume_after_pause(self, kept=None, ask_model=True):
-        """The user is finished (silence after PAUSE_SILENCE_SECONDS, or "continue" at once: ask_model False): the kept
-        part is spoken from where it stopped. If the model had not finished, it is asked to continue (ask_model).
-        Nothing kept: the window closes as usual."""
+    async def _resume_after_pause(self, kept=None):
+        """The user is finished (silence after PAUSE_SILENCE_SECONDS, or "continue" at once): the kept part is spoken from
+        where it stopped. If the model had not finished, it is then asked to continue. Nothing kept: the window closes as usual."""
         if kept is None:
             kept, self.kept = self.kept, None
         self.pause_hold = False
@@ -4016,7 +4025,7 @@ class Friday:
             if kept.sentences:
                 await self.set_state("speaking")
                 await asyncio.to_thread(self.speak_reply, " ".join(kept.sentences))
-            if kept.generation_cut and ask_model and not self.pause_hold:
+            if kept.generation_cut and not self.pause_hold:
                 await self._continue_cut_reply(kept)
         finally:
             self.reply_open = False
@@ -4033,8 +4042,10 @@ class Friday:
         """The model had not finished the cut reply: the engine is asked for the rest, which is spoken."""
         prompt = pause_words.continue_prompt(kept.question, kept.spoken)
         context = await asyncio.to_thread(self._context_for, prompt, True)
-        text = await asyncio.to_thread(self._ask_continuation, prompt, context)
+        with conversations.unrecorded():                  # the instruction is not stored; only Friday's words are
+            text = await asyncio.to_thread(self._ask_continuation, prompt, context)
         if text and not self.pause_hold:
+            conversations.append({"role": "assistant", "text": text, "engine": settings.engine(), "model": ""})
             await self.say_line("friday", text)
             await self.set_state("speaking")
             await asyncio.to_thread(self.speak_reply, text)

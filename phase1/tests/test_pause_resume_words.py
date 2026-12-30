@@ -53,12 +53,34 @@ def test_continue_while_paused_says_the_kept_part_with_no_model_call(env, monkey
     monkeypatch.setattr(j, "_ask_claude", lambda *a, **k: (_ for _ in ()).throw(AssertionError("model called")))
     monkeypatch.setattr(j, "_ask_local", lambda *a, **k: (_ for _ in ()).throw(AssertionError("model called")))
     monkeypatch.setattr(settings, "follow_up", lambda: False)
-    _paused(j, ["The rest of it."], generation_cut=True)
+    _paused(j, ["The rest of it."], generation_cut=False)
 
     run(env, lambda: asyncio.wait_for(j.handle("continue", source="voice"), TIMEOUT))
 
     assert spoken == ["The rest of it."]
     assert j.pause_hold is False
+
+
+def test_continue_of_a_cut_reply_says_the_kept_part_then_the_engine_continues(env, monkeypatch):
+    j = env.j
+    spoken, asked, saved = [], [], []
+    monkeypatch.setattr(j, "speak_reply", lambda text: spoken.append(text))
+    monkeypatch.setattr(settings, "engine", lambda: "claude")
+    monkeypatch.setattr(settings, "follow_up", lambda: False)
+    monkeypatch.setattr(j, "_context_for", lambda text, chat=False: "")
+    monkeypatch.setattr(server.conversations, "append", lambda turn, **kw: saved.append((turn["role"], turn["text"])))
+
+    def claude(text, context, search="ask", on_sentence=None, cancel=None):
+        asked.append(text)
+        return "And then the end.", False, 0
+    monkeypatch.setattr(j, "_ask_claude", claude)
+    _paused(j, ["The rest of it."], generation_cut=True)
+
+    run(env, lambda: asyncio.wait_for(j.handle("continue", source="voice"), TIMEOUT))
+
+    assert spoken == ["The rest of it.", "And then the end."]
+    assert "tell me about the meeting" in asked[0]
+    assert saved == [("assistant", "And then the end.")]   # the instruction is not stored, only Friday's words
 
 
 def test_one_word_continue_in_the_window_is_not_noise(env, monkeypatch):
@@ -96,5 +118,7 @@ def test_other_words_drop_the_paused_reply_and_the_engine_gets_the_note(env, mon
     assert asked[0].endswith("what about lunch")
     assert ("user", "tell me about the meeting") in saved
     assert ("assistant", "The meeting was at ten.") in saved
+    assert not any(pause_words.INTERRUPTED_NOTE in text for _, text in saved)   # the note is never stored
+    assert ("user", "what about lunch") in saved
     assert "Left." not in spoken
     assert j.pause_hold is False
