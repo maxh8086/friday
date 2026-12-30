@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.2.93 (branch `feat/v0.2.91-voice-enrolment`)
 
 - Owner's voice: after the first spoken request since start, Friday asks once whether to learn it. Yes starts
   enrolment (Windows Hello first); no, or no answer, is not asked again until the next start.
@@ -11,9 +11,18 @@
   score once a voice is enrolled. Scores go to data\voice_scores.csv (time, kind, score only).
 - No refusals yet: that is stage 3b.
 
-## v0.2.92 (branch `docs/v0.2.89-enrol-plan`)
+## v0.2.92 (branch `docs/v0.2.94-guest-banter`)
+
+- Design (not reviewed or built): teasing, funny and caring lines for partners, children, elders, friends and the office, with limits.
+- No behaviour change.
+
+## v0.2.91 (branch `docs/v0.2.89-enrol-plan`)
 
 - Build plan for voice-guided enrolment and voice testing. No behaviour change.
+
+## v0.2.90 (branch `fix/v0.2.86-first-look-account`)
+
+- Saving the mail first look now records the Google account when none was noted, so a later reconnect no longer runs the first look again.
 
 ## v0.2.89 (branch `fix/screen-sizing`)
 
