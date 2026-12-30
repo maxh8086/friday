@@ -210,7 +210,7 @@ body.lt .setgrid select,body.lt .setgrid input[type=text]{background:#fff}.setgr
 <style>
 /* settings as tabs: down the left on a wide screen, across the top on a narrow one */
 .setgrid{grid-template-columns:170px minmax(0,1fr);grid-auto-flow:row;column-gap:12px}
-.settabs{grid-column:1;grid-row:1/span 6;display:flex;flex-direction:column;gap:8px}
+.settabs{grid-column:1;grid-row:1/span 7;display:flex;flex-direction:column;gap:8px}
 .settabs button{font-size:13px;text-align:left;padding:9px 14px}
 body dialog.pnl .settabs button[aria-selected="true"]{border-color:#fff;box-shadow:0 0 10px rgba(190,225,255,.75),inset 0 0 10px rgba(255,255,255,.2)}
 body.lt dialog.pnl .settabs button[aria-selected="true"]{border-color:#111;box-shadow:none}
@@ -1262,7 +1262,25 @@ setInterval(askMailCounts, 300000);
 </dialog>
 <div class="toast" id="toast" role="status"></div>
 <script>
-(()=>{const mq=matchMedia('(prefers-color-scheme: light)'),sync=()=>document.body.classList.toggle('lt',mq.matches);sync();mq.addEventListener('change',sync)})();
+(() => {
+  const mq = matchMedia('(prefers-color-scheme: light)'), rules = [];
+  const saved = () => { try { return localStorage.getItem('friday-theme') || ''; } catch (_) { return ''; } };
+  const walk = list => [...list].forEach(r => { if (r.media && /prefers-color-scheme/.test(r.media.mediaText)) rules.push([r, r.media.mediaText]); else if (r.cssRules) walk(r.cssRules); });
+  [...document.styleSheets].forEach(sheet => walk(sheet.cssRules));
+  window.applyTheme = choice => {
+    if (choice !== undefined) { try { localStorage.setItem('friday-theme', choice); } catch (_) { /* not remembered */ } }
+    const t = choice !== undefined ? choice : saved();
+    const light = t === 'light' || (t !== 'dark' && mq.matches);
+    document.body.classList.toggle('lt', light);
+    document.documentElement.style.colorScheme = t ? (light ? 'light' : 'dark') : '';
+    rules.forEach(([r, was]) => { r.media.mediaText = !t ? was : (was.includes(t) ? 'all' : 'not all'); });
+  };
+  applyTheme();
+  mq.addEventListener('change', () => applyTheme());
+  // the choices are added further down, so listen on the document and tick the saved one once the page is read
+  document.addEventListener('change', e => { if (e.target.name === 'theme') applyTheme(e.target.value); });
+  document.addEventListener('DOMContentLoaded', () => document.querySelectorAll('input[name="theme"]').forEach(i => { i.checked = i.value === saved(); }));
+})();
 </script>
 <script>
 (()=>{const ring=document.querySelector('.ring'),orb=document.querySelector('.orbw');
@@ -1297,6 +1315,10 @@ const vivid={gSky:'#46b4ff',gPeri:'#7a66ff',gOrch:'#d255ff'},glow=document.creat
 glow.setAttribute('class','glow');
 groups.forEach(g=>{const c=g.cloneNode(true);c.querySelectorAll('path').forEach(p=>{const col=vivid[p.getAttribute('fill').slice(5,-1)];p.setAttribute('fill',col);p.setAttribute('stroke',col)});glow.appendChild(c)});
 const holder=groups[0].parentNode;holder.parentNode.insertBefore(glow,holder)})();
+</script>
+<script>
+document.querySelector('.setgrid').insertAdjacentHTML('beforeend', '<div class="box"><h3>Theme</h3><p class="note">How this page looks in this browser.</p>'
+  + [['', 'Default (follow the system)'], ['dark', 'Dark'], ['light', 'Light']].map(([v, t]) => '<label class="check"><input type="radio" name="theme" value="' + v + '"> ' + t + '</label>').join('') + '</div>');
 </script>
 <script>
 (()=>{const g=document.querySelector('.setgrid'),boxes=[...g.querySelectorAll(':scope>.box')],list=document.createElement('div');

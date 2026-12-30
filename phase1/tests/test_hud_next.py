@@ -143,3 +143,8 @@ def test_phones_switch_frames_with_a_dock():
 def test_mid_width_screens_keep_the_side_panels_readable():
     text = (Path(__file__).parent.parent / "hud" / "next.html").read_text(encoding="utf-8")
     assert "minmax(262px,1fr)" in text and "--orb-k" in text and 'id="next-mid-js"' in text
+
+
+def test_settings_has_a_theme_tab():
+    text = (Path(__file__).parent.parent / "hud" / "next.html").read_text(encoding="utf-8")
+    assert "<h3>Theme</h3>" in text and "'friday-theme'" in text and "[['', 'Default (follow the system)'], ['dark', 'Dark'], ['light', 'Light']]" in text

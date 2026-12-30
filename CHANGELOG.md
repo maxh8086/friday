@@ -5,6 +5,7 @@
 - New page: Screenshot and Camera buttons left of Send (a picture can also be pasted or dropped). The local model on this PC makes study notes; no cloud engine gets the picture or the notes, and the picture is not kept.
 - New page: the Conversation box is now Chat, with a scrollbar that is always drawn.
 - New page between phone and wide screens: the side panels keep a readable width, the orb shrinks to fit, and under 860px the panels move below it.
+- New page: a Theme tab in Settings (Default follows the system, Dark, Light), remembered in the browser.
 - New page on phones: System vitals is hidden, the conversation is three times as tall, and a dock (or a sideways swipe) switches between Chat, Mail and Tasks.
 - Notes and their embeddings are saved in `data\notes.db`; type "search my notes for ..." to find them.
 
