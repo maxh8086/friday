@@ -17,6 +17,7 @@ import wake
 import websearch
 
 LOUD_FLOOR = 0.02            # a block must be above this to be loud while speaking
+CANCELLED_LEVEL = 0.015      # while cancelling is proven (echo.trusted), this fixed level replaces the echo estimate
 GAIN_REF_FLOOR = 0.02        # the reply must be playing this loud before its echo is measured
 QUIET_TRIGGER_RMS = 0.015    # after the reply: two blocks above this start a capture
 PRE_ROLL_BLOCKS = 8          # audio kept from before a trigger
@@ -59,11 +60,12 @@ STOP_WORDS = [tuple(normalize(phrase)) for phrase in sorted(STOP_PHRASES, key=le
 class BargeDetector:
     """Finds a voice over the reply. feed(block) returns the captured audio when a capture ends, else None."""
 
-    def __init__(self, rate, phase, ref, on_trigger):
+    def __init__(self, rate, phase, ref, on_trigger, trusted=None):
         self.rate = rate
         self.phase = phase              # () -> "playing", "tail" or "quiet"
         self.ref = ref                  # () -> the highest 0.1 s level played in the last 0.6 s
         self.on_trigger = on_trigger    # () -> None; sets the hold, nothing else
+        self.trusted = trusted          # () -> True while the echo cancelling is proven (echo.trusted), else None
         self.history = collections.deque(maxlen=GAIN_HISTORY)   # echo ratios rms / ref
         self.loud = collections.deque(maxlen=LOUD_WINDOW)       # loud flags of the last playing blocks
         self.pre = collections.deque(maxlen=PRE_ROLL_BLOCKS)    # (block, phase) before a trigger
@@ -99,13 +101,21 @@ class BargeDetector:
 
     def _playing(self, rms):
         ref = self.ref()
-        gain = max(self.history) if len(self.history) >= MIN_GAIN_SAMPLES else None
-        loud = gain is not None and rms > max(LOUD_FLOOR, 1.8 * gain * ref)
-        if loud:
-            self.loud.append(True)
-            self.trigger_ratios.append(rms / max(ref, GAIN_REF_FLOOR))
-            self.trigger_ratios = self.trigger_ratios[-LOUD_WINDOW:]
-            return sum(self.loud) >= LOUD_NEEDED
+        if self.trusted and self.trusted():
+            # The echo is cancelled and proven so: what is left of it is below CANCELLED_LEVEL, and a louder block
+            # is a voice. No echo estimate is needed, so loud blocks do not feed the gain history.
+            loud = rms > CANCELLED_LEVEL
+            if loud:
+                self.loud.append(True)
+                return sum(self.loud) >= LOUD_NEEDED
+        else:
+            gain = max(self.history) if len(self.history) >= MIN_GAIN_SAMPLES else None
+            loud = gain is not None and rms > max(LOUD_FLOOR, 1.8 * gain * ref)
+            if loud:
+                self.loud.append(True)
+                self.trigger_ratios.append(rms / max(ref, GAIN_REF_FLOOR))
+                self.trigger_ratios = self.trigger_ratios[-LOUD_WINDOW:]
+                return sum(self.loud) >= LOUD_NEEDED
         self.loud.append(False)
         self.trigger_ratios = []
         if ref > GAIN_REF_FLOOR:

@@ -107,8 +107,9 @@ class MicStream:
     attached. attach() hands over the queue, in order, under the same lock the callback uses, so nothing
     is lost or repeated while the owner changes. take() reads the queue for the wake listener."""
 
-    def __init__(self, samplerate: int, open_stream=None):
+    def __init__(self, samplerate: int, open_stream=None, process=None):
         self.rate = samplerate
+        self._process = process        # block -> block, e.g. echo cancellation; applied before the sink or queue
         self._open_stream = open_stream or (
             lambda callback: sd.InputStream(samplerate=samplerate, channels=1, dtype="float32",
                                             blocksize=int(CHUNK_SECONDS * samplerate), callback=callback))
@@ -138,6 +139,8 @@ class MicStream:
 
     def _callback(self, indata, frames, time_info, status):
         block = np.array(indata, dtype=np.float32, copy=True)
+        if self._process is not None:
+            block = self._process(block)
         with self._lock:
             if self._sink is not None:
                 self._sink(block)

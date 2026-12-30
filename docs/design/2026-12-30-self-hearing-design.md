@@ -1,6 +1,6 @@
 # Friday hearing itself (PLAN item V.5)
 
-**Status:** written 30 December 2026, not reviewed. **Step 1 is built** (v0.2.59), approved by the user. Steps 2 and 3 are not approved.
+**Status:** written 30 December 2026, not reviewed. **Step 1 is built** (v0.2.59) and **step 2 is built** (v0.2.60), both at the user's request. Step 3 is not approved.
 
 ## Problem
 
@@ -58,16 +58,33 @@ Three steps, each usable alone, built in this order.
 
 Check: the tail test above; then by ear, a long reply with nobody speaking is not cut.
 
-### Step 2: echo cancellation
+### Step 2: echo cancellation (built, v0.2.60)
 
-- New `phase1/echo.py`. Reference: the samples Friday hands to `sd.play`, resampled to 16 kHz, with their start time.
-- Delay: found by matching the microphone against the reference during the first sentence, kept per output device,
-  measured again when the device changes. No good match: Friday behaves as after step 1.
-- Microphone blocks go through `AudioProcessor` (echo cancellation, high pass, noise suppression) in 10 ms frames
-  before the talk-over detector, the voice check and transcription.
-- While cancelling, the talk-over detector uses a fixed level in place of its echo estimate. The level is set from a
-  test with the user's own voice.
-- The package is pinned and optional: missing or failing, Friday runs without it.
+- `phase1/speaker.py`: Friday's speech goes through **one output stream kept open** (it stops after 2 minutes with
+  nothing to play). If it cannot open, speech plays with `sd.play` as before and nothing is cancelled.
+- `phase1/echo.py`: the reference is exactly what that stream wrote, counted in samples. The delay is measured after
+  each sentence by matching the microphone against it, and kept in memory.
+- Microphone blocks go through WebRTC (echo cancellation, high pass, noise suppression) **only while she speaks and
+  just after**, before the talk-over detector sees them. Other audio is untouched.
+- While cancelling has removed at least 12 dB (median of the last sentences), the detector uses a fixed level (0.015).
+  Otherwise it behaves as before, so a failing canceller cannot make things worse through a low level.
+- The package (`pywebrtc-audio` 0.2.0) is pinned and optional.
+
+**Why one kept-open stream.** The first build used `sd.play` per sentence, as planned here. The start of playback then
+moved by up to 84 ms from sentence to sentence, and cancelling removed 9 dB (about 35 dB when each sentence's timing
+was worked out afterwards). With one stream the delay held within 2 to 7 ms.
+
+**Measured on the user's speaker**, computer voices only, 14 sentences, one run:
+
+| | Interrupted herself after the first sentence | Talk-over noticed |
+|---|---|---|
+| No cancelling | 0 | 0 of 3 |
+| Cancelling, level 0.015 | 0 | 1 of 3 |
+| Cancelling, level 0.008 | 1 | 2 of 3 |
+
+Her voice came through 16 to 49 dB quieter. Both rows with no cancelling and with cancelling interrupted once on the
+very first sentence after a start, before any delay is known. A second voice was added to the microphone signal in
+software, not spoken in the room. **Talking over her is better but not reliable.** Not yet tried with the user's voice.
 
 ### Step 3: cut only on good evidence, and resume in place
 
@@ -75,7 +92,7 @@ Check: the tail test above; then by ear, a long reply with nobody speaking is no
   Stop phrases and the name work as today.
 - After a false alarm, speech resumes from where it paused, not from the start of the sentence.
 
-## Pass mark before steps 2 and 3 are accepted
+## Pass mark before step 2 is called done and step 3 starts
 
 On the user's speakers, with the user's voice:
 
