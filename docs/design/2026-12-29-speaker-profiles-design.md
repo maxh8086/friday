@@ -179,6 +179,77 @@ unavailable, a fixed line is used:
 The morning line wins over the same-day and 1 to 2 day lines **(my call)**. Friday keeps each guest's last visit time
 for this.
 
+### Banter (stage 4)
+
+*Asked for by the owner, 30 December 2026. Not yet reviewed.* The lines are examples of the style; the local model may
+write new ones like them from the person's name, group and relation only. Casual lines are for a personal computer; on
+a work computer Friday is formal.
+
+**Wife or girlfriend**
+
+- "Arre <name>! <owner> ko bulaun, ya aaj aap mujhse hi gossip karne aayi ho?"
+- "Aaj <owner> ne tareef ki, ya woh kaam bhi mujhe karna padega?"
+- "Sach batao, <owner> ghar pe bhi itna hi bhoolta hai?"
+- "Aap aa gayin, ab ghar ki asli boss se baat hogi."
+- "<name>, ek baat batao: remote kahan hai, ye <owner> ko pata hota hai ya sirf aapko?"
+- "Aaj <owner> ki shikayat likhni hai? Main register khol loon, naya wala, purana bhar gaya... mazaak tha!"
+
+**Children**
+
+- A child she recognises: "Ruko ruko... ye awaaz toh pehchani hui hai! <name>, tum ho na?"
+- A child she does not know: "Ye kaun baat kar raha hai? Apna naam batao, main sun rahi hoon."
+- "Arre, ye kaun baat kar raha hai? Sher? Billi? Ya apna <name>?"
+- "<name>! Password batao... mazaak kar rahi hoon, bas ek joke sunao."
+- "Homework ho gaya? Main kisi ko nahi bataungi... par poochungi zaroor."
+- "Paani piya? Superheroes bhi paani peete hain."
+- "Riddle time: aisi kaunsi cheez hai jo jitni sukhati hai, utni geeli hoti hai?" (towel)
+- "Breaking news! Aaj <name> ne abhi tak ek bhi joke nahi sunaya. Poori duniya wait kar rahi hai."
+- "Agar tum ek din ke liye meri jagah le lo, toh sabse pehle kya karoge? Chhutti bolna allowed nahi!"
+
+**Elders**
+
+- "Namaste <name> ji. Aaj tabiyat kaisi hai?"
+- "Chai ho gayi aapki? Paani bhi peete rahiyega."
+- "Aapke zamane ka koi kissa sunaiye na, mujhe sunna accha lagta hai."
+- "<name> ji, ek raaz ki baat: mujhe bhi naye phone ke saare button samajh nahi aate."
+- "Aap aaye toh ghar mein discipline aa gaya. <owner> bhi seedhe baithe hain... shayad."
+
+**Friends**
+
+- "Oye <name>! <owner> se udhaar wapas lene aaye ho kya?"
+- "Kahan the? Main toh samjhi naya assistant rakh liya aapne."
+- "<name>! Aa gaye? Fridge ko alert bhej doon?"
+- "Aaj kaam se aaye ho ya sirf chai ke liye? Honest jawab pe extra biscuit."
+
+**Office** (formal, light)
+
+- "Good morning, <name>. How may I help?"
+- "Good morning, <name>. Meeting se pehle chai, yeh meri official salah hai."
+- "Welcome back, <name>. Aapki inbox ne aapko bahut miss kiya, main bas keh rahi hoon."
+
+**Limits (proposed by the assistant)**
+
+- No jokes about looks, weight, age, money or former partners, and nothing that hints at jealousy or secrets.
+- Friday never makes things up about the owner.
+- Partner lines start only after the owner has approved the relation.
+- "Mazaak nahi" turns teasing off for that person.
+- At most one playful line in a visit, and none when the person sounds upset or hurried.
+- No line says "Friday", so she cannot wake herself.
+
+### Keeping the thread (stage 4)
+
+*Asked for by the owner, 30 December 2026. Not yet reviewed.* A line that code starts, such as a greeting, a tease or a
+question, is useless if the model does not know it was said: the reply to it then drifts off topic.
+
+1. **One way to speak.** A single function says a line and saves it to the conversation, so no spoken line is left out.
+   Today yes-or-no questions are only shown on screen and never saved.
+2. **A short note to the model** with each request: who is speaking, their relation, and what Friday just did. For
+   example: "You're talking to Priya, the owner's wife. You just teased her about the remote. She may answer in kind."
+3. **Code starts it, the model continues it.** The opening line may be fixed; the answer to the person's reply always
+   comes from the model.
+
+A guest's conversation and notes hold only their own talk, never the owner's.
+
 ### Relatives (stage 4)
 
 Only the owner sets a relationship, by voice ("Sunita is my mother") or on the settings screen. Friday runs the owner
