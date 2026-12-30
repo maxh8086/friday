@@ -60,12 +60,13 @@ STOP_WORDS = [tuple(normalize(phrase)) for phrase in sorted(STOP_PHRASES, key=le
 class BargeDetector:
     """Finds a voice over the reply. feed(block) returns the captured audio when a capture ends, else None."""
 
-    def __init__(self, rate, phase, ref, on_trigger, trusted=None):
+    def __init__(self, rate, phase, ref, on_trigger, trusted=None, arrived=None):
         self.rate = rate
         self.phase = phase              # () -> "playing", "tail" or "quiet"
         self.ref = ref                  # () -> the highest 0.1 s level played in the last 0.6 s
         self.on_trigger = on_trigger    # () -> None; sets the hold, nothing else
         self.trusted = trusted          # () -> True while the echo cancelling is proven (echo.trusted), else None
+        self.arrived = arrived          # () -> True once this sentence's echo can have reached the microphone, else None
         self.history = collections.deque(maxlen=GAIN_HISTORY)   # echo ratios rms / ref
         self.loud = collections.deque(maxlen=LOUD_WINDOW)       # loud flags of the last playing blocks
         self.pre = collections.deque(maxlen=PRE_ROLL_BLOCKS)    # (block, phase) before a trigger
@@ -118,7 +119,7 @@ class BargeDetector:
                 return sum(self.loud) >= LOUD_NEEDED
         self.loud.append(False)
         self.trigger_ratios = []
-        if ref > GAIN_REF_FLOOR:
+        if ref > GAIN_REF_FLOOR and (self.arrived is None or self.arrived()):   # before that, quiet is not her echo
             self.history.append(rms / ref)
         return False
 

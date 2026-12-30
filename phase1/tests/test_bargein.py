@@ -483,3 +483,28 @@ def test_trusted_capture_ends_after_a_second_of_quiet_and_reject_adds_nothing():
 def test_trusted_floor_is_the_fixed_level_and_below_the_loud_floor():
     assert bargein.CANCELLED_LEVEL == 0.015
     assert bargein.CANCELLED_LEVEL < bargein.LOUD_FLOOR
+
+
+def _late_echo(blocks_before_arrival=6, blocks=30):
+    """A first sentence on a speaker heard 0.6 s late: silence at the microphone, then her own voice. The
+    server says the echo could have arrived only from the 12th block (1.2 s) on."""
+    speaker = Speaker(phase="playing", level=0.12)
+    seen = [0]
+    det = bargein.BargeDetector(RATE, speaker.phase, speaker.ref, speaker.on_trigger, arrived=lambda: seen[0] > 12)
+    for i in range(blocks):
+        seen[0] = i + 1
+        det.feed(block(0.0005 if i < blocks_before_arrival else 0.12))
+    return speaker, det
+
+
+def test_a_late_echo_on_the_first_sentence_does_not_interrupt_her():
+    speaker, det = _late_echo()
+    assert speaker.triggers == 0
+    assert max(det.history) > 0.9, "her echo's real level is learned, not the silence before it"
+
+
+def test_a_voice_louder_than_her_echo_still_interrupts_after_a_late_start():
+    speaker, det = _late_echo()
+    for _ in range(5):
+        det.feed(block(0.3))                    # well above 1.8 times the echo
+    assert speaker.triggers == 1
