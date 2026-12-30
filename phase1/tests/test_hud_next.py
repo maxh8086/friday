@@ -183,3 +183,10 @@ def test_panels_are_readable_glass_and_recent_call_times_are_not_tiles():
     block = text[text.index('<style id="next-panels-type">'):]
     block = block[:block.index("</style>")]
     assert "--panel-k" in block and "body.lt dialog.pnl button" in block
+
+
+def test_the_light_theme_is_softened():
+    text = (Path(__file__).parent.parent / "hud" / "next.html").read_text(encoding="utf-8")
+    block = text[text.index('<style id="next-soft">'):]
+    block = block[:block.index("</style>")]
+    assert "pointer-events:none" in block and "rgba(255,255,255,.95)" not in block

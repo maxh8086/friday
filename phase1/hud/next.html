@@ -1025,6 +1025,15 @@ body:not(.lt) dialog.pnl button[aria-pressed="true"],body:not(.lt) dialog.pnl bu
 body.lt dialog.pnl .settabs button[aria-selected="true"]{border:2px solid #5f6cf0!important;font-weight:700}
 body dialog.pnl svg text{font-size:13px!important}
 </style>
+<style id="next-soft">
+/* light theme: nothing glares. Softer white in the glows and glass, and a slightly deeper page */
+body.lt{background-color:#c3c6da!important}
+body.lt::after{content:"";position:fixed;inset:0;pointer-events:none;z-index:9999;background:rgba(40,40,80,.06)}
+body.lt .clock,body.lt .clock .d{text-shadow:0 0 6px rgba(255,255,255,.55),0 0 10px rgba(110,120,230,.4)!important}
+body.lt .unread-glow,body.lt .eng button[aria-pressed="true"],body.lt .eb[aria-pressed="true"]+.em,body.lt .who .pills button[aria-pressed="true"],body.lt .who #pills span.on,body.lt .tabs button[aria-selected="true"],body.lt #dock i,body.lt dialog.pnl button{background:linear-gradient(160deg,rgba(255,255,255,.42),rgba(255,255,255,.12) 55%,rgba(120,100,230,.30))!important;border-color:rgba(255,255,255,.6)!important;box-shadow:0 0 0 1px rgba(80,80,180,.45),0 0 7px 1px rgba(100,115,235,.35),inset 0 1px 0 rgba(255,255,255,.55)!important}
+body.lt dialog.pnl button[aria-pressed="true"],body.lt dialog.pnl button[aria-selected="true"]{box-shadow:0 0 0 1px rgba(70,70,190,.75),0 0 8px 2px rgba(100,115,235,.45),inset 0 1px 0 rgba(255,255,255,.55)!important}
+body.lt .mailpane .google-scroll,body.lt .mailpane .google-bar:not([hidden]),body.lt .mailpane .google-explain,body.lt #mail-expand{background:linear-gradient(155deg,rgba(255,255,255,.38),rgba(255,255,255,.10) 45%,rgba(160,130,240,.20))!important;border-color:rgba(255,255,255,.55)!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.55),0 0 0 1px rgba(90,90,170,.2),0 8px 22px rgba(50,45,110,.18)!important}
+</style>
 </head>
 <body>
 <nav class="nav" aria-label="Panels"><button type="button" data-open="sessions">Sessions</button><button type="button" data-open="usage">Usage</button></nav>
