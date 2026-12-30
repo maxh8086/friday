@@ -45,16 +45,22 @@ Friday does not sell or share your Google data, and sends it nowhere but between
 
 ## Stage 2: holdings backup (proposed 2026-12-31, NOT published)
 
-The published Drive bullet says Friday makes one Google Sheet that holds none of the owner's holdings. Add this bullet after it:
+Add this bullet after the published Drive bullet:
 
 ```html
-  <li><strong>Drive, backup file:</strong> once you add holdings, Friday keeps one file named "Friday portfolio backup.json" in your Drive. It holds the companies, the quantities with the last four digits of each demat account, your buy, sell and watch levels. It is plain text, without a passphrase, so anyone who can open your Drive can read it. Friday writes it after each change you confirm. You can delete it in Drive at any time.</li>
+  <li><strong>Drive, portfolio backup:</strong> if you tell Friday your shares, it saves a copy in your Drive, in a file named "Friday portfolio backup.json". The file has your share names, quantities, prices you set and the last four digits of each demat account. It is not encrypted: anyone who can open your Drive can read it. You can delete it at any time.</li>
 ```
 
-The "What is kept" section also needs: holdings and levels are stored on this computer, encrypted for your Windows account. The page's "Last updated" date changes when published.
-
-The sentence about downloads in the sharing paragraph also needs BSE and the automatic refresh:
+In "What is kept", add:
 
 ```
-Once you use the portfolio, Friday downloads the securities lists from NSE (equity and ETF) and BSE about once a month on her own, and again when a company name is not found; each exchange sees the address of this computer, not your name or any of your data.
+Your shares and price levels are also kept on this computer, encrypted for your Windows account.
 ```
+
+In the sharing paragraph, replace the sentence about NSE downloads with:
+
+```
+Friday downloads public company lists from the two Indian stock exchanges, NSE and BSE, and refreshes them by itself. The exchanges see your computer's internet address, but not your name or your data.
+```
+
+The page's "Last updated" date changes when published.
