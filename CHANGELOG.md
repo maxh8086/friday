@@ -1,12 +1,20 @@
 # Changelog
 
-## v0.2.56 (branch `feat/v0.2.56-private-hello`)
+## v0.2.57 (branch `feat/v0.2.57-private-hello`)
 
 - Private items behind Windows Hello (stage 2 of the mail explain design): "unlock private items" (or "show private items", "प्राइवेट खोलो") asks Windows Hello once and opens private items for 5 minutes, without sliding; "lock private items" closes them. A Windows lock closes them too, noticed by a check every 2 seconds. Chat turns never pop the Hello prompt.
 - Private turns are stored with a private mark: engines (Claude, its reseed, ChatGPT) never receive them, the Local model sees them only while open, and the Transcript shows "Private item (locked)" with its time while closed. The HUD has an Unlock button on a locked line.
 - Each mail change Friday makes is saved as a private line ("Mail from Meera Kulkarni: archived."): the sender and the action, or the count for several, never the subject or text. Not written on a work computer, to the daily note or to the request log.
 - Saved facts from mail and calendar now need the check too: the Local model gets them only while open, and "what do you know about ...", "why", "forget" and a correction ask Windows Hello first. A reply made with private material is stored private and not logged.
 - No encryption, no fact learning, nothing typed is classified. `python -m winhello` runs the check by hand.
+
+## v0.2.56 (branch `feat/v0.2.56-bench-log`)
+
+- Turn log: four numeric fields for measuring echo and repeats. `since_speech_ms` (ms from Friday's last audio to the listen's start, 0 while it plays; omitted before Friday has spoken), `reply_echo` (0..1: share of the transcript's words that Friday just said; omitted when nothing was said or the transcript is empty), `repeat_prev` (0..1: word overlap with the previous request in this process; omitted for the first) and `barge_phase` (`playing` or `quiet` for a talk-over turn). No words are stored.
+- New `phase1/bench.py` reads the turn log: turns per trigger with the share answered, felt delay (median, 90th percentile, share under 3 s), and counts of likely self-hearing and repeated turns. Run `python bench.py --days 7`.
+- Docs: `docs/PLAN.md` lists the voice and speaker items with their state; `docs/notes/2026-12-30-later-phase-discussion.md` records later-phase ideas (discussion only, nothing approved or built).
+- No behaviour change: the voice lock, barge-in, follow-up and routing decisions are as before.
+- Tests: `phase1/tests/test_bench_log.py` (new, 18 tests); version asserts in `test_turnlog.py`, `test_one_breath.py` and `test_profile.py` now expect 0.2.56.
 
 ## v0.2.55 (branch `feat/v0.2.55-mail-explain`)
 

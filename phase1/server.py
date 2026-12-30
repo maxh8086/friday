@@ -459,6 +459,7 @@ class Friday:
         self.previous_sentence = ""
         self._playing = False          # True while a sentence is sounding
         self._tail_started = float("-inf")
+        self._last_request_words = frozenset()   # the previous request's words, for the turn record's repeat_prev (never stored)
         self._levels = collections.deque()   # (time, level) of the sound played, for ref()
 
         self.claude = talk.find_claude() if settings.is_personal() else None   # Claude Code is needed only on a personal computer
@@ -740,6 +741,7 @@ class Friday:
             turnlog.Turn(trigger).finish("busy" if refused_busy else "error")   # refused: no open turn is touched
             return
         turn = self._new_turn(trigger)
+        turn.set(since_speech_ms=self._since_speech_ms())   # the gap from Friday's last audio to this listen
         if seed is not None:
             turn.set(words_after_name=seed.words)
         await self.send({"type": "listen_kind", "follow_up": follow})
@@ -804,6 +806,7 @@ class Friday:
             text = await self.hear(audio)
             turn.stage_end("hear")
             turn.set(hear_engine=self.hear_info[1], hear_fallback=self.hear_info[0])
+            turn.set(reply_echo=bargein.reply_share(text, self.recent_spoken()))   # before strip_echo: the raw transcript
         except Exception as error:
             log.error("Hearing failed: %s", self._safe(error))
             self._finish_turn("error", error=error, turn=turn)
@@ -948,9 +951,20 @@ class Friday:
     def _new_turn(self, trigger):
         """A new turn. The previous open turn is finished first (outcome cancelled)."""
         turn = turnlog.Turn(trigger)
+        if trigger == "barge":
+            turn.set(barge_phase=self.barge.trigger_phase)   # the phase the talk-over was heard in (a code)
         turnlog.begin(turn)
         self.turn = turn
         return turn
+
+    def _since_speech_ms(self):
+        """Milliseconds since Friday's own audio last stopped playing; 0 while it still plays; None before it has
+        spoken since start (the turn record then omits the field)."""
+        if self._playing:
+            return 0
+        if self._tail_started == float("-inf"):
+            return None
+        return int(max(0.0, time.time() - self._tail_started) * 1000)
 
     def _trigger_for(self, source):
         trigger = self._next_trigger or ("typed" if source == "typed" else "talk")
@@ -2846,6 +2860,11 @@ class Friday:
             await self.send({"type": "toast", "text": BUSY_NOTICE})
             return
         rec = self._turn_for(source)
+        request_words = frozenset(bargein.normalize(wake.strip_name(text or "")))
+        if request_words:
+            if self._last_request_words:
+                rec.set(repeat_prev=bargein.word_overlap(request_words, self._last_request_words))
+            self._last_request_words = request_words
         self.busy = True
         listen_again = False
         reopen = False                           # a voice reply that was spoken to the end opens a follow-up window

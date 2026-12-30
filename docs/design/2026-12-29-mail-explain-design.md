@@ -1,6 +1,6 @@
 # Explain one person's mail, with the local model
 
-**Status:** reviewed by six reviewers on 29 December 2026, findings folded in. **Stage 1 is built** (v0.2.55). **Stage 1b is built** (v0.2.53; added after the review, so not reviewed). **Stage 2 is built** (v0.2.56): the lock is noticed by checking every 2 seconds, and chat turns never pop the Hello prompt. Stage 3
+**Status:** reviewed by six reviewers on 29 December 2026, findings folded in. **Stage 1 is built** (v0.2.55). **Stage 1b is built** (v0.2.53; added after the review, so not reviewed). **Stage 2 is built** (v0.2.57): the lock is noticed by checking every 2 seconds, and chat turns never pop the Hello prompt. Stage 3
 and 4 are not approved for building.
 All names and mails are made up.
 

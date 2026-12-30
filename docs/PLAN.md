@@ -29,7 +29,7 @@ Test command, from `phase1\`: `.venv\Scripts\python.exe -m pytest tests -q -p no
 | Security | `/ws` needs its origin and a per-run key; chat loads no Claude settings; request log expires | v0.2.12–v0.2.17 |
 | Mail and calendar | read today, mail table, Trash/Archive/Read with Undo, daily summary | v0.2.29–v0.2.32 |
 | Mail groups | today's mail by group (bank, bills, health, LinkedIn, social, promotions, other), spoken group and action requests with a yes or no, Skip | v0.2.53 |
-| Private items | "unlock private items" and "lock private items" with Windows Hello (5 minutes, not sliding; a Windows lock closes it); private turns hidden from engines and locked in the Transcript | v0.2.56 |
+| Private items | "unlock private items" and "lock private items" with Windows Hello (5 minutes, not sliding; a Windows lock closes it); private turns hidden from engines and locked in the Transcript | v0.2.57 |
 | Explain one mail | "explain X's mail": the newest mail from that person, read once and explained by the local model in at most four sentences; nothing kept; sign-in codes on screen only (stage 1) | v0.2.55 |
 | Memory | remember/forget/correct (M1), mail counting (M2), meaning search (M3), mail actions (M4) | v0.2.33–v0.2.37 |
 | Mail first look | last 30 days on first connect: senders, tags, saved choices | v0.2.40 |
@@ -61,6 +61,21 @@ The automated tests fake Google and ChatGPT. None of these is confirmed to work 
 | 1.4 | "Look at my mail again" then Save does not record the account, so a later reconnect runs the first look again | none needed | reported; reading the code, Save records the account noted at connect, so it may only happen if none was noted (a connection made before v0.2.40). Reproduce first | S |
 | 1.5 | A Claude that is not signed in says "had a problem" instead of saying it is not signed in | none needed | open | S |
 | 1.6 | The screen loads Google Fonts on a personal PC; ship the fonts with it | plan T4 | open | S |
+
+## Voice: who is speaking
+
+State on **30 December 2026**. **In progress** here means being discussed with the owner: nothing is being coded. The
+order among these is not decided. Discussion comes first, then plan and design, design review, and code.
+
+| # | Item | Design | State | Needs |
+|---|---|---|---|---|
+| V.1 | Friday knows the owner's name | [speaker profiles](design/2026-12-29-speaker-profiles-design.md) stage 1 | **built** (v0.2.51) | |
+| V.2 | Measure whether voices separate on this laptop: owner, relatives, TV, Hindi and English | speaker profiles stage 2 | **pending** | |
+| V.3 | Owner enrolment with saved voice prints, owner check, private lock, access gate | speaker profiles stage 3 | **pending** | V.2 |
+| V.4 | Recognise relatives and guests, ask a new voice its name, relationships | speaker profiles stage 4 | **pending** | V.3 |
+| V.5 | Friday hears its own voice and answers it, again and again. Cause seen in the log: a short sound in a pause between sentences is taken as talk-over, is not treated as echo, and is too short for the voice check | needs design | **pending** (cause found, not fixed) | |
+| V.6 | Save Friday's own voice as a voice print that is always ignored. On its own it would probably miss clips under 1 second | needs design; not in the speaker profiles design | **in progress** (discussion) | V.5 |
+| V.7 | A personality for each person, including guest | needs design; not in the speaker profiles design | **in progress** (discussion) | V.4 |
 
 ## Priority 2: finish the approved calendar and sync work
 
@@ -116,6 +131,7 @@ today you act by button. M5 removes only senders that your habits or your ticks 
 | Document | State |
 |---|---|
 | [memory, voice, Hindi](design/2026-12-27-memory-voice-hindi.md) | built |
+| [speaker profiles](design/2026-12-29-speaker-profiles-design.md) | approved; stage 1 built (v0.2.51), stages 2–4 pending |
 | [timing, sounds, one-breath](design/2026-12-28-timing-sounds-one-breath.md) | built |
 | [reminders](design/2026-12-28-reminders-design.md) | built |
 | [memory](design/2026-12-29-friday-memory-design.md) | M1–M4 built; M5–M7 open; M8 replaced by sync |

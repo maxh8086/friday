@@ -14,6 +14,7 @@ Run `python turnlog.py --days 7` for a short report.
 import argparse
 import datetime as dt
 import json
+import math
 import re
 import statistics
 import sys
@@ -27,7 +28,7 @@ import usage_log
 HERE = Path(__file__).parent
 DIR = HERE / "data" / "turns"      # read at call time; tests point it at a temporary folder
 KEEP_DAYS = 90
-VERSION = "0.2.56"
+VERSION = "0.2.57"
 SCHEMA = 1
 
 TRIGGERS = ("wake", "wake_one_breath", "talk", "follow_up", "typed", "barge", "answer")
@@ -39,6 +40,7 @@ ROUTES = ("instant", "command", "research", "task", "claude", "local", "chatgpt"
 SCRIPTS = ("latin", "devanagari", "mixed")
 CUTS = ("stop", "talk_over")
 TOOLS = ("show_mail", "show_calendar", "daily_summary", "list_reminders", "explain_mail", "none", "skipped")   # what the picker chose
+BARGE_PHASES = ("playing", "quiet")         # the phase a talk-over was heard in (bargein.BargeDetector.trigger_phase)
 
 CODES = {
     "trigger": TRIGGERS,
@@ -50,10 +52,13 @@ CODES = {
     "script": SCRIPTS,
     "cut": CUTS,
     "tool": TOOLS,
+    "barge_phase": BARGE_PHASES,
 }
 SHORT_TEXT = ("engine", "model", "error")       # short codes or model names only (see _CODE)
-COUNTS = ("words_after_name", "searches", "hear_ms", "answer_ms", "tts_first_ms", "first_audio_ms", "speak_ms")
+COUNTS = ("words_after_name", "searches", "hear_ms", "answer_ms", "tts_first_ms", "first_audio_ms", "speak_ms",
+          "since_speech_ms")
 SECONDS = ("audio_s", "end_wait_s", "max_pause_s", "peak_rms", "noise_rms")
+SHARES = ("reply_echo", "repeat_prev")          # 0..1, three decimals: word shares only, never the words
 STAGES = ("hear", "answer", "tts_first", "first_audio", "speak")   # stage name -> the <name>_ms field
 
 _CODE = re.compile(r"^[A-Za-z0-9_.:-]{1,40}$")
@@ -86,6 +91,12 @@ def _number(value, whole):
         return None
     value = max(0.0, float(value))
     return int(round(value)) if whole else round(value, 3)
+
+
+def _share(value):
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+        return None
+    return round(min(1.0, max(0.0, float(value))), 3)
 
 
 class Turn:
@@ -128,6 +139,8 @@ class Turn:
             return _number(value, whole=True)
         if name in SECONDS:
             return _number(value, whole=False)
+        if name in SHARES:
+            return _share(value)
         return None
 
     def has(self, name):
