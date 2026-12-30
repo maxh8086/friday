@@ -1,7 +1,7 @@
 # The local model picks the action when no fixed phrase matches
 
 **Status:** approved by the owner on 29 December 2026; reviewed by six reviewers, their findings folded in. Stage 1 is
-built (v0.2.50) and stage 2 is built (v0.2.73). All examples are made up.
+built (v0.2.50) and stage 2 is built (v0.2.76). All examples are made up.
 
 ## Why
 
@@ -80,7 +80,7 @@ log records the outcome as one code, `tool`: a tool name, `none` or `skipped`; n
 
 A saved setting **"Understand other wordings"** (`understand_wordings`, on by default) turns it off.
 
-## Stage 2: reminders (approved and built 30 December 2026, v0.2.73)
+## Stage 2: reminders (approved and built 30 December 2026, v0.2.76)
 
 Real-model score: reminders 29 of 30, stage 1 phrases and "do nothing" phrases passing. "cancel my reminders" was
 removed from the "nothing" list because the fixed rules handle it before the model.

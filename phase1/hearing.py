@@ -24,6 +24,7 @@ import numpy as np
 
 import llama
 import local_chat
+import portfolio_store
 import settings
 
 SAMPLE_RATE = 16000
@@ -33,7 +34,7 @@ WORDS_PER_SECOND = 8         # a longer reply cannot be a transcript of the clip
 PROMPT = ("Transcribe this audio verbatim. The speaker is Indian and may mix Hindi and English, often talking about programming or study. "
           "Rules: every Hindi word MUST be in Devanagari script, never romanised. Every English or technical word stays in Latin letters. "
           "Do not translate and do not answer. If there is no clear speech, output exactly NOSPEECH. Never guess or make up words. "
-          "Spell these correctly if, and only if, they are spoken: Friday, Hinglish, Hindi, English, Devanagari (देवनागरी), explain, "
+          "Spell these correctly if, and only if, they are spoken: Friday, Hinglish, Hindi, English, Devanagari (देवनागरी), Sensex, Nifty, explain, "
           "detail, topic, technical, word, conversation, list, tuple, dictionary, function, variable, Python, sklearn, dataset, "
           "train test split, model, API, GitHub, reminder. Output only the transcript.")
 WORDS_FILE = Path(__file__).parent / "data" / "hearing_words.txt"   # owner's words, one per line; data/ is git-ignored
@@ -93,17 +94,41 @@ def _clean(reply):
     return local_chat.strip_tool_markup(reply or "").strip().strip(QUOTES).strip()
 
 
-def prompt():
-    """PROMPT, with the owner's own words from WORDS_FILE added to the spelling list (at most 60). Without the file,
-    or with no words in it, PROMPT is used as it is."""
+def _owner_words():
+    """The owner's words from WORDS_FILE (at most 60). None of them when the file cannot be read (ANSI or UTF-16)."""
     try:
         lines = WORDS_FILE.read_text(encoding="utf-8-sig").splitlines()     # a BOM from Notepad is dropped
-    except (OSError, UnicodeError):                  # ANSI or UTF-16 saved file: PROMPT, not a failed clip
+    except (OSError, UnicodeError):
+        return []
+    return [w.strip() for w in lines if w.strip() and not w.startswith("#")][:60]
+
+
+def _company_names():
+    """The confirmed companies' names for the spelling list (Limited and Ltd removed, at most 30). Only on a personal
+    computer; any error reading the store gives no names, so a clip is never failed by it (v0.2.74)."""
+    if not settings.is_personal():
+        return []
+    try:
+        known = portfolio_store.known()
+    except Exception:
+        return []
+    names = []
+    for item in known:
+        words = [w for w in item.name.split() if w.strip(".,").lower() not in ("limited", "ltd")]
+        name = " ".join(words)
+        if name and name not in names:
+            names.append(name)
+    return names[:30]
+
+
+def prompt():
+    """PROMPT, with the owner's own words from WORDS_FILE and, on a personal computer, the confirmed company names added
+    to the spelling list. Without either, PROMPT is used as it is."""
+    extra = _owner_words()
+    extra += [name for name in _company_names() if name not in extra]
+    if not extra:
         return PROMPT
-    words = [w.strip() for w in lines if w.strip() and not w.startswith("#")][:60]
-    if not words:
-        return PROMPT
-    return PROMPT.replace("Output only the transcript.", "Also: " + ", ".join(words) + ". Output only the transcript.")
+    return PROMPT.replace("Output only the transcript.", "Also: " + ", ".join(extra) + ". Output only the transcript.")
 
 
 def _words(text):

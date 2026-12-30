@@ -57,7 +57,7 @@ The automated tests fake Google and ChatGPT. None of these is confirmed to work 
 
 | # | Item | Design | State | Size |
 |---|---|---|---|---|
-| 1.2 | Hindi and Hinglish questions such as "क्या कोई नए emails हैं" or "reminder सेट कर सकती हो" match no command, so the local model says it cannot. **Stage 1 built (v0.2.50):** show mail, calendar, summary, reminders list. **Stage 2 built (v0.2.73):** reminders in other wordings, each asked yes or no before it is kept | [local model actions](design/2026-12-29-local-model-actions-design.md) | stage 1 and stage 2 built | M |
+| 1.2 | Hindi and Hinglish questions such as "क्या कोई नए emails हैं" or "reminder सेट कर सकती हो" match no command, so the local model says it cannot. **Stage 1 built (v0.2.50):** show mail, calendar, summary, reminders list. **Stage 2 built (v0.2.76):** reminders in other wordings, each asked yes or no before it is kept | [local model actions](design/2026-12-29-local-model-actions-design.md) | stage 1 and stage 2 built | M |
 | 1.3 | Check first: "I last checked your mail 40 minutes ago. Shall I check now?" | [check-first](design/2026-12-29-check-first-offer-design.md) | designed, **not approved** | M |
 | 1.4 | "Look at my mail again" then Save does not record the account, so a later reconnect runs the first look again | none needed | reported; reading the code, Save records the account noted at connect, so it may only happen if none was noted (a connection made before v0.2.40). Reproduce first | S |
 | 1.5 | A Claude that is not signed in says "had a problem" instead of saying it is not signed in | none needed | open | S |

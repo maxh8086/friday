@@ -1,11 +1,19 @@
 # Changelog
 
-## v0.2.73 (branch `feat/v0.2.73-picked-reminders`)
+## v0.2.76 (branch `feat/v0.2.73-picked-reminders`)
 
 - Every new reminder now asks yes or no before it is kept. Friday says the words and the time, for example "Set a reminder at 6:00 pm today: paani peena. Yes or no?". Nothing is stored until you say yes.
 - Reminders can be asked in other words. When the fixed wordings cannot read a request, the local model reads the words and a simple time. Hindi clock times such as "shaam 6 baje" work this way too.
 - Reminders take no weekdays or dates: "today" or "tomorrow" with a clock time, or "in" some minutes or hours.
 - Timers and the Remind button on mail are unchanged. They still set at once.
+
+## v0.2.74 (branch `fix/v0.2.74-private-unlock`)
+
+- "open private items", "unlock private item", "private item open karo" and "private खोलो" now unlock private items. Whole-sentence matching is kept.
+- A portfolio or stock question while locked now asks "Unlock now?" in the question's language. A yes runs the Windows Hello check and then answers the question; a no, or a cancelled check, stays locked. Nothing private is said before the check passes.
+- The local model can call an unlock tool (unlock_private_items). "user_asked" runs the check at once; "needed_to_answer" asks yes or no first, then answers the original question. Only the local model is offered the tool, and only on a personal computer, while locked and before any web search.
+- Market replies no longer say the internal data status (fresh, stale, status) as spoken text.
+- "Sensex ka price" and similar near misses ("can six ka price") are asked as "Did you mean Sensex?" before any price is read. The hearing model's spelling list now has Sensex, Nifty and the confirmed company names.
 
 ## v0.2.72 (branch `feat/v0.2.72-mail-side-panel`)
 
