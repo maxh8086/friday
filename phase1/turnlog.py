@@ -28,7 +28,19 @@ import usage_log
 HERE = Path(__file__).parent
 DIR = HERE / "data" / "turns"      # read at call time; tests point it at a temporary folder
 KEEP_DAYS = 90
-VERSION = "0.2.90"
+
+
+def version_from_changelog(path: Path) -> str:
+    """The first '## vX.Y.Z' heading of CHANGELOG.md, or '0.0.0' if it cannot be read or has none."""
+    try:
+        text = path.read_text(encoding="utf-8")
+    except (OSError, ValueError):
+        return "0.0.0"
+    m = re.search(r"^## v(\d+\.\d+\.\d+)", text, re.M)
+    return m.group(1) if m else "0.0.0"
+
+
+VERSION = version_from_changelog(HERE.parent / "CHANGELOG.md")
 SCHEMA = 1
 
 TRIGGERS = ("wake", "wake_one_breath", "talk", "follow_up", "typed", "barge", "answer")

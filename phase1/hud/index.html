@@ -837,6 +837,10 @@
       </select>
       <label class="check"><input id="voice-autotune" type="checkbox"> Autotune</label>
     </div>
+    <div class="voice-row" id="voice-learn" hidden>
+      <button type="button" id="voice-enrol">Enrol my voice</button>
+      <button type="button" id="voice-delete">Delete my voice</button>
+    </div>
     <div class="voice-row">
       <label for="speech-speed">Speech speed</label>
       <select id="speech-speed">
@@ -1042,6 +1046,7 @@ function onMessage(m) {
     case 'hello':
       closeGoogle();
       if (m.wake_name) applyWakeName(m.wake_name);
+      if (m.voice) setVoiceStatus(m.voice);
       setModel(m.model); S.panels = m.panels; S.stats = m.stats;
       renderPanels(); renderStats(); loadTranscript(m.transcript || []); setState(m.state);
       $('cmd-cards').innerHTML = ''; openCommandId = null;   // a new connection: the server resends the open question, if any
@@ -1076,6 +1081,7 @@ function onMessage(m) {
     case 'listen_kind': S.followUp = !!m.follow_up; setState(S.state); break;   // sent just before the listening state
     case 'wake_heard': showHeard(m.text || '', !!m.matched); break;
     case 'voice_lock': setVoiceLock(!!m.locked); break;   // locked: Friday follows the voice that called it
+    case 'voice_status': setVoiceStatus(m); break;         // Settings: Enrol / Delete my voice
     case 'self_test': renderSelfTest(m.results); break;
   }
 }
@@ -1406,6 +1412,13 @@ function setVoiceLock(locked) {
   $('voice-lock').textContent = locked ? 'Voice lock: following the caller' : 'Voice lock: waiting for someone to say Friday';
 }
 $('voice-reset').onclick = () => send({ type: 'voice_reset' });
+// Enrol / Delete my voice: the personal computer only (the row stays hidden elsewhere); Delete needs Hello on the server.
+function setVoiceStatus(s) {
+  $('voice-learn').hidden = !s.personal;
+  $('voice-delete').disabled = !s.enrolled;
+}
+$('voice-enrol').onclick = () => send({ type: 'voice_enrol' });
+$('voice-delete').onclick = () => send({ type: 'voice_delete' });
 $('ask').onsubmit = e => {
   e.preventDefault();
   const text = $('ask-input').value.trim();
