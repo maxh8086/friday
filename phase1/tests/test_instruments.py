@@ -1,8 +1,10 @@
 """The securities lists (NSE equities and ETFs): parsing, name matching, and the cached downloads. Tests never use the network."""
 
 import os
+import socket
 import time
-from datetime import datetime, timedelta
+import urllib.error
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
@@ -243,7 +245,7 @@ def bse_cache(tmp_path, monkeypatch):
         downloads.append(url)
         if url in bodies:
             return bodies[url]
-        raise OSError("offline")
+        raise urllib.error.HTTPError(url, 404, "Not Found", None, None)
 
     monkeypatch.setattr(instruments, "_download", download)
     return path, downloads, bodies
@@ -263,6 +265,55 @@ def test_bse_tries_today_then_earlier_days_until_one_parses(bse_cache):
     assert [i.symbol for i in found] == ["BOM:500049", "BOM:500470"]
     assert downloads == [_bse_url(NOW), _bse_url(NOW - timedelta(days=1)), _bse_url(NOW - timedelta(days=2))]
     assert path.exists() and "500049" in path.read_text(encoding="utf-8")
+
+
+def test_bse_offline_stops_at_once_and_keeps_nothing(bse_cache, monkeypatch):
+    path, downloads, bodies = bse_cache
+
+    def offline(url):
+        downloads.append(url)
+        raise urllib.error.URLError("no route to host")
+
+    monkeypatch.setattr(instruments, "_download", offline)
+    assert instruments.bse_listed(NOW) == []
+    assert len(downloads) == 1 and not path.exists()
+
+
+def test_bse_timeout_stops_at_once_and_keeps_the_old_copy(bse_cache, monkeypatch):
+    path, downloads, bodies = bse_cache
+    path.write_text(BSE_TEXT, encoding="utf-8")
+    _age(path, OLD)
+
+    def slow(url):
+        downloads.append(url)
+        raise socket.timeout("timed out")
+
+    monkeypatch.setattr(instruments, "_download", slow)
+    assert len(instruments.bse_listed(NOW)) == 2
+    assert len(downloads) == 1
+
+
+def test_bse_empty_file_moves_on_to_the_previous_day(bse_cache, monkeypatch):
+    path, downloads, bodies = bse_cache
+    bodies[_bse_url(NOW)] = "not a bhavcopy\n"
+    bodies[_bse_url(NOW - timedelta(days=1))] = BSE_TEXT
+    assert len(instruments.bse_listed(NOW)) == 2
+    assert downloads == [_bse_url(NOW), _bse_url(NOW - timedelta(days=1))]
+
+
+def test_bse_without_now_uses_the_india_date(bse_cache, monkeypatch):
+    path, downloads, bodies = bse_cache
+    fixed = datetime(2026, 1, 1, 20, 0, tzinfo=timezone.utc)   # 2026-01-02 01:30 in India
+
+    class FixedClock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return fixed.astimezone(tz) if tz is not None else fixed.replace(tzinfo=None)
+
+    monkeypatch.setattr(instruments, "datetime", FixedClock)
+    bodies["https://www.bseindia.com/download/BhavCopy/Equity/BhavCopy_BSE_CM_0_0_0_20260102_F_0000.CSV"] = BSE_TEXT
+    assert len(instruments.bse_listed()) == 2
+    assert downloads == [instruments.BSE_URL.format(day="20260102")]
 
 
 def test_bse_gives_up_after_eight_days_and_is_empty(bse_cache):
@@ -404,4 +455,4 @@ def test_force_refresh_throttle_holds_when_the_download_fails(all_lists, monkeyp
     bodies.clear()
     assert instruments.force_refresh(NOW) is True
     assert instruments.force_refresh(NOW + timedelta(hours=2)) is False
-    assert len(downloads) == 10
+    assert len(downloads) == 3            # equity, ETF, and one BSE try: offline stops at once

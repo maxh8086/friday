@@ -13,6 +13,7 @@ import csv
 import difflib
 import io
 import re
+import urllib.error
 import urllib.request
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -196,11 +197,10 @@ def exact(spoken, items):
 def bse_listed(now=None, force=False):
     """The BSE equity list. Cached for 30 days; otherwise (or when forced) the bhavcopy of the latest day that parses
     (India time, today first, then up to seven earlier days). A failed download keeps the old copy."""
-    now = now or datetime.now()
     cached = []
     if BSE_CACHE.exists():
         cached = parse_bse(BSE_CACHE.read_text(encoding="utf-8", errors="replace"))
-        age = now - datetime.fromtimestamp(BSE_CACHE.stat().st_mtime)
+        age = (now or datetime.now()) - datetime.fromtimestamp(BSE_CACHE.stat().st_mtime)
         if cached and age < MAX_AGE and not force:
             return cached
     today = (datetime.now(INDIA) if now is None else now).date()
@@ -208,8 +208,10 @@ def bse_listed(now=None, force=False):
         day = today - timedelta(days=back)
         try:
             text = _download(BSE_URL.format(day=day.strftime("%Y%m%d")))
+        except urllib.error.HTTPError:
+            continue              # no file for that day (weekend or holiday): try the day before
         except (OSError, ValueError):
-            continue
+            return cached         # offline, a timeout or too large: stop at once and keep the old copy
         found = parse_bse(text)
         if found:
             BSE_CACHE.parent.mkdir(parents=True, exist_ok=True)
