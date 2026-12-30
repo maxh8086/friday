@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.2.90 (branch `fix/v0.2.86-first-look-account`)
+
+- Saving the mail first look now records the Google account when none was noted, so a later reconnect no longer runs the first look again.
+
 ## v0.2.89 (branch `fix/screen-sizing`)
 
 - New page: the top frame has a visible edge in light mode, and the clock has the Ready button's ring.
