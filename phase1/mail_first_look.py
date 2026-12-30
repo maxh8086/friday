@@ -386,6 +386,11 @@ def pending():
 def answered():
     """The first look ended (Save my choices or Not now): the account is answered and nothing waits."""
     address = kb_store.meta_get("first_look_pending") or kb_store.meta_get("mail_account")
-    if address is not None:
-        kb_store.meta_set("first_look_done", address)
+    if address is None:
+        try:
+            address = account()
+        except (google_auth.GoogleError, OSError):
+            return                                  # nothing recorded; Save and Not now still work
+        kb_store.meta_set("mail_account", address)
+    kb_store.meta_set("first_look_done", address)
     kb_store.meta_delete("first_look_pending")
