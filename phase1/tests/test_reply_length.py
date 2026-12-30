@@ -45,13 +45,15 @@ def test_code_is_not_read_aloud_and_is_said_to_be_on_screen():
     assert "on screen" in spoken
 
 
-def test_full_reply_is_in_the_transcript_before_speech_starts(env):
+def test_full_reply_is_in_the_transcript_before_speech_starts(env, monkeypatch):
     import asyncio
+    import local_chat
     import settings
-    settings.save_engine("claude")  # this test covers the Claude answer path; the default is now Local
+    settings.save_engine("claude")  # local first (the user's decision): the local model gives the first answer
+    monkeypatch.setattr(settings, "stream_replies", lambda: False)
     j = env.j
     reply = "Line one.\n\n```python\nprint('x')\n```\nLine two."
-    j.brain.ask = lambda text, context="", search="ask": reply
+    monkeypatch.setattr(j, "_ask_local", lambda text, **kw: (local_chat.Turn(reply=reply), None))
     events, sent = [], []
 
     async def fake_send(message):
