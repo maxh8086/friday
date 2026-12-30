@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.2.96 (branch `docs/wellbeing-design`)
+
+- Design (not reviewed or built): medicines per person and digital wellbeing.
+
 ## v0.2.95 (branch `feat/v0.2.91-voice-enrolment`)
 
 - Friday can learn your voice by talking ("enrol my voice", checked with Windows Hello) and test voices. Nobody is refused yet.
