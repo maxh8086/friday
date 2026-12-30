@@ -19,7 +19,9 @@ LIST_URL = "https://gmail.googleapis.com/gmail/v1/users/me/messages"
 MAX_MAILS = 50
 WORKERS = 8
 OTHER_DAYS = ("tomorrow", "yesterday", "this week", "next week")
-FILTERS = ("today", "all", "unread", "linkedin", "social", "search")
+FILTERS = ("today", "all", "unread", "linkedin", "social", "social_only", "promotions", "other", "search")
+# the new HUD's categories; "social" above stays promotions and social together (the old page and "clean up")
+CATEGORIES = (("all", "All"), ("social_only", "Social"), ("promotions", "Promotions"), ("other", "Other"))
 SEARCH_LIMIT = 100
 PROTECTED_SUBJECT = re.compile(r"receipt|invoice|payment|bank|statement|\btax\b|security|password|verification|"
                                r"one-time|\botp\b", re.I)
@@ -147,6 +149,12 @@ def query_for(filter, query="", now=None):
         return "in:inbox from:linkedin.com"
     if filter == "social":
         return "in:inbox {category:promotions category:social}"
+    if filter == "social_only":
+        return "in:inbox {category:social from:linkedin.com}"
+    if filter == "promotions":
+        return "in:inbox category:promotions -from:linkedin.com"
+    if filter == "other":
+        return "in:inbox -category:social -category:promotions -from:linkedin.com"
     if filter == "search":
         words = re.sub(r"[\"\\]", "", query or "").strip()[:SEARCH_LIMIT].strip()
         return f'in:inbox "{words}"' if words else "in:inbox"
@@ -186,6 +194,34 @@ def ids(filter, query="", limit=1000, now=None):
             break
     capped = len(found) > limit or (len(found) >= limit and bool(token))
     return found[:limit], capped
+
+
+def _count(q, limit=1000):
+    """How many mails a search matches, up to limit: (count, capped). Ids only; no sender, subject or text is read."""
+    found, token = 0, None
+    while True:
+        params = [("q", q), ("maxResults", "500")]
+        if token:
+            params.append(("pageToken", token))
+        listing = google_auth.api(LIST_URL, params)
+        found += len(_ids_of(listing))
+        token = listing.get("nextPageToken") or None
+        if not token or found >= limit:
+            break
+    return min(found, limit), bool(token) or found > limit
+
+
+def counts():
+    """Inbox totals per category for the HUD's mail tile: two id-only searches each (all, and unread)."""
+    queries = [q for key, _ in CATEGORIES for q in (query_for(key), query_for(key) + " is:unread")]
+    with ThreadPoolExecutor(max_workers=WORKERS) as pool:
+        got = list(pool.map(_count, queries))
+    rows = []
+    for i, (key, label) in enumerate(CATEGORIES):
+        (total, capped), (unread, _) = got[2 * i], got[2 * i + 1]
+        rows.append({"key": key, "label": label, "total": total, "read": max(total - unread, 0),
+                     "unread": unread, "capped": capped})
+    return rows
 
 
 def replied_threads():
