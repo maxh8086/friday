@@ -8,6 +8,10 @@
 
 **Spec:** 2026-12-30-portfolio-tracker-design.md, "CDSL import" and "Data and storage".
 
+## Owner's change, 31 December 2026 (overrides what is below where they differ)
+
+CDSL mail is used only to learn which companies to follow, for news, updates and price alerts. It counts no quantities and gives no portfolio status: a transaction mail has no opening balance and no price. So task 1 keeps only applied mail ids and followed companies (ISIN, name, symbol), task 3 asks which new companies to follow instead of reviewing holdings, and nothing from CDSL enters holdings. A debit does not stop following. This plan is to be rewritten on that scope before stage 3 is built.
+
 Status: proposed, not approved. No code until the owner approves. Branch `feat/portfolio-cdsl-import` from v0.2.99.
 
 ## Global constraints

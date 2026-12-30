@@ -31,7 +31,7 @@ Read holdings from the broker instead of typing them or parsing mail, where a br
 ## Later, not in this design
 
 * Zerodha and Groww, each with its own connection test first. Groww asks for a client secret.
-* CDSL mail (stage 3 plan) for accounts no broker covers, including Angel One. A CDSL account that is the Upstox account is skipped.
+* CDSL mail (stage 3 plan) only to follow companies for news and price alerts, never for quantities or portfolio status (owner, 31 December 2026).
 
 ## Before ship
 
