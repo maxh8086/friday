@@ -33,6 +33,8 @@ ADVICE = re.compile(r"(?<![a-z])(?:buy|sell|hold|khareed|kharid|becho|bech|recom
                     r"|stop.?loss|should|salah)|खरीद|बेच|सलाह")
 TOKEN = re.compile(r"[a-z0-9&]+")
 NUMBER = re.compile(r"\d+(?:\.\d+)?")
+CLOCK = re.compile(r"\b\d{1,2}:\d{2}\b")
+INDEX_LABEL = re.compile(r"nifty\s*50", re.IGNORECASE)
 STOP_WORDS = {"limited", "ltd", "india", "indian", "the"}
 DEVANAGARI_DIGITS = str.maketrans("०१२३४५६७८९", "0123456789")
 INDEX_LABELS = {quotes.NIFTY: "NIFTY 50", quotes.SENSEX: "SENSEX"}
@@ -123,8 +125,14 @@ def indian(value):
     return f"{'-' if value < 0 else ''}{whole}.{fraction}"
 
 
-def _numbers(text):
+def _scrubbed(text):
+    """The clock times in the text, and the text without them or the index label (NIFTY 50 is not a price)."""
     text = text.translate(DEVANAGARI_DIGITS)
+    times = CLOCK.findall(text)
+    return times, INDEX_LABEL.sub(" ", CLOCK.sub(" ", text))
+
+
+def _numbers(text):
     text = re.sub(r"(?<=\d),(?=\d)", "", text)
     return NUMBER.findall(text)
 
@@ -135,8 +143,12 @@ def check_reply(reply, facts, asked):
     and is not used."""
     if not reply or not reply.strip() or ADVICE.search(reply.lower()):
         return False
-    fact_values = [float(number) for number in _numbers(facts)]
-    for number in _numbers(reply):
+    reply_times, reply_text = _scrubbed(reply)
+    fact_times, fact_text = _scrubbed(facts)
+    if any(clock not in fact_times for clock in reply_times):
+        return False
+    fact_values = [float(number) for number in _numbers(fact_text)]
+    for number in _numbers(reply_text):
         decimals = len(number.split(".")[1]) if "." in number else 0
         tolerance = 0.5 * 10 ** -decimals + 1e-9
         if not any(abs(float(number) - value) <= tolerance for value in fact_values):
@@ -193,6 +205,10 @@ def _same_company(item, quote):
     return bool(words) and words[0] in _tokens(quote.name)
 
 
+def _name_words(text):
+    return [word for word in _tokens(text) if word not in STOP_WORDS]
+
+
 def _clean(spoken):
     """The spoken name without words that match almost every company (limited, india and so on)."""
     return " ".join(word for word in _tokens(spoken) if word not in STOP_WORDS)
@@ -202,6 +218,7 @@ class _Turn:
     def __init__(self):
         self.shown = []
         self.facts = []
+        self.company = False
 
     def _add(self, shown):
         self.shown.append(shown)
@@ -215,7 +232,12 @@ class _Turn:
         hits = instruments.match(name, known) if name else []
         if len(hits) == 1:
             return self._read(hits[0])
-        hits = instruments.match(name, instruments.listed()) if name else []
+        listed = instruments.listed()
+        hits = instruments.match(name, listed) if name else []
+        if len(hits) > 1:
+            exact = [item for item in listed if _name_words(item.name) == name.split()]
+            if len(exact) == 1:
+                hits = exact
         if not hits:
             return _plain(f"{spoken} isn't on the securities list, so its price is unavailable.")
         if len(hits) > 1:
@@ -228,6 +250,7 @@ class _Turn:
         return self._read(item)
 
     def _read(self, item):
+        self.company = True
         table = quotes.get([item.symbol], portfolio_store.sheet_id())
         quote = table.get(item.symbol)
         label = _base(item)
@@ -322,4 +345,7 @@ def _run(text, level, model, hinglish, unlocked):
         if level == "weak":
             return None
         return _plain(HOLDINGS if PORTFOLIO.search(text.lower()) else ASK_NAME)
-    return turn.result(content, text)
+    result = turn.result(content, text)
+    if PORTFOLIO.search(text.lower()) and not turn.company:
+        result.reply = f"{HOLDINGS} {result.reply}".rstrip()
+    return result

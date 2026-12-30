@@ -256,6 +256,32 @@ def test_model_not_ready_for_tools(model_says, monkeypatch):
     assert portfolio_chat.run("share this joke", "weak", MODEL, True, True) is None
 
 
+
+def test_full_company_name_is_taken_when_it_matches_one_listed_company(model_says, listed_is):
+    listed_is([Instrument("INE2", "NSE:RELIANCE", "Reliance Industries Limited"),
+               Instrument("INE3", "NSE:RPOWER", "Reliance Power Limited"),
+               Instrument("INE4", "NSE:RINFRA", "Reliance Infrastructure Limited"),
+               Instrument("INE5", "NSE:OTHER", "Industries Reliance Holdings Limited")])
+    model_says(calls=[("stock_status", {"name": "Reliance Industries"})], then="")
+    result = portfolio_chat.run("Reliance Industries ka bhav", "strong", MODEL, True, True)
+    assert result.confirm is not None and result.confirm.symbol == "NSE:RELIANCE"
+
+
+def test_clock_and_index_label_are_not_prices():
+    facts = "BEL price 2850.00 change 1.20 percent as of 11:00 status fresh"
+    assert not portfolio_chat.check_reply("BEL 11 percent upar", facts, "x")
+    assert not portfolio_chat.check_reply("BEL 2850 as of 12:30", facts, "x")
+    nifty = "NIFTY 50 price 25470.40 change 0.40 percent as of 11:00 status fresh"
+    assert portfolio_chat.check_reply("Nifty 50 25,470.40 par hai, as of 11:00", nifty, "x")
+
+
+def test_portfolio_turn_with_only_market_says_holdings_are_not_set_up(model_says, quotes_say):
+    quotes_say("NSE:BEL", 2850.0)
+    model_says(calls=[("market_status", {})], then="NIFTY 22,500.10 hai")
+    result = portfolio_chat.run("aaj portfolio ka kya haal hai", "strong", MODEL, True, True)
+    assert result.reply.startswith(portfolio_chat.HOLDINGS)
+    assert "22,500.10" in result.reply
+
 @pytest.fixture
 def listed_is(monkeypatch):
     """Replaces instruments.listed with the given items."""
