@@ -63,6 +63,9 @@ import hindi_replies  # Hindi replies for the fixed mail, calendar, summary and 
 import reminders       # reminders and timers: "remind me ...", "set a timer ..." (reminders.py)
 import intent          # the local model picks an action when no fixed phrase matches (intent.py)
 import mail_groups     # mail by group: the sorting, "next" and the spoken actions on a group (v0.2.53)
+import instruments     # the securities lists; routing reads their disk copies only (instruments.py)
+import portfolio_chat  # portfolio questions on the local model, checked before they are said (portfolio_chat.py)
+import portfolio_store  # the companies the user confirmed, and the quote sheet's id (portfolio_store.py)
 import mail_followup   # what "read the second one", "tell me more", "archive it" mean for the mail on the screen (v0.2.63)
 import mail_explain    # explain one person's mail with the local model: the search, the text, the call (v0.2.55)
 import calendar_sync  # copies reminders to the Friday calendar in Google Calendar (calendar_sync.py)
@@ -286,6 +289,21 @@ def first_look_request(text):
     return FIRST_LOOK_REQUEST.fullmatch(t) is not None
 
 
+MAIL_WORDS = re.compile(r"(?<![a-z])(?:mails?|emails?)(?![a-z])|मेल")   # a mail request is never a portfolio question
+PORTFOLIO_RECENT_SECONDS = 120   # after a portfolio turn, a follow-up is read as one (portfolio_chat.match)
+
+
+def _last_answer():
+    """The text of the last reply in the current conversation ("" when there is none)."""
+    turns = conversations.current().get("turns") or []
+    return next((turn.get("text", "") for turn in reversed(turns) if turn.get("role") == "assistant"), "")
+
+
+def _portfolio_shown(result):
+    """The transcript text of a portfolio answer: the reply and its table, or None when there is no table."""
+    return f"{result.reply}\n\n{result.table}" if result.table else None
+
+
 def google_request(text):
     """("daily", "summary"), ("calendar" or "mail", kind) for a Google request, else None."""
     if daily.is_request(text):
@@ -501,6 +519,7 @@ class Friday:
         self.task_convs = {}         # task name -> the conversation id that started it
         self.last_question = ""      # the most recent request, for "research this"
         self.last_search_text = ""   # the web search text of the last Local reply, for "ask Claude" summaries (memory only)
+        self.last_portfolio_at = None   # when the last portfolio turn was answered (monotonic), for follow-ups
         self.local_chat = None       # the Local engine's conversation, made on first use
         self.memory_book = kb_commands.Memory(local_chat.request, settings.local_model)   # the memory's spoken commands
         self.task_counter = 0
@@ -2806,6 +2825,10 @@ class Friday:
         yes = answer == "yes"
         if asked["kind"] == "mail_group":          # a spoken action on a mail group: only yes changes mail
             return await self._group_answer(asked, yes)
+        if asked["kind"] == "portfolio_confirm":  # "Do you mean X?": only yes saves the company
+            if not yes or not settings.is_personal():
+                return "Not added.", None, None
+            return await asyncio.to_thread(self._portfolio_confirmed, asked)
         if asked["kind"] in ("send_claude", "claude") and not settings.is_personal():
             return settings.off_text("Claude"), None, None     # Claude is off here: nothing is sent or stored
         if asked["kind"] == "send_claude":
@@ -2832,6 +2855,49 @@ class Friday:
             reply = websearch.WITHOUT + reply
             shown = None if shown is None else websearch.WITHOUT + shown
         return reply, label, shown
+
+    # ----- portfolio questions (v0.2.64, portfolio_chat.py) ---------------
+    def _portfolio_known(self):
+        try:
+            return portfolio_store.known()
+        except portfolio_store.StoreError:
+            return []                            # routing: an unreadable store is no confirmed companies
+
+    def _portfolio_turn(self, text):
+        """Routing for one turn, in a worker thread: a Result, or None when this is not a portfolio question (or a
+        weak match the model did not answer with a tool). Never downloads: the securities lists are read from disk."""
+        if not settings.is_personal() or MAIL_WORDS.search(text.lower()):
+            return None
+        recent = self.last_portfolio_at is not None and time.monotonic() - self.last_portfolio_at < PORTFOLIO_RECENT_SECONDS
+        level = portfolio_chat.match(text, self._portfolio_known(), instruments.cached(), recent)
+        if level is None:
+            return None
+        return self._portfolio_run(text, level, _last_answer())
+
+    def _portfolio_run(self, text, level, last_reply):
+        """One portfolio turn on the local model, whatever engine is selected. A Local failure is the reply: no other
+        engine answers it. Returns a Result, or None for a weak match the model did not answer with a tool."""
+        unlocked = private_items.GATE.unlocked()
+        hinglish = hindi.wants_hinglish(text, last_reply)
+        try:
+            return portfolio_chat.run(text, level, settings.local_model(), hinglish, unlocked)
+        except local_chat.LocalError as error:
+            return portfolio_chat.Result(reply=str(error), table="", confirm=None, choices=[])
+
+    def _portfolio_confirmed(self, asked):
+        """Saves the company the user confirmed, then answers the question it came with (worker thread). A store error
+        is said plainly and nothing is answered."""
+        try:
+            portfolio_store.confirm(asked["instrument"])
+        except portfolio_store.StoreError as error:
+            return str(error), None, None
+        result = self._portfolio_run(asked["text"], "strong", _last_answer())
+        return result.reply, local_chat.route_label("local", settings.local_model()), _portfolio_shown(result)
+
+    def _store_portfolio(self, question, reply, answered_by, started):
+        """A portfolio turn is stored private on both sides. It is never logged, put in the daily note or sent on."""
+        conversations.append({"role": "user", "text": question, "engine": "local", "model": "", "private": True}, now=started)
+        conversations.append({"role": "assistant", "text": reply, "engine": "local", "model": answered_by or "", "private": True})
 
     def start_research(self, topic):
         """Run one research in a thread. The answer is announced when it finishes; the user is not kept waiting."""
@@ -3141,10 +3207,13 @@ class Friday:
             if asked is not None and answer is not None:          # the answer to "Should I search the web?"
                 await self.set_state("working")                   # the search and the answer can take minutes
                 reply, answered_by, shown = await self._answer_ask(asked, answer)
-                private = private or asked["kind"] == "mail_group"   # a group action's turns are private too
+                private = private or asked["kind"] in ("mail_group", "portfolio_confirm")   # group and portfolio turns are private
                 keep_focus = asked["kind"] == "mail_group"           # its yes or no is about the mail on the screen
                 keep_private = asked["kind"] == "local" and bool(getattr(asked.get("pending"), "private", False))
                 tier = 2
+                if asked["kind"] == "portfolio_confirm":
+                    tier, store_engine = 1, "instant"
+                    self._store_portfolio(asked["text"], reply, answered_by, started)
             elif private_kind is not None:       # "unlock/lock private items": the gate's words; no engine, not stored or logged
                 reply = await self.private_reply(private_kind, in_hindi)
                 tier, private, store_engine = 1, True, "instant"
@@ -3244,6 +3313,20 @@ class Friday:
                 answered_by = local_chat.route_label("instant")
                 store_engine = "instant"
                 tier = 1
+            elif not yes_only and (portfolio := await asyncio.to_thread(self._portfolio_turn, text)) is not None:
+                # Portfolio questions (v0.2.64): the local model only, whatever engine is selected. Private like the mail
+                # turns above: stored private on both sides, never logged, never the "ask Claude" text.
+                private = True
+                store_engine = "instant"
+                tier = 1
+                self.last_portfolio_at = time.monotonic()
+                reply, shown = portfolio.reply, _portfolio_shown(portfolio)
+                answered_by = local_chat.route_label("local", settings.local_model())
+                if portfolio.confirm is not None:    # "Do you mean X?": yes or no, 30 seconds, as for a search
+                    ask_id = self.asks.open(self._with_print({"text": text, "kind": "portfolio_confirm", "query": "",
+                                                              "context": "", "pending": None,
+                                                              "instrument": portfolio.confirm}))
+                self._store_portfolio(text, reply, answered_by, started)
             elif rcmd:
                 kind, topic = rcmd
                 if kind == "previous":

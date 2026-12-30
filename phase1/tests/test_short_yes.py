@@ -269,3 +269,34 @@ def test_one_breath_flag_does_not_make_a_short_unnamed_yes_count_as_named(env):
     refused = run(env, lambda: asyncio.wait_for(j._refused_yes("yes", clip(0.4, *ASKER)), TIMEOUT))
 
     assert refused is True, "a short unnamed yes was taken as named because of the one-breath flag"
+
+
+# ---------------------------------------------------------------------------
+# portfolio: "Do you mean X?" is an open question too (v0.2.64 confirm question)
+# ---------------------------------------------------------------------------
+from test_google_server import ask  # noqa: E402
+from test_portfolio_server import BEL, portfolio  # noqa: E402,F401  (the portfolio fixture)
+
+
+def test_another_voices_short_yes_to_do_you_mean_does_not_save_the_company(env, portfolio):
+    j = env.j
+    portfolio["listed"] = [BEL]
+    j.voice_lock = locked_lock()
+    ask(env, "BEL")                                           # typed: opens "Do you mean ...?" with the print kept
+    assert j.asks.current()["kind"] == "portfolio_confirm"
+    capture_listen_again(j)
+
+    run(env, lambda: asyncio.wait_for(j._followup_heard("yes", clip(0.4, *OTHER)), TIMEOUT))
+
+    assert portfolio["saved"] == [], "another voice's yes saved the company"
+    assert j.asks.current() is not None, "the question was taken"
+
+
+def test_the_askers_long_yes_to_do_you_mean_saves_the_company(env, portfolio):
+    j = env.j
+    portfolio["listed"] = [BEL]
+    j.voice_lock = locked_lock()
+    ask(env, "BEL")
+    run(env, lambda: asyncio.wait_for(j._followup_heard("yes please", clip(1.5, *ASKER)), TIMEOUT))
+
+    assert [item.symbol for item in portfolio["saved"]] == ["NSE:BEL"]
