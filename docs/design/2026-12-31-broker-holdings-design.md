@@ -1,6 +1,6 @@
 # Holdings from a broker: Upstox first
 
-Date: 31 December 2026. Status: proposed, not approved. No app code yet.
+Date: 31 December 2026. Status: approved by the owner on 31 December 2026. Build plan: 2026-12-31-upstox-sync-plan.md.
 
 ## Intent
 
