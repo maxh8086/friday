@@ -170,3 +170,19 @@ def test_summary_table_lists_each_company():
     assert "Bharat Electronics Limited" in table
     assert "Tata Consultancy Services" in table
     assert "27,000.00" in table
+
+
+def test_held_without_levels_still_gives_the_price_line_and_the_shares():
+    text = portfolio_report.level_text("BEL", quote("NSE:BEL", 449.0), None, Decimal("50"), False)
+    assert "BEL price ₹449.00, as of 14:05." in text
+    assert "No levels set for BEL." in text and "You have 50 shares." in text
+
+
+def test_held_without_levels_hindi_keeps_the_price_line():
+    text = portfolio_report.level_text("BEL", quote("NSE:BEL", 449.0), None, Decimal("50"), True)
+    assert "₹449.00" in text and "14:05" in text and "कोई स्तर सेट नहीं है" in text and "50 शेयर" in text
+
+
+def test_no_levels_and_no_shares_gives_only_the_price_line():
+    text = portfolio_report.level_text("BEL", quote("NSE:BEL", 449.0), None, Decimal("0"), False)
+    assert "BEL price ₹449.00, as of 14:05." in text and "shares" not in text

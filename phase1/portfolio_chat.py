@@ -119,7 +119,7 @@ SET_HOLDING_TOOL = {"type": "function", "function": {
         "account": {"type": "string", "description": "last four digits of the demat account, as the user said them"},
         "quantity": {"type": "number", "description": "total shares, as the user said them"},
         "buy_price": {"type": "number", "description": "average buy price, as the user said it"}},
-        "required": ["name", "quantity"]}}}
+        "required": ["name"]}}}
 SET_LEVELS_TOOL = {"type": "function", "function": {
     "name": "set_levels",
     "description": "Propose a buy level and/or a sell target for a company. Nothing is saved until the user says yes.",
@@ -482,7 +482,8 @@ class _Turn:
             proposed = portfolio_change.propose(kind, item, args, said=self.said, quote=quote)
         except portfolio_change.Refused as refusal:
             return _plain(refusal.reply_hi if self.hindi else refusal.reply_en)
-        self.changes.append(proposed)
+        if proposed not in self.changes:      # the model repeated the same call: one change, one line
+            self.changes.append(proposed)
         return CHANGE_ANSWER
 
     def total(self):

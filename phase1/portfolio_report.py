@@ -177,8 +177,6 @@ def level_text(label: str, quote, levels, quantity: Decimal, hindi: bool) -> str
         if hindi:
             return f"{label} की कीमत उपलब्ध नहीं है, इसलिए स्तर की जाँच नहीं हो सकती।"
         return f"{label}: price unavailable, so the levels can't be checked."
-    if levels is None or (levels.buy is None and levels.sell is None):
-        return f"{label} के लिए कोई स्तर सेट नहीं है।" if hindi else f"No levels set for {label}."
     clock = _clock(quote.time)
     if hindi:
         time = f", समय {clock}" if clock else ""
@@ -186,7 +184,9 @@ def level_text(label: str, quote, levels, quantity: Decimal, hindi: bool) -> str
     else:
         time = f", as of {clock}" if clock else ""
         lines = [f"{label} price ₹{indian(quote.price)}{time}."]
-    for kind, level in (("sell", levels.sell), ("buy", levels.buy)):
+    if levels is None or (levels.buy is None and levels.sell is None):
+        lines.append(f"{label} के लिए कोई स्तर सेट नहीं है।" if hindi else f"No levels set for {label}.")
+    for kind, level in (("sell", levels.sell if levels else None), ("buy", levels.buy if levels else None)):
         if level is None:
             continue
         state, percent = position(quote.price, level, kind)

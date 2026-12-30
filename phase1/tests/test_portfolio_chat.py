@@ -654,3 +654,37 @@ def test_summary_tool_names_an_unavailable_company_and_leaves_it_out_of_the_tota
 
 
 RELI_ITEM = Instrument("INE000000002", "NSE:RELIANCE", "Reliance Industries Limited")
+
+
+def test_held_company_without_levels_gives_its_price(model_says, quotes_say):
+    portfolio_store.confirm(BEL_ITEM)
+    portfolio_store.set_holding(BEL_ITEM, "1234", 50, "Zerodha")
+    quotes_say("NSE:BEL", 2850.0, at="11:00")
+    model_says(calls=[("stock_status", {"name": "BEL"})], then="")
+    reply = portfolio_chat.run("BEL ka haal", "strong", MODEL, False, True).reply
+    assert "2,850.00" in reply and "11:00" in reply and "You have 50 shares." in reply
+
+
+def test_set_holding_requires_only_the_name():
+    assert portfolio_chat.SET_HOLDING_TOOL["function"]["parameters"]["required"] == ["name"]
+
+
+def test_buy_price_only_change_is_proposed_without_a_quantity(model_says, quotes_say):
+    portfolio_store.confirm(BEL_ITEM)
+    portfolio_store.set_holding(BEL_ITEM, "1234", 10, "Zerodha")
+    quotes_say("NSE:BEL", 2850.0)
+    model_says(calls=[("set_holding", {"name": "BEL", "buy_price": 2800})], then="")
+    result = portfolio_chat.run("BEL ka buy price 2800 hai", "strong", MODEL, False, True)
+    assert len(result.changes) == 1 and result.changes[0].quantity is None and result.changes[0].buy == 2800.0
+    assert result.ask == "" and "2,800.00" in result.reply
+
+
+def test_identical_change_repeated_by_the_model_is_collected_once(model_says, quotes_say):
+    portfolio_store.confirm(BEL_ITEM)
+    portfolio_store.set_holding(BEL_ITEM, "1234", 10, "Zerodha")
+    quotes_say("NSE:BEL", 2850.0)
+    model_says(calls=[("set_holding", {"name": "BEL", "quantity": 50}),
+                      ("set_holding", {"name": "BEL", "quantity": 50})], then="")
+    result = portfolio_chat.run("mere paas 50 BEL hai", "strong", MODEL, False, True)
+    assert len(result.changes) == 1
+    assert result.reply.count("after this") == 1
