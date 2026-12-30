@@ -77,7 +77,20 @@ class Kept:
     """The unspoken part of a reply a pause cut. sentences: what was not spoken, in order. generation_cut: the model
     had not finished, so its rest must be asked for again. question: the request the reply answers."""
 
-    def __init__(self, sentences=(), generation_cut=False, question=""):
+    def __init__(self, sentences=(), generation_cut=False, question="", spoken=""):
         self.sentences = list(sentences)
         self.generation_cut = bool(generation_cut)
         self.question = question or ""
+        self.spoken = spoken or ""      # what was spoken in full before the cut: the model continues after it
+
+
+def silence_passed(last_words_at, now, seconds=PAUSE_SILENCE_SECONDS):
+    """True when the user has been silent for `seconds` since their last words (monotonic seconds)."""
+    return now - last_words_at >= seconds
+
+
+def continue_prompt(question, said):
+    """The request to the engine after a cut reply that had not finished: continue it from where it stopped."""
+    return ("Friday was interrupted while answering the request below and was silent for a while. Continue the "
+            "answer from where it stopped, saying only the rest and not repeating what was already said.\n"
+            f"Request: {question}\nSaid so far: {said}")

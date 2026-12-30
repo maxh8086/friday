@@ -488,6 +488,9 @@ class Friday:
         self.kept = None           # pause_words.Kept: the unspoken part of the cut reply
         self._unspoken = []        # the sentences of the speech run that were not spoken (see _keep_unspoken)
         self._late = []            # sentences the model wrote after a pause cut (ReplyStream._queue)
+        self._reply_taken, self._reply_done, self._reply_rest = [], 0, None   # this speech run's sentences (_took)
+        self._words_at = 0.0       # time.monotonic() of the user's last words during a pause (silence counts from here)
+        self.last_speech_at = 0.0  # time.monotonic() of the last block of speech heard at the microphone
         self._generation_cut = False   # this turn's engine did not finish before the pause
         self._reply_question = ""     # the request the turn being answered came from
         self.history = []          # transcript lines this session, kept for the tests; browsers load the store instead
@@ -649,6 +652,7 @@ class Friday:
                 self.longest_gap = max(self.longest_gap, self.quiet_samples)   # the quiet gap just ended
             self.heard_speech = True
             self.quiet_samples = 0
+            self.last_speech_at = self.last_audio
         else:
             self.quiet_samples += frames
         total = self.listen_samples / talk.SAMPLE_RATE
@@ -963,6 +967,7 @@ class Friday:
             await self.handle(text, source="voice")              # "yes" / "no" to "Forget this?": not an echo of it
             return
         if pause_words.is_pause(text, self._question_open()):
+            self._words_at = time.monotonic()
             self._finish_turn("pause")                    # "wait", "ruko", "sorry": nothing is said; the window stays open
             await self._listen_again_in_window("pause")
             return
@@ -2397,6 +2402,7 @@ class Friday:
         self.hold.clear()
         if pause and self.reply_open:
             self.pause_hold = True
+            self._words_at = time.monotonic()        # the silence that resumes the reply counts from these words
             self.pause_epoch += 1                    # a late result from an engine call begun before now is dropped
         if self.reply_stream is not None:
             self.reply_stream.cancel.set()           # the model request is closed: nothing more is written or spoken
@@ -3227,6 +3233,7 @@ class Friday:
                 if idle and reminders.due() and not self.pause_hold:
                     await self._announce_due_reminders()
                     continue
+                await self._pause_check()                        # the user is finished: the kept part is said
                 if not self.announcements or not idle or self.pause_hold:
                     await asyncio.sleep(0.5)
                     continue
@@ -3843,8 +3850,7 @@ class Friday:
             if self.reply_stream is not None:        # never left running: the worker is joined on every path
                 await asyncio.to_thread(self.reply_stream.abandon)
             self.reply_open = False
-            if self.pause_hold:                      # a pause cut this reply: what was not spoken is kept for resume (pause_words.Kept)
-                self.kept = pause_words.Kept(self._unspoken + self._late, self._generation_cut, self._reply_question)
+            self._keep_pause()                       # a pause cut this reply: what was not spoken is kept for resume
             self.busy = False
             self.sessions.set_state(sessions.CLAUDE_ID, "idle")
             self.sessions.set_state(sessions.LOCAL_CONV_ID, "idle")
@@ -3948,6 +3954,77 @@ class Friday:
             self._tail_started = time.time()
             self.sessions.set_state(sessions.LOCAL_ID, "idle")
         self.send_from_thread({"type": "level", "value": 0})
+
+    def _keep_pause(self):
+        """At the end of a reply a pause cut: the unspoken part is kept (pause_words.Kept) for the resume."""
+        if self.pause_hold:
+            self.kept = pause_words.Kept(self._unspoken + self._late, self._generation_cut, self._reply_question,
+                                         spoken=self._spoken_text())
+
+    def _spoken_text(self):
+        """The sentences of this speech run that were spoken in full, as one text."""
+        return " ".join(self._reply_taken[:self._reply_done])
+
+    async def _pause_check(self):
+        """Each pass of announce_loop: a pause that has been silent for PAUSE_SILENCE_SECONDS resumes (pause_words.py).
+        Silence counts from the user's last words or the last speech heard, whichever is later."""
+        if self.pause_hold and not self.busy and pause_words.silence_passed(
+                max(self._words_at, self.last_speech_at), time.monotonic()):
+            await self._resume_after_pause()
+
+    async def _resume_after_pause(self):
+        """The user has been silent for PAUSE_SILENCE_SECONDS after their last words: the kept part is spoken from where
+        it stopped. If the model had not finished, it is asked to continue. Nothing kept: the window closes as usual."""
+        kept, self.kept = self.kept, None
+        self.pause_hold = False
+        if kept is None or not (kept.sentences or kept.generation_cut):
+            log.info("pause: silence, nothing kept to say")
+            return
+        log.info("pause: silence, the kept part is said (%d sentences%s)", len(kept.sentences),
+                 ", the model continues" if kept.generation_cut else "")
+        if self.stream is not None:
+            await self.stop_listening(cancel=True)   # the window's listen gives way to the speech
+        self.busy, self.reply_open = True, True
+        self._unspoken, self._late, self._reply_taken, self._reply_done = [], [], [], 0
+        self._generation_cut, self._reply_question = kept.generation_cut, kept.question
+        try:
+            if kept.sentences:
+                await self.set_state("speaking")
+                await asyncio.to_thread(self.speak_reply, " ".join(kept.sentences))
+            if kept.generation_cut and not self.pause_hold:
+                await self._continue_cut_reply(kept)
+        finally:
+            self.reply_open = False
+            self._keep_pause()
+            self.busy = False
+        reopen = settings.follow_up() and not self.pause_hold
+        self.follow_pending = reopen
+        self._end_turn_lock(keep=reopen)
+        await self.set_state("idle")
+        if reopen:
+            asyncio.create_task(self._open_follow_up())
+
+    async def _continue_cut_reply(self, kept):
+        """The model had not finished the cut reply: the engine is asked for the rest, which is spoken."""
+        prompt = pause_words.continue_prompt(kept.question, kept.spoken)
+        context = await asyncio.to_thread(self._context_for, prompt, True)
+        text = await asyncio.to_thread(self._ask_continuation, prompt, context)
+        if text and not self.pause_hold:
+            await self.say_line("friday", text)
+            await self.set_state("speaking")
+            await asyncio.to_thread(self.speak_reply, text)
+
+    def _ask_continuation(self, prompt, context):
+        """From a worker thread: the selected engine's answer to the continue request, or "" when it failed."""
+        engine = settings.engine()
+        if engine == "local":
+            turn, error = self._ask_local(prompt)
+            return "" if error is not None else (getattr(turn, "reply", "") or "")
+        if engine == "chatgpt":
+            reply = self.chatgpt.ask(prompt, context)
+            return "" if reply == chatgpt.SORRY else (reply or "")
+        reply, wanted, _ = self._ask_claude(prompt, context)
+        return "" if wanted or brain.failed(reply) else (reply or "")
 
     def _keep_unspoken(self):
         """The sentences of this speech run that were not completed, in order: those taken but not spoken, then the
