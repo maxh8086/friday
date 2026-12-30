@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.2.56 (branch `feat/v0.2.56-private-hello`)
+
+- Private items behind Windows Hello (stage 2 of the mail explain design): "unlock private items" (or "show private items", "प्राइवेट खोलो") asks Windows Hello once and opens private items for 5 minutes, without sliding; "lock private items" closes them. A Windows lock closes them too, noticed by a check every 2 seconds. Chat turns never pop the Hello prompt.
+- Private turns are stored with a private mark: engines (Claude, its reseed, ChatGPT) never receive them, the Local model sees them only while open, and the Transcript shows "Private item (locked)" with its time while closed. The HUD has an Unlock button on a locked line.
+- Each mail change Friday makes is saved as a private line ("Mail from Meera Kulkarni: archived."): the sender and the action, or the count for several, never the subject or text. Not written on a work computer, to the daily note or to the request log.
+- Saved facts from mail and calendar now need the check too: the Local model gets them only while open, and "what do you know about ...", "why", "forget" and a correction ask Windows Hello first. A reply made with private material is stored private and not logged.
+- No encryption, no fact learning, nothing typed is classified. `python -m winhello` runs the check by hand.
+
 ## v0.2.55 (branch `feat/v0.2.55-mail-explain`)
 
 - Explain one person's mail: "explain Meera Kulkarni's mail" or "मीरा कुलकर्णी का ईमेल समझाओ" finds that sender's mail of the last 90 days (at most 20), reads the newest one in full (its plain text, never attachments or links, at most 8,000 characters), and asks the local model once, with no tools, for at most four sentences. Several senders: "Which one?", held 30 seconds, answered by a number, an ordinal, a name in full, or "cancel". A sign-in code, password or reset mail is shown on the screen only, with no model call.

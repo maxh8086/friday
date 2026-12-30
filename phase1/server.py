@@ -50,6 +50,7 @@ import sessions      # live list of conversations, tasks and the local voice (Se
 import research      # "research <topic>": local models search the web in the background (research.py)
 import conversations  # the shared conversation store: router, research and task replies are stored here
 import local_chat    # the Local engine: conversation on a llama-server model on this computer (local_chat.py)
+import private_items  # "unlock private items" and "lock private items": the gate for private turns (private_items.py)
 import hearing       # Hinglish hearing with Gemma, and its background preload (hearing.py)
 import websearch     # automatic web search: the ask-first question, yes/no words, search limits (websearch.py)
 import bargein       # talking over Friday while it speaks: the voice detector and the sorting of what was said
@@ -409,6 +410,7 @@ class Friday:
     def __init__(self):
         self.clients = set()
         self.loop = None
+        private_items.GATE.on_change = self._private_changed     # the transcript is resent when private items open or close
         self.calendar_wake = None      # an asyncio.Event: calendar_sync_loop syncs at once when it is set
         self.state = "idle"
         self.model = settings.claude_model()     # Claude Haiku or Sonnet, as saved
@@ -1293,6 +1295,7 @@ class Friday:
     def _first_look_apply(self, emit, pending):
         """The Confirm: one batch for all the groups, the same path as the mail table's actions. Honours mail_stop."""
         batch = mail_actions.new_batch()
+        kinds = {}                                  # (action, label) -> how many were changed, for one line each
         total = sum(len(mails) for _, _, mails in pending["batches"])
         done_total = failed_total = processed = 0
         stopped = False
@@ -1301,10 +1304,13 @@ class Friday:
                 stopped = True
                 break
             done, failed = mail_actions.apply(action, mails, batch, label=label)
+            kinds[(action, label)] = kinds.get((action, label), 0) + len(done)
             done_total += len(done)
             failed_total += len(failed)
             processed += len(mails)
             emit({"type": "google_progress", "done": processed, "total": total, "first_look": True})
+        for (action, label), count in kinds.items():
+            self._store_private_action(private_items.action_text(private_items.what_for(action, label), count))
         if done_total == 0:
             text = "No mail was changed."
         else:
@@ -1415,6 +1421,7 @@ class Friday:
                 emit({"type": "google_progress", "done": done, "total": total})
             scope = "today" if msg.get("scope") == "today" else "last"
             count, failed = mail_actions.undo(scope, on_progress=progress, should_stop=self.mail_stop.is_set)
+            self._store_private_action(private_items.undo_text(count))
             if count == 0 and failed == 0:
                 text = "Nothing to put back."
             else:
@@ -1481,9 +1488,11 @@ class Friday:
             for item in mails:   # the words are the same for every mail; the sender and subject stay on screen only
                 reminders.add("check a mail", due, private=f"{item['sender']}: {item['subject']}")
             self.wake_calendar()
+            self._record_mail_change(f"reminder set for {datetime.fromtimestamp(due).strftime('%a %H:%M')}", mails, len(mails))
             emit(self._mail_result(f"Set {counted(len(mails), 'reminder')}."))
             return
         done, failed = mail_actions.apply(action, mails, mail_actions.new_batch())
+        self._record_mail_change(private_items.what_for(action), mails, len(done))
         emit(self._change_result(action, state, mails, done, failed))
 
     def _change_result(self, action, state, mails, done, failed):
@@ -1560,6 +1569,7 @@ class Friday:
             failed_total += len(failed)
             processed = start + min(CONFIRM_CHUNK, total - start)
             emit({"type": "google_progress", "done": processed, "total": total})
+        self._record_mail_change(private_items.what_for(action), [], len(done_all))
         keys_by_id = {item["id"]: key for key, item in state["rows"].items()}
         removed, changed = [], {}
         for mail_id in done_all:
@@ -1721,6 +1731,8 @@ class Friday:
             on_screen = {item["id"] for item in view["rows"].values()}
             mails = [item for item in asked["mails"] if item["id"] in on_screen]
             done, failed = mail_actions.apply(name, mails, mail_actions.new_batch())
+            done_set = set(done)
+            self._record_mail_change(private_items.what_for(name), [item for item in mails if item["id"] in done_set], len(done))
             keys_by_id = {item["id"]: key for key, item in view["rows"].items()}
             removed, changed = [], {}
             for mail_id in done:
@@ -2471,7 +2483,7 @@ class Friday:
                 else:
                     note = ""
                 turn = self.local_chat.turn(text, instructions() + note, model,
-                                            self._context_for(text), web=web, name=wake.name(),
+                                            self._context_for(text, open_only=not private_items.GATE.unlocked()), web=web, name=wake.name(),
                                             on_sentence=on_sentence, cancel=cancel)
                 before = (0, 0)
             else:
@@ -2753,6 +2765,74 @@ class Friday:
             return
         await self.handle(text, source=source, label=label)
 
+    PRIVATE_PROMPT = "Friday: check your identity to open private items."
+
+    _private_pending = False          # a gate change came during a turn: resent before the turn's reply line
+
+    def _private_changed(self, state):
+        """The gate opened or closed (from any thread): the transcript is resent so private lines appear or hide.
+        During a turn the resend waits (_resend_for_private), so the turn's own lines are not wiped."""
+        if getattr(self, "busy", False):
+            self._private_pending = True
+            if self.loop is not None:                  # a flush after the turn, if its reply line did not do it
+                asyncio.run_coroutine_threadsafe(self._flush_private_later(), self.loop)
+            return
+        if self.loop is not None:
+            try:
+                self.send_from_thread(conversation_message())
+            except RuntimeError:                       # a closed loop (a stopped test or shutdown): the gate still works
+                pass
+
+    async def _flush_private_later(self):
+        """Waits for the turn to end, then resends the transcript once if a gate change is still pending."""
+        while getattr(self, "busy", False):
+            await asyncio.sleep(0.5)
+        if self._private_pending:
+            self._private_pending = False
+            await self.send(conversation_message())
+
+    async def _resend_for_private(self, you_text):
+        """Before a turn's reply line: if the gate changed during the turn, resend the transcript and say the
+        person's line again (the transcript replaced it)."""
+        if not self._private_pending:
+            return
+        self._private_pending = False
+        await self.send(conversation_message())
+        if you_text:
+            await self.say_line("you", you_text)
+
+    async def private_reply(self, kind, in_hindi=False):
+        """The reply to 'unlock/lock private items': the Hello check runs in a worker thread."""
+        if kind == "unlock":
+            result = await asyncio.to_thread(private_items.GATE.unlock, self.PRIVATE_PROMPT)
+        else:
+            private_items.GATE.lock()
+            result = "locked"
+        return private_items.reply(kind, result, in_hindi)
+
+    def _store_private_action(self, text):
+        """An action line: a private turn in the current conversation, only on a personal computer. Never logged."""
+        if text and settings.is_personal():
+            conversations.append({"role": "assistant", "engine": "instant", "private": True, "action": True,
+                                  "text": text})
+
+    def _record_mail_change(self, what, mails, count):
+        """The action line for a mail change: one mail names its sender, several name no one."""
+        sender = mails[0].get("sender") if len(mails) == 1 else None
+        self._store_private_action(private_items.action_text(what, count, sender))
+
+    async def private_turn(self, kind, text=None, in_hindi=False):
+        """'unlock private items' or 'lock private items' (or the HUD's Unlock button). Not stored in the conversation:
+        the words and the reply are shown only."""
+        if text:
+            await self.say_line("you", text)
+        if kind == "unlock":
+            result = await asyncio.to_thread(private_items.GATE.unlock, self.PRIVATE_PROMPT)
+        else:
+            private_items.GATE.lock()
+            result = "locked"
+        await self.say_line("friday", private_items.reply(kind, result, in_hindi))
+
     async def handle(self, text, source="typed", label=None):
         self.user_spoke = True                   # the user is talking or typing: the logon greeting is skipped
         in_hindi = hindi_replies.wants(text)     # a Hindi request gets the fixed mail, calendar, summary and list replies in Hindi
@@ -2786,6 +2866,7 @@ class Friday:
             searches_made = 0                    # searches this turn made, for the turn record
             store_engine = None                  # "instant", "research" or "task": replies the engines do not store themselves
             private = False                      # a Google calendar or mail request: its text is not logged or stored
+            keep_private = False                 # a private answer (memory or Local): stored private, never logged
             pick_outcome = None                  # what the local picker chose, when it ran (the turn record's tool code)
             shown = None                         # transcript text when it differs from the spoken reply (sources)
             ask_id = None                        # the search question this turn opens, if any
@@ -2801,6 +2882,7 @@ class Friday:
             chosen = None if yes_only else self._take_pick(text)   # a number that answers an open "which one?"
             explain_chosen = None if yes_only else self._explain_take(text)   # the same, for "which one?" about mail
             conv_cmd = None if yes_only or chosen is not None else conversations.parse_command(text)
+            private_kind = None if yes_only else private_items.phrase(wake.strip_name(text or ""))
             reload_view = False                  # the Transcript is replaced by the conversation now current
             explain_window = None                # an explain_mail turn: True when it asks "which one?", False when it explains
             # "ask Claude ..." only from the Local engine; with Claude as the engine the words are just a request
@@ -2811,7 +2893,11 @@ class Friday:
                 await self.set_state("working")                   # the search and the answer can take minutes
                 reply, answered_by, shown = await self._answer_ask(asked, answer)
                 private = private or asked["kind"] == "mail_group"   # a group action's turns are private too
+                keep_private = asked["kind"] == "local" and bool(getattr(asked.get("pending"), "private", False))
                 tier = 2
+            elif private_kind is not None:       # "unlock/lock private items": the gate's words; no engine, not stored or logged
+                reply = await self.private_reply(private_kind, in_hindi)
+                tier, private, store_engine = 1, True, "instant"
             elif yes_only:                       # only the name: answer, then listen once; no model
                 reply, tier = "Yes?", 1
                 listen_again = True
@@ -2872,6 +2958,7 @@ class Friday:
             elif memory_here:                    # "remember ...", "forget ...", "what do you know about ...": no model
                 await self.set_state("working")  # the fact is written by a short model call, the word search is quick
                 reply = await asyncio.to_thread(self.memory_book.handle, text)
+                keep_private = self.memory_book.last_private     # a private fact was in the answer: stored private
                 answered_by = local_chat.route_label("instant")
                 store_engine = "instant"
                 tier = 1
@@ -2993,6 +3080,7 @@ class Friday:
                             ask_id = self._open_ask(text, "local", turn.pending.query, pending=turn.pending)
                         else:
                             reply = turn.reply
+                            keep_private = bool(getattr(turn, "private", False))   # the Local engine stored it private
                             streamed = turn.streamed_chars   # None: the spoken text is not the reply's start (logged once)
                             searches_made = turn.searches
                             answered_by = label_local + (websearch.SEARCHED_LABEL if turn.searches else "")
@@ -3032,15 +3120,20 @@ class Friday:
                         answered_by = local_chat.route_label("claude", self.model) + (
                             websearch.SEARCHED_LABEL if searches else "")
                     tier = 2
-            if store_engine is not None and not private:   # the engines stored their own turns; these replies are stored here
+            if store_engine is not None and keep_private and not private:   # a private answer: the question public, the answer private
+                conversations.append({"role": "user", "text": text, "engine": store_engine, "model": ""}, now=started)
+                conversations.append({"role": "assistant", "text": reply, "engine": store_engine,
+                                      "model": answered_by or "", "private": True})
+            elif store_engine is not None and not private:   # the engines stored their own turns; these replies are stored here
                 conversations.exchange(text, reply, store_engine, answered_by or "", asked_at=started)
             secs = round(time.time() - started, 1)
             if reload_view:                      # the Transcript now shows the conversation just opened or started
                 self.last_question = ""          # a switch or a new conversation: nothing from the one left is offered
                 self.last_search_text = ""
                 await self.send(conversation_message())
+            await self._resend_for_private(label or original)     # a gate change during this turn: resend, then the line
             await self.say_line("friday", shown or reply, secs, tier, model=answered_by, ask_id=ask_id)   # full text, before speech
-            if rcmd is None and not private:     # research topics, results and Google mail or calendar are never logged
+            if rcmd is None and not private and not keep_private:     # research topics, results, Google mail and private answers are never logged
                 # the proposed search words are never written to disk: only the count is logged, in the Claude/local usage
                 logged = "Asked before searching the web." if ask_id is not None and ask_question is None else reply
                 self.log(label or original, logged, secs, source, tier, answered_by)
@@ -3552,10 +3645,14 @@ def _log_times(turns):
     return times
 
 
-def turn_lines(turns):
-    """The Transcript lines for stored turns: who said it, the text, the model label of a reply, and the time."""
+def turn_lines(turns, unlocked=False):
+    """The Transcript lines for stored turns: who said it, the text, the model label of a reply, and the time.
+    A private turn shows as a locked line (its time only) while the gate is closed."""
     lines = []
     for turn, when in zip(turns, _log_times(turns)):
+        if turn.get("private") and not unlocked:
+            lines.append({"who": "friday", "text": "Private item (locked)", "ts": when, "locked": True})
+            continue
         who = "you" if turn.get("role") == "user" else "friday"
         text = str(turn.get("text", ""))
         if who == "friday":
@@ -3574,7 +3671,7 @@ def conversation_message():
     """The current conversation's Transcript, from the store. The HUD replaces its lines with these."""
     conv = conversations.current()
     return {"type": "conversation", "id": conv["id"], "title": conv.get("title") or "",
-            "lines": turn_lines(conv.get("turns") or [])}
+            "lines": turn_lines(conv.get("turns") or [], unlocked=private_items.GATE.unlocked())}
 
 
 def conversations_message():
@@ -3684,6 +3781,7 @@ def serve(app):
 @asynccontextmanager
 async def lifespan(app):
     friday.loop = asyncio.get_running_loop()
+    private_items.GATE.start_watch()        # a Windows lock closes private items within 2 seconds (winhello.py)
     friday.wake_task = asyncio.create_task(friday.wake_loop())
     friday.announce_task = asyncio.create_task(friday.announce_loop())
     friday.ollama_task = asyncio.create_task(friday.ollama_loop())
@@ -3760,7 +3858,7 @@ async def websocket_endpoint(ws: WebSocket):
     await friday.refresh_ollama()             # llama-server's state and chat models, for the engine controls
     await ws.send_json({"type": "hello", "state": friday.state, "model": friday.model,
                         "panels": memory.panels(), "stats": stats(),
-                        "transcript": turn_lines(conversations.current().get("turns") or []),   # the current conversation, from the store
+                        "transcript": turn_lines(conversations.current().get("turns") or [], unlocked=private_items.GATE.unlocked()),   # the current conversation, from the store
                         "status": friday.status_items(), "wake_name": wake.name(),
                         "sessions": friday.sessions.items(),
                         **friday.engine_fields()})
@@ -3782,6 +3880,8 @@ async def websocket_endpoint(ws: WebSocket):
                 asyncio.create_task(friday.stop_listening())
             elif kind == "cancel":
                 await friday.cancel(window=True)              # the HUD's Stop button and Esc open the follow-up window
+            elif kind == "private_unlock":                # the HUD's Unlock button on a locked private line
+                asyncio.create_task(friday.private_turn("unlock"))
             elif kind == "voice_reset":
                 await friday.reset_voice_lock()               # releases the caller's voice print; the setting stays on
             elif kind == "self_test":

@@ -1169,7 +1169,8 @@ function addLine(m) {
   const when = fmtWhen(m.ts);
   const whenTag = when ? `<span class="when">${esc(when)}</span>` : '';
   const ask = m.ask_id != null ? `<div class="ask-btns"><button type="button" data-ask="${m.ask_id}" data-answer="yes">Yes</button><button type="button" data-ask="${m.ask_id}" data-answer="no">No</button></div>` : '';
-  div.innerHTML = `<div class="who">${m.who === 'you' ? 'You' : esc(wakeName) + (m.model ? ' \u00b7 ' + esc(m.model) : '')}${tier}${secs}${whenTag}</div><div class="body">${esc(m.text)}</div>${ask}`;
+  const lockedBtn = m.locked ? `<div class="ask-btns"><button type="button" data-private-unlock="1">Unlock</button></div>` : '';   // a private line while locked (v0.2.56)
+  div.innerHTML = `<div class="who">${m.who === 'you' ? 'You' : esc(wakeName) + (m.model ? ' \u00b7 ' + esc(m.model) : '')}${tier}${secs}${whenTag}</div><div class="body">${esc(m.text)}</div>${ask}${lockedBtn}`;
   box.appendChild(div);   // no cap on the lines: the whole conversation stays on screen (it is read from the store)
   if (followNewest) box.scrollTop = box.scrollHeight;
 }
@@ -1187,6 +1188,7 @@ function endAsk(id) {
   document.querySelectorAll(`[data-ask="${id}"]`).forEach(b => b.disabled = true);
 }
 $('transcript').addEventListener('click', e => {
+  if (e.target.closest('[data-private-unlock]')) { send({ type: 'private_unlock' }); return; }   // Unlock on a locked private line (v0.2.56)
   const b = e.target.closest('[data-ask]');
   if (!b || b.disabled) return;
   endAsk(b.dataset.ask);

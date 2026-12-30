@@ -29,6 +29,7 @@ Test command, from `phase1\`: `.venv\Scripts\python.exe -m pytest tests -q -p no
 | Security | `/ws` needs its origin and a per-run key; chat loads no Claude settings; request log expires | v0.2.12–v0.2.17 |
 | Mail and calendar | read today, mail table, Trash/Archive/Read with Undo, daily summary | v0.2.29–v0.2.32 |
 | Mail groups | today's mail by group (bank, bills, health, LinkedIn, social, promotions, other), spoken group and action requests with a yes or no, Skip | v0.2.53 |
+| Private items | "unlock private items" and "lock private items" with Windows Hello (5 minutes, not sliding; a Windows lock closes it); private turns hidden from engines and locked in the Transcript | v0.2.56 |
 | Explain one mail | "explain X's mail": the newest mail from that person, read once and explained by the local model in at most four sentences; nothing kept; sign-in codes on screen only (stage 1) | v0.2.55 |
 | Memory | remember/forget/correct (M1), mail counting (M2), meaning search (M3), mail actions (M4) | v0.2.33–v0.2.37 |
 | Mail first look | last 30 days on first connect: senders, tags, saved choices | v0.2.40 |

@@ -170,10 +170,32 @@ def save_open_and_mail_facts():
                       "Sam sent the mail about the SVM project.", source_kind="mail", now=SAVED)
 
 
-def test_private_facts_reach_the_local_prompt(env, local_engine):
+def open_private_items(monkeypatch):
+    """The private items gate is open for this test (no Windows Hello prompt, no lock check)."""
+    import time
+    import private_items
+    monkeypatch.setattr(private_items.GATE, "_until", time.time() + 300)
+    monkeypatch.setattr(private_items.GATE, "_last", False)
+    monkeypatch.setattr(private_items.GATE, "_screen_locked", lambda: False)
+    monkeypatch.setattr(private_items.GATE, "on_change", None)
+
+
+def test_private_facts_reach_the_local_prompt_while_unlocked(env, local_engine, monkeypatch):
+    open_private_items(monkeypatch)
     save_open_and_mail_facts()
     ask(env, "what is the status of the SVM project?")
     assert "Sam sent the mail about the SVM project." in local_engine["context"]
+    assert "Priya helps with the SVM project." in local_engine["context"]
+
+
+def test_private_facts_stay_out_of_the_local_prompt_while_locked(env, local_engine, monkeypatch):
+    import private_items
+    monkeypatch.setattr(private_items.GATE, "_until", 0.0)          # closed
+    monkeypatch.setattr(private_items.GATE, "_last", False)
+    monkeypatch.setattr(private_items.GATE, "on_change", None)
+    save_open_and_mail_facts()
+    ask(env, "what is the status of the SVM project?")
+    assert "Sam sent the mail about the SVM project." not in local_engine["context"]
     assert "Priya helps with the SVM project." in local_engine["context"]
 
 
