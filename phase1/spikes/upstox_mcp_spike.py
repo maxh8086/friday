@@ -38,6 +38,7 @@ REDIRECT_URI = f"http://127.0.0.1:{REDIRECT_PORT}/callback"
 CALLBACK_TIMEOUT = 300
 PROTOCOL_VERSION = "2025-06-18"
 CLIENT_NAME = "Friday"
+USER_AGENT = "Friday/1.0"
 FORBIDDEN_WORDS = ("place", "order", "modify", "cancel", "exit", "convert", "create", "delete", "update")
 ERROR_CODE_RE = re.compile(r"^[a-z_]{1,40}$")
 
@@ -93,7 +94,7 @@ class Client:
     def request(self, step, method, url, headers=None, body=None):
         check_url(url)
         try:
-            status, rheaders, rbody = self.transport(method, url, dict(headers or {}), body)
+            status, rheaders, rbody = self.transport(method, url, {**(headers or {}), "User-Agent": USER_AGENT}, body)
         except Exception as err:
             raise SpikeError(step, kind=type(err).__name__) from None
         if 300 <= status < 400:

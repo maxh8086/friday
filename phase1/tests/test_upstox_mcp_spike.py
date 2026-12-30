@@ -446,3 +446,16 @@ def test_failure_message_names_step_and_status_only():
     assert len(lines) == 1
     assert lines[0].startswith("failed at step host check")
     assert "evil" not in lines[0]
+
+
+def test_every_request_names_the_app():
+    """Upstox answers 403 to Python's default User-Agent; the app says its own name."""
+    import upstox_mcp_spike as spike
+    seen = {}
+
+    def transport(method, url, headers, body):
+        seen.update(headers)
+        return 200, {}, b"{}"
+
+    spike.Client(transport).request("step", "GET", spike.METADATA_URL, {"Accept": "application/json"})
+    assert seen["User-Agent"] == "Friday/1.0"
