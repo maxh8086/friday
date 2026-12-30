@@ -82,7 +82,8 @@ A saved setting **"Understand other wordings"** (`understand_wordings`, on by de
 
 ## Stage 2: reminders (detailed 30 December 2026, waiting for approval)
 
-**Goal:** a reminder asked in other words, above all Hindi and Hinglish clock times, is set after a yes.
+**Goal:** a reminder asked in other words, above all Hindi and Hinglish clock times, can be set. **Owner's rule:**
+Friday reads every new reminder back and stores it only after a yes, however it was worded.
 **Not goals:** weekdays and dates; timers, alarms, cancel or change by this route; a follow-up conversation that
 collects a missing time.
 
@@ -96,7 +97,7 @@ collects a missing time.
 
 ### When the model is asked
 
-- The fixed reminder rules read the request: unchanged, set at once.
+- The fixed reminder rules read the request: no model is needed, but it is read back and confirmed like any other.
 - The fixed rules see a **new reminder** but cannot read it ("mujhe 6 baje ... yaad dilana"): the picker is asked
   before today's "I couldn't set that".
 - No fixed rule matches at all: the picker may choose `set_reminder`.
@@ -119,6 +120,9 @@ only when the user's words say which (subah, shaam, raat and so on).
 
 ### Confirm and store
 
+This applies to every new reminder asked by voice or typing, from either way in. Timers are still set at once (a
+builder's call: the duration is in the command), as is the Remind button on a mail (the press is the confirmation).
+
 Friday asks "Set a reminder at 6:00 pm today: paani peena. Yes or no?" (in Hindi when asked in Hindi), with the Yes
 and No buttons and the usual 30 seconds. The voice lock's check on a spoken yes applies. **Yes** stores it, and it
 is copied to the calendar as today. No, or silence, stores nothing. This question has its own branch in
@@ -126,14 +130,15 @@ is copied to the calendar as today. No, or silence, stores nothing. This questio
 
 ### When the picker cannot run
 
-Model not loaded, timeout, bad reply, or "Understand other wordings" off: exactly today's behaviour.
+Model not loaded, timeout, bad reply, or "Understand other wordings" off: wordings the fixed rules read are still
+confirmed and stored; anything else behaves as today.
 
 ### Changes and tests
 
 | File | Change |
 |---|---|
 | `phase1/intent.py` | the `set_reminder` tool and instruction |
-| `phase1/reminders.py` | tell an unreadable new reminder apart; work out a `when` without storing |
+| `phase1/reminders.py` | tell an unreadable new reminder apart; work out a new reminder without storing it, so it can be confirmed first |
 | `phase1/server.py` | the two ways in, the question, its yes/no branch |
 | `phase1/tests/` | fake model replies for every rule above |
 | `phase1/tests/e2e/score_intent.py` | reminder phrases in English, Hindi and Hinglish, with the expected time |
