@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.2.92 (branch `docs/v0.2.94-guest-banter`)
+
+- Design (not reviewed or built): teasing, funny and caring lines for partners, children, elders, friends and the office, with limits.
+- No behaviour change.
+
 ## v0.2.91 (branch `docs/v0.2.89-enrol-plan`)
 
 - Build plan for voice-guided enrolment and voice testing. No behaviour change.
