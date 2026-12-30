@@ -190,3 +190,12 @@ def test_the_light_theme_is_softened():
     block = text[text.index('<style id="next-soft">'):]
     block = block[:block.index("</style>")]
     assert "pointer-events:none" in block and "rgba(255,255,255,.95)" not in block
+
+
+def test_ring_follows_the_orb_and_glows_are_visible_but_not_on_zero():
+    text = (Path(__file__).parent.parent / "hud" / "next.html").read_text(encoding="utf-8")
+    assert "ring.style.top=orb.style.top;return" in text
+    block = text[text.index('<style id="next-glow">'):]
+    block = block[:block.index("</style>")]
+    assert "transform-origin:50% 43%" in block and "body.lt .clock" in block
+    assert "body .unread-zero,body.lt .unread-zero{box-shadow:none!important" in block

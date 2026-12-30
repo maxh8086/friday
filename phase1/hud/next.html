@@ -1034,6 +1034,21 @@ body.lt .unread-glow,body.lt .eng button[aria-pressed="true"],body.lt .eb[aria-p
 body.lt dialog.pnl button[aria-pressed="true"],body.lt dialog.pnl button[aria-selected="true"]{box-shadow:0 0 0 1px rgba(70,70,190,.75),0 0 8px 2px rgba(100,115,235,.45),inset 0 1px 0 rgba(255,255,255,.55)!important}
 body.lt .mailpane .google-scroll,body.lt .mailpane .google-bar:not([hidden]),body.lt .mailpane .google-explain,body.lt #mail-expand{background:linear-gradient(155deg,rgba(255,255,255,.38),rgba(255,255,255,.10) 45%,rgba(160,130,240,.20))!important;border-color:rgba(255,255,255,.55)!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.55),0 0 0 1px rgba(90,90,170,.2),0 8px 22px rgba(50,45,110,.18)!important}
 </style>
+<style id="next-glow">
+/* the orb shrinks about the centre of what you see, so it stays inside its ring */
+.grid .orbw{transform-origin:50% 43%}
+/* a glow you can see, on the clock and on every button, in both themes; a zero count stays plain */
+body .clock,body .clock .d{text-shadow:0 0 6px rgba(150,190,255,1),0 0 14px rgba(120,150,255,.95),0 0 24px rgba(150,110,255,.8)!important}
+body.lt .clock,body.lt .clock .d{color:#14163a!important;text-shadow:0 0 4px #fff,0 0 10px rgba(80,105,255,.95),0 0 20px rgba(120,90,255,.85)!important}
+body button:not(.unread-zero),body select{box-shadow:0 0 0 1px rgba(160,185,255,.55),0 0 11px 2px rgba(130,160,255,.6),inset 0 1px 0 rgba(255,255,255,.25)!important}
+body.lt button:not(.unread-zero),body.lt select,body.lt dialog.pnl button:not(.unread-zero){box-shadow:0 0 0 1px rgba(80,90,200,.6),0 0 11px 3px rgba(90,110,255,.55),inset 0 1px 0 rgba(255,255,255,.5)!important}
+body button[aria-pressed="true"]:not(.unread-zero),body button[aria-selected="true"]{box-shadow:0 0 0 1.5px #dbe6ff,0 0 16px 5px rgba(140,175,255,.8),inset 0 0 10px rgba(255,255,255,.3)!important}
+body.lt button[aria-pressed="true"]:not(.unread-zero),body.lt button[aria-selected="true"],body.lt dialog.pnl button[aria-pressed="true"],body.lt dialog.pnl button[aria-selected="true"]{box-shadow:0 0 0 2px rgba(70,80,210,.85),0 0 16px 5px rgba(90,110,255,.7),inset 0 0 10px rgba(255,255,255,.4)!important}
+body .unread-glow:not(.unread-zero){box-shadow:0 0 0 1px rgba(160,185,255,.7),0 0 11px 3px rgba(130,160,255,.75)!important}
+body.lt .unread-glow:not(.unread-zero){box-shadow:0 0 0 1px rgba(80,90,200,.7),0 0 11px 4px rgba(90,110,255,.65)!important}
+body .unread-zero,body.lt .unread-zero{box-shadow:none!important;text-shadow:none!important}
+@media (max-width:460px){body .clock .d{font-size:12px!important;white-space:normal;max-width:118px;margin-left:auto;line-height:1.3}}
+</style>
 </head>
 <body>
 <nav class="nav" aria-label="Panels"><button type="button" data-open="sessions">Sessions</button><button type="button" data-open="usage">Usage</button></nav>
@@ -1336,10 +1351,10 @@ setInterval(askMailCounts, 300000);
 </script>
 <script>
 (()=>{const ring=document.querySelector('.ring'),orb=document.querySelector('.orbw');
-const place=()=>{if(innerWidth>700){ring.style.left=ring.style.top='';return}
+const place=()=>{if(innerWidth>700){ring.style.left='';ring.style.top=orb.style.top;return}
   const o=orb.getBoundingClientRect(),p=ring.offsetParent||document.body,b=p===document.body?{left:-scrollX,top:-scrollY}:p.getBoundingClientRect();
   ring.style.left=(o.left+o.width/2-b.left)+'px';ring.style.top=(o.top+o.height*.43-b.top)+'px'};
-addEventListener('resize',place);addEventListener('load',place);new ResizeObserver(place).observe(document.body);setTimeout(place,300)})();
+addEventListener('resize',()=>{place();setTimeout(place,400)});addEventListener('load',place);new ResizeObserver(place).observe(document.body);setTimeout(place,300)})();
 </script>
 <script>document.querySelector('.ring').insertAdjacentHTML('beforeend','<span class="halo" aria-hidden="true"><u></u><u></u></span>')</script>
 <script>
