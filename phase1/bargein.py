@@ -14,6 +14,7 @@ import re
 import numpy as np
 
 import mute_command
+import pause_words
 import wake
 import websearch
 
@@ -361,6 +362,8 @@ def classify(text, spoken, question_open, echo_possible, pick_open=False, in_rep
     if words and mute_command.phrase(" ".join(words)) is not None:
         return "request"                             # "mute yourself" over the reply is answered (mute_command.py)
     if in_reply and not named:
+        if pause_words.is_pause(text, question_open):
+            return "stop"                            # a pause word cuts the reply and keeps the window (pause_words.py)
         return "stop" if _stop_match(words, spoken_words) else "ignore"
     if pick_open and not named and conversations.parse_choice(" ".join(words)) is not None:
         return "request"                             # "two" answers the list being read: it is not noise

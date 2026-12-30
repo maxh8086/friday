@@ -63,6 +63,7 @@ import hindi_replies  # Hindi replies for the fixed mail, calendar, summary and 
 import reminders       # reminders and timers: "remind me ...", "set a timer ..." (reminders.py)
 import intent          # the local model picks an action when no fixed phrase matches (intent.py)
 import mute_command    # "mute yourself" and its Hindi forms mute Friday with one line, no model (mute_command.py)
+import pause_words     # "wait", "ruko", "sorry" pause Friday over a reply or in the window (pause_words.py)
 import mail_groups     # mail by group: the sorting, "next" and the spoken actions on a group (v0.2.53)
 import instruments     # the securities lists; routing reads their disk copies only (instruments.py)
 import portfolio_chat  # portfolio questions on the local model, checked before they are said (portfolio_chat.py)
@@ -939,6 +940,10 @@ class Friday:
         if self.memory_book.answers(wake.strip_name(text)):
             await self.handle(text, source="voice")              # "yes" / "no" to "Forget this?": not an echo of it
             return
+        if pause_words.is_pause(text, self._question_open()):
+            self._finish_turn("pause")                    # "wait", "ruko", "sorry": nothing is said; the window stays open
+            await self._listen_again_in_window("pause")
+            return
         if is_closing(text):
             await self.say_line("you", text)
             self.voice_lock.end()
@@ -1035,6 +1040,10 @@ class Friday:
         finally:
             self.follow_pending = False
             self.window_wanted = False
+
+    def _question_open(self):
+        """A yes/no question or a numbered "which one?" is open: "no" then answers it and does not pause (pause_words.py)."""
+        return self.asks.current() is not None or self.pick_open()
 
     def _follow_up_taken(self):
         """True when the microphone or the turn is in use, so a follow-up window must not open."""
@@ -2316,7 +2325,7 @@ class Friday:
             self.hold.clear()
             return
         if kind == "stop":
-            self._cut_reply(window=is_hold(text))         # "wait" / "hold on" cut the reply: the window still opens
+            self._cut_reply(window=is_hold(text) or pause_words.is_pause(text, self._question_open()))   # a pause keeps the window (pause_words.py)
             await self.say_line("you", core)
             ask = self.asks.current()
             if ask is not None and self.asks.expire(ask["id"]) is not None:
@@ -2388,7 +2397,7 @@ class Friday:
         spoken = self._spoken_now()
         kind = bargein.classify(text, spoken, self.asks.current() is not None, True, self.pick_open(), in_reply=True)
         if kind == "stop":
-            self._cut_reply(window=is_hold(text))
+            self._cut_reply(window=is_hold(text) or pause_words.is_pause(text, self._question_open()))
             return False
         if kind not in ("name", "request", "yes_no"):
             return False                                  # ignored: the reply goes on
