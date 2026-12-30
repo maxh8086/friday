@@ -1,7 +1,8 @@
 # Friday knows who is speaking
 
 **Status:** reviewed by six reviewers, their findings folded in; the owner check for work computers was settled
-after the review. **Approved.** Nothing is built. All names are made up.
+after the review. **Approved.** Nothing is built. All names are made up. Stage 3 is replaced by
+[the owner voice design](2026-12-30-owner-voice-design.md) (approved).
 
 ## Why
 

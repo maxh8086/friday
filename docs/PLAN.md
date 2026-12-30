@@ -72,7 +72,7 @@ order among these is not decided. Discussion comes first, then plan and design, 
 |---|---|---|---|---|
 | V.1 | Friday knows the owner's name | [speaker profiles](design/2026-12-29-speaker-profiles-design.md) stage 1 | **built** (v0.2.51) | |
 | V.2 | Measure whether voices separate on this laptop: owner, relatives, TV, Hindi and English | speaker profiles stage 2 | **pending** | |
-| V.3 | Owner enrolment with saved voice prints, owner check, private lock, access gate | speaker profiles stage 3 | **pending** | V.2 |
+| V.3 | Owner enrolment, Windows Hello owner check, owner's voice before private things | [owner voice](design/2026-12-30-owner-voice-design.md) | **pending** | V.2 |
 | V.4 | Recognise relatives and guests, ask a new voice its name, relationships | speaker profiles stage 4 | **pending** | V.3 |
 | V.5 | Friday hears its own voice and answers it, again and again. Cause seen in the log: a short sound in a pause between sentences is taken as talk-over, is not treated as echo, and is too short for the voice check | [self-hearing](design/2026-12-30-self-hearing-design.md) | **in progress**: a 0.9 s wait for the speaker (v0.2.59) and echo cancellation (v0.2.60) built; to be tried with the user's voice; step 3 not approved | |
 | V.6 | Save Friday's own voice as a voice print that is always ignored. On its own it would probably miss clips under 1 second | needs design; not in the speaker profiles design | **in progress** (discussion) | V.5 |

@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.2.78 (branch `docs/v0.2.78-owner-voice-design`)
+
+- Design: the owner's voice is required for mail, calendar, memory and reminders, and before the Windows Hello prompt. Approved; not built.
+- Portfolio design: "silent" is a third answer to a notification; its text appears in the conversation with no voice.
+- No behaviour change.
+
 ## v0.2.77 (branch `feat/v0.2.77-image-notes`)
 
 - New page: Screenshot and Camera buttons left of Send (a picture can also be pasted or dropped). The local model on this PC makes study notes; no cloud engine gets the picture or the notes, and the picture is not kept.
