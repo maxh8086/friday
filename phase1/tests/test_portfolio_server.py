@@ -480,7 +480,7 @@ def test_a_change_is_not_saved_when_the_items_locked_meanwhile(env, portfolio, m
     monkeypatch.setattr(private_items.GATE, "unlocked", lambda: False)
     ask(env, "yes")
     assert held() == [] and portfolio["backup_calls"] == 0
-    assert friday_lines(env)[-1] == portfolio_chat.UNLOCK_ASK[0]
+    assert friday_lines(env)[-1] == server.LOCKED_NOT_SAVED[0]
 
 
 def test_a_failed_backup_adds_one_line(env, portfolio, monkeypatch):
@@ -611,10 +611,40 @@ def test_restore_command_needs_a_yes(env, portfolio, monkeypatch):
     assert portfolio["restore_calls"] == 1
 
 
-def test_a_reminder_with_a_price_stays_a_reminder(env, portfolio, monkeypatch):
+def test_a_price_level_is_a_change_not_a_reminder(env, portfolio, monkeypatch):
     portfolio["known"] = [BEL]
     change_model(monkeypatch, "watch", {"name": "BEL"})
     ask(env, "BEL 450 pe aaye to yaad dilana")
-    assert env.j.asks.current() is None or env.j.asks.current()["kind"] != "portfolio_change"
-    assert not friday_lines(env)[-1].endswith(("Save?", "Save करूँ?"))
+    assert env.j.asks.current()["kind"] == "portfolio_change"
+    assert friday_lines(env)[-1].endswith(("Save?", "Save करूँ?"))
+
+
+def test_a_timed_reminder_about_a_sell_target_stays_a_reminder(env, portfolio, monkeypatch):
+    portfolio["known"] = [BEL]
+    change_model(monkeypatch, "set_levels", {"name": "BEL", "sell": 450})
+    ask(env, "remind me at 5 pm to check my sell target")
+    assert env.j.asks.current()["kind"] == "reminder"
     assert portfolio["calls"]["claude"] == []
+
+
+def test_a_long_sentence_is_not_an_account_answer(env, portfolio, monkeypatch):
+    portfolio["known"] = [BEL]
+    change_model(monkeypatch, "set_holding", {"name": "BEL", "quantity": 50})
+    ask(env, "I have 50 BEL shares")
+    assert env.j.portfolio_pending is not None
+    ask(env, "add 100 TCS to account 1234")
+    assert held() == [] and env.j.portfolio_pending is None
+    assert "Bharat" not in friday_lines(env)[-1]
+    assert not friday_lines(env)[-1].endswith(("Save?", "Save करूँ?"))
+
+
+def test_restore_command_offers_replace_when_a_local_file_exists(env, portfolio, monkeypatch):
+    portfolio_store.set_holding(BEL, "1234", 1)
+    ask(env, "restore portfolio")
+    assert friday_lines(env)[-1] == server.REPLACE_ASK[0]
+    assert env.j.asks.current()["kind"] == "portfolio_restore"
+
+
+def test_restore_command_without_a_local_file_says_no_backup_here(env, portfolio, monkeypatch):
+    ask(env, "restore portfolio")
+    assert friday_lines(env)[-1] == server.RESTORE_ASK[0]

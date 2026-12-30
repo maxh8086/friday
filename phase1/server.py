@@ -324,6 +324,18 @@ RESTORED = ("Restored the portfolio from Drive: {count} holdings.", "Drive स�
 BACKUP_LOCKED = ("Private items are locked. Unlock them, then say backup again.",
                  "निजी चीज़ें बंद हैं। पहले खोलें, फिर फिर से बैकअप कहें।")
 OKAY = ("Okay.", "ठीक है।")
+REPLACE_ASK = ("Replace the portfolio on this PC with the Drive backup?",
+               "Drive के बैकअप से इस PC का पोर्टफोलियो बदलें?")
+LOCKED_NOT_SAVED = ("Private items are locked, so nothing was saved. Unlock them and say the change again.",
+                    "निजी चीज़ें बंद हैं, इसलिए कुछ सेव नहीं हुआ। उन्हें खोलें और बदलाव फिर से बोलें।")
+# a time or a duration in the words makes it a reminder ("at 5 pm", "5 baje", "in 10 minutes", "kal subah"), not a level
+TIME_WORDS = re.compile(
+    r"\b\d{1,2}(?::\d{2})?\s*(?:am|pm|a\.m\.|p\.m\.)(?![a-z])"
+    r"|\b\d{1,2}:\d{2}\b"
+    r"|\b\d+\s*(?:seconds?|secs?|minutes?|mins?|hours?|hrs?)\b"
+    r"|\b(?:tomorrow|today|tonight|morning|evening|afternoon|baje)\b"
+    r"|\d{1,2}\s*बजे|कल|आज|सुबह|शाम|रात|दोपहर|मिनट|घंटे|घंटा",
+    re.IGNORECASE)
 
 
 def _last_answer():
@@ -342,6 +354,23 @@ def _save_yes(text):
     checked by websearch.answer_kind)."""
     cleaned = " ".join(re.sub(r"[^\w\u0900-\u097f\s]", "", str(text or "").lower()).split())
     return cleaned in PORTFOLIO_SAVE_WORDS
+
+
+def _states_time(text):
+    """True when the words state a time or a duration: a reminder, not a price level."""
+    return TIME_WORDS.search(text or "") is not None
+
+
+def _short_account_answer(text):
+    """True when the words are only an account answer: at most six words, the four digits and no other number, and
+    not a change request that names a quantity. A longer sentence is a new request."""
+    cleaned = (text or "").translate(DEVANAGARI_DIGITS).strip()
+    if len(cleaned.split()) > 6:
+        return False
+    numbers = re.findall(r"\d+(?:\.\d+)?", cleaned)
+    if any(not re.fullmatch(r"\d{4}", number) for number in numbers) or len(numbers) > 1:
+        return False
+    return True                    # a quantity is a number, so a change request that names one already failed above
 
 
 def _backup_line(status, message, hindi_text):
@@ -3338,8 +3367,8 @@ class Friday:
         if pending is None or not open_question:
             return None
         changes, hindi_flag, started = pending
-        if time.monotonic() - started > PENDING_ACCOUNT_SECONDS:
-            return None
+        if time.monotonic() - started > PENDING_ACCOUNT_SECONDS or not _short_account_answer(text):
+            return None                              # too old, or a sentence rather than an answer: a new request
         try:
             accounts = portfolio_store.accounts()
         except portfolio_store.StoreError:
@@ -3359,7 +3388,9 @@ class Friday:
         """"backup portfolio" or "restore portfolio" (whole sentences). Returns (reply, ask_id). Backup needs the private
         items unlocked; restore asks a yes first (its yes checks the unlock)."""
         if command == "restore":
-            return _pick(RESTORE_ASK, hindi_flag), self._open_portfolio_restore("", hindi_flag)
+            # a local file exists: the question says it replaces this PC's portfolio, not that there is no backup here
+            question = REPLACE_ASK if portfolio_store.FILE.exists() else RESTORE_ASK
+            return _pick(question, hindi_flag), self._open_portfolio_restore("", hindi_flag)
         if not private_items.GATE.unlocked():
             return _pick(BACKUP_LOCKED, hindi_flag), None
         status, message = portfolio_backup.backup()
@@ -3425,7 +3456,7 @@ class Friday:
         if not yes or not settings.is_personal():
             return _pick(NOT_SAVED, hindi_flag), None, None, None
         if not private_items.GATE.unlocked():           # locked since the question: nothing is written
-            return portfolio_chat.UNLOCK_ASK[1 if hindi_flag else 0], None, None, None
+            return _pick(LOCKED_NOT_SAVED, hindi_flag), None, None, None
         try:
             await asyncio.to_thread(portfolio_change.apply, asked["changes"])
         except portfolio_store.StoreError as error:
@@ -3973,7 +4004,7 @@ class Friday:
                         await self.send(view)
                     if question is not None:
                         ask_id = self.asks.open(self._with_print(question))    # Yes and No on the line; 30 seconds, as for a search
-            elif not yes_only and (not change_here or reminders.is_request(text)) and \
+            elif not yes_only and (not change_here or (reminders.is_request(text) and _states_time(text))) and \
                     (reminder := reminders.handle(text, hindi=in_hindi)) is not None:   # a change request skips this, unless it is a reminder
                 if isinstance(reminder, reminders.Draft):     # a new reminder: read back, stored only on yes
                     reply, ask_id = self._ask_reminder(reminder, text, in_hindi)
