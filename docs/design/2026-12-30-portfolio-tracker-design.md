@@ -204,4 +204,5 @@ Function names and signatures, the local file layout, exact Hinglish wording, th
 * A Drive backup newer than this PC's copy is never overwritten; Friday only offers to restore it.
 * Code-written replies are English, or Devanagari Hindi for a Hindi or Hinglish question.
 * A buy-level watch is stored now; its alerts come in stage 4.
-* BSE-only companies are still "unavailable" (stage 2 Task 9 is pending).
+* BSE-only companies come from BSE's daily bhavcopy (`BhavCopy_BSE_CM_0_0_0_<date>_F_0000.CSV`, about 870 KB; columns `FinInstrmId`, `ISIN`, `FinInstrmNm`, `SctySrs`), quoted as `BOM:<code>`. Checked by one download on 2026-12-31.
+* The securities lists refresh themselves: checked at start-up and daily, downloaded when older than 30 days, and once a day at most when a name is not found.

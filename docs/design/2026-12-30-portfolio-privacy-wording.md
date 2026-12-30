@@ -52,3 +52,9 @@ The published Drive bullet says Friday makes one Google Sheet that holds none of
 ```
 
 The "What is kept" section also needs: holdings and levels are stored on this computer, encrypted for your Windows account. The page's "Last updated" date changes when published.
+
+The sentence about downloads in the sharing paragraph also needs BSE and the automatic refresh:
+
+```
+Once you use the portfolio, Friday downloads the securities lists from NSE (equity and ETF) and BSE about once a month on her own, and again when a company name is not found; each exchange sees the address of this computer, not your name or any of your data.
+```
