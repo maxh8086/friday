@@ -1,8 +1,14 @@
 # Changelog
 
-## v0.2.89 (branch `docs/v0.2.89-enrol-plan`)
+## v0.2.92 (branch `docs/v0.2.89-enrol-plan`)
 
 - Build plan for voice-guided enrolment and voice testing. No behaviour change.
+
+## v0.2.89 (branch `fix/screen-sizing`)
+
+- New page: the top frame has a visible edge in light mode, and the clock has the Ready button's ring.
+- New page: your newest message and the newest answer are highlighted.
+- New page: bigger text on small screens and phones; slimmer buttons and frames on big screens.
 
 ## v0.2.88 (branch `docs/v0.2.88-voice-intro`)
 
