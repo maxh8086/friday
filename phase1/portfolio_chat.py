@@ -24,6 +24,7 @@ import portfolio_store
 import private_items
 import quotes
 from instruments import Instrument
+from portfolio_report import indian
 from quotes import Quote
 
 MAX_ROUNDS = 3
@@ -171,21 +172,6 @@ def match(text, known, listed, recent):
     else:
         return None
     return "strong" if recent else level
-
-
-def indian(value):
-    """2850.4 as 2,850.40 and 1234567.5 as 12,34,567.50."""
-    whole, fraction = f"{abs(value):.2f}".split(".")
-    if len(whole) > 3:
-        head, tail = whole[:-3], whole[-3:]
-        groups = []
-        while len(head) > 2:
-            groups.insert(0, head[-2:])
-            head = head[:-2]
-        if head:
-            groups.insert(0, head)
-        whole = ",".join(groups + [tail])
-    return f"{'-' if value < 0 else ''}{whole}.{fraction}"
 
 
 def _scrubbed(text):
