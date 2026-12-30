@@ -179,6 +179,7 @@ def isolated_portfolio(tmp_path, monkeypatch):
         raise OSError("offline in tests")
 
     monkeypatch.setattr(instruments, "_download", offline)
+    monkeypatch.setattr(instruments, "LAST_FORCED", None)
     yield
 
 

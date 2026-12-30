@@ -31,7 +31,9 @@ BSE_EXCLUDED_SERIES = frozenset({"F", "G"})           # debt and government secu
 BSE_CODE = re.compile(r"[0-9]{6}")
 MAX_BYTES = 10 * 1024 * 1024
 INDIA = timezone(timedelta(hours=5, minutes=30))
-MAX_AGE = timedelta(days=30)
+MAX_AGE = timedelta(days=30)                          # one age for all three lists (monthly)
+FORCE_INTERVAL = timedelta(hours=24)                  # a name found in no list forces a download at most this often
+LAST_FORCED = None                                    # when the last forced download began (in memory)
 MAX_CANDIDATES = 3
 TIMEOUT_SECONDS = 10
 USER_AGENT = "Mozilla/5.0"
@@ -160,14 +162,14 @@ def _download(url):
     return data.decode("utf-8-sig", errors="replace")
 
 
-def _load(path, url, now):
-    """One list: its cached copy while it is under 30 days old, else a download. A failed or empty download keeps the
-    old copy."""
+def _load(path, url, now, force=False):
+    """One list: its cached copy while it is under 30 days old, else a download (always, when forced). A failed or
+    empty download keeps the old copy."""
     cached = []
     if path.exists():
         cached = parse(path.read_text(encoding="utf-8", errors="replace"))
         age = now - datetime.fromtimestamp(path.stat().st_mtime)
-        if cached and age < MAX_AGE:
+        if cached and age < MAX_AGE and not force:
             return cached
     try:
         text = _download(url)
@@ -191,15 +193,15 @@ def exact(spoken, items):
             if normal_words(item.name) == tokens or item.symbol.split(":", 1)[1].lower() in joined]
 
 
-def bse_listed(now=None):
-    """The BSE equity list. Cached for 30 days; otherwise the bhavcopy of the latest day that parses (India time,
-    today first, then up to seven earlier days). A failed download keeps the old copy."""
+def bse_listed(now=None, force=False):
+    """The BSE equity list. Cached for 30 days; otherwise (or when forced) the bhavcopy of the latest day that parses
+    (India time, today first, then up to seven earlier days). A failed download keeps the old copy."""
     now = now or datetime.now()
     cached = []
     if BSE_CACHE.exists():
         cached = parse_bse(BSE_CACHE.read_text(encoding="utf-8", errors="replace"))
         age = now - datetime.fromtimestamp(BSE_CACHE.stat().st_mtime)
-        if cached and age < MAX_AGE:
+        if cached and age < MAX_AGE and not force:
             return cached
     today = (datetime.now(INDIA) if now is None else now).date()
     for back in range(BSE_DAYS_BACK + 1):
@@ -214,6 +216,34 @@ def bse_listed(now=None):
             BSE_CACHE.write_text(text, encoding="utf-8")
             return found
     return cached
+
+
+def refresh(now=None, force=False):
+    """Loads the equity, ETF and BSE lists by the age rule (all three downloaded when forced). Never raises: a list
+    that fails is skipped and the others still load. Returns the exception type names of the lists that failed."""
+    current = now or datetime.now()
+    steps = (lambda: _load(CACHE, LIST_URL, current, force),
+             lambda: _load(ETF_CACHE, ETF_LIST_URL, current, force),
+             lambda: bse_listed(now, force))
+    failed = []
+    for step in steps:
+        try:
+            step()
+        except Exception as error:
+            failed.append(type(error).__name__)
+    return failed
+
+
+def force_refresh(now=None):
+    """One fresh download of all three lists, for a spoken name that is in none of them. At most once per 24 hours;
+    the throttle holds even when the download fails. Returns True when the download ran."""
+    global LAST_FORCED
+    current = now or datetime.now()
+    if LAST_FORCED is not None and current - LAST_FORCED < FORCE_INTERVAL:
+        return False
+    LAST_FORCED = current
+    refresh(now, force=True)
+    return True
 
 
 def listed(now=None):

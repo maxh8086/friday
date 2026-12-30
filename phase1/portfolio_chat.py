@@ -439,15 +439,9 @@ class _Turn:
         hits = instruments.match(name, known) if name else []
         if len(hits) == 1:
             return hits[0], None
-        listed = instruments.listed()
-        hits = _nse_hits(name, listed)
-        if name and not instruments.exact(name, listed):
-            bse = _bse_companies(listed)
-            bse_exact = instruments.exact(name, bse)
-            if bse_exact:
-                hits = bse_exact
-            elif not hits:
-                hits = instruments.match(name, bse)
+        hits = _listed_hits(name)
+        if not hits and name and instruments.force_refresh():
+            hits = _listed_hits(name)          # a name in no list: one fresh download (at most a day), then again
         if not hits:
             template = NOT_LISTED_CHANGE if changing else NOT_LISTED
             return None, _plain(_say(template, self.hindi).format(spoken=spoken))
@@ -579,6 +573,20 @@ def _why(error):
     if isinstance(error, (google_auth.GoogleError, portfolio_store.StoreError)):
         return str(error)
     return "Friday couldn't read its quote data."
+
+
+def _listed_hits(name):
+    """The candidates from the securities lists: NSE, with the BSE list when NSE has no exact match."""
+    listed = instruments.listed()
+    hits = _nse_hits(name, listed)
+    if name and not instruments.exact(name, listed):
+        bse = _bse_companies(listed)
+        bse_exact = instruments.exact(name, bse)
+        if bse_exact:
+            return bse_exact
+        if not hits:
+            return instruments.match(name, bse)
+    return hits
 
 
 def _nse_hits(name, listed):

@@ -315,3 +315,93 @@ def test_exact_matches_are_full_names_or_codes_only():
     assert [i.symbol for i in instruments.exact("Bharat Electronics Ltd", items)] == ["BOM:500049"]
     assert [i.symbol for i in instruments.exact("500470", items)] == ["BOM:500470"]
     assert instruments.exact("Bharat", items) == []
+
+
+# ----- automatic refresh --------------------------------------------------------------
+
+@pytest.fixture
+def all_lists(tmp_path, monkeypatch):
+    """The three lists at temporary paths; every download goes to a dict of bodies, and any other URL fails."""
+    monkeypatch.setattr(instruments, "CACHE", tmp_path / "instruments.csv")
+    monkeypatch.setattr(instruments, "ETF_CACHE", tmp_path / "etf_instruments.csv")
+    monkeypatch.setattr(instruments, "BSE_CACHE", tmp_path / "instruments_bse.csv")
+    monkeypatch.setattr(instruments, "LAST_FORCED", None)
+    downloads = []
+    bodies = {instruments.LIST_URL: CSV, instruments.ETF_LIST_URL: ETF_CSV, _bse_url(NOW): BSE_TEXT}
+
+    def download(url):
+        downloads.append(url)
+        if url in bodies:
+            return bodies[url]
+        raise OSError("offline")
+
+    monkeypatch.setattr(instruments, "_download", download)
+    return downloads, bodies
+
+
+def test_refresh_downloads_all_three_lists_when_missing(all_lists):
+    downloads, _ = all_lists
+    assert instruments.refresh(NOW) == []
+    assert downloads[:2] == [instruments.LIST_URL, instruments.ETF_LIST_URL]
+    assert downloads[2] == _bse_url(NOW)
+    assert len(instruments.cached()) == 4 and len(instruments.bse_listed(NOW)) == 2
+
+
+def test_refresh_downloads_nothing_while_every_copy_is_fresh(all_lists):
+    downloads, _ = all_lists
+    instruments.refresh(NOW)
+    downloads.clear()
+    assert instruments.refresh(NOW) == [] and downloads == []
+
+
+def test_refresh_redownloads_only_the_list_that_is_old(all_lists):
+    downloads, _ = all_lists
+    instruments.refresh(NOW)
+    downloads.clear()
+    _age(instruments.ETF_CACHE, OLD)
+    assert instruments.refresh(NOW) == []
+    assert downloads == [instruments.ETF_LIST_URL]
+
+
+def test_one_failed_list_does_not_stop_the_others(all_lists):
+    downloads, bodies = all_lists
+    del bodies[instruments.LIST_URL]
+    assert instruments.refresh(NOW) == []
+    assert instruments.ETF_LIST_URL in downloads and _bse_url(NOW) in downloads
+    assert len(instruments.bse_listed(NOW)) == 2
+
+
+def test_refresh_reports_only_the_error_type_when_a_list_raises(all_lists, monkeypatch):
+    downloads, _ = all_lists
+
+    def broken(now=None, force=False):
+        raise RuntimeError("Bharat Electronics")
+
+    monkeypatch.setattr(instruments, "bse_listed", broken)
+    assert instruments.refresh(NOW) == ["RuntimeError"]
+    assert instruments.LIST_URL in downloads and instruments.ETF_LIST_URL in downloads
+
+
+def test_forced_refresh_downloads_even_fresh_copies(all_lists):
+    downloads, _ = all_lists
+    instruments.refresh(NOW)
+    downloads.clear()
+    assert instruments.refresh(NOW, force=True) == []
+    assert len(downloads) == 3
+
+
+def test_force_refresh_runs_at_most_once_in_24_hours(all_lists):
+    downloads, _ = all_lists
+    assert instruments.force_refresh(NOW) is True
+    assert instruments.force_refresh(NOW + timedelta(hours=1)) is False
+    assert instruments.force_refresh(NOW + timedelta(hours=23)) is False
+    assert instruments.force_refresh(NOW + timedelta(hours=25)) is True
+    assert downloads.count(instruments.LIST_URL) == 2   # the two runs that happened, not the throttled ones
+
+
+def test_force_refresh_throttle_holds_when_the_download_fails(all_lists, monkeypatch):
+    downloads, bodies = all_lists
+    bodies.clear()
+    assert instruments.force_refresh(NOW) is True
+    assert instruments.force_refresh(NOW + timedelta(hours=2)) is False
+    assert len(downloads) == 10

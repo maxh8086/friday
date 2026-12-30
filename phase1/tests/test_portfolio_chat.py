@@ -809,3 +809,23 @@ def test_bse_failure_never_breaks_an_nse_answer(model_says, listed_is, bse_is):
     model_says(calls=[("stock_status", {"name": "Reliance"})], then="")
     result = portfolio_chat.run("Reliance ka bhav", "strong", MODEL, False, True)
     assert result.confirm.symbol == "NSE:RELIANCE"
+
+
+def test_name_in_no_list_forces_one_refresh_then_looks_again(model_says, monkeypatch):
+    listed = []
+    refreshes = []
+    monkeypatch.setattr(instruments, "listed", lambda now=None: list(listed))
+    monkeypatch.setattr(instruments, "bse_listed", lambda now=None: [])
+    monkeypatch.setattr(instruments, "LAST_FORCED", None)
+
+    def fake_refresh(now=None, force=False):
+        refreshes.append(force)
+        listed.append(BEL_ITEM)
+        return []
+
+    monkeypatch.setattr(instruments, "refresh", fake_refresh)
+    model_says(calls=[("stock_status", {"name": "BEL"})], then="")
+    result = portfolio_chat.run("BEL ka bhav", "strong", MODEL, False, True)
+    assert refreshes == [True] and result.confirm.symbol == "NSE:BEL"
+    portfolio_chat.run("Zzzzq ka bhav", "strong", MODEL, False, True)
+    assert refreshes == [True]
