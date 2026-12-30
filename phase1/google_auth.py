@@ -8,6 +8,7 @@ Google sign-in for reading today's calendar and mail (google_auth.py). Standard 
 - Only the Google addresses in API_HOSTS are called. Reading uses api(); the only writes are post() (mail: a message's
   modify, trash or untrash) and calendar_write() (the Friday calendar only: create it, add an event, delete an event).
   The calendar scope is calendar.app.created, which lets Friday see and write only the calendars it made itself.
+  Sheets: sheet_create, sheet_write (Friday's own quote sheet: tickers and GOOGLEFINANCE formulas only) and sheet_read.
   request() is the one place that uses the network; the tests replace it.
 """
 
@@ -40,15 +41,22 @@ AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
 TOKEN_URL = "https://oauth2.googleapis.com/token"
 MODIFY_SCOPE = "https://www.googleapis.com/auth/gmail.modify"   # read mail and change its labels (never send or delete)
 CALENDAR_APP_SCOPE = "https://www.googleapis.com/auth/calendar.app.created"   # only calendars Friday makes (reminders)
+DRIVE_FILE_SCOPE = "https://www.googleapis.com/auth/drive.file"   # the Sheets files Friday makes (its quote sheet)
 SCOPES = ("https://www.googleapis.com/auth/calendar.readonly",
           MODIFY_SCOPE,
-          "https://www.googleapis.com/auth/drive.file",   # drive.file is asked for a later log sheet; nothing reads it yet
+          DRIVE_FILE_SCOPE,
           CALENDAR_APP_SCOPE)
 CALENDAR_ROOT = "https://www.googleapis.com/calendar/v3"
 SECONDARY_CALENDAR_SUFFIX = "@group.calendar.google.com"   # a secondary calendar: never primary, never an e-mail address
 CALENDAR_CHANGE_TEXT = "Google needs your approval before Friday can copy reminders to your calendar. Press Connect Google."
 CALENDAR_REFUSED_TEXT = "Friday only changes its own reminder calendar."
-API_HOSTS = ("www.googleapis.com", "gmail.googleapis.com")
+SHEETS_URL = "https://sheets.googleapis.com/v4/spreadsheets"
+SHEET_ID = re.compile(r"[A-Za-z0-9_-]+")
+SYMBOL = re.compile(r"(NSE|BOM|INDEXNSE|INDEXBOM):[A-Z0-9&_-]{1,20}")
+SHEET_ROWS = 499                   # A2:E500 is the most Friday clears or writes
+SHEET_TIME_ZONE = "Asia/Kolkata"
+SHEET_CHANGE_TEXT = "Google needs your approval before Friday can use its quote sheet. Press Connect Google."
+API_HOSTS = ("www.googleapis.com", "gmail.googleapis.com", "sheets.googleapis.com")
 SIGN_IN_SECONDS = 300
 RETRY_WAITS = (1, 2, 4)            # seconds before each retry of a rate limit or server error (tests set zeros)
 RETRY_STATUS = (429, 500, 502, 503)
@@ -649,6 +657,91 @@ def calendar_write(method, url, payload=None):
     if status_code not in (200, 204):
         raise GoogleError(f"Google returned error {status_code}.", status=status_code)
     return _json_object(reply) or {}
+
+
+# ---------------------------------------------------------------------------
+# Friday's quote sheet: sheet_create, sheet_write, sheet_read (the only Sheets calls)
+# ---------------------------------------------------------------------------
+def can_use_sheets():
+    """True when the saved sign-in was granted drive.file, which Friday's own Sheets files need."""
+    token = _read_token()
+    return bool(token) and DRIVE_FILE_SCOPE in (token.get("scopes") or [])
+
+
+def _sheets_ready(sheet_id=None):
+    """Refuses before any call: a bad sheet id, work-computer mode, or a sign-in without the sheet permission."""
+    if sheet_id is not None and (not isinstance(sheet_id, str) or SHEET_ID.fullmatch(sheet_id) is None):
+        raise GoogleError("Friday only uses its own quote sheet.")
+    if not settings.is_personal():
+        raise GoogleError(settings.off_text("Google"))
+    if not can_use_sheets():
+        raise NotConnected(SHEET_CHANGE_TEXT)
+
+
+def _sheet_change(method, url, payload):
+    """POST or PUT to a Sheets address, with the one 401 retry that post() has. Returns the JSON reply."""
+    body = json.dumps(payload).encode("utf-8")
+    for attempt in (1, 2):
+        headers = {"Authorization": f"Bearer {access_token()}", "Content-Type": "application/json",
+                   "Accept": "application/json"}
+        status_code, reply = _send(method, url, headers, body)
+        if status_code == 401 and attempt == 1:
+            with _token_lock:
+                _cache.update(token="", expires=0.0)
+            continue
+        break
+    if status_code == 403 and not _rate_limited(reply):
+        raise GoogleError(REFUSED_TEXT)
+    if status_code not in (200, 204):
+        raise GoogleError(f"Google returned error {status_code}.", status=status_code)
+    return _json_object(reply) or {}
+
+
+def sheet_create(title):
+    """A new spreadsheet in India time; returns its id."""
+    _sheets_ready()
+    reply = _sheet_change("POST", SHEETS_URL,
+                          {"properties": {"title": str(title), "timeZone": SHEET_TIME_ZONE}})
+    sheet_id = reply.get("spreadsheetId")
+    if not isinstance(sheet_id, str) or SHEET_ID.fullmatch(sheet_id) is None:
+        raise GoogleError("Google sent a sheet Friday couldn't read.")
+    return sheet_id
+
+
+def _formulas(row_number, symbol):
+    fields = ("price", "changepct", "name", "tradetime")   # columns B to E
+    return [symbol] + [f'=IFERROR(GOOGLEFINANCE(A{row_number},"{field}"),"")' for field in fields]
+
+
+def sheet_write(sheet_id, rows):
+    """Replaces A2:E500 with one row per symbol: the symbol, then GOOGLEFINANCE formulas. A row that is not exactly one
+    valid symbol (NSE:, BOM:, INDEXNSE: or INDEXBOM: and A-Z 0-9 & _ -) is refused before any call is made."""
+    _sheets_ready(sheet_id)
+    if not isinstance(rows, list) or len(rows) > SHEET_ROWS:
+        raise GoogleError("Friday writes at most 499 symbols to its quote sheet.")
+    values = []
+    for number, row in enumerate(rows, start=2):
+        if not isinstance(row, list) or len(row) != 1 or not isinstance(row[0], str) \
+                or SYMBOL.fullmatch(row[0]) is None:
+            raise GoogleError("Friday only writes exchange symbols to its quote sheet.")
+        values.append(_formulas(number, row[0]))
+    base = f"{SHEETS_URL}/{sheet_id}/values"
+    _sheet_change("POST", f"{base}/A2:E500:clear", {})
+    if values:
+        _sheet_change("PUT", f"{base}/A2?valueInputOption=USER_ENTERED",
+                      {"range": f"A2:E{len(values) + 1}", "majorDimension": "ROWS", "values": values})
+
+
+def sheet_read(sheet_id, count):
+    """The first count rows of A2:E: unformatted values, dates as serial numbers. Empty or error cells are left for
+    the caller to read as unavailable."""
+    _sheets_ready(sheet_id)
+    if not isinstance(count, int) or not 1 <= count <= SHEET_ROWS:
+        raise GoogleError("Friday reads at most 499 rows of its quote sheet.")
+    data = api(f"{SHEETS_URL}/{sheet_id}/values/A2:E{count + 1}",
+               params={"valueRenderOption": "UNFORMATTED_VALUE", "dateTimeRenderOption": "SERIAL_NUMBER"})
+    values = data.get("values", [])
+    return values if isinstance(values, list) else []
 
 
 def reset():
