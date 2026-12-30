@@ -21,6 +21,7 @@ import threading
 import time
 import base64
 import uuid
+from dataclasses import dataclass
 from datetime import datetime, time as dtime, timedelta
 from pathlib import Path
 
@@ -261,6 +262,72 @@ def _task_text(text):
     t = re.sub(r"\s+", " ", text).strip()
     t = re.sub(r"^(?:to|about|for)\s+", "", t, flags=re.I).strip()
     return t or "reminder"
+
+
+# ---------------------------------------------------------------------------
+# A reminder read from a local model's words and time (stored only after a yes)
+# ---------------------------------------------------------------------------
+@dataclass(frozen=True)
+class Draft:
+    text: str
+    due: float
+
+
+MAX_AHEAD = 365 * 24 * 60                    # minutes; a reminder further ahead is refused
+DRAFT_WHEN = re.compile(rf"(?:in\s+(?P<dur>{DUR})|(?:(?P<day>today|tomorrow)\s+)?at\s+(?P<clock>{CLOCK}))", re.I)
+NUM_TOKEN = re.compile(r"\d")
+DO_NUM = {"do", "das"}                       # Latin "2" and "10": a number only before a time unit
+DO_NEXT = {"baje", "bje", "minute", "minutes", "ghante", "ghanta"}
+NUM_WORDS = (set(NUMW.split("|")) | {w for w in HI_NUM if w not in DO_NUM}
+             | set("dedh dhai sava paune gyarah baarah barah डेढ़ ढाई सवा पौने ग्यारह बारह".split())
+             | {"noon", "midnight"})
+WORD_EDGES = " \t\n.,!?;:\"'()[]{}\u0964\u0965\u2019"
+
+
+def _words(s):
+    """The words of a sentence, casefolded; a Devanagari word keeps its vowel marks."""
+    return [w for w in (t.strip(WORD_EDGES) for t in s.casefold().split()) if w]
+
+
+def _said_a_number(words):
+    for i, w in enumerate(words):
+        if NUM_TOKEN.search(w) or w in NUM_WORDS:
+            return True
+        if w in DO_NUM and i + 1 < len(words) and words[i + 1] in DO_NEXT:
+            return True
+    return False
+
+
+def draft_from(what, when, said, now=None):
+    """A Draft for a reminder the local model read, or None when it cannot be trusted. Pure: stores nothing.
+    `when` must be "in N minutes|hours" or "[today |tomorrow ]at CLOCK"; `said` (the user's words) must hold a
+    number, and every word of `what` must be in `said`."""
+    now_ts = time.time() if now is None else now
+    now_dt = datetime.fromtimestamp(now_ts)
+    m = DRAFT_WHEN.fullmatch(when.strip())
+    if not m:
+        return None
+    try:
+        if m.group("dur"):
+            minutes = _dur_minutes(m.group("dur"))
+            if not minutes or minutes <= 0 or minutes > MAX_AHEAD:
+                return None
+            due_ts = now_ts + minutes * 60
+        else:
+            day = (m.group("day") or "").lower() or None
+            due_ts = _resolve_clock(m.group("clock"), day, now_dt).timestamp()
+    except (_Refused, _Past):
+        return None
+    if due_ts <= now_ts or due_ts - now_ts > MAX_AHEAD * 60:
+        return None
+    said_words = _words(said)
+    if not _said_a_number(said_words):
+        return None
+    cleaned = HI_FILLER.sub(" ", HI_CMD.sub(" ", what))
+    task = _task_text(cleaned) if cleaned.strip() else "reminder"
+    if task != "reminder" and not set(_words(task)) <= set(said_words):
+        return None
+    return Draft(task, due_ts)
 
 
 # ---------------------------------------------------------------------------
