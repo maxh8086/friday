@@ -43,7 +43,7 @@ Friday does not sell or share your Google data, and sends it nowhere but between
 - The spike found the Google Drive API disabled in the user's Cloud project; the sheet works without it. No new scope is added, so the permission list on the page does not change.
 - The "What is kept" section is not changed here. The list of confirmed companies is stored on this computer only and is private.
 
-## Stage 2: holdings backup (proposed 2026-12-31, NOT published)
+## Stage 2: holdings backup (approved by the owner 2026-12-31; publish when PR 82 merges, not yet published)
 
 Add this bullet after the published Drive bullet:
 
