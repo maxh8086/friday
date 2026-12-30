@@ -69,7 +69,6 @@ import intent          # the local model picks an action when no fixed phrase ma
 import mute_command    # "mute yourself" and its Hindi forms mute Friday with one line, no model (mute_command.py)
 import pause_words     # "wait", "ruko", "sorry" pause Friday over a reply or in the window (pause_words.py)
 import mail_groups     # mail by group: the sorting, "next" and the spoken actions on a group (v0.2.53)
-import instruments     # the securities lists; routing reads their disk copies only (instruments.py)
 import portfolio_chat  # portfolio questions on the local model, checked before they are said (portfolio_chat.py)
 import portfolio_store  # the companies the user confirmed, and the quote sheet's id (portfolio_store.py)
 import portfolio_change  # proposed holding, level and watch changes: read back, saved only on yes (portfolio_change.py)
@@ -3335,7 +3334,7 @@ class Friday:
 
     def _portfolio_turn(self, text):
         """Routing for one turn, in a worker thread: a Result, or None when this is not a portfolio question (or a
-        weak match the model did not answer with a tool). Never downloads: the securities lists are read from disk.
+        weak match the model did not answer with a tool). Nothing is downloaded here: only confirmed companies are read.
         A near miss of "Sensex" is asked first, before any price is read (v0.2.74)."""
         if not settings.is_personal() or MAIL_WORDS.search(text.lower()):
             return None
@@ -5035,45 +5034,12 @@ def serve(app):
         raise SystemExit(3)
 
 
-SECURITIES_FIRST_PASS_SECONDS = 60
-SECURITIES_INTERVAL_SECONDS = 24 * 3600
-
-
-def securities_pass(now=None):
-    """One refresh of the securities lists, only on a personal computer that has a portfolio. Returns the exception
-    type names of the lists that failed (never a company name). Blocking: run it in a worker thread."""
-    if not settings.is_personal() or not portfolio_store.FILE.exists():
-        return []
-    return instruments.refresh(now)
-
-
-async def securities_round():
-    """One pass in a worker thread, so the server keeps answering. Failures are logged by type only."""
-    try:
-        failed = await asyncio.to_thread(securities_pass)
-    except Exception as error:
-        log.warning("securities list refresh stopped: %s", type(error).__name__)
-        return
-    for name in failed:
-        log.warning("securities list refresh failed: %s", name)
-
-
-async def securities_loop(first_pass=SECURITIES_FIRST_PASS_SECONDS, interval=SECURITIES_INTERVAL_SECONDS):
-    """Checks the lists once a day, shortly after start-up. A download happens only when a copy is older than 30 days
-    or missing (instruments.refresh decides)."""
-    await asyncio.sleep(first_pass)
-    while True:
-        await securities_round()
-        await asyncio.sleep(interval)
-
-
 @asynccontextmanager
 async def lifespan(app):
     friday.loop = asyncio.get_running_loop()
     private_items.GATE.start_watch()        # a Windows lock closes private items within 2 seconds (winhello.py)
     friday.wake_task = asyncio.create_task(friday.wake_loop())
     friday.announce_task = asyncio.create_task(friday.announce_loop())
-    friday.securities_task = asyncio.create_task(securities_loop())   # daily; never blocks start-up
     friday.ollama_task = asyncio.create_task(friday.ollama_loop())
     friday.sessions_task = asyncio.create_task(friday.sessions_loop())
     friday.sweep_task = asyncio.create_task(friday.sweep_loop())
@@ -5098,7 +5064,6 @@ async def lifespan(app):
             friday.greet_task.cancel()
         friday.sessions_task.cancel()
         friday.sweep_task.cancel()
-        friday.securities_task.cancel()
         friday.mail_task.cancel()
         friday.calendar_task.cancel()
         friday.ollama_task.cancel()

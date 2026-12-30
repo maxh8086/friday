@@ -280,9 +280,8 @@ from test_portfolio_server import BEL, portfolio  # noqa: E402,F401  (the portfo
 
 def test_another_voices_short_yes_to_do_you_mean_does_not_save_the_company(env, portfolio):
     j = env.j
-    portfolio["listed"] = [BEL]
     j.voice_lock = locked_lock()
-    ask(env, "BEL")                                           # typed: opens "Do you mean ...?" with the print kept
+    ask(env, "portfolio BEL")                                 # typed: opens "Do you mean ...?" with the print kept
     assert j.asks.current()["kind"] == "portfolio_confirm"
     capture_listen_again(j)
 
@@ -294,9 +293,8 @@ def test_another_voices_short_yes_to_do_you_mean_does_not_save_the_company(env, 
 
 def test_the_askers_long_yes_to_do_you_mean_saves_the_company(env, portfolio):
     j = env.j
-    portfolio["listed"] = [BEL]
     j.voice_lock = locked_lock()
-    ask(env, "BEL")
+    ask(env, "portfolio BEL")
     run(env, lambda: asyncio.wait_for(j._followup_heard("yes please", clip(1.5, *ASKER)), TIMEOUT))
 
     assert [item.symbol for item in portfolio["saved"]] == ["NSE:BEL"]

@@ -638,3 +638,8 @@ def test_restore_command_offers_replace_when_a_local_file_exists(env, portfolio,
 def test_restore_command_without_a_local_file_says_no_backup_here(env, portfolio, monkeypatch):
     ask(env, "restore portfolio")
     assert friday_lines(env)[-1] == server.RESTORE_ASK[0]
+
+
+def test_no_securities_refresh_runs_at_start_up():
+    assert not hasattr(server, "securities_loop") and not hasattr(server, "securities_pass")
+    assert not hasattr(server, "SECURITIES_INTERVAL_SECONDS")
