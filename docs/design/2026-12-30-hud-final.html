@@ -1,0 +1,569 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Friday HUD - curved frames</title>
+<style>
+*{box-sizing:border-box}
+body{--bg:#0b0b0d;--fg:#f5f5f7;--dim:#a1a1a8;--ln:rgba(255,255,255,.14);--fill:rgba(255,255,255,.065);--g1:72,62,190;--g2:160,50,150;--ga:.42;--hero:.82;--heroFg:#fff;margin:0;padding:14px;color:var(--fg);font:14px/1.45 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;background-color:var(--bg);background-image:radial-gradient(45% 75% at 70% 45%,rgba(var(--g1),var(--ga)),transparent),radial-gradient(35% 55% at 55% 25%,rgba(var(--g2),calc(var(--ga)*.7)),transparent);background-attachment:fixed;min-height:100vh}
+body.lt{--bg:#f5f5f7;--fg:#111114;--dim:#55555c;--ln:rgba(20,20,40,.12);--fill:rgba(255,255,255,.66);--ga:.36;--hero:.26;--heroFg:#111114}
+button{font:inherit;color:var(--fg);background:var(--fill);border:1px solid var(--ln);border-radius:99px;padding:4px 13px;cursor:pointer}
+button[aria-pressed=true]{background:var(--fg);color:var(--bg)}:focus-visible{outline:2px solid var(--fg);outline-offset:2px}
+.tools{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}
+.wrap{max-width:980px;margin:0 auto}
+.services{display:flex;flex-wrap:wrap;justify-content:center;gap:4px 14px;font:9px/2 ui-monospace,Consolas,monospace;letter-spacing:.18em;text-transform:uppercase;color:var(--dim);margin-bottom:8px}
+.services i{display:inline-block;width:6px;height:6px;border-radius:50%;background:#2fae6a;margin-right:6px}
+.grid{position:relative;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));grid-template-rows:repeat(12,44px);gap:10px}
+.t{background:linear-gradient(160deg,rgba(255,255,255,.10),transparent 45%),var(--fill);backdrop-filter:blur(22px) saturate(1.7);-webkit-backdrop-filter:blur(22px) saturate(1.7);box-shadow:inset 0 1px 0 rgba(255,255,255,.28),inset 0 -18px 30px -24px rgba(255,255,255,.35);border:1px solid var(--ln);border-radius:18px;padding:14px;display:flex;flex-direction:column;gap:6px;overflow:hidden}
+.a1{grid-area:1/1/10/2}.a2{grid-area:6/1/10/2;align-items:center;justify-content:center;text-align:center}.a3{grid-area:10/1/13/2;align-items:center;justify-content:center}
+.hero{grid-area:1/2/6/4;align-items:center;text-align:center;}
+.b{grid-area:6/2/13/3;justify-content:flex-end}.c{grid-area:6/3/13/4;justify-content:flex-end}
+.d1{grid-area:1/4/3/5;align-items:center;justify-content:center}.d2{grid-area:3/4/6/5;align-items:center;justify-content:center;text-align:center}.d3{grid-area:6/4/13/5;gap:0}
+.hero p{font-size:clamp(20px,2.8vw,31px);font-weight:600;line-height:1.18;margin:6px 0 0;max-width:18ch}
+.name{font-size:24px;font-weight:600;line-height:1.15}.big{font-size:34px;line-height:1;font-weight:600}.dim{color:var(--dim)}
+.go{background:var(--fg);color:var(--bg);padding:8px 24px}.m{padding:7px 0;border-top:1px solid var(--ln);font-size:13px}
+.orbw{position:absolute;left:50%;top:290px;width:320px;height:320px;margin:-138px 0 0 -160px;z-index:2;pointer-events:none;clip-path:circle(112px at 50% 43%)}
+.orbw::before{content:"";position:absolute;inset:0;background:#07080a}
+#orb{position:relative;display:block;width:100%;height:100%}
+.who{text-align:center;margin-top:18px;font-family:ui-monospace,Consolas,monospace}
+.who h1{margin:0;font:300 clamp(30px,5vw,50px)/1.1 "Segoe UI",sans-serif;letter-spacing:.42em;padding-left:.42em}
+.who p{margin:6px 0 12px;font-size:10px;letter-spacing:.24em;text-transform:uppercase;color:var(--dim)}
+.pills{display:flex;flex-wrap:wrap;justify-content:center;gap:6px}.pills span{font-size:10px;letter-spacing:.14em;text-transform:uppercase;padding:6px 10px;border:1px solid var(--ln);color:var(--dim)}
+.pills span.on{color:#0a0a0a;background:rgb(var(--accent));border-color:rgb(var(--accent))}
+@media(max-width:700px){.grid{display:flex;flex-direction:column}.t{-webkit-mask:none!important;mask:none!important}.orbw{position:relative;left:auto;top:auto;margin:-26px auto -60px;order:-2}.hero{order:-1}.a1,.a2{display:none}}
+.who{grid-area:7/2/13/4;align-self:center;margin:0}.who h1{font-size:clamp(24px,3.4vw,34px)}.who p{font-size:9px;margin:4px 0 9px}.who .pills span{font-size:9px;padding:4px 8px}
+@media(max-width:700px){.who{order:-1;margin:52px 0 0}.a1{display:flex}}
+.ring{position:absolute;left:50%;top:290px;width:272px;height:272px;margin:-136px 0 0 -136px;z-index:1;pointer-events:none;border-radius:50%;--c:var(--ring,150,215,255);animation:beat 2.4s ease-in-out infinite}
+.ring::before,.ring::after,.ring i{content:"";position:absolute;inset:0;border-radius:50%}
+.ring::before{background:repeating-conic-gradient(rgba(var(--c),.95) 0 24deg,rgba(var(--c),.12) 24deg 36deg);-webkit-mask:radial-gradient(closest-side,transparent 91%,#000 92% 97%,transparent 98%);mask:radial-gradient(closest-side,transparent 91%,#000 92% 97%,transparent 98%);animation:spin 54s linear infinite}
+.ring i{background:repeating-conic-gradient(rgba(255,255,255,.9) 0 13deg,rgba(var(--c),.15) 13deg 18deg);-webkit-mask:radial-gradient(closest-side,transparent 83%,#000 84% 89%,transparent 90%);mask:radial-gradient(closest-side,transparent 83%,#000 84% 89%,transparent 90%);animation:spin 36s linear infinite reverse}
+.ring::after{border:2px solid rgba(255,255,255,.85);inset:23px;box-shadow:0 0 10px 2px rgba(var(--c),.8),inset 0 0 14px 3px rgba(var(--c),.6)}
+.ring b{position:absolute;inset:1px;border-radius:50%;border:1px solid rgba(var(--c),.6);box-shadow:0 0 14px rgba(var(--c),.55),inset 0 0 8px rgba(var(--c),.35)}
+@keyframes spin{to{transform:rotate(1turn)}}
+@keyframes beat{50%{filter:drop-shadow(0 0 16px rgba(var(--ring,150,215,255),.8)) brightness(1.15)}0%,100%{filter:drop-shadow(0 0 6px rgba(var(--ring,150,215,255),.45))}}
+.who{align-self:end;padding-bottom:40px}
+@media(max-width:700px){.ring{display:none}}
+@media(prefers-reduced-motion:reduce){.ring,.ring::before,.ring i{animation:none}}
+.off .orbw,.off .orbw *:not(canvas){transition:background-color .4s}.off #orb{opacity:1!important}
+#orb{transition:opacity .6s}#brain{position:absolute;inset:0;width:100%;height:100%;opacity:0;transition:opacity .6s}
+.off .ring{animation:none;opacity:.3;filter:grayscale(1) brightness(.75)}.off .ring::before,.off .ring i{animation-play-state:paused}
+.who .pills button{font-family:'Segoe UI',system-ui,sans-serif;font-size:12px;padding:6px 11px}
+#states button:nth-child(n+5){display:none}
+.who .pills button[aria-pressed="true"]{background:linear-gradient(160deg,rgba(255,255,255,.16),rgba(255,255,255,.04));color:var(--fg,#fff);border:1px solid #fff;text-shadow:0 0 8px rgba(255,255,255,.9);box-shadow:0 0 10px rgba(190,225,255,.75),inset 0 0 10px rgba(255,255,255,.2)}body.lt .who .pills button[aria-pressed="true"]{color:#111;border-color:#111;text-shadow:none}
+.who h1{margin-top:16px;margin-bottom:12px}
+.eng{display:flex;flex-wrap:wrap;justify-content:center;gap:6px}.eng button{font-size:12px;padding:5px 10px}.eng button[aria-pressed="true"]{background:linear-gradient(160deg,rgba(255,255,255,.16),rgba(255,255,255,.04));color:var(--fg,#fff);border:1px solid #fff;text-shadow:0 0 8px rgba(255,255,255,.9);box-shadow:0 0 10px rgba(190,225,255,.75),inset 0 0 10px rgba(255,255,255,.2)}body.lt .eng button[aria-pressed="true"]{color:#111;border-color:#111;text-shadow:none}
+body>.eng{position:absolute;top:10px;left:50%;transform:translateX(-50%);z-index:5;flex-wrap:nowrap;white-space:nowrap}body>.gear{position:absolute;top:10px;right:14px;z-index:5}.d2{grid-area:1/4/6/5!important}@media(max-width:700px){body>.eng{position:static;transform:none;flex-wrap:wrap;margin:0 0 8px}body>.gear{position:static}}
+.split{display:flex}.split:has(.em:not([hidden])) .eb{border-radius:999px 0 0 999px}.em{border-radius:0 999px 999px 0;border-left:0;min-width:84px}.em[hidden]{display:none}
+.eb[aria-pressed="true"]+.em{background:linear-gradient(160deg,rgba(255,255,255,.16),rgba(255,255,255,.04));color:var(--fg,#fff);border:1px solid #fff;text-shadow:0 0 8px rgba(255,255,255,.9);box-shadow:0 0 10px rgba(190,225,255,.75),inset 0 0 10px rgba(255,255,255,.2)}body.lt .eb[aria-pressed="true"]+.em{color:#111;border-color:#111;text-shadow:none}
+.eng button{font-size:11px;padding:5px 9px}.em{white-space:nowrap}
+body>.nav{position:absolute;top:10px;left:14px;z-index:5;display:flex;gap:6px}.nav button{font-size:11px;padding:5px 11px}#tools{position:fixed;left:14px;bottom:10px;margin:0;opacity:.75;z-index:6}@media(max-width:700px){body>.nav{position:static;margin:0 0 8px}}
+.services{margin-top:44px!important}
+@media(max-width:700px){.services{margin-top:0!important}}
+.vit.t{justify-content:flex-start;align-items:stretch;gap:0;text-align:left;padding:12px}.vr{display:flex;justify-content:space-between;align-items:center;gap:6px;border-top:1px solid var(--ln);padding:5px 0}.vr .dim{display:block;font-size:10px;text-transform:uppercase;letter-spacing:.08em}.vr b{font-size:19px;font-weight:600}.vr small{font-size:10px;margin-left:3px;color:var(--dim)}.vr svg{width:56px;height:20px;flex:none}
+.vit,.vit *{font-family:inherit}.vr .dim{text-transform:none;letter-spacing:normal;font-size:12px;color:var(--fg,#f5f5f7)}.vr b{font-size:15px;font-weight:400;color:var(--fg,#f5f5f7)}.vr b small{color:var(--fg,#f5f5f7)!important}.vr small{font-size:12px}.vit>b{font-size:13px;padding-bottom:4px}
+body:not(.lt),body:not(.lt) .t{--dim:#f5f5f7}body.lt,body.lt .t{--dim:#1d1d1f}.t .dim,.t small{opacity:1}
+.conv.t{grid-area:1/1/13/2!important;justify-content:flex-start;align-items:stretch;text-align:left;gap:7px;padding:12px;min-width:0}.conv .cbar{display:flex;gap:6px;align-items:center}.conv button{font-size:11px;padding:5px 10px;flex:none}.conv select,.conv textarea{font:inherit;font-size:12px;color:inherit;background:rgba(0,0,0,.25);border:1px solid var(--ln);border-radius:10px;padding:6px 8px;min-width:0}body.lt .conv select,body.lt .conv textarea{background:#fff}.conv select{flex:1}.conv select option{color:#111}.conv .log{display:flex;flex-direction:column;gap:3px;flex:1;min-height:60px;overflow-y:auto}.conv .ask-card{border-top:1px solid var(--ln);padding-top:8px}.conv .ask-card .cbar{margin-top:6px}.conv .talk{font-size:13px;padding:9px}.conv .tiny{font-size:10px;line-height:1.4;min-width:0}.conv form{display:flex;flex-direction:column;gap:6px}.conv textarea{resize:vertical}
+.vreset{grid-area:13/1/14/2;justify-self:center;align-self:start;font-size:11px;padding:6px 12px}.mute{font-size:12px;padding:6px 16px}.mute[aria-pressed="true"]{border:1px solid #ff8a80;box-shadow:0 0 10px rgba(255,120,110,.7);color:#ff6b5e;text-shadow:0 0 8px rgba(255,90,75,.95),0 0 16px rgba(255,60,45,.7)}body.lt .mute[aria-pressed="true"]{color:#c0170c;text-shadow:none}
+body .mute[aria-pressed="true"]{background:rgba(255,80,70,.10)}
+.vreset{display:flex;flex-direction:column;align-items:center;gap:6px;font-size:10px;text-align:center;line-height:1.4}.vreset button{font-size:11px;padding:6px 12px}.vreset{padding:0!important;background:none;border:0}
+.hint2{font-size:11px;line-height:1.4;margin-top:6px;max-width:34ch}
+.tabs{display:flex;gap:6px;width:100%;margin-bottom:6px}.tabs button{font-size:11px;padding:5px 9px;flex:1;white-space:nowrap}.tabs button[aria-selected="true"]{border:1px solid #fff;text-shadow:0 0 8px rgba(255,255,255,.9);box-shadow:0 0 10px rgba(190,225,255,.75),inset 0 0 10px rgba(255,255,255,.2)}body.lt .tabs button[aria-selected="true"]{border-color:#111;text-shadow:none}.tp{display:flex;flex-direction:column;align-self:stretch;text-align:left;width:100%}.tp[hidden]{display:none}.task{display:flex;gap:8px;align-items:flex-start;border-top:1px solid var(--ln);padding:8px 0;cursor:pointer}.task input{margin:3px 0 0;flex:none}.task span span{display:block;font-size:12px}.task input:checked+span{text-decoration:line-through;opacity:.7}
+.conv .log{flex:1 1 0;min-height:120px}.conv .log .dim{font-size:11px;margin-top:4px}.conv .log span{font-size:13px}
+.conv .log .meta{display:flex;flex-wrap:wrap;justify-content:space-between;gap:0 8px;margin-top:6px}.conv .log .meta span{font-size:10px;opacity:.85}
+.conv .log{gap:8px}.msg{display:flex;flex-direction:column;gap:3px;padding:7px 9px;border-radius:12px;border:1px solid;flex:none}.conv .log .msg .meta{margin:0}.msg.me{margin-left:14px;border-color:rgba(150,205,255,.55);background:rgba(90,160,255,.16)}.msg.fri{margin-right:14px;border-color:rgba(190,160,255,.5);background:rgba(150,110,255,.14)}.msg .meta span:first-child{font-weight:600}
+.conv .log{scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.25) transparent}
+.conv .log .msg .meta .toolic{font-size:11px;opacity:1}
+.ic{width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;vertical-align:-2px}
+/* light theme: coloured backdrop so the glass shows, and a calmer ring */
+body.lt{background:radial-gradient(38% 45% at 8% 22%,rgba(90,150,255,.55),transparent 70%),radial-gradient(34% 40% at 14% 82%,rgba(255,130,190,.42),transparent 70%),radial-gradient(40% 55% at 55% 30%,rgba(150,90,235,.45),transparent 70%),radial-gradient(36% 45% at 92% 18%,rgba(60,200,215,.45),transparent 70%),radial-gradient(42% 50% at 86% 80%,rgba(120,110,240,.48),transparent 70%),#dfe2ee fixed}
+body.lt .t{background:linear-gradient(155deg,rgba(255,255,255,.55),rgba(255,255,255,.16) 40%,rgba(255,255,255,.28));border-color:rgba(255,255,255,.85);box-shadow:inset 0 1px 0 rgba(255,255,255,.95),inset 0 -22px 34px -26px rgba(255,255,255,.9),0 10px 30px rgba(50,45,110,.16);backdrop-filter:blur(18px) saturate(1.9);-webkit-backdrop-filter:blur(18px) saturate(1.9)}
+body.lt button{background:linear-gradient(160deg,rgba(255,255,255,.7),rgba(255,255,255,.3));border-color:rgba(255,255,255,.9);box-shadow:0 2px 8px rgba(50,45,110,.14)}
+body.lt .go{background:#111114;color:#fff}
+body.lt .msg.me{background:rgba(70,140,255,.16);border-color:rgba(50,110,210,.4)}body.lt .msg.fri{background:rgba(255,255,255,.38);border-color:rgba(120,80,210,.35)}
+body.lt .ring{--c:64,104,170;animation:none;opacity:.85}
+body.lt .ring i{background:repeating-conic-gradient(rgba(96,128,184,.8) 0 13deg,rgba(64,104,170,.12) 13deg 18deg)}
+body.lt .ring::after{border-color:rgba(64,104,170,.7);box-shadow:none}
+body.lt .ring b{border-color:rgba(64,104,170,.45);box-shadow:none}
+body.lt svg polyline,body.lt .t svg:not(.ic) path{stroke:#2f62b8}
+body.lt dialog.pnl .box{border:1px solid rgba(80,80,150,.28)!important;box-shadow:0 2px 12px rgba(50,45,110,.10)}
+body.lt dialog.pnl .box:has(svg){background:linear-gradient(160deg,#dfe3f7,#e9e0f6)!important}
+body.lt dialog.pnl svg g[stroke="#fff"]{stroke:#4a4f86;stroke-opacity:.6}
+body.lt dialog.pnl svg circle[fill="#7dffa8"]{fill:#15965a;filter:none!important}
+body.lt dialog.pnl svg g[fill="#b57bff"]{fill:#7a45d6;filter:none!important}
+/* glass pane behind the panel graphs, light theme */
+body.lt dialog.pnl{background:rgba(245,246,252,.72);backdrop-filter:blur(26px) saturate(1.8);-webkit-backdrop-filter:blur(26px) saturate(1.8)}
+body.lt dialog.pnl .box:has(svg){background:linear-gradient(135deg,rgba(255,255,255,.75) 0,rgba(255,255,255,.15) 32%,rgba(255,255,255,0) 55%,rgba(255,255,255,.4) 100%),radial-gradient(45% 65% at 14% 20%,rgba(80,145,255,.45),transparent 70%),radial-gradient(45% 65% at 85% 30%,rgba(60,200,215,.38),transparent 70%),radial-gradient(55% 70% at 52% 90%,rgba(160,95,235,.42),transparent 70%),#e4e7f5!important;border:1px solid rgba(255,255,255,.95)!important;border-radius:20px;box-shadow:inset 0 1px 0 #fff,inset 0 -24px 36px -26px #fff,0 0 0 1px rgba(80,80,150,.22),0 12px 28px rgba(50,45,110,.20)!important}
+</style></head><body>
+<nav class="nav" aria-label="Panels"><button type="button" aria-pressed="false">Sessions</button><button type="button" aria-pressed="false">Usage</button></nav>
+<div class="eng" role="group" aria-label="Who answers"><span class="split"><button type="button" class="eb" data-e="local" aria-pressed="true">Local</button><button type="button" class="em" aria-label="Local model: Gemma 4 E4B. Press to switch">Gemma 4 E4B ⇄</button></span><span class="split"><button type="button" class="eb" data-e="claude" aria-pressed="false">Claude</button><button type="button" class="em" hidden aria-label="Claude model: Haiku. Press to switch">Haiku ⇄</button></span><span class="split"><button type="button" class="eb" data-e="gpt" aria-pressed="false">ChatGPT</button><button type="button" class="em" hidden aria-label="ChatGPT model: Luna. Press to switch">Luna ⇄</button></span></div>
+<script>(()=>{const all=[...document.querySelectorAll('.eng .eb')],other={Haiku:'Sonnet',Sonnet:'Haiku',Luna:'Sol',Sol:'Luna','Gemma 4 E4B':'Gemma 4 E2B','Gemma 4 E2B':'Gemma 4 E4B'};all.forEach(b=>b.onclick=()=>all.forEach(x=>{x.setAttribute('aria-pressed',x===b);const m=x.nextElementSibling;if(m)m.hidden=x!==b}));document.querySelectorAll('.eng .em').forEach(m=>m.onclick=()=>{const n=other[m.textContent.replace(' ⇄','')];m.textContent=n+' ⇄';m.setAttribute('aria-label',m.previousElementSibling.textContent+' model: '+n+'. Press to switch')})})()</script>
+<button class="gear" type="button" aria-label="Settings">⚙</button>
+<div class="tools" role="group" aria-label="Preview controls" id="tools"></div>
+<div class="wrap">
+<div class="services"><span><i></i>Server</span><span><i></i>llama-server</span><span><i></i>Whisper</span><span><i></i>Kokoro</span><span><i></i>Claude</span></div>
+<main class="grid">
+ <section class="t a1 conv" aria-label="Conversation"><b>Conversation</b><div class="log"><div class="msg me"><div class="meta"><span>You</span><span>30 Dec, 13:48:02</span></div><span>what's on my study plan?</span></div><div class="msg fri"><div class="meta"><span>Friday · Gemma 4 E4B</span><span>T6.8s · 30 Dec, 13:48:09</span></div><span>One hour of study this evening.</span></div><div class="msg me"><div class="meta"><span>You</span><span>30 Dec, 13:49:30</span></div><span>remind me to pay the City Power bill</span></div><div class="msg fri"><div class="meta"><span>Friday · Gemma 4 E4B</span><span>T3.9s · 30 Dec, 13:49:34</span></div><span>Reminder set for 5 pm.</span></div><div class="msg me"><div class="meta"><span>You</span><span>30 Dec, 13:51:09</span></div><span>show my mail</span></div><div class="msg fri"><div class="meta"><span>Friday · Gemma 4 E4B</span><span>T21.9s · 30 Dec, 13:51:11</span></div><span>Three new mails today.</span></div><div class="msg me"><div class="meta"><span>You</span><span>30 Dec, 13:52:00</span></div><span>what is the weather in Pune?</span></div><div class="msg fri"><div class="meta"><span>Friday · Gemma 4 E4B <span class="toolic" role="img" aria-label="used a tool: web search" title="Web search"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/></svg></span></span><span>T9.4s · 30 Dec, 13:52:09</span></div><span>Clear, about 27 degrees.</span></div><div class="msg me"><div class="meta"><span>You</span><span>30 Dec, 13:53:00</span></div><span>what time is it?</span></div><div class="msg fri"><div class="meta"><span>Friday <span class="toolic" role="img" aria-label="instant answer, no AI model" title="Instant answer"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h18v11H3zM9 9V5h6v4M3 14h18M10 13v3h4v-3"/></svg></span></span><span>30 Dec, 13:53:00</span></div><span>It is 1:53 PM.</span></div></div><div class="ask-card"><b>Needs your answer</b><br>Run <code>git status</code>?<div class="cbar"><button type="button" class="go">Yes</button><button type="button">No</button></div></div><form onsubmit="return false"><textarea rows="3" aria-label="Message" placeholder="Ask or continue… (Enter sends, Shift+Enter for a new line)"></textarea><button type="submit">Send</button></form></section>
+ <div class="vreset"><button type="button">Reset voice lock</button><span role="status">Voice lock: waiting for someone to say Friday</span></div>
+ <section class="t hero n"><span>Heard: "show my mail"</span><span class="hint2">Say "Friday" to talk, also while it is speaking to interrupt. Headphones work best.</span></section>
+  <section class="t d2 vit" aria-label="System vitals"><b>System vitals</b><div class="vr"><div><span class="dim">Requests today</span><b>42<small></small></b></div><svg viewBox="0 0 60 22" aria-hidden="true"><polyline points="0,18 10,14 20,16 30,8 40,11 50,4 60,7" fill="none" stroke="#9fd4ff" stroke-width="1.5"/></svg></div><div class="vr"><div><span class="dim">Avg Claude reply</span><b>2.4<small>s</small></b></div><svg viewBox="0 0 60 22" aria-hidden="true"><polyline points="0,10 10,12 20,7 30,13 40,9 50,11 60,8" fill="none" stroke="#9fd4ff" stroke-width="1.5"/></svg></div><div class="vr"><div><span class="dim">Study streak</span><b>6<small>days</small></b></div><svg viewBox="0 0 60 22" aria-hidden="true"><polyline points="0,20 10,17 20,15 30,12 40,9 50,6 60,3" fill="none" stroke="#9fd4ff" stroke-width="1.5"/></svg></div><div class="vr"><div><span class="dim">Applications</span><b>3<small>sent</small></b></div><svg viewBox="0 0 60 22" aria-hidden="true"><polyline points="0,20 10,20 20,14 30,14 40,9 50,9 60,4" fill="none" stroke="#9fd4ff" stroke-width="1.5"/></svg></div></section>
+ <div class="who"><button type="button" class="mute" aria-pressed="false" onclick="const m=this.getAttribute('aria-pressed')!=='true';this.setAttribute('aria-pressed',m);this.querySelector('span').textContent=m?'Muted':'Mute';this.querySelector('svg').innerHTML=document.getElementById(m?'ic-off':'ic-mic').innerHTML"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6a3 3 0 0 1 6 0v5a3 3 0 0 1-6 0zM5 11a7 7 0 0 0 14 0M12 18v3"/></svg> <span>Mute</span></button><template id="x" hidden></template><svg width="0" height="0" style="position:absolute" aria-hidden="true"><g id="ic-mic"><path d="M9 6a3 3 0 0 1 6 0v5a3 3 0 0 1-6 0zM5 11a7 7 0 0 0 14 0M12 18v3"/></g><g id="ic-off"><path d="M9 6a3 3 0 0 1 6 0v5a3 3 0 0 1-6 0zM5 11a7 7 0 0 0 14 0M12 18v3M4 4l16 16"/></g></svg><h1 aria-label="Friday">F.R.I.D.A.Y.</h1>
+ <div class="pills" id="states"></div>
+ </div>
+ <div class="ring" aria-hidden="true"><i></i><b></b></div>
+ <div class="orbw"><canvas id="orb" aria-hidden="true"></canvas><canvas id="brain" aria-hidden="true"></canvas></div>
+ <section class="t d3" aria-label="Mail"><div class="tabs" role="tablist" aria-label="Mail or tasks"><button type="button" role="tab" aria-selected="true" aria-controls="tp-mail">Mail</button><button type="button" role="tab" aria-selected="false" aria-controls="tp-tasks">Today's tasks</button></div><div class="tp" id="tp-mail" role="tabpanel"><div class="m">Asha Rao<br><span class="dim">Dinner on Saturday?</span></div><div class="m">City Power<br><span class="dim">Your December bill</span></div><div class="m">LinkedIn<br><span class="dim">2 new messages</span></div></div><div class="tp" id="tp-tasks" role="tabpanel" hidden><label class="task"><input type="checkbox"><span>Reply to Asha about dinner<span class="dim">Today</span></span></label><label class="task"><input type="checkbox"><span>Pay City Power bill<span class="dim">Due 5 pm</span></span></label><label class="task"><input type="checkbox"><span>Study for 1 hour<span class="dim">Evening</span></span></label><label class="task"><input type="checkbox" checked><span>Send job application<span class="dim">Done at 11:00</span></span></label></div></section><script>(()=>{const t=[...document.querySelectorAll('.tabs [role=tab]')];t.forEach(b=>b.onclick=()=>t.forEach(x=>{x.setAttribute('aria-selected',x===b);document.getElementById(x.getAttribute('aria-controls')).hidden=x!==b}))})()</script>
+</main>
+</div>
+<script>
+const $=id=>document.getElementById(id), S={level:0}, B=document.body;
+const orb = (() => {
+  const canvas = $('orb'), ctx = canvas.getContext('2d');
+  // disconnected = amber (232,180,76): it becomes the page accent (--accent), so pills, core word and talk button turn amber too
+  const COLORS = { idle: [225, 244, 255], listening: [225, 244, 255], working: [140, 110, 255], speaking: [255, 241, 222], error: [255, 78, 66], disconnected: [190, 190, 198] };
+  const DARKC = JSON.parse(JSON.stringify(COLORS)), LIGHTC = { idle: [58,74,200], listening: [58,74,200], working: [126,52,224], speaking: [198,108,12], error: [210,34,26], disconnected: [128,130,142] };
+  const MOTION = {            // spin speed, turbulence, breathing
+    disconnected: [0.0008, 0.010, 0.006],
+    idle:      [0.0016, 0.018, 0.020],
+    listening: [0.0030, 0.030, 0.010],
+    working:   [0.0085, 0.085, 0.030],
+    speaking:  [0.0040, 0.035, 0.012],
+    error:     [0.0010, 0.120, 0.000],
+  };
+  let W = 0, H = 0, dpr = 1, R = 100;
+  let color = COLORS.idle.slice(), target = COLORS.idle, motion = MOTION.idle.slice(), targetMotion = MOTION.idle;
+  let rot = 0, t = 0, level = 0, state = 'idle';
+
+  // particles: a dense ball, brighter shell, outer dust
+  const N = 7600, DUST = 900, SPARK = 220;
+  const P = [];
+  const rand = Math.random;
+  function dir() { const u = rand() * 2 - 1, a = rand() * Math.PI * 2, s = Math.sqrt(1 - u * u); return [s * Math.cos(a), u, s * Math.sin(a)]; }
+  for (let i = 0; i < N; i++) {
+    const [x, y, z] = dir(), r = 0.08 + 0.92 * Math.cbrt(rand());
+    P.push({ x, y, z, r, ph: rand() * 6.283, f: 0.6 + rand() * 1.8, s: 0.9 + rand() * 1.4, b: 0.35 + rand() * 0.65, kind: 0 });
+  }
+  for (let i = 0; i < DUST; i++) {
+    const [x, y, z] = dir(), r = 1.05 + rand() * 0.7;
+    P.push({ x, y, z, r, ph: rand() * 6.283, f: 0.3 + rand(), s: 0.6 + rand() * 0.8, b: 0.08 + rand() * 0.22, kind: 1 });
+  }
+  for (let i = 0; i < SPARK; i++) {
+    const [x, y, z] = dir(), r = 0.5 + rand() * 0.5;
+    P.push({ x, y, z, r, ph: rand() * 6.283, f: 1 + rand() * 2, s: 3 + rand() * 5, b: 0.5 + rand() * 0.5, kind: 2 });
+  }
+
+  const sprite = document.createElement('canvas'); sprite.width = sprite.height = 32;
+  const sctx = sprite.getContext('2d');
+  function paintSprite(c) {
+    sctx.clearRect(0, 0, 32, 32);
+    const g = sctx.createRadialGradient(16, 16, 0, 16, 16, 16);
+    g.addColorStop(0, `rgba(255,255,255,1)`);
+    g.addColorStop(0.18, `rgba(${c[0]},${c[1]},${c[2]},0.9)`);
+    g.addColorStop(1, `rgba(${c[0]},${c[1]},${c[2]},0)`);
+    sctx.fillStyle = g; sctx.fillRect(0, 0, 32, 32);
+  }
+
+  function resize() {
+    dpr = Math.min(2, window.devicePixelRatio || 1);
+    const r = canvas.getBoundingClientRect();
+    W = r.width; H = r.height;
+    canvas.width = W * dpr; canvas.height = H * dpr;
+    R = Math.min(W, H * 0.86) * 0.30;
+  }
+  window.addEventListener('resize', resize);
+
+  let frame = 0;
+  function draw() {
+    frame++; t += 1 / 60;
+    for (let i = 0; i < 3; i++) color[i] += (target[i] - color[i]) * 0.045;
+    for (let i = 0; i < 3; i++) motion[i] += (targetMotion[i] - motion[i]) * 0.05;
+    level += ((S.level || 0) - level) * 0.22;
+    if (frame % 4 === 0) {
+      document.documentElement.style.setProperty('--accent', color.map(Math.round).join(','));
+      paintSprite(color.map(Math.round));
+    }
+    rot += motion[0];
+
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, W, H);
+    const cx = W / 2, cy = H * 0.43;
+    const c = color.map(Math.round);
+    const breathe = 1 + Math.sin(t * 1.3) * motion[2];
+    const swell = 1 + level * 0.22;
+    const flicker = state === 'error' ? (Math.random() < 0.08 ? 0.4 : 1) : 1;
+
+    const lite = false, PAL = lite ? LIGHTC : DARKC;   // light theme: dark particles on a pearl core
+    for (const k in COLORS) PAL[k].forEach((v, i) => COLORS[k][i] = v);
+    // core glow
+    const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, R * 1.5 * swell);
+    g.addColorStop(0, `rgba(${c},${(0.30 + level * 0.25) * 0.5})`);
+    g.addColorStop(0.4, `rgba(${c},0.05)`);
+    g.addColorStop(1, `rgba(${c},0)`);
+    ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+
+    ctx.globalCompositeOperation = lite ? 'source-over' : 'lighter';
+    ctx.fillStyle = `rgb(${c})`;
+    const cosR = Math.cos(rot), sinR = Math.sin(rot), tilt = 0.32, cosT = Math.cos(tilt), sinT = Math.sin(tilt);
+    const fov = 2.6;
+
+    for (let i = 0; i < P.length; i++) {
+      const p = P[i];
+      const wob = Math.sin(t * p.f + p.ph) * motion[1] * (p.kind === 1 ? 2.2 : 1);
+      // speaking: ripples travel outwards
+      const ripple = state === 'speaking' ? Math.sin(p.r * 9 - t * 7) * level * 0.08 : 0;
+      const rr = (p.r + wob + ripple) * breathe * (p.kind === 1 ? 1 + level * 0.1 : swell);
+      let x = p.x * rr, y = p.y * rr, z = p.z * rr;
+      // spin (dust spins slower)
+      const cr = p.kind === 1 ? Math.cos(rot * 0.5) : cosR, sr = p.kind === 1 ? Math.sin(rot * 0.5) : sinR;
+      const x1 = x * cr - z * sr, z1 = x * sr + z * cr;
+      const y1 = y * cosT - z1 * sinT, z2 = y * sinT + z1 * cosT;
+      const scale = fov / (fov + z2);
+      const sx = cx + x1 * R * scale, sy = cy + y1 * R * scale;
+      const depth = (1 - z2) * 0.5;                   // 0 back .. 1 front
+      const twinkle = 0.75 + 0.25 * Math.sin(t * 2.2 * p.f + p.ph * 3);
+      const a = p.b * (0.22 + 0.78 * depth) * twinkle * flicker;
+      if (p.kind === 2) {
+        const sz = p.s * scale * (0.6 + level * 0.8);
+        ctx.globalAlpha = a * 0.8;
+        ctx.drawImage(sprite, sx - sz, sy - sz, sz * 2, sz * 2);
+      } else {
+        const sz = p.s * scale;
+        ctx.globalAlpha = Math.min(1, a * (p.kind === 1 ? 0.8 : 0.95));
+        ctx.fillRect(sx, sy, sz, sz);
+      }
+    }
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = 'source-over';
+
+    // thin orbit ring
+    ctx.strokeStyle = `rgba(${c},0.10)`; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.ellipse(cx, cy, R * 1.45 * swell, R * 0.30 * swell, -0.12, 0, Math.PI * 2); ctx.stroke();
+    // tick marks around the orb, like a HUD dial
+    ctx.strokeStyle = `rgba(${c},0.45)`; ctx.lineWidth = 1;
+    for (let k = 0; k < 72; k++) {
+      const ang = k / 72 * Math.PI * 2 + rot * 0.3, long = k % 6 === 0;
+      const r1 = R * 1.32, r2 = r1 + (long ? 9 : 4);
+      ctx.beginPath(); ctx.moveTo(cx + Math.cos(ang) * r1, cy + Math.sin(ang) * r1);
+      ctx.lineTo(cx + Math.cos(ang) * r2, cy + Math.sin(ang) * r2); ctx.stroke();
+    }
+    drawOrbits(cx, cy, swell);
+    requestAnimationFrame(draw);
+  }
+
+  // Thinking: thin tilted orbits with four comets, drawn around the sphere only while the state is 'working'.
+  // Each orbit is [radius factor, tilt]; each comet is [orbit index, speed in rad/s, start angle].
+  const ORBITS = [[1.20, -0.62], [1.26, 0.48], [1.34, -0.12], [1.30, 0.95], [1.38, -1.05]];
+  const COMETS = [[0, 1.30, 0.0], [1, -1.05, 2.1], [2, 0.85, 4.0], [3, -0.70, 5.3]];
+  const glow = document.createElement('canvas'); glow.width = glow.height = 32;   // one sprite for the comet heads
+  (() => {
+    const gc = glow.getContext('2d'), g = gc.createRadialGradient(16, 16, 0, 16, 16, 16);
+    g.addColorStop(0, 'rgba(255,159,232,1)'); g.addColorStop(0.35, 'rgba(255,159,232,0.35)'); g.addColorStop(1, 'rgba(255,159,232,0)');
+    gc.fillStyle = g; gc.fillRect(0, 0, 32, 32);
+  })();
+  const reduceMotion = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  let orbit = 0;                                   // 0 hidden .. 1 shown; moves 1/18 per frame, so about 0.3 s
+  function drawOrbits(cx, cy, swell) {
+    const want = 0; // drawing: thinking orbits and comets switched off
+    orbit = reduceMotion ? want : Math.min(1, Math.max(0, orbit + Math.sign(want - orbit) / 18));
+    if (orbit <= 0.01) return;
+    const a = orbit, clock = reduceMotion ? 0 : t;  // reduced motion: the orbits and comets stay still
+    const pos = (o, th) => {
+      const [k, tilt] = ORBITS[o], rx = R * k * swell, ry = rx * 0.38;
+      const x = Math.cos(th) * rx, y = Math.sin(th) * ry;
+      return [cx + x * Math.cos(tilt) - y * Math.sin(tilt), cy + x * Math.sin(tilt) + y * Math.cos(tilt)];
+    };
+    ctx.save();
+    ctx.globalCompositeOperation = 'source-over';
+    // each orbit is drawn twice: a wide faint glow, then a thin bright line
+    ORBITS.forEach(([k, tilt]) => {
+      ctx.beginPath(); ctx.ellipse(cx, cy, R * k * swell, R * k * 0.38 * swell, tilt, 0, Math.PI * 2);
+      ctx.lineWidth = 6; ctx.strokeStyle = `rgba(199,125,255,${(0.14 * a).toFixed(3)})`; ctx.stroke();
+      ctx.lineWidth = 1.4; ctx.strokeStyle = `rgba(214,150,255,${(0.85 * a).toFixed(3)})`; ctx.stroke();
+    });
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.lineCap = 'round'; ctx.lineWidth = 3.2;
+    const gs = R * 0.28 * swell;
+    COMETS.forEach(([o, spd, ph]) => {
+      const dir = Math.sign(spd), head = ph + clock * spd;
+      for (let s = 0; s < 10; s++) {                // fading trail: ten segments behind the head
+        const p0 = pos(o, head - dir * s * 0.12), p1 = pos(o, head - dir * (s + 1) * 0.12);
+        ctx.strokeStyle = `rgba(255,159,232,${(0.95 * (1 - s / 10) * a).toFixed(3)})`;
+        ctx.beginPath(); ctx.moveTo(p0[0], p0[1]); ctx.lineTo(p1[0], p1[1]); ctx.stroke();
+      }
+      const h = pos(o, head);
+      ctx.globalAlpha = 0.9 * a;
+      ctx.drawImage(glow, h[0] - gs / 2, h[1] - gs / 2, gs, gs);
+      ctx.globalAlpha = a; ctx.fillStyle = '#ffffff'; ctx.fillRect(h[0] - 1, h[1] - 1, 2, 2);
+      for (let j = 0; j < 2; j++) {                 // two sparks flicking off the head
+        const sp = pos(o, head - dir * (0.05 + j * 0.09) + Math.sin(clock * 11 + j * 3 + ph) * 0.04);
+        ctx.globalAlpha = a * (0.5 + 0.5 * Math.sin(clock * 13 + j + ph));
+        ctx.fillStyle = '#ff9fe8'; ctx.fillRect(sp[0], sp[1], 1.5, 1.5);
+      }
+    });
+    ctx.restore();
+  }
+
+  resize(); paintSprite(color.map(Math.round)); requestAnimationFrame(draw);
+  return {
+    setState(s) { state = s; target = COLORS[s] || COLORS.idle; targetMotion = MOTION[s] || MOTION.idle; if (s === 'idle' || s === 'working') S.level = 0; },
+    snap() { color = target.slice(); motion = targetMotion.slice(); },
+  };
+})();
+const ST={Ready:['idle','ready','72,62,190','160,50,150'],Listening:['listening','listening','30,190,95','20,140,120'],Thinking:['working','thinking','150,60,255','190,80,240'],Speaking:['speaking','speaking','190,120,30','170,80,40'],Error:['error','error','230,55,45','190,40,90'],Offline:['disconnected','server not running','210,145,20','170,110,30']};
+let cur='Ready';
+const mk=(label,fn)=>{const x=document.createElement('button');x.type='button';x.textContent=label;x.onclick=()=>fn(x);$('tools').appendChild(x);return x};
+const RING={Ready:'150,215,255',Listening:'130,215,170',Thinking:'195,160,245',Speaking:'255,205,120',Error:'240,150,135',Offline:'220,190,125'};
+function setState(n){cur=n;const[s,word,g1,g2]=ST[n];states.forEach(x=>x.setAttribute('aria-pressed',x.textContent===n));orb.setState(s);$('orb').style.opacity=n==='Thinking'?.32:1;$('brain').style.opacity=n==='Thinking'?1:0;B.classList.toggle('off',n==='Offline')}
+const states=Object.keys(ST).map(n=>{const x=mk(n,()=>setState(n));$('states').appendChild(x);return x});
+const th=mk('Light mode',()=>{th.textContent=B.classList.toggle('lt')?'Dark mode':'Light mode'});
+function notch(){const w=document.querySelector('.orbw').getBoundingClientRect(),cx=w.x+w.width/2,cy=w.y+w.height*.43;
+ document.querySelectorAll('.n').forEach(e=>{const r=e.getBoundingClientRect(),m=`radial-gradient(circle at ${cx-r.x}px ${cy-r.y}px,transparent 124px,var(--ln) 125px,#000 127px)`;e.style.mask=`radial-gradient(circle at ${cx-r.x}px ${cy-r.y}px,transparent 142px,#000 143px)`;e.style.webkitMask=e.style.mask})}
+setInterval(()=>{S.level=cur==='Listening'||cur==='Speaking'?0.3+Math.random()*0.5:0},90);
+let demo=[];const playDemo=()=>{demo.forEach(clearTimeout);demo=[['Ready',0],['Listening',2500],['Thinking',5500],['Speaking',8500],['Ready',16000]].map(([n,ms])=>setTimeout(()=>setState(n),ms))};
+(()=>{const c=$('brain'),g=c.getContext('2d'),calm=matchMedia('(prefers-reduced-motion: reduce)').matches,R=Math.random;
+ // dots inside the orb's sphere reaching out to their neighbours, with signals running along the links
+ const nodes=[];while(nodes.length<130){const x=R()*2-1,y=R()*2-1,z=R()*2-1;if(x*x+y*y+z*z<=1)nodes.push({x:x*92,y:y*92,z:z*92,ph:R()*6})}
+ const links=[],seen=new Set();nodes.forEach((a,i)=>nodes.map((b,j)=>[Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z),j]).sort((p,q)=>p[0]-q[0]).slice(1,5).forEach(([d,j])=>{const k=Math.min(i,j)+'-'+Math.max(i,j);if(d<44&&!seen.has(k)){seen.add(k);links.push({a,b:nodes[j],ph:R()*6})}}));
+ const signals=Array.from({length:30},()=>({l:links[R()*links.length|0],p:R(),v:.6+R()*.9}));
+ let t=0;(function draw(){if(!calm)t+=.016;const d=devicePixelRatio||1,W=c.clientWidth,px=Math.round(W*d);if(c.width!==px){c.width=c.height=px}
+  g.setTransform(d,0,0,d,0,0);g.clearRect(0,0,W,W);g.translate(W/2,W*.43);g.scale(W/320,W/320);g.globalCompositeOperation='lighter';
+  const ca=Math.cos(t*.12),sa=Math.sin(t*.12);for(const n of nodes){n.X=n.x*ca+n.z*sa;n.Y=n.y;n.f=.35+((n.z*ca-n.x*sa)+92)/184*.65}
+  g.strokeStyle='#ffffff';g.lineWidth=.6;for(const l of links){const reach=Math.min(1,Math.max(0,Math.sin(t*.8+l.ph)*1.3));if(!reach)continue;g.globalAlpha=reach*l.a.f*.65;g.beginPath();g.moveTo(l.a.X,l.a.Y);g.lineTo(l.a.X+(l.b.X-l.a.X)*reach,l.a.Y+(l.b.Y-l.a.Y)*reach);g.stroke()}
+  g.strokeStyle='#ffffff';g.lineWidth=1.8;for(const s of signals){if(!calm)s.p+=.01*s.v;if(s.p>1){s.p=0;s.l=links[R()*links.length|0]}const{a,b}=s.l,q=Math.max(0,s.p-.3);g.globalAlpha=a.f*.9;g.beginPath();g.moveTo(a.X+(b.X-a.X)*q,a.Y+(b.Y-a.Y)*q);g.lineTo(a.X+(b.X-a.X)*s.p,a.Y+(b.Y-a.Y)*s.p);g.stroke()}
+  for(const n of nodes){g.fillStyle=n.ph>4.8?'#7dffa8':n.ph<1.7?'#ffffff':'#b57bff';g.globalAlpha=n.f*(.6+Math.max(0,Math.sin(t*1.1+n.ph))*.4);g.beginPath();g.arc(n.X,n.Y,1.4+n.f*1.4,0,6.3);g.fill()}
+  requestAnimationFrame(draw)})()})();
+mk('▶ Demo',playDemo);setState('Ready');new ResizeObserver(notch).observe(document.querySelector('.grid'));addEventListener('resize',()=>{notch();});
+</script><style>
+dialog.pnl{width:min(760px,94vw);max-height:88vh;overflow:auto;padding:20px;border:1px solid rgba(255,255,255,.18);border-radius:22px;color:var(--fg,#f5f5f7);background:linear-gradient(160deg,rgba(255,255,255,.10),transparent 40%),rgba(22,18,40,.72);backdrop-filter:blur(22px) saturate(1.7);box-shadow:inset 0 1px 0 rgba(255,255,255,.28),0 20px 60px rgba(0,0,0,.6)}
+dialog.pnl::backdrop{background:rgba(5,5,10,.55);backdrop-filter:blur(6px)}
+body.lt dialog.pnl{color:#111;background:rgba(248,248,252,.92)}
+.pnl h2{margin:0;font-size:20px}.pnl h3{margin:0 0 8px;font-size:14px}.pnl header{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}
+.pnl .box{border:1px solid rgba(255,255,255,.14);border-radius:16px;background:rgba(255,255,255,.05);padding:14px;margin-top:12px;overflow-x:auto}
+.pnl table{width:100%;border-collapse:collapse;font-size:12px}.pnl th,.pnl td{text-align:left;padding:6px 8px;border-bottom:1px solid rgba(255,255,255,.12);white-space:nowrap}
+.pnl .row{display:flex;flex-wrap:wrap;gap:6px}.pnl button{font-size:11px;padding:5px 11px}
+.pnl button[aria-pressed="true"]{border:1px solid #fff;text-shadow:0 0 8px rgba(255,255,255,.9);box-shadow:0 0 10px rgba(190,225,255,.75),inset 0 0 10px rgba(255,255,255,.2);background:rgba(255,255,255,.10);color:inherit}
+body.lt .pnl button[aria-pressed="true"]{border-color:#111;text-shadow:none}
+.pnl .tiles3{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}.pnl .tiles3 div{border:1px solid rgba(255,255,255,.14);border-radius:14px;padding:10px;text-align:center;font-size:11px}.pnl .tiles3 b{display:block;font-size:24px}
+.pnl svg{width:100%;height:auto;display:block}.pnl .key i{display:inline-block;width:9px;height:9px;border-radius:2px;margin:0 4px 0 10px}.pnl .note{font-size:11px;opacity:.7;margin:10px 0 0}
+.vit,.vit *{font-family:inherit}.vr .dim{text-transform:none;letter-spacing:normal;font-size:12px;color:var(--fg,#f5f5f7)}.vr b{font-size:15px;font-weight:400;color:var(--fg,#f5f5f7)}.vr b small{color:var(--fg,#f5f5f7)!important}.vr small{font-size:12px}.vit>b{font-size:13px;padding-bottom:4px}
+body:not(.lt),body:not(.lt) .t{--dim:#f5f5f7}body.lt,body.lt .t{--dim:#1d1d1f}.t .dim,.t small{opacity:1}
+body .mute[aria-pressed="true"]{background:rgba(255,80,70,.10)}
+.conv .log .msg .meta .toolic{font-size:11px;opacity:1}
+</style>
+<dialog class="pnl" id="p-sessions" aria-labelledby="h-s"><header><h2 id="h-s">Sessions · live</h2><button type="button" data-close>Close</button></header>
+<div class="box"><svg viewBox="0 0 600 200" role="img" aria-label="Constellation of conversations, tasks and local voice">
+<g stroke="#fff" stroke-opacity=".45"><path d="M300 100L150 55M300 100L455 60M300 100L190 160M300 100L440 150M455 60L440 150" fill="none"/></g>
+<g style="filter:drop-shadow(0 0 7px #b57bff)" fill="#b57bff"><circle cx="300" cy="100" r="17"/><circle cx="150" cy="55" r="9"/><circle cx="455" cy="60" r="11"/><circle cx="440" cy="150" r="8"/></g>
+<circle cx="190" cy="160" r="9" fill="#7dffa8" style="filter:drop-shadow(0 0 7px #7dffa8)"/>
+<g fill="currentColor" font-size="12" text-anchor="middle"><text x="300" y="136">Friday</text><text x="150" y="36">Mail question</text><text x="455" y="38">Repo check</text><text x="190" y="186">Local voice</text><text x="440" y="176">Study plan</text></g></svg>
+<div class="tiles3"><div><b>1</b>active now</div><div><b>0</b>tasks running</div><div><b>4</b>sessions total</div></div></div>
+<div class="box"><table><thead><tr><th>Name</th><th>Provider</th><th>Model</th><th>State</th><th>Calls</th><th>Tokens in</th><th>Tokens out</th><th>Running</th></tr></thead><tbody>
+<tr><td>Mail question</td><td>local</td><td>Gemma 4 E4B</td><td>active</td><td>3</td><td>2,140</td><td>310</td><td>12 s</td></tr>
+<tr><td>Repo check</td><td>Claude</td><td>Haiku</td><td>idle</td><td>5</td><td>8,900</td><td>640</td><td>-</td></tr></tbody></table></div>
+<div class="box"><h3>Conversations</h3><div class="row" role="group" aria-label="Show"><button type="button" aria-pressed="true">Active</button><button type="button" aria-pressed="false">Archived</button></div>
+<table><thead><tr><th>Title</th><th>Last used</th><th>State</th><th>Actions</th></tr></thead><tbody>
+<tr><td>Mail question</td><td>Today 14:32</td><td>open</td><td><button type="button">Open</button> <button type="button">Archive</button></td></tr>
+<tr><td>Study plan</td><td>Yesterday</td><td>stored</td><td><button type="button">Open</button> <button type="button">Archive</button></td></tr></tbody></table></div>
+<p class="note">Sample data. The app will show your real sessions.</p></dialog>
+<dialog class="pnl" id="p-usage" aria-labelledby="h-u"><header><h2 id="h-u">Usage</h2><button type="button" data-close>Close</button></header>
+<div class="row" role="group" aria-label="Range"><button type="button" aria-pressed="false">Today</button><button type="button" aria-pressed="true">7 days</button><button type="button" aria-pressed="false">30 days</button><button type="button" aria-pressed="false">90 days</button></div>
+<div class="box tiles3"><div><b>128</b>calls</div><div><b>214k</b>tokens in</div><div><b>31k</b>tokens out</div></div>
+<div class="box"><div class="key"><i style="background:#3987e5"></i>tokens in<i style="background:#d95926"></i>tokens out</div><h3>Tokens · Claude</h3><svg data-bars="60,35,80,45,90,30,55" viewBox="0 0 600 90" role="img" aria-label="Claude tokens in and out per day"></svg><h3>Tokens · Local</h3><svg data-bars="30,50,40,70,35,60,45" viewBox="0 0 600 90" role="img" aria-label="Local tokens in and out per day"></svg></div>
+<div class="box"><h3>By model</h3><table><thead><tr><th>Provider</th><th>Model</th><th>Kind</th><th>Calls</th><th>Tokens in</th><th>Tokens out</th><th>Errors</th><th>Audio s</th></tr></thead><tbody>
+<tr><td>local</td><td>Gemma 4 E4B</td><td>chat</td><td>84</td><td>96k</td><td>14k</td><td>0</td><td>-</td></tr><tr><td>Claude</td><td>Haiku</td><td>chat</td><td>44</td><td>118k</td><td>17k</td><td>0</td><td>-</td></tr></tbody></table></div>
+<div class="box"><h3>Recent calls</h3><table><tbody><tr><td>14:32</td><td>local · Gemma 4 E4B</td><td>2,140 in</td><td>310 out</td></tr><tr><td>14:05</td><td>Claude · Haiku</td><td>8,900 in</td><td>640 out</td></tr></tbody></table></div>
+<p class="note">Sample numbers. The app will show your real usage.</p></dialog>
+<script>(()=>{const nav=[...document.querySelectorAll('.nav button')];
+for(const b of nav){const d=document.getElementById('p-'+b.textContent.toLowerCase());b.removeAttribute('aria-pressed');b.setAttribute('aria-haspopup','dialog');b.onclick=()=>d.showModal()}
+for(const d of document.querySelectorAll('dialog.pnl')){d.querySelector('[data-close]').onclick=()=>d.close();d.querySelectorAll('[role=group] button').forEach(x=>x.onclick=()=>x.parentNode.querySelectorAll('button').forEach(y=>y.setAttribute('aria-pressed',y===x)))}
+for(const s of document.querySelectorAll('svg[data-bars]'))s.innerHTML=s.dataset.bars.split(',').map((v,i)=>`<rect x="${i*84+14}" y="${90-v}" width="24" height="${v}" rx="4" fill="#3987e5"/><rect x="${i*84+40}" y="${90-v*.35}" width="24" height="${v*.35}" rx="4" fill="#d95926"/>`).join('')})()</script>
+</body></html>
+<script>(l=>l&&(l.scrollTop=l.scrollHeight))(document.querySelector('.conv .log'))</script>
+<style>
+/* Sessions and Usage look like the home screen: same backdrop, same glass tiles */
+body dialog.pnl{width:100vw;height:100vh;max-width:100vw;max-height:100vh;margin:0;border:0;border-radius:0;box-sizing:border-box;padding:14px;box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none;color:var(--fg,#f5f5f7);background:radial-gradient(45% 75% at 70% 45%,rgba(72,62,190,.42),transparent),radial-gradient(35% 55% at 55% 25%,rgba(160,50,150,.3),transparent),#0b0b0d}
+body dialog.pnl>*{max-width:980px;margin-left:auto;margin-right:auto}
+body dialog.pnl .box,body dialog.pnl .box:has(svg){background:linear-gradient(160deg,rgba(255,255,255,.10),transparent 45%),rgba(255,255,255,.065)!important;border:1px solid rgba(255,255,255,.14)!important;border-radius:18px;backdrop-filter:blur(22px) saturate(1.7);box-shadow:inset 0 1px 0 rgba(255,255,255,.28),inset 0 -18px 30px -24px rgba(255,255,255,.35)!important}
+body.lt dialog.pnl{color:#111114;background:radial-gradient(38% 45% at 8% 22%,rgba(90,150,255,.55),transparent 70%),radial-gradient(34% 40% at 14% 82%,rgba(255,130,190,.42),transparent 70%),radial-gradient(40% 55% at 55% 30%,rgba(150,90,235,.45),transparent 70%),radial-gradient(36% 45% at 92% 18%,rgba(60,200,215,.45),transparent 70%),radial-gradient(42% 50% at 86% 80%,rgba(120,110,240,.48),transparent 70%),#dfe2ee;backdrop-filter:none}
+body.lt dialog.pnl .box,body.lt dialog.pnl .box:has(svg){background:linear-gradient(155deg,rgba(255,255,255,.55),rgba(255,255,255,.16) 40%,rgba(255,255,255,.28))!important;border-color:rgba(255,255,255,.85)!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.95),inset 0 -22px 34px -26px rgba(255,255,255,.9),0 10px 30px rgba(50,45,110,.16)!important}
+</style>
+<style>
+/* dots glow like the orb */
+.services i{box-shadow:0 0 4px 1px #7dffa8,0 0 12px 3px rgba(47,174,106,.75);background:radial-gradient(circle,#fff 0 25%,#4fe08f 70%)!important}
+body.lt .services i{box-shadow:0 0 4px 0 rgba(47,174,106,.6);background:#2fae6a!important}
+.orbnode{filter:drop-shadow(0 0 3px var(--h)) drop-shadow(0 0 10px var(--h));animation:nodeglow 4s ease-in-out infinite}
+@keyframes nodeglow{50%{filter:drop-shadow(0 0 5px var(--h)) drop-shadow(0 0 18px var(--h))}}
+@media(prefers-reduced-motion:reduce){.orbnode{animation:none}}
+</style>
+<script>
+/* each graph node becomes a small orb: dark disc, bright particles, coloured halo */
+document.querySelectorAll('#p-sessions svg circle').forEach((c,n)=>{
+  const ns='http://www.w3.org/2000/svg', x=+c.getAttribute('cx'), y=+c.getAttribute('cy'), r=+c.getAttribute('r')*1.15;
+  const g=document.createElementNS(ns,'g'); g.setAttribute('class','orbnode');
+  const green=c.getAttribute('fill')==='#7dffa8'; g.style.setProperty('--h', green?'#58dba0':'#ad8af8');
+  const dot=(cx,cy,rr,fill,o)=>{const e=document.createElementNS(ns,'circle');Object.entries({cx,cy,r:rr,fill,opacity:o}).forEach(([k,v])=>e.setAttribute(k,v));e.style.fill=fill;g.appendChild(e)};
+  dot(x,y,r,green?'#3cc98a':'#9a72ec',1);
+  c.replaceWith(g);
+});
+</script>
+<style>
+/* light theme: a pearl glass orb with indigo particles, in a white frosted ring */
+body.lt .ring{--c:110,120,230;opacity:1;filter:none;background:radial-gradient(closest-side,transparent 78%,rgba(255,255,255,.92) 80% 97%,rgba(255,255,255,0) 100%);box-shadow:0 16px 38px rgba(60,70,160,.28),0 0 0 1px rgba(120,130,210,.22)}
+body.lt .ring::before{background:repeating-conic-gradient(rgba(104,116,232,.9) 0 24deg,rgba(104,116,232,.14) 24deg 36deg)}
+body.lt .ring i{background:repeating-conic-gradient(rgba(150,110,240,.6) 0 13deg,rgba(150,110,240,.1) 13deg 18deg)}
+body.lt .ring::after{border-color:#fff;box-shadow:0 0 12px 2px rgba(120,130,240,.5),inset 0 0 16px 4px rgba(120,130,240,.3)}
+body.lt .ring b{border-color:rgba(120,130,230,.4);box-shadow:none}
+body.lt.off .ring{opacity:.45;filter:grayscale(1)}
+body.lt .orbw::before{background:radial-gradient(circle at 50% 43%,#1c2750 0,#121a38 24%,#0b1024 40%)}
+</style>
+<style>
+/* light theme: a clear glass ring. The page shows through it; light catches its edges */
+body.lt .ring{background:none;animation:none;filter:none;box-shadow:0 18px 40px -8px rgba(60,60,160,.30)}
+body.lt .ring b{inset:0;border:0;box-shadow:none;background:
+  radial-gradient(closest-side,transparent 79%,rgba(60,70,150,.30) 80%,rgba(255,255,255,.95) 82%,rgba(255,255,255,0) 86%,rgba(255,255,255,0) 93%,rgba(255,255,255,.95) 98%,rgba(90,100,180,.35) 100%),
+  conic-gradient(from 0deg,rgba(255,255,255,.55),rgba(255,255,255,.04) 70deg,rgba(130,150,255,.22) 140deg,rgba(255,255,255,.45) 190deg,rgba(255,255,255,.03) 250deg,rgba(200,150,255,.22) 300deg,rgba(255,255,255,.6));
+  -webkit-mask:radial-gradient(closest-side,transparent 78.5%,#000 79.5% 99.5%,transparent 100%);mask:radial-gradient(closest-side,transparent 78.5%,#000 79.5% 99.5%,transparent 100%);
+  backdrop-filter:blur(7px) saturate(2.2) brightness(1.06);-webkit-backdrop-filter:blur(7px) saturate(2.2) brightness(1.06)}
+body.lt .ring::before{opacity:.38;z-index:1}
+body.lt .ring i{opacity:.3;z-index:1}
+body.lt .ring::after{z-index:2;border:1px solid rgba(255,255,255,.95);box-shadow:0 0 8px rgba(255,255,255,.8),inset 0 0 10px rgba(120,130,240,.35)}
+</style>
+<style>
+/* phone: centre the name, mute and voice-lock blocks */
+@media(max-width:700px){.grid .who{align-self:stretch;width:100%;margin:8px 0 0;padding:0;text-align:center}.grid .vreset{align-self:center}}
+</style>
+<style>
+/* light glass ring: firmer edges and clearer segments so it does not fade into the page */
+body.lt .ring{box-shadow:0 0 0 1.5px rgba(86,96,180,.55),0 18px 40px -6px rgba(60,60,160,.42)}
+body.lt .ring::before{opacity:.8}
+body.lt .ring i{opacity:.55}
+body.lt .ring::after{box-shadow:0 0 0 2px rgba(86,96,180,.45),0 0 8px 3px rgba(255,255,255,.85),inset 0 0 10px rgba(120,130,240,.45)}
+/* phone: keep the ring, centred on the orb (the script below places it) */
+@media(max-width:700px){.grid .ring{display:block;margin:-136px 0 0 -136px}}
+</style>
+<script>
+(()=>{const ring=document.querySelector('.ring'),orb=document.querySelector('.orbw');
+const place=()=>{if(innerWidth>700){ring.style.left=ring.style.top='';return}
+  const o=orb.getBoundingClientRect(),p=ring.offsetParent||document.body,b=p===document.body?{left:-scrollX,top:-scrollY}:p.getBoundingClientRect();
+  ring.style.left=(o.left+o.width/2-b.left)+'px';ring.style.top=(o.top+o.height*.43-b.top)+'px'};
+addEventListener('resize',place);addEventListener('load',place);new ResizeObserver(place).observe(document.body);setTimeout(place,300)})();
+</script>
+<style>
+/* dark theme: black, not grey, between the ring's glowing segments */
+body:not(.lt) .ring{background:radial-gradient(closest-side,transparent 78%,#000 80% 97.5%,transparent 99%)}
+/* light theme: stronger indigo segments so the glass ring reads clearly */
+body.lt .ring::before{opacity:1;background:repeating-conic-gradient(rgba(72,84,214,.95) 0 24deg,rgba(72,84,214,.10) 24deg 36deg)}
+body.lt .ring i{opacity:.85;background:repeating-conic-gradient(rgba(132,82,230,.75) 0 13deg,rgba(132,82,230,.08) 13deg 18deg)}
+</style>
+<style>
+/* light theme: the blue and purple segments glow like neon on the glass ring */
+.ring .halo{display:none}
+body.lt .ring .halo{display:block;position:absolute;inset:0;z-index:2;filter:blur(5px) saturate(1.4);pointer-events:none}
+body.lt .ring .halo u{position:absolute;inset:0;border-radius:50%;animation:spin 54s linear infinite;background:repeating-conic-gradient(#5f7bff 0 24deg,transparent 24deg 36deg);-webkit-mask:radial-gradient(closest-side,transparent 89%,#000 91% 98%,transparent 100%);mask:radial-gradient(closest-side,transparent 89%,#000 91% 98%,transparent 100%)}
+body.lt .ring .halo u+u{animation-duration:36s;animation-direction:reverse;background:repeating-conic-gradient(#b45cff 0 13deg,transparent 13deg 18deg);-webkit-mask:radial-gradient(closest-side,transparent 81%,#000 83% 90%,transparent 92%);mask:radial-gradient(closest-side,transparent 81%,#000 83% 90%,transparent 92%)}
+body.lt .ring::before{z-index:3;background:repeating-conic-gradient(#8fa6ff 0 24deg,transparent 24deg 36deg)}
+body.lt .ring i{z-index:3;opacity:.95;background:repeating-conic-gradient(#d3a6ff 0 13deg,transparent 13deg 18deg)}
+body.lt .ring{box-shadow:0 0 0 1px rgba(120,120,220,.35),0 0 26px 4px rgba(128,104,255,.55)}
+body.lt .ring::after{box-shadow:0 0 10px 3px rgba(150,120,255,.75),inset 0 0 10px rgba(150,120,255,.5)}
+body.lt.off .ring .halo{display:none}
+@media(prefers-reduced-motion:reduce){body.lt .ring .halo u{animation:none}}
+</style>
+<script>document.querySelector('.ring').insertAdjacentHTML('beforeend','<span class="halo" aria-hidden="true"><u></u><u></u></span>')</script>
+<style>
+/* both themes: iridescent segmented glass ring (from the owner's GlassRing component) */
+.ring svg.gr{display:none}
+body .ring{background:none!important;box-shadow:none;animation:none}body.lt .ring{filter:none}
+body .ring::before,body .ring::after,body .ring i,body .ring b,body .ring .halo{display:none!important}
+body .ring svg.gr{display:block;position:absolute;left:-24px;top:-24px;width:320px;height:320px;overflow:visible}
+.gr .seg{transform-origin:160px 160px;animation:spin 54s linear infinite}.gr .seg2{animation-duration:36s;animation-direction:reverse}
+body.lt .orbw::before{background:radial-gradient(circle at 50% 43%,#48507a 0,#5f6793 64px,#8f95bd 94px,#b4b8d7 113px)}
+@media(prefers-reduced-motion:reduce){.gr .seg{animation:none}}
+body.off .gr .seg{animation-play-state:paused}
+body:not(.lt) .gr>circle:first-of-type{stroke-opacity:.07}
+</style>
+<script>
+(()=>{const P=(r,a)=>{const t=(a-90)*Math.PI/180;return (160+r*Math.cos(t)).toFixed(2)+' '+(160+r*Math.sin(t)).toFixed(2)};
+const arc=(ri,ro,s,e,cr)=>{const c=Math.min(cr,(ro-ri)*.45),i=c/ri*180/Math.PI,o=c/ro*180/Math.PI;
+  return `M ${P(ro-c,s)} Q ${P(ro,s)} ${P(ro,s+o)} A ${ro} ${ro} 0 0 1 ${P(ro,e-o)} Q ${P(ro,e)} ${P(ro-c,e)} L ${P(ri+c,e)} Q ${P(ri,e)} ${P(ri,e-i)} A ${ri} ${ri} 0 0 0 ${P(ri,s+i)} Q ${P(ri,s)} ${P(ri+c,s)} Z`};
+const grad=(id,a,b,c)=>`<linearGradient id="${id}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${a}" stop-opacity=".98"/><stop offset=".55" stop-color="${b}" stop-opacity=".85"/><stop offset="1" stop-color="${c}" stop-opacity=".88"/></linearGradient>`;
+// same radii in px as the dark ring: outer band 125-132 (10 pieces), inner band 113-121 (20 pieces), rim 135
+let seg='',seg2='';const col=['gSky','gPeri','gOrch'];
+const piece=(ri,ro,a,b,f)=>`<path d="${arc(ri,ro,a,b,3)}" fill="url(#${f})" stroke="url(#gRim)" stroke-width="1.2"/>`;
+for(let n=0;n<10;n++)seg+=piece(124.5,132.5,n*36,n*36+24,col[n%3]);
+for(let n=0;n<20;n++)seg2+=piece(113.5,121,n*18,n*18+13,col[(n+1)%3]);
+document.querySelector('.ring').insertAdjacentHTML('beforeend',`<svg class="gr" viewBox="0 0 320 320" aria-hidden="true"><defs>
+${grad('gSky','#bfe6ff','#9ec5ff','#eef6ff')}${grad('gPeri','#c7c2ff','#b2a8f7','#f3f0ff')}${grad('gOrch','#e8b8ff','#cf9cf5','#fdf0ff')}
+<linearGradient id="gRim" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".5"/><stop offset=".5" stop-color="#fff" stop-opacity=".18"/><stop offset="1" stop-color="#7c88c4" stop-opacity=".32"/></linearGradient>
+<filter id="gDepth" x="-20%" y="-20%" width="140%" height="140%"><feDropShadow dx="0" dy="4" stdDeviation="4" flood-color="#6f7ac2" flood-opacity=".28"/><feDropShadow dx="0" dy="-1" stdDeviation="1.2" flood-color="#fff" flood-opacity=".47"/></filter></defs>
+<circle cx="160" cy="160" r="124" fill="none" stroke="#fff" stroke-opacity=".42" stroke-width="22"/>
+<g filter="url(#gDepth)"><g class="seg">${seg}</g><g class="seg seg2">${seg2}</g></g>
+<circle cx="160" cy="160" r="135" fill="none" stroke="#8d98d6" stroke-opacity=".6" stroke-width="1.2"/>
+<circle cx="160" cy="160" r="113" fill="none" stroke="#fff" stroke-opacity=".5" stroke-width="2"/></svg>`)})();
+</script>
+<style>
+/* phone: room above and below the orb so the ring clears the text */
+@media(max-width:700px){.grid .orbw{margin:10px auto -36px}}
+</style>
+<style>
+/* neon glow behind the glass pieces, both themes */
+.gr .glow{filter:blur(4.5px)}
+body.lt .gr .glow{filter:blur(4px);opacity:.95}
+body.off .gr .glow{display:none}
+.gr .glow path{stroke-width:4;stroke-linejoin:round}
+</style>
+<script>
+(()=>{const groups=[...document.querySelectorAll('.ring svg.gr .seg')];if(!groups.length)return;
+const vivid={gSky:'#46b4ff',gPeri:'#7a66ff',gOrch:'#d255ff'},glow=document.createElementNS('http://www.w3.org/2000/svg','g');
+glow.setAttribute('class','glow');
+groups.forEach(g=>{const c=g.cloneNode(true);c.querySelectorAll('path').forEach(p=>{const col=vivid[p.getAttribute('fill').slice(5,-1)];p.setAttribute('fill',col);p.setAttribute('stroke',col)});glow.appendChild(c)});
+const holder=groups[0].parentNode;holder.parentNode.insertBefore(glow,holder)})();
+</script>
+<dialog class="pnl" id="p-settings" aria-labelledby="h-set"><header><h2 id="h-set">Settings</h2><button type="button" data-close>Close</button></header><p class="note">All changes apply at once.</p><div class="setgrid"><div class="box"><h3>Answers</h3><p class="note">Claude answers through Claude Code. Local answers run on llama-server on this computer and never leave it. Whisper and Kokoro handle the voice. Research uses two local models.</p><label class="f">Default model<select id="default-model"><optgroup label="Local"><option>Gemma 4 E4B</option><option>Gemma 4 E2B</option></optgroup><optgroup label="Claude"><option>Haiku</option><option>Sonnet</option></optgroup></select></label><label class="f">Web search<select id="web-search">
+      <option value="ask">Ask me first</option>
+      <option value="auto">Search automatically</option>
+      <option value="off">Off</option>
+    </select></label><p class="note">Search words are sent to several search engines through ddgs (DuckDuckGo, Brave, Yahoo, Mojeek, Startpage, Wikipedia, Grokipedia). Pages are fetched from this computer.</p><label class="f">What should I call you?<input type="text" id="set-user-name" maxlength="40"></label></div><div class="box"><h3>Voice</h3><label class="f">Local voice<select id="local-voice">
+        <option value="hf_alpha">Indian female 1</option>
+        <option value="hf_beta">Indian female 2</option>
+        <option value="bm_george">British male</option>
+      </select></label><label class="f">Speech speed<select id="speech-speed">
+        <option value="1">1.0x</option>
+        <option value="1.25">1.25x</option>
+        <option value="1.5">1.5x</option>
+      </select></label><label class="f">Pause between sentences<select id="sentence-pause">
+        <option value="0.5">0.5 s</option>
+        <option value="0.7">0.7 s</option>
+        <option value="1">1.0 s</option>
+      </select></label><label class="check"><input id="voice-autotune" type="checkbox"> Autotune</label><label class="check"><input id="set-sounds" type="checkbox"> Listening sounds</label><label class="check"><input id="set-stream-replies" type="checkbox"> Speak while the reply is written</label></div><div class="box"><h3>Listening</h3><label class="f">Listen in<select id="listen-language">
+        <option value="en+hi">English and Hindi</option>
+        <option value="en">English only</option>
+      </select></label><label class="f">End my turn after quiet of<select id="set-end-wait">
+        <option value="1.5">1.5 s</option>
+        <option value="2" selected>2 s (default)</option>
+        <option value="3">3 s</option>
+        <option value="5">5 s</option>
+      </select></label><label class="check"><input id="follow-up" type="checkbox"> Follow-up listening</label><p class="note">With follow-up listening on, anything said in the window after a reply is taken as a request.</p><label class="check"><input id="talk-interrupt" type="checkbox"> Interrupt by talking</label><p class="note">Interrupt by talking: speak over a reply to stop it or ask something. Speak up, or use a longer pause, if it misses you.</p><label class="check"><input id="set-one-breath" type="checkbox"> Say the request with the name</label></div><div class="box"><h3>ChatGPT</h3><p class="note">Not signed in (sample)</p><p class="note">Friday uses your ChatGPT plan through Codex, for chat only. It never gets your mail or calendar. Choosing ChatGPT sends it the earlier chat too.</p><div class="row"><button type="button">Sign in with ChatGPT</button><button type="button">Sign out</button></div></div><div class="box"><h3>Google</h3><p class="note">Not connected (sample)</p><p class="note">Friday reads your calendar and mail, and changes mail only when you press a button or say yes to a question Friday asks you. Delete means Trash. Nothing is sent to Claude or ChatGPT. The local model on this PC may read the sender and subject of mail the fixed rules cannot sort, and the text of one mail when you ask to have it explained. Nothing from that text is saved. To learn your habits, Friday keeps each mail's sender and subject (never the text) on this computer, subjects for 90 days. It also keeps an encrypted list of what it changed, so it can undo, and the reminders you add. Reminders you add are also written to a calendar named Friday in your Google Calendar (a reminder made from a mail includes its sender and subject), so every PC signed in to this account says them. They go to no model. The first look also reads the names of your tags, and keeps the choices you save on its screen. When you confirm a button, Friday can add your own tags to mail; it never creates, renames or deletes a tag.</p><label class="check"><input id="set-daily-summary" type="checkbox"> Summary with the first greeting of the day</label><label class="check"><input id="set-understand-wordings" type="checkbox"> Understand other wordings</label><div class="row"><button type="button">Connect Google</button><button type="button">Look at my mail again</button></div></div></div></dialog>
+<style>
+.setgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px;align-items:start}.setgrid .box{margin:0!important;display:flex;flex-direction:column;gap:8px;overflow:visible!important}
+.setgrid h3{margin:0}.setgrid .f{display:flex;flex-direction:column;gap:3px;font-size:12px}.setgrid select,.setgrid input[type=text]{font:inherit;font-size:13px;color:inherit;padding:6px 8px;border-radius:10px;border:1px solid var(--ln);background:rgba(0,0,0,.25);min-width:0}
+body.lt .setgrid select,body.lt .setgrid input[type=text]{background:#fff}.setgrid option,.setgrid optgroup{color:#111}.setgrid .check{display:flex;gap:8px;align-items:flex-start;font-size:13px}.setgrid .note{margin:0;font-size:11px;line-height:1.5;opacity:.85}
+</style>
+<script>
+(()=>{const d=document.getElementById('p-settings');document.querySelector('button.gear').onclick=()=>d.showModal();d.querySelector('[data-close]').onclick=()=>d.close()})();
+</script>
+<style>
+/* settings as tabs: down the left on a wide screen, across the top on a narrow one */
+.setgrid{grid-template-columns:170px minmax(0,1fr);grid-auto-flow:row;column-gap:12px}
+.settabs{grid-column:1;grid-row:1/span 6;display:flex;flex-direction:column;gap:8px}
+.settabs button{font-size:13px;text-align:left;padding:9px 14px}
+body dialog.pnl .settabs button[aria-selected="true"]{border-color:#fff;box-shadow:0 0 10px rgba(190,225,255,.75),inset 0 0 10px rgba(255,255,255,.2)}
+body.lt dialog.pnl .settabs button[aria-selected="true"]{border-color:#111;box-shadow:none}
+.setgrid>.box{grid-column:2;grid-row:1}.setgrid>.box[hidden]{display:none}
+@media(max-width:640px){.setgrid{grid-template-columns:minmax(0,1fr)}.settabs{grid-row:1;flex-direction:row;overflow-x:auto;padding-bottom:4px}.settabs button{flex:none}.setgrid>.box{grid-column:1;grid-row:2}}
+</style>
+<script>
+(()=>{const g=document.querySelector('.setgrid'),boxes=[...g.querySelectorAll(':scope>.box')],list=document.createElement('div');
+list.className='settabs';list.setAttribute('role','tablist');list.setAttribute('aria-label','Settings sections');
+const tabs=boxes.map((b,i)=>{const t=document.createElement('button');t.type='button';t.role='tab';t.id='st'+i;t.textContent=b.querySelector('h3').textContent;
+  b.id='sp'+i;b.setAttribute('role','tabpanel');b.setAttribute('aria-labelledby',t.id);t.setAttribute('aria-controls',b.id);list.appendChild(t);return t});
+const show=n=>{tabs.forEach((t,i)=>{t.setAttribute('aria-selected',i===n);t.tabIndex=i===n?0:-1;boxes[i].hidden=i!==n});};
+tabs.forEach((t,i)=>{t.onclick=()=>show(i);t.onkeydown=e=>{const d={ArrowDown:1,ArrowRight:1,ArrowUp:-1,ArrowLeft:-1}[e.key];if(!d)return;e.preventDefault();const n=(i+d+tabs.length)%tabs.length;show(n);tabs[n].focus()}});
+g.prepend(list);show(0)})();
+</script>

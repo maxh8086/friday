@@ -11,12 +11,28 @@
 - Portfolio design: "silent" is a third answer to a notification; its text appears in the conversation with no voice.
 - No behaviour change.
 
+## v0.2.77 (branch `feat/v0.2.77-image-notes`)
+
+- New page: Screenshot and Camera buttons left of Send (a picture can also be pasted or dropped). The local model on this PC makes study notes; no cloud engine gets the picture or the notes, and the picture is not kept.
+- New page: the Conversation box is now Chat, with a scrollbar that is always drawn.
+- New page between phone and wide screens: the side panels keep a readable width, the orb shrinks to fit, and under 860px the panels move below it.
+- New page: a Theme tab in Settings (Default follows the system, Dark, Light), remembered in the browser.
+- New page on phones: System vitals is hidden, the conversation is three times as tall, and a dock (or a sideways swipe) switches between Chat, Mail and Tasks.
+- Notes and their embeddings are saved in `data\notes.db`; type "search my notes for ..." to find them.
+
 ## v0.2.76 (branch `feat/v0.2.73-picked-reminders`)
 
 - Every new reminder now asks yes or no before it is kept. Friday says the words and the time, for example "Set a reminder at 6:00 pm today: paani peena. Yes or no?". Nothing is stored until you say yes.
 - Reminders can be asked in other words. When the fixed wordings cannot read a request, the local model reads the words and a simple time. Hindi clock times such as "shaam 6 baje" work this way too.
 - Reminders take no weekdays or dates: "today" or "tomorrow" with a clock time, or "in" some minutes or hours.
 - Timers and the Remind button on mail are unchanged. They still set at once.
+
+## v0.2.75 (branch `feat/v0.2.75-hud-next`)
+
+- New page mail: the side panel, a tile with inbox counts (new `mail_counts` message), and separate Social and Promotions filters.
+- Mute button on the new page: while muted the server does not open the microphone (new `mute` socket message).
+- New HUD look at `/next` (`phase1/hud/next.html`): system light or dark theme, glass panels, the orb in a segmented ring, Transcript on the left, and Settings as tabs. `/` and its WebSocket are unchanged.
+- The new page uses system fonts only and makes no web requests; the Google Fonts loader is not in it.
 
 ## v0.2.74 (branch `fix/v0.2.74-private-unlock`)
 
