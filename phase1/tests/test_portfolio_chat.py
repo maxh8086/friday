@@ -1,12 +1,11 @@
 """Portfolio questions on the local model: routing, the tool loop, the reply checks. The model, the quote sheet and the
-securities list are replaced in every test; nothing here reaches llama-server, Google or the network."""
+quote sheet are replaced in every test; nothing here reaches llama-server, Google or the network."""
 
 from datetime import datetime, timedelta, timezone
 
 import pytest
 
 import google_auth
-import instruments
 import local_chat
 import portfolio_chat
 import portfolio_store
@@ -20,11 +19,14 @@ MODEL = "m"
 
 
 @pytest.fixture(autouse=True)
-def no_lists_or_sheet(monkeypatch):
-    """No securities list download, no sheet call: a test that needs them replaces these itself."""
-    monkeypatch.setattr(instruments, "listed", lambda now=None: [])
+def no_sheet(monkeypatch):
+    """No sheet call: an empty sheet by default (no quote, no name). A test that needs a quote replaces quotes.get."""
+    def empty(symbols, sheet_id, now=None):
+        return {symbol: Quote(symbol, None, None, "", None, "unavailable") for symbol in symbols}
+
     monkeypatch.setattr(portfolio_store, "sheet_id", lambda: "sheet-test")
     monkeypatch.setattr(google_auth, "sheet_read", lambda sheet_id, count: [])
+    monkeypatch.setattr(quotes, "get", empty)
     yield
 
 
@@ -141,29 +143,103 @@ def test_invented_number_is_replaced(model_says, quotes_say):
     assert "2999" not in result.reply and "2,850" in result.reply and "11:00" in result.reply
 
 
-def test_new_company_asks_first(model_says, quotes_say, listed_is):
-    model_says(calls=[("stock_status", {"name": "BEL"})], then="")
+def test_new_company_is_looked_up_by_the_models_symbol_and_asks_first(model_says, quotes_say):
     quotes_say("NSE:BEL", 2850.0)
-    listed_is([BEL_ITEM])
-    result = portfolio_chat.run("BEL share ka bhav", "weak", MODEL, True, True)
-    assert result.confirm.symbol == "NSE:BEL" and not portfolio_store.known()
+    model_says(calls=[("stock_status", {"name": "Bharat Electronics", "symbol": "NSE:BEL"})], then="")
+    result = portfolio_chat.run("Bharat Electronics ka bhav", "weak", MODEL, False, True)
+    assert result.confirm == Instrument("", "NSE:BEL", "Bharat Electronics Ltd")
+    assert result.reply == ("Do you mean Bharat Electronics Ltd (BEL)? "
+                            "Say yes to add it to your companies.")
+    assert "2,850" not in result.reply and not portfolio_store.known()
 
 
-def test_several_listed_companies_give_choices_and_no_price(model_says, listed_is):
-    listed = [Instrument("INE1", "NSE:RELIANCE", "Reliance Industries Limited"),
-              Instrument("INE2", "NSE:RPOWER", "Reliance Power Limited")]
-    listed_is(listed)
+def test_several_confirmed_companies_give_choices_and_no_price(model_says):
+    portfolio_store.confirm(Instrument("INE1", "NSE:RELIANCE", "Reliance Industries Limited"))
+    portfolio_store.confirm(Instrument("INE2", "NSE:RPOWER", "Reliance Power Limited"))
     model_says(calls=[("stock_status", {"name": "Reliance"})], then="")
     result = portfolio_chat.run("Reliance ka bhav", "strong", MODEL, True, True)
     assert result.confirm is None and [c.symbol for c in result.choices] == ["NSE:RELIANCE", "NSE:RPOWER"]
+    assert "Reliance Power Limited (RPOWER)" in result.reply         # Hindi form: the same two names
+
+
+def test_unknown_name_without_a_symbol_asks_for_its_symbol(model_says):
+    model_says(calls=[("stock_status", {"name": "Zzzzq"})], then="")
+    result = portfolio_chat.run("Zzzzq ka bhav", "strong", MODEL, False, True)
+    assert result.confirm is None and not result.choices
+    assert result.reply == "I couldn't find Zzzzq. Say its exchange symbol."
     assert not portfolio_store.known()
 
 
-def test_unknown_name_is_unavailable(model_says, listed_is):
-    listed_is([BEL_ITEM])
+def test_not_found_reply_is_in_devanagari_when_hindi(model_says):
     model_says(calls=[("stock_status", {"name": "Zzzzq"})], then="")
-    result = portfolio_chat.run("Zzzzq ka bhav", "strong", MODEL, False, True)
-    assert result.confirm is None and not result.choices and "unavailable" in result.reply
+    result = portfolio_chat.run("Zzzzq ka bhav", "strong", MODEL, True, True)
+    assert result.reply == "मुझे Zzzzq नहीं मिला। उसका एक्सचेंज सिंबल बोलें।"
+
+
+def test_symbol_is_normalised_bare_means_nse_and_upper_case(model_says, quotes_say):
+    quotes_say("NSE:BEL", 2850.0)
+    model_says(calls=[("stock_status", {"name": "Bharat Electronics", "symbol": " bel "})], then="")
+    result = portfolio_chat.run("Bharat Electronics ka bhav", "weak", MODEL, False, True)
+    assert result.confirm.symbol == "NSE:BEL"
+
+
+def test_spoken_symbol_is_used_when_the_model_gives_none(model_says, quotes_say):
+    quotes_say("NSE:BEL", 2850.0)
+    model_says(calls=[("stock_status", {"name": "BEL"})], then="")
+    result = portfolio_chat.run("BEL ka bhav", "weak", MODEL, False, True)
+    assert result.confirm.symbol == "NSE:BEL"
+
+
+def test_spoken_six_digits_are_a_bse_code(model_says, quotes_say):
+    quotes_say("BOM:500049", 2850.0, name="Bharat Electronics Ltd")
+    model_says(calls=[("stock_status", {"name": "500049"})], then="")
+    result = portfolio_chat.run("500049 ka bhav", "weak", MODEL, False, True)
+    assert result.confirm.symbol == "BOM:500049"
+    assert result.reply == "Do you mean Bharat Electronics Ltd? Say yes to add it to your companies."
+
+
+@pytest.mark.parametrize("bad", ["BSE:500049", "NSE:BE L", "NSE:BEL;X", "NSE:", "NSE:BEL\n=IMPORTDATA"])
+def test_a_symbol_that_fails_the_check_is_not_looked_up_or_written(model_says, monkeypatch, bad):
+    asked = []
+    monkeypatch.setattr(quotes, "get", lambda symbols, sheet_id, now=None: asked.append(list(symbols)) or {})
+    model_says(calls=[("stock_status", {"name": "Bharat Electronics", "symbol": bad})], then="")
+    result = portfolio_chat.run("Bharat Electronics ka bhav", "strong", MODEL, False, True)
+    assert result.reply == "I couldn't find Bharat Electronics. Say its exchange symbol."
+    assert result.confirm is None and asked == []
+
+
+def test_sheet_with_no_name_for_the_symbol_is_not_found(model_says, quotes_say):
+    quotes_say("NSE:BEL", 2850.0, name="")
+    model_says(calls=[("stock_status", {"name": "Bharat Electronics", "symbol": "NSE:BEL"})], then="")
+    result = portfolio_chat.run("Bharat Electronics ka bhav", "strong", MODEL, False, True)
+    assert result.confirm is None and "couldn't find" in result.reply and "2,850" not in result.reply
+
+
+def test_a_sheet_error_during_the_lookup_is_said_plainly(model_says, monkeypatch):
+    def broken(symbols, sheet_id, now=None):
+        raise google_auth.GoogleError("Google didn't answer.")
+
+    monkeypatch.setattr(quotes, "get", broken)
+    model_says(calls=[("stock_status", {"name": "Bharat Electronics", "symbol": "NSE:BEL"})], then="")
+    result = portfolio_chat.run("Bharat Electronics ka bhav", "strong", MODEL, False, True)
+    assert result.confirm is None and "Google didn't answer." in result.reply
+
+
+def test_a_confirmed_symbol_resolves_without_a_second_ask(model_says, quotes_say):
+    portfolio_store.confirm(BEL_ITEM)
+    quotes_say("NSE:BEL", 2850.0)
+    model_says(calls=[("stock_status", {"name": "Bharat Wire", "symbol": "NSE:BEL"})], then="BEL 2850 par hai")
+    result = portfolio_chat.run("Bharat Wire ka bhav", "strong", MODEL, True, True)
+    assert result.confirm is None and "2850" in result.reply and "11:00" in result.reply
+
+
+def test_the_symbol_argument_is_offered_to_the_tools_and_not_required():
+    tools = [portfolio_chat.STOCK_TOOL, portfolio_chat.SET_HOLDING_TOOL, portfolio_chat.SET_LEVELS_TOOL,
+             portfolio_chat.WATCH_TOOL, portfolio_chat.UNWATCH_TOOL]
+    for tool in tools:
+        parameters = tool["function"]["parameters"]
+        assert parameters["properties"]["symbol"]["type"] == "string"
+        assert "required" not in parameters or "symbol" not in parameters["required"]
 
 
 def test_confirmed_company_is_used_without_asking(model_says, quotes_say):
@@ -212,16 +288,6 @@ def test_sheet_error_is_said_plainly_and_does_not_escape(model_says, monkeypatch
     assert "Google didn't answer." in result.reply
 
 
-def test_list_error_does_not_escape(model_says, monkeypatch):
-    def broken(now=None):
-        raise OSError("disk gone")
-
-    monkeypatch.setattr(instruments, "listed", broken)
-    model_says(calls=[("stock_status", {"name": "BEL"})], then="")
-    result = portfolio_chat.run("BEL ka haal", "strong", MODEL, False, True)
-    assert "unavailable" in result.reply
-
-
 def test_locked_shows_no_stock(model_says):
     result = portfolio_chat.run("BEL ka haal", "strong", MODEL, True, False)
     assert "BEL" not in result.reply and "unlock" in result.reply.lower()
@@ -257,14 +323,16 @@ def test_model_not_ready_for_tools(model_says, monkeypatch):
 
 
 
-def test_full_company_name_is_taken_when_it_matches_one_listed_company(model_says, listed_is):
-    listed_is([Instrument("INE2", "NSE:RELIANCE", "Reliance Industries Limited"),
-               Instrument("INE3", "NSE:RPOWER", "Reliance Power Limited"),
-               Instrument("INE4", "NSE:RINFRA", "Reliance Infrastructure Limited"),
-               Instrument("INE5", "NSE:OTHER", "Industries Reliance Holdings Limited")])
+def test_full_company_name_is_taken_when_it_matches_one_confirmed_company(model_says, quotes_say):
+    for item in [Instrument("INE2", "NSE:RELIANCE", "Reliance Industries Limited"),
+                 Instrument("INE3", "NSE:RPOWER", "Reliance Power Limited"),
+                 Instrument("INE4", "NSE:RINFRA", "Reliance Infrastructure Limited"),
+                 Instrument("INE5", "NSE:OTHER", "Industries Reliance Holdings Limited")]:
+        portfolio_store.confirm(item)
+    quotes_say("NSE:RELIANCE", 1400.0, name="Reliance Industries Ltd")
     model_says(calls=[("stock_status", {"name": "Reliance Industries"})], then="")
     result = portfolio_chat.run("Reliance Industries ka bhav", "strong", MODEL, True, True)
-    assert result.confirm is not None and result.confirm.symbol == "NSE:RELIANCE"
+    assert result.confirm is None and "1,400.00" in result.reply
 
 
 def test_clock_and_index_label_are_not_prices():
@@ -281,14 +349,6 @@ def test_portfolio_turn_with_only_market_says_holdings_are_not_set_up(model_says
     result = portfolio_chat.run("aaj portfolio ka kya haal hai", "strong", MODEL, False, True)
     assert result.reply.startswith(portfolio_chat.NONE_HELD[0])
     assert "22,500.10" in result.reply
-
-@pytest.fixture
-def listed_is(monkeypatch):
-    """Replaces instruments.listed with the given items."""
-    def install(items):
-        monkeypatch.setattr(instruments, "listed", lambda now=None: list(items))
-    return install
-
 
 # ----- v0.2.74: ask to unlock, Sensex, no status word in the reply -----------
 
@@ -329,8 +389,7 @@ def test_private_question_rules():
     bel = [BEL_ITEM]
     assert portfolio_chat.private_question("mera portfolio", "strong", [], [])
     assert portfolio_chat.private_question("BEL ka haal", "weak", bel, [])         # a confirmed company
-    assert portfolio_chat.private_question("BEL ka bhav", "weak", [], bel)         # listed, with a price word
-    assert not portfolio_chat.private_question("BEL kaisa hai", "weak", [], bel)   # listed, no price word
+    assert not portfolio_chat.private_question("BEL ka bhav", "weak", [], [])     # a new company is not routed by name
     assert not portfolio_chat.private_question("Sensex ka price", "strong", [], [])
     assert not portfolio_chat.private_question("market ka status", "strong", [], [])
 
@@ -345,9 +404,8 @@ def test_locked_strong_question_asks_in_its_language(monkeypatch, model_says):
     assert english.ask == "unlock" and english.reply == portfolio_chat.UNLOCK_ASK[0]
 
 
-def test_locked_listed_company_with_price_word_asks(monkeypatch, listed_is, model_says):
-    listed_is([BEL_ITEM])
-    monkeypatch.setattr(instruments, "cached", lambda: [BEL_ITEM])
+def test_locked_confirmed_company_with_price_word_asks(monkeypatch, model_says):
+    portfolio_store.confirm(BEL_ITEM)
     model_says(content="", calls=[])
     monkeypatch.setattr(quotes, "get", lambda *a, **k: (_ for _ in ()).throw(AssertionError("read")))
     assert portfolio_chat.run("BEL ka bhav", "weak", MODEL, True, False).ask == "unlock"
@@ -627,19 +685,28 @@ def test_refused_change_is_said_in_hindi_when_hinglish(model_says, quotes_say):
     assert result.changes == [] and "75" in result.reply and "मैंने" in result.reply
 
 
-def test_unconfirmed_company_in_a_change_asks_do_you_mean_first(model_says, listed_is):
-    listed_is([BEL_ITEM])
-    model_says(calls=[("set_holding", {"name": "BEL", "quantity": 50})], then="")
-    result = portfolio_chat.run("mere paas 50 BEL hai", "strong", MODEL, False, True)
+def test_unconfirmed_company_in_a_change_asks_do_you_mean_first(model_says, quotes_say):
+    quotes_say("NSE:BEL", 2850.0, name="Bharat Electronics Ltd")
+    model_says(calls=[("set_holding", {"name": "Bharat Electronics", "symbol": "NSE:BEL", "quantity": 50})], then="")
+    result = portfolio_chat.run("mere paas 50 Bharat Electronics hai", "strong", MODEL, False, True)
     assert result.confirm.symbol == "NSE:BEL" and result.changes == []
-    assert result.reply.startswith("Do you mean Bharat Electronics Limited (BEL)?")
+    assert result.reply.startswith("Do you mean Bharat Electronics Ltd (BEL)?")
     assert portfolio_store.holdings() == []
 
 
-def test_unlisted_company_in_a_change_is_not_changed(model_says):
+def test_unfound_company_in_a_change_is_not_changed(model_says):
     model_says(calls=[("set_holding", {"name": "Zzzzq", "quantity": 50})], then="")
     result = portfolio_chat.run("mere paas 50 Zzzzq hai", "strong", MODEL, False, True)
-    assert result.changes == [] and "can't be changed" in result.reply
+    assert result.changes == [] and result.reply == "I couldn't find Zzzzq. Say its exchange symbol."
+
+
+def test_confirmed_company_in_a_change_is_proposed_after_the_yes(model_says, quotes_say):
+    # the yes saves the company, then the same request is read again: no second question
+    portfolio_store.confirm(BEL_ITEM)
+    quotes_say("NSE:BEL", 2850.0)
+    model_says(calls=[("set_holding", {"name": "Bharat Electronics", "quantity": 50})], then="")
+    result = portfolio_chat.run("mere paas 50 Bharat Electronics hai", "strong", MODEL, False, True)
+    assert result.confirm is None and [c.kind for c in result.changes] == ["holding"]
 
 
 def test_hindi_stale_quote_gives_a_devanagari_unavailable_line(model_says, quotes_say):
@@ -704,128 +771,3 @@ def test_identical_change_repeated_by_the_model_is_collected_once(model_says, qu
     assert result.reply.count("after this") == 1
 
 
-# ----- BSE fallback for companies not on NSE ------------------------------------------
-
-BSE_BEL = Instrument("INE263A01024", "BOM:500049", "BHARAT ELECTRONICS LTD.")
-BSE_TATA = Instrument("INE634A01010", "BOM:500470", "TATA STEEL LTD.")
-
-
-@pytest.fixture
-def bse_is(monkeypatch):
-    """Replaces instruments.bse_listed with the given items and counts the calls."""
-    calls = []
-
-    def install(items, error=None):
-        def fake(now=None):
-            calls.append(now)
-            if error is not None:
-                raise error
-            return list(items)
-        monkeypatch.setattr(instruments, "bse_listed", fake)
-        return calls
-    return install
-
-
-def test_bse_company_is_priced_through_the_quote_sheet(model_says, quotes_say, bse_is):
-    portfolio_store.confirm(BSE_BEL)
-    bse_is([BSE_BEL])
-    quotes_say("BOM:500049", 2850.0)
-    model_says(calls=[("stock_status", {"name": "Bharat Electronics"})], then="")
-    result = portfolio_chat.run("Bharat Electronics ka haal", "strong", MODEL, True, True)
-    assert "2,850" in result.reply or "2850" in result.reply
-    assert "500049" not in result.reply and "500049" not in result.table
-
-
-def test_bse_company_label_is_its_name_in_the_table(model_says, quotes_say, bse_is):
-    portfolio_store.confirm(BSE_BEL)
-    bse_is([])
-    quotes_say("BOM:500049", 2850.0)
-    model_says(calls=[("stock_status", {"name": "Bharat Electronics"})], then="")
-    result = portfolio_chat.run("Bharat Electronics ka bhav", "strong", MODEL, True, True)
-    assert "BHARAT ELECTRONICS LTD." in result.table and "500049" not in result.table
-
-
-def test_bse_company_do_you_mean_shows_its_name_not_its_code(model_says, bse_is):
-    bse_is([BSE_BEL])
-    model_says(calls=[("set_holding", {"name": "Bharat Electronics", "quantity": 50})], then="")
-    result = portfolio_chat.run("mere paas 50 Bharat Electronics hai", "strong", MODEL, False, True)
-    assert result.confirm.symbol == "BOM:500049"
-    assert result.reply.startswith("Do you mean BHARAT ELECTRONICS LTD.? ")
-    assert "500049" not in result.reply
-
-
-def test_bse_company_do_you_mean_in_hindi_shows_its_name(model_says, bse_is):
-    bse_is([BSE_BEL])
-    model_says(calls=[("set_holding", {"name": "Bharat Electronics", "quantity": 50})], then="")
-    result = portfolio_chat.run("मेरे पास 50 Bharat Electronics है", "strong", MODEL, False, True)
-    assert "BHARAT ELECTRONICS LTD." in result.reply and "500049" not in result.reply
-
-
-def test_nse_exact_match_never_downloads_the_bse_list(model_says, listed_is, bse_is):
-    listed_is([BEL_ITEM])
-    calls = bse_is([BSE_BEL])
-    model_says(calls=[("stock_status", {"name": "BEL"})], then="")
-    portfolio_chat.run("BEL ka bhav", "strong", MODEL, True, True)
-    assert calls == []
-
-
-def test_bse_exact_name_wins_over_a_nse_partial_match(model_says, listed_is, bse_is):
-    listed_is([Instrument("INE900", "NSE:BHARATWIRE", "Bharat Wire Limited")])
-    bse_is([BSE_BEL])
-    model_says(calls=[("stock_status", {"name": "Bharat Electronics"})], then="")
-    result = portfolio_chat.run("Bharat Electronics ka bhav", "strong", MODEL, False, True)
-    assert result.confirm.symbol == "BOM:500049" and not result.choices
-
-
-def test_nse_candidates_win_over_bse_candidates(model_says, listed_is, bse_is):
-    listed_is([Instrument("INE900", "NSE:TATAPOWER", "Tata Power Company Limited"),
-               Instrument("INE901", "NSE:TATACHEM", "Tata Chemicals Limited")])
-    bse_is([BSE_TATA])
-    model_says(calls=[("stock_status", {"name": "Tata"})], then="")
-    result = portfolio_chat.run("Tata ka bhav", "strong", MODEL, False, True)
-    assert [c.symbol for c in result.choices] == ["NSE:TATAPOWER", "NSE:TATACHEM"]
-
-
-def test_bse_candidates_when_nse_has_none_show_names_only(model_says, listed_is, bse_is):
-    listed_is([])
-    bse_is([BSE_BEL, BSE_TATA, Instrument("INE155A01022", "BOM:500570", "TATA MOTORS LTD.")])
-    model_says(calls=[("stock_status", {"name": "Tata"})], then="")
-    result = portfolio_chat.run("Tata ka bhav", "strong", MODEL, False, True)
-    assert [c.symbol for c in result.choices] == ["BOM:500470", "BOM:500570"]
-    assert "TATA STEEL LTD." in result.reply and "500470" not in result.reply and "500570" not in result.reply
-
-
-def test_bse_row_whose_isin_is_on_nse_is_dropped(model_says, listed_is, bse_is):
-    listed_is([Instrument("INE263A01024", "NSE:OTHERNAME", "Other Name Limited")])
-    bse_is([BSE_BEL])
-    model_says(calls=[("stock_status", {"name": "Bharat Electronics"})], then="")
-    result = portfolio_chat.run("Bharat Electronics ka bhav", "strong", MODEL, False, True)
-    assert result.confirm is None and not result.choices and "isn't on the securities list" in result.reply
-
-
-def test_bse_failure_never_breaks_an_nse_answer(model_says, listed_is, bse_is):
-    listed_is([Instrument("INE1", "NSE:RELIANCE", "Reliance Industries Limited")])
-    bse_is([], error=RuntimeError("bse site broke"))
-    model_says(calls=[("stock_status", {"name": "Reliance"})], then="")
-    result = portfolio_chat.run("Reliance ka bhav", "strong", MODEL, False, True)
-    assert result.confirm.symbol == "NSE:RELIANCE"
-
-
-def test_name_in_no_list_forces_one_refresh_then_looks_again(model_says, monkeypatch):
-    listed = []
-    refreshes = []
-    monkeypatch.setattr(instruments, "listed", lambda now=None: list(listed))
-    monkeypatch.setattr(instruments, "bse_listed", lambda now=None: [])
-    monkeypatch.setattr(instruments, "LAST_FORCED", None)
-
-    def fake_refresh(now=None, force=False):
-        refreshes.append(force)
-        listed.append(BEL_ITEM)
-        return []
-
-    monkeypatch.setattr(instruments, "refresh", fake_refresh)
-    model_says(calls=[("stock_status", {"name": "BEL"})], then="")
-    result = portfolio_chat.run("BEL ka bhav", "strong", MODEL, False, True)
-    assert refreshes == [True] and result.confirm.symbol == "NSE:BEL"
-    portfolio_chat.run("Zzzzq ka bhav", "strong", MODEL, False, True)
-    assert refreshes == [True]

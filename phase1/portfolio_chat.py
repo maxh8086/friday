@@ -7,7 +7,7 @@
   only for a market or quote turn where each of its numbers is in the facts and it gives no advice.
 - The change tools (set_holding, set_levels, watch, unwatch) write nothing. Each call is proposed through
   portfolio_change.propose(); all the proposals of one turn are read back together and saved only after a yes.
-- Errors from the sheet, the store or the securities list become a plain "unavailable" line. local_chat.LocalError
+- Errors from the sheet or the store become a plain "unavailable" line. local_chat.LocalError
   propagates: the server answers it.
 - Nothing here sends data anywhere but the local model (local_chat.request); there is no web search.
 """
@@ -59,10 +59,8 @@ ASK_NAME = ("I couldn't read a price from that. Say the company name again.",
 WHICH_ONE = ("Which one do you mean: {names}?", "आप कौन सी कंपनी कह रहे हैं: {names}?")
 DO_YOU_MEAN = ("Do you mean {label}? Say yes to add it to your companies.",
                "क्या आपका मतलब {label} है? अपनी कंपनियों में जोड़ने के लिए हाँ बोलें।")
-NOT_LISTED = ("{spoken} isn't on the securities list, so its price is unavailable.",
-              "{spoken} सिक्यूरिटीज़ सूची में नहीं है, इसलिए इसका भाव उपलब्ध नहीं है।")
-NOT_LISTED_CHANGE = ("{spoken} isn't on the securities list, so it can't be changed.",
-                     "{spoken} सिक्यूरिटीज़ सूची में नहीं है, इसलिए इसमें बदलाव नहीं हो सकता।")
+NOT_FOUND = ("I couldn't find {spoken}. Say its exchange symbol.",
+             "मुझे {spoken} नहीं मिला। उसका एक्सचेंज सिंबल बोलें।")
 UNAVAILABLE_NOW = ("Quotes are unavailable right now: {why}", "अभी भाव उपलब्ध नहीं हैं: {why}")
 UNAVAILABLE = ("{label}: unavailable{reason}.{last}", "{label}: उपलब्ध नहीं{reason}।{last}")
 LAST_QUOTE = (" Last quote {clock}.", " आखिरी भाव {clock}।")
@@ -95,12 +93,16 @@ PERCENT = re.compile(
 SENTENCE_END = re.compile(r"(?<=[.!?])\s+|\n+")
 STATUS_WORD = re.compile(r"\b(?:fresh|stale)\b|\bstatus\s+(?:fresh|stale|closed|unavailable)\b")
 CHANGE_TOOLS = {"set_holding": "holding", "set_levels": "levels", "watch": "watch", "unwatch": "unwatch"}
+SYMBOL_FORM = re.compile(r"(?:(NSE|BOM):)?([A-Z0-9&_-]+)")   # NSE:BEL, a bare BEL (NSE), BOM:500049
 
+SYMBOL = {"type": "string", "description": "the exchange symbol, like NSE:BEL; only needed for a company not yet "
+                                           "confirmed"}
 STOCK_TOOL = {"type": "function", "function": {
     "name": "stock_status",
     "description": "Last price, change and quote time of one company the user named.",
     "parameters": {"type": "object", "properties": {
-        "name": {"type": "string", "description": "company name or symbol, as the user said it"}},
+        "name": {"type": "string", "description": "company name or symbol, as the user said it"},
+        "symbol": SYMBOL},
         "required": ["name"]}}}
 MARKET_TOOL = {"type": "function", "function": {
     "name": "market_status",
@@ -120,7 +122,8 @@ SET_HOLDING_TOOL = {"type": "function", "function": {
         "name": COMPANY,
         "account": {"type": "string", "description": "last four digits of the demat account, as the user said them"},
         "quantity": {"type": "number", "description": "total shares, as the user said them"},
-        "buy_price": {"type": "number", "description": "average buy price, as the user said it"}},
+        "buy_price": {"type": "number", "description": "average buy price, as the user said it"},
+        "symbol": SYMBOL},
         "required": ["name"]}}}
 SET_LEVELS_TOOL = {"type": "function", "function": {
     "name": "set_levels",
@@ -128,19 +131,21 @@ SET_LEVELS_TOOL = {"type": "function", "function": {
     "parameters": {"type": "object", "properties": {
         "name": COMPANY,
         "buy": {"type": "number", "description": "buy level, as the user said it"},
-        "sell": {"type": "number", "description": "sell target, as the user said it"}},
+        "sell": {"type": "number", "description": "sell target, as the user said it"},
+        "symbol": SYMBOL},
         "required": ["name"]}}}
 WATCH_TOOL = {"type": "function", "function": {
     "name": "watch",
     "description": "Propose a watch on a company that alerts when its price falls by a percent from now.",
     "parameters": {"type": "object", "properties": {
         "name": COMPANY,
-        "drop_percent": {"type": "number", "description": "fall in percent, as the user said it (default 10)"}},
+        "drop_percent": {"type": "number", "description": "fall in percent, as the user said it (default 10)"},
+        "symbol": SYMBOL},
         "required": ["name"]}}}
 UNWATCH_TOOL = {"type": "function", "function": {
     "name": "unwatch",
     "description": "Propose stopping the watch on a company.",
-    "parameters": {"type": "object", "properties": {"name": COMPANY}, "required": ["name"]}}}
+    "parameters": {"type": "object", "properties": {"name": COMPANY, "symbol": SYMBOL}, "required": ["name"]}}}
 TOOLS_UNLOCKED = [STOCK_TOOL, MARKET_TOOL, SUMMARY_TOOL, SET_HOLDING_TOOL, SET_LEVELS_TOOL, WATCH_TOOL, UNWATCH_TOOL]
 
 
@@ -391,13 +396,25 @@ def _checked_quote(item, quote):
     return quote, ""
 
 
-def _name_words(text):
-    return [word for word in _tokens(text) if word not in STOP_WORDS]
-
-
 def _clean(spoken):
     """The spoken name without words that match almost every company (limited, india and so on)."""
     return " ".join(word for word in _tokens(spoken) if word not in STOP_WORDS)
+
+
+def _symbol_of(text):
+    """An exchange symbol as the code accepts it: NSE:<A-Z 0-9 & _ ->, BOM:<same>, or a bare symbol (NSE). Upper case.
+    None for anything else (BSE:, spaces, a sentence)."""
+    found = SYMBOL_FORM.fullmatch(str(text or "").strip().upper())
+    return None if found is None else f"{found.group(1) or 'NSE'}:{found.group(2)}"
+
+
+def _spoken_symbol(spoken):
+    """The symbol the spoken words are, when the model gave none: six digits are a BSE code, one word is a symbol."""
+    text = str(spoken or "").strip()
+    digits = text.translate(DEVANAGARI_DIGITS)
+    if re.fullmatch(r"[0-9]{6}", digits):
+        return f"BOM:{digits}"
+    return _symbol_of(text) if re.fullmatch(r"\S+", text) else None
 
 
 def _held_total(item):
@@ -429,35 +446,45 @@ class _Turn:
         self.details.append(detail)
         return self.facts[-1]
 
-    def _resolve(self, spoken, changing=False):
+    def _not_found(self, spoken):
+        return _plain(_say(NOT_FOUND, self.hindi).format(spoken=spoken))
+
+    def _resolve(self, spoken, symbol="", changing=False):
         """(item, None) for a confirmed company. (None, Result) when the user must choose or confirm first, or when the
-        company is not on the list. Known companies are looked up first, then NSE. When NSE has no exact name or
-        symbol match, an exact BSE match (a BSE row whose ISIN is on NSE is left out) wins, then NSE candidates, then
-        BSE candidates. The BSE list is never downloaded when NSE has an exact match."""
+        company is not found. Confirmed companies come first: by the spoken name, and by the suggested symbol when it is
+        one of them. Otherwise the suggested symbol (or the spoken words, when the model gave none) is looked up in the
+        quote sheet: its name is asked back, and only a yes saves the company. The symbol is checked before the sheet
+        sees it, and no price is read here."""
         name = _clean(spoken)
         known = portfolio_store.known()
-        hits = instruments.match(name, known) if name else []
-        if len(hits) == 1:
-            return hits[0], None
-        hits = _listed_hits(name)
-        if not hits and name and instruments.force_refresh():
-            hits = _listed_hits(name)          # a name in no list: one fresh download (at most a day), then again
-        if not hits:
-            template = NOT_LISTED_CHANGE if changing else NOT_LISTED
-            return None, _plain(_say(template, self.hindi).format(spoken=spoken))
-        if len(hits) > 1:
-            names = "; ".join(_choice(item) for item in hits)
+        given = str(symbol or "").strip()
+        suggested = _symbol_of(given) if given else None
+        if given and suggested is None:
+            return None, self._not_found(spoken)
+        confirmed = instruments.match(name, known) if name else []
+        for item in known:
+            if suggested is not None and item.symbol == suggested and item not in confirmed:
+                confirmed.append(item)
+        if len(confirmed) == 1:
+            return confirmed[0], None
+        if len(confirmed) > 1:
+            names = "; ".join(_choice(item) for item in confirmed)
             return None, Result(reply=_say(WHICH_ONE, self.hindi).format(names=names), table="", confirm=None,
-                                choices=hits)
-        item = hits[0]
-        if item.symbol not in {company.symbol for company in known}:
-            text = _say(DO_YOU_MEAN, self.hindi).format(label=_choice(item))
-            return None, Result(reply=text, table="", confirm=item, choices=[])
-        return item, None
+                                choices=confirmed)
+        candidate = suggested if given else _spoken_symbol(spoken)
+        if candidate is None:
+            return None, self._not_found(spoken)
+        quote = quotes.get([candidate], portfolio_store.sheet_id()).get(candidate)
+        sheet_name = (quote.name if quote is not None else "").strip()
+        if not sheet_name or sheet_name.startswith("#"):          # empty, or a sheet error such as #N/A
+            return None, self._not_found(spoken)
+        item = Instrument(isin="", symbol=candidate, name=sheet_name)
+        text = _say(DO_YOU_MEAN, self.hindi).format(label=_choice(item))
+        return None, Result(reply=text, table="", confirm=item, choices=[])
 
-    def stock(self, spoken):
+    def stock(self, spoken, symbol=""):
         """The tool result for one company, or a Result when the user must choose first (before any price is read)."""
-        item, outcome = self._resolve(spoken)
+        item, outcome = self._resolve(spoken, symbol)
         if outcome is not None:
             return outcome
         return self._read(item)
@@ -489,7 +516,7 @@ class _Turn:
         """One change tool call: proposed and collected, never written. A Result ends the turn (a question, or a
         refusal in the user's language); otherwise the tool answer is returned to the model."""
         kind = CHANGE_TOOLS[name]
-        item, outcome = self._resolve(str(args.get("name", "")), changing=True)
+        item, outcome = self._resolve(str(args.get("name", "")), str(args.get("symbol", "")), changing=True)
         if outcome is not None:
             return outcome
         quote = self._quote(item) if kind == "watch" else None
@@ -575,40 +602,6 @@ def _why(error):
     return "Friday couldn't read its quote data."
 
 
-def _listed_hits(name):
-    """The candidates from the securities lists: NSE, with the BSE list when NSE has no exact match."""
-    listed = instruments.listed()
-    hits = _nse_hits(name, listed)
-    if name and not instruments.exact(name, listed):
-        bse = _bse_companies(listed)
-        bse_exact = instruments.exact(name, bse)
-        if bse_exact:
-            return bse_exact
-        if not hits:
-            return instruments.match(name, bse)
-    return hits
-
-
-def _nse_hits(name, listed):
-    """NSE candidates for a spoken name: the match, narrowed to one exact full name when there is one."""
-    hits = instruments.match(name, listed) if name else []
-    if len(hits) > 1:
-        exact = [item for item in listed if _name_words(item.name) == name.split()]
-        if len(exact) == 1:
-            hits = exact
-    return hits
-
-
-def _bse_companies(listed):
-    """The BSE list without the companies whose ISIN is on NSE. A BSE failure gives none, so an NSE answer stands."""
-    try:
-        bse = instruments.bse_listed()
-    except Exception:
-        return []
-    nse_isins = {item.isin for item in listed if item.isin}
-    return [item for item in bse if not (item.isin and item.isin in nse_isins)]
-
-
 def _known_or_none():
     """The confirmed companies for routing while locked; an unreadable store counts as none (never raised here)."""
     try:
@@ -646,7 +639,7 @@ def run(text, level, model, hinglish, unlocked):
 
 def _run(text, level, model, hinglish, unlocked):
     # Locked: a question that needs private items is asked first, whatever the model would do (the code's own check)
-    if not unlocked and private_question(text, level, _known_or_none(), instruments.cached()):
+    if not unlocked and private_question(text, level, _known_or_none(), []):
         return _unlock_result(hinglish)
     if not local_chat.supports_tools(model):
         return _plain(_say(NOT_READY, hinglish)) if level == "strong" else None
@@ -668,7 +661,7 @@ def _run(text, level, model, hinglish, unlocked):
             if name == private_items.UNLOCK_TOOL["function"]["name"] and not unlocked:
                 return _unlock_result(hinglish)     # the model asked for the unlock: the code's words, never its own
             if name == "stock_status" and unlocked:
-                outcome = turn.stock(str(args.get("name", "")))
+                outcome = turn.stock(str(args.get("name", "")), str(args.get("symbol", "")))
                 if isinstance(outcome, Result):
                     return outcome
                 answer = outcome

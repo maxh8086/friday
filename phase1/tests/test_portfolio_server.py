@@ -1,6 +1,6 @@
 """Portfolio questions in the server (v0.2.64): a strong match never reaches Claude, ChatGPT or a web search; a local
 model failure is said, not handed to another engine; a portfolio turn is private and not logged; "ask Claude" cannot
-send one; the confirm question saves only on yes. The securities list, the sheet, the store and the model are faked:
+send one; the confirm question saves only on yes. The quote sheet, the store and the model are faked:
 nothing here reaches the network, Google or llama-server."""
 
 import asyncio
@@ -15,7 +15,6 @@ import chatgpt         # noqa: E402
 import conversations   # noqa: E402
 import google_auth     # noqa: E402
 import hindi           # noqa: E402
-import instruments     # noqa: E402
 import local_chat      # noqa: E402
 import portfolio_store  # noqa: E402
 import portfolio_backup  # noqa: E402
@@ -34,10 +33,9 @@ BEL_QUOTE = Quote("NSE:BEL", 2850.4, 1.2, "Bharat Electronics Ltd", None, "fresh
 
 @pytest.fixture
 def portfolio(env, monkeypatch):
-    """Personal computer, unlocked, Local engine with a model that calls stock_status then answers. Companies and the
-    securities list are kept in state; no engine other than the Local one is wanted unless a test says so."""
+    """Personal computer, unlocked, Local engine with a model that calls stock_status then answers. Companies are kept in state; no engine other than the Local one is wanted unless a test says so."""
     from datetime import datetime, timedelta, timezone
-    state = {"known": [], "listed": [], "saved": [], "calls": {"claude": [], "local": [], "chatgpt": []}}
+    state = {"known": [], "saved": [], "calls": {"claude": [], "local": [], "chatgpt": []}}
     state["quote_time"] = datetime(2026, 12, 30, 11, 0, tzinfo=timezone(timedelta(hours=5, minutes=30)))
     monkeypatch.setattr(settings, "is_personal", lambda: True)
     monkeypatch.setattr(settings, "engine", lambda: "local")
@@ -52,8 +50,6 @@ def portfolio(env, monkeypatch):
         state["known"].append(item)
 
     monkeypatch.setattr(portfolio_store, "confirm", confirm)
-    monkeypatch.setattr(instruments, "cached", lambda: list(state["listed"]))
-    monkeypatch.setattr(instruments, "listed", lambda now=None: list(state["listed"]))   # no download in tests
     state.update(remote=None, remote_error=False, backup_calls=0, backup_status=("saved", portfolio_backup.SAVED_TEXT),
                  restore_calls=0)
 
@@ -147,9 +143,8 @@ def test_ask_claude_about_portfolio_is_refused(env, portfolio, monkeypatch):
 
 
 def test_yes_saves_and_answers_the_stored_text(env, portfolio):
-    portfolio["listed"] = [BEL]
-    ask(env, "BEL")
-    assert "Do you mean Bharat Electronics Limited" in friday_lines(env)[-1]
+    ask(env, "portfolio BEL")
+    assert "Do you mean Bharat Electronics Ltd (BEL)" in friday_lines(env)[-1]
     assert portfolio["saved"] == []
     ask(env, "yes")
     assert [item.symbol for item in portfolio["saved"]] == ["NSE:BEL"]
@@ -157,22 +152,19 @@ def test_yes_saves_and_answers_the_stored_text(env, portfolio):
 
 
 def test_no_drops_the_question_and_saves_nothing(env, portfolio):
-    portfolio["listed"] = [BEL]
-    ask(env, "BEL")
+    ask(env, "portfolio BEL")
     ask(env, "no")
     assert portfolio["saved"] == [] and env.j.asks.current() is None
 
 
 def test_another_request_drops_the_question_and_saves_nothing(env, portfolio):
-    portfolio["listed"] = [BEL]
-    ask(env, "BEL")
+    ask(env, "portfolio BEL")
     ask(env, "what time is it")
     assert portfolio["saved"] == [] and env.j.asks.current() is None
 
 
 def test_weak_without_tool_goes_to_engine(env, portfolio, monkeypatch):
     # local first (the user's decision): with Claude selected, the local model answers and Claude is not called
-    portfolio["listed"] = [BEL]
     monkeypatch.setattr(settings, "engine", lambda: "claude")
     monkeypatch.setattr(portfolio_chat, "run", lambda *args, **kwargs: None)
     import local_chat as lc
@@ -183,14 +175,13 @@ def test_weak_without_tool_goes_to_engine(env, portfolio, monkeypatch):
 
 
 def test_a_store_error_while_routing_is_treated_as_no_companies(env, portfolio, monkeypatch):
-    portfolio["listed"] = [BEL]
 
     def broken():
         raise portfolio_store.StoreError("Friday couldn't read its portfolio file, so it was left as it is.")
 
     monkeypatch.setattr(portfolio_store, "known", broken)
-    ask(env, "BEL")                                   # routing reads no companies; the turn is said plainly
-    assert friday_lines(env)[-1].startswith("Quotes are unavailable right now: Friday couldn't read its portfolio file")
+    ask(env, "mera portfolio")                        # routing reads no companies; the turn is said plainly
+    assert "Friday couldn't read its portfolio file" in friday_lines(env)[-1]
     assert portfolio["saved"] == []
 
 
@@ -268,11 +259,10 @@ def test_cancelled_check_says_so_and_reads_nothing(env, portfolio, locked):
 
 
 def test_unlock_then_unconfirmed_company_opens_the_confirm_question(env, portfolio, locked):
-    portfolio["listed"] = [BEL]
-    ask(env, "BEL ka haal")
+    ask(env, "mera portfolio, BEL ka haal")
     ask(env, "yes")
     assert env.j.asks.current()["kind"] == "portfolio_confirm"
-    assert "क्या आपका मतलब Bharat Electronics Limited" in friday_lines(env)[-1]
+    assert "क्या आपका मतलब Bharat Electronics Ltd (BEL)" in friday_lines(env)[-1]
 
 
 def test_near_miss_of_sensex_asks_first_and_reads_nothing(env, portfolio, monkeypatch):

@@ -3269,7 +3269,7 @@ class Friday:
         if private_items.phrase(question) is not None or local_chat._private_facts_present(question):
             return True
         try:
-            return portfolio_chat.match(question, self._portfolio_known(), instruments.cached(), False) is not None
+            return portfolio_chat.match(question, self._portfolio_known(), [], False) is not None
         except Exception:
             return True                                       # when unsure, it stays here
 
@@ -3343,7 +3343,7 @@ class Friday:
             return portfolio_chat.Result(reply=portfolio_chat.SENSEX_ASK[1 if portfolio_chat.hindi_question(text) else 0],
                                          table="", confirm=None, ask="sensex")
         recent = self.last_portfolio_at is not None and time.monotonic() - self.last_portfolio_at < PORTFOLIO_RECENT_SECONDS
-        level = portfolio_chat.match(text, self._portfolio_known(), instruments.cached(), recent)
+        level = portfolio_chat.match(text, self._portfolio_known(), [], recent)
         if level is None:
             return None
         if level == "strong" and not portfolio_store.FILE.exists() and self._portfolio_backup_found():
