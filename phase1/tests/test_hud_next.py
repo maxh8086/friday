@@ -165,5 +165,13 @@ def test_one_readable_type_scale():
     text = (Path(__file__).parent.parent / "hud" / "next.html").read_text(encoding="utf-8")
     block = text[text.index('<style id="next-type">'):]
     block = block[:block.index("</style>")]
-    assert "font-size:15px" in block and "font-size:12px" in block
+    assert "font-size:13px" in block and "font-size:12px" in block
     assert not any(f"font-size:{n}px" in block for n in range(1, 12))
+
+
+def test_selector_split_pill_clock_and_light_glass():
+    text = (Path(__file__).parent.parent / "hud" / "next.html").read_text(encoding="utf-8")
+    block = text[text.index('<style id="next-polish">'):]
+    block = block[:block.index("</style>")]
+    assert "body>.eng select" in block and '.eb[aria-pressed="false"]' in block
+    assert "body.lt .clock" in block and "body.lt .unread-glow" in block and "border:1px solid #111" not in block

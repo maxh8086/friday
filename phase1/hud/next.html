@@ -983,10 +983,10 @@ body.lt .t.conv .log::-webkit-scrollbar-track{background:rgba(60,60,120,.12)}
 body.lt .t.conv .log::-webkit-scrollbar-thumb{background:rgba(80,90,170,.65)}
 </style>
 <style id="next-type">
-/* one readable type scale at every size: chat 15px, controls 13px, nothing to read under 12px */
-body .t.conv .log span,body .t.conv .log .empty{font-size:15px!important;line-height:1.5}
+/* one readable type scale at every size: chat and controls 13px, nothing to read under 12px */
+body .t.conv .log span,body .t.conv .log .empty{font-size:13px!important;line-height:1.55}
 body .t.conv .log .meta span,body .t.conv .log .meta .toolic,body .t.conv .log .secs,body .t.conv .log .when{font-size:12px!important}
-body textarea,body .google-search{font-size:14px!important}
+body textarea,body .google-search{font-size:13px!important}
 body button,body select{font-size:13px!important}
 body .t b,body .conv>b{font-size:15px}
 body .t small,body .t .dim,body .hint2,body .hint2 span,body .clock .d,body .mail-counts td{font-size:13px!important}
@@ -995,6 +995,17 @@ body .services span{font-size:12px!important;letter-spacing:.1em}
 /* with Mail open on a wide screen, the chat gets shorter so Mute, Talk and Reset stay on screen */
 @media (min-width:861px){body.mail-open .t.conv{height:calc(100vh - 272px)!important;min-height:300px}body.mail-open .grid{grid-template-rows:auto!important}}
 body .note,body .settings-note,body label,body .empty-note,body .sess-detail,body .m{font-size:13px!important}
+</style>
+<style id="next-polish">
+/* the model selector looks like the buttons beside it; a split button that is not picked is a whole pill again */
+body>.eng select{font:400 13px 'Segoe UI Variable Text','Segoe UI',system-ui,sans-serif!important}
+body>.eng .split .eb[aria-pressed="false"]{border-radius:999px!important}
+/* the clock glows in both themes */
+body .clock,body .clock .d{text-shadow:0 0 8px rgba(190,225,255,.85),0 0 16px rgba(150,170,255,.55)}
+body.lt .clock,body.lt .clock .d{text-shadow:0 0 6px #fff,0 0 12px #fff,0 0 18px rgba(120,130,255,.75)}
+/* light theme: picked items are glass with a glow, not a flat fill with a black edge */
+body.lt .unread-glow,body.lt .eng button[aria-pressed="true"],body.lt .eb[aria-pressed="true"]+.em,body.lt .who .pills button[aria-pressed="true"],body.lt .who #pills span.on,body.lt .tabs button[aria-selected="true"],body.lt .pnl button[aria-pressed="true"],body.lt dialog.pnl .settabs button[aria-selected="true"],body.lt #dock i{color:#111!important;border:1px solid rgba(255,255,255,.95)!important;background:linear-gradient(160deg,rgba(255,255,255,.85),rgba(255,255,255,.28) 50%,rgba(140,120,255,.38))!important;box-shadow:0 0 0 1px rgba(90,90,190,.45),0 0 10px 2px rgba(110,130,255,.5),inset 0 1px 0 #fff,inset 0 -8px 12px -8px rgba(120,100,255,.55)!important;text-shadow:none!important}
+body.lt .unread-zero{border:1px solid rgba(255,255,255,.95);background:linear-gradient(160deg,rgba(255,255,255,.6),rgba(255,255,255,.15) 60%,rgba(175,140,255,.2));box-shadow:0 0 0 1px rgba(110,110,180,.2),inset 0 1px 0 #fff}
 </style>
 </head>
 <body>
