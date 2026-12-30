@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.2.88 (branch `docs/v0.2.88-voice-intro`)
+
+- Design (not reviewed or built): voice-guided owner enrolment and measurement, and the first-meeting questions.
+- No behaviour change.
+
 ## v0.2.86 (branch `fix/laptop-scale`)
 
 - New page: one type scale (chat and controls 13px, labels at least 12px).

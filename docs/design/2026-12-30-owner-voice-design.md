@@ -94,11 +94,23 @@ Opening private items does not open them to every voice. A spoken request still 
 
 ### Enrolment
 
-1. The owner presses **Enrol my voice** in Settings. Voice never starts enrolment. **(my call)**
-2. Windows Hello must verify, with a fresh prompt even if private items are already open.
-3. The HUD shows five short sentences, English and Hindi. Each needs at least 2 seconds of speech and is asked again
-   if not. **(my call)**
-4. Friday saves one vector per sentence. No audio is kept.
+*Changed on 30 December 2026 at the owner's request: Friday runs it herself, by voice. Not yet reviewed.*
+
+1. It starts when the owner says "enrol my voice" or "Friday, meri awaaz yaad rakho", presses **Enrol my voice** in
+   Settings, or says yes when Friday, finding no owner saved, offers to learn their voice. It also starts from the
+   first-meeting questions (speaker profiles design) when the name given matches the owner's: "Kya aap hi <owner name>
+   hain?"
+2. Windows Hello must verify, with a fresh prompt even if private items are already open. So starting by voice cannot
+   make a visitor the owner. If it fails or is cancelled, nothing is saved for the owner.
+3. Friday speaks each of five short sentences, English and Hindi, and listens after she finishes. No key is pressed.
+   Each needs at least 2 seconds of speech and is asked again if not **(my call)**.
+4. Friday saves one vector per sentence. No audio is kept. She then asks the owner the first-meeting questions, all in
+   one sitting.
+
+**Measuring other voices** is also done by voice, whenever it suits: "Friday, test this voice", and another person or
+the TV speaks. Friday records the score only. Until the thresholds are set from these scores and approved by the owner,
+scores are logged and **nobody is refused**. This replaces the scripted measurement run as the way stage 2 is done; the
+script stays for anyone who wants it **(my call)**.
 
 **Delete my voice**, also in Settings and also behind a fresh Hello prompt, turns the whole check off. There is no
 separate on/off setting. **(my call)** A failed or cancelled Hello check changes nothing; the earlier design's
@@ -128,8 +140,8 @@ One file, `phase1\data\voice_owner.bin`, holding the vectors and the speaker mod
 
 | Stage | What you get | Done when |
 |---|---|---|
-| 2. Measure | A script in `phase1\spikes\` scores the owner, another person and the TV, in Hindi and English, quiet and noisy. It writes scores only. | The assistant proposes the two thresholds from the scores and the owner approves them; they are written here. At those values the owner is **owner** in at least 9 of 10 tries, and nobody else and no TV clip is **owner** **(my call)**. If not, stop and rethink. |
-| 3a. Enrol | Enrolment, storage, the verdict logged. Nothing is refused yet. | Over at least 30 of the owner's spoken requests, none is logged **other** and at most 3 in 30 **unsure** **(my call)**. |
+| 2. Measure | Scores from "test this voice" (or the script in `phase1\spikes\`) for the owner, another person and the TV, in Hindi and English, quiet and noisy. It writes scores only. | The assistant proposes the two thresholds from the scores and the owner approves them; they are written here. At those values the owner is **owner** in at least 9 of 10 tries, and nobody else and no TV clip is **owner** **(my call)**. If not, stop and rethink. |
+| 3a. Enrol | Voice-guided enrolment, storage, "test this voice", the verdict logged. Nothing is refused yet. | The thresholds are approved (stage 2), and over at least 30 of the owner's spoken requests none is logged **other** and at most 3 in 30 **unsure** **(my call)**. |
 | 3b. Refuse | Guest requests, the button. | Tests cover owner, other, unsure and typed for each voice source, and show a guest request reaching no route and no cloud engine. |
 
 Tests use a fake embedder and a fake Hello check, and run with
