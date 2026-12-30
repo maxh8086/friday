@@ -85,6 +85,7 @@ import mail_first_look  # the mail first look: the last 30 days read once, the s
 
 HERE = Path(__file__).parent
 HUD_PAGE = HERE / "hud" / "index.html"
+HUD_NEXT = HERE / "hud" / "next.html"
 DATA = HERE / "data"
 LOG_FILE = DATA / "log.jsonl"      # one line per request: the HUD's vitals come from here
 LOG_RETENTION_DAYS = 90            # request-log rows older than this are removed at startup and by the hourly sweep
@@ -160,6 +161,7 @@ def hud_url():
     """The private link Friday opens: the key sits in the #fragment, so it is never sent to the server."""
     return f"http://localhost:{PORT}/#key={WS_TOKEN}"
 BUSY_NOTICE = "Still working on the last request."
+MUTED_NOTICE = "Friday is muted. Press Muted to listen again."
 SILENCE_SECONDS = 2.0        # your turn ends after this much quiet, once you have spoken (setting end_wait)
 
 
@@ -451,6 +453,7 @@ class Friday:
         self.talk_requested = False   # True while a Talk press (or Test) waits for the microphone; the wake listener steps aside
         self.opening = False          # True while the ready tone plays for a Talk press; a second press does nothing
         self.wake_task = None
+        self.muted = False            # the HUD's Mute button: the microphone is not opened at all while True
         self.quitting = threading.Event()   # set on quit: the wake listener thread's stop() then ends its loop
         self.chunks = []
         self.mic_level = 0.0
@@ -635,6 +638,10 @@ class Friday:
         seed (wake.Seed): a wake match that already holds the microphone stream. The round adopts it, so only
         one stream is ever open: the clip and the queued blocks go in order. A name alone plays the ready tone
         first and drops the blocks captured while it plays; the clip stays in the recording but is not speech."""
+        if self.muted:
+            _drop_seed(seed)
+            await self.send({"type": "toast", "text": MUTED_NOTICE})
+            return False
         if self.opening:
             _drop_seed(seed)
             return False                          # a press is already playing its ready tone: this one does nothing
@@ -659,7 +666,7 @@ class Friday:
                     self.opening = False
                 if seed is not None:
                     seed.mic.discard()                       # blocks captured while the tone played are dropped
-                if self.stream or self.busy:
+                if self.stream or self.busy or self.muted:     # muted while the tone played
                     _drop_seed(seed)
                     return False
             self.chunks = []
@@ -761,7 +768,28 @@ class Friday:
         budget = self.follow_budget if follow else NO_SPEECH_SECONDS
         return False, "nothing" if self.listen_samples / talk.SAMPLE_RATE >= budget else None
 
+    async def set_mute(self, muted):
+        """Mute or unmute the microphone. Muted: a listen in progress is dropped unsent, the wake listener lets go of
+        the microphone (_wake_must_yield), and nothing opens it until unmute. Typing and speech still work.
+        Not saved: Friday starts unmuted."""
+        self.muted = bool(muted)
+        log.info("microphone %s", "muted" if self.muted else "unmuted")
+        if self.muted:
+            self.follow_up_round = False
+            self.hold.clear()
+            self.barge.abort()
+            if self.stream:
+                await self.stop_listening(cancel=True)
+            self.voice_lock.end()
+            await self.send(self.voice_lock_message())
+        await self.send({"type": "mute", "muted": self.muted})
+
     async def start_listening(self, seed=None):
+        if self.muted:                        # before anything else: no turn is logged and no window is kept
+            _drop_seed(seed)
+            self.follow_up_round = False
+            await self.send({"type": "toast", "text": MUTED_NOTICE})
+            return
         self.user_spoke = True                 # Talk or the wake name: the logon greeting is skipped
         follow = self.follow_up_round          # read before any await: this round is the follow-up window
         self.follow_up_round = False
@@ -1003,7 +1031,7 @@ class Friday:
 
     def _follow_up_taken(self):
         """True when the microphone or the turn is in use, so a follow-up window must not open."""
-        return self.stream is not None or self.busy or self.state != "idle" or self.talk_requested
+        return self.muted or self.stream is not None or self.busy or self.state != "idle" or self.talk_requested
 
     def _new_turn(self, trigger):
         """A new turn. The previous open turn is finished first (outcome cancelled)."""
@@ -2067,7 +2095,7 @@ class Friday:
     def _wake_must_yield(self):
         """True when the wake listener must let go of the microphone: Talk, a live listen, a request
         being handled (not while speaking, which is when barge-in is wanted), or the listener is off."""
-        if self.quitting.is_set() or not wake.ENABLED or self.talk_requested or self.stream is not None:
+        if self.quitting.is_set() or not wake.ENABLED or self.muted or self.talk_requested or self.stream is not None:
             return True
         if self.state not in ("idle", "speaking"):
             return True
@@ -2476,6 +2504,8 @@ class Friday:
 
     async def _test_microphone(self):
         """One second from the microphone, level only. The audio is not kept or transcribed."""
+        if self.muted:
+            return {"label": "Microphone", "state": "off", "detail": "Muted: unmute to test the microphone"}
         if self.stream:
             return {"label": "Microphone", "state": "off", "detail": "Talk is listening now; test again after it stops"}
         self.talk_requested = True          # the wake listener steps aside, as it does for Talk
@@ -4211,6 +4241,11 @@ async def page():
     return FileResponse(HUD_PAGE)
 
 
+@app.get("/next")
+async def next_page():
+    return FileResponse(HUD_NEXT)
+
+
 async def run_self_test(ws):
     """The HUD's Test button: checks run as a task, so the socket keeps answering meanwhile."""
     results = await friday.self_test()
@@ -4244,7 +4279,7 @@ async def websocket_endpoint(ws: WebSocket):
                         "panels": memory.panels(), "stats": stats(),
                         "transcript": turn_lines(conversations.current().get("turns") or [], unlocked=private_items.GATE.unlocked()),   # the current conversation, from the store
                         "status": friday.status_items(), "wake_name": wake.name(),
-                        "sessions": friday.sessions.items(),
+                        "sessions": friday.sessions.items(), "muted": friday.muted,
                         **friday.engine_fields()})
     await ws.send_json(conversations_message())
     if friday.first_look is not None and settings.is_personal():   # a held first look is shown again (not spoken)
@@ -4266,6 +4301,8 @@ async def websocket_endpoint(ws: WebSocket):
                 await friday.cancel(window=True)              # the HUD's Stop button and Esc open the follow-up window
             elif kind == "private_unlock":                # the HUD's Unlock button on a locked private line
                 asyncio.create_task(friday.private_turn("unlock"))
+            elif kind == "mute":                          # the Mute button: stop or resume listening
+                await friday.set_mute(bool(msg.get("muted")))
             elif kind == "voice_reset":
                 await friday.reset_voice_lock()               # releases the caller's voice print; the setting stays on
             elif kind == "self_test":

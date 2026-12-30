@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.2.73 (branch `feat/v0.2.73-hud-next`)
+
+- Mute button on the new page: while muted the server does not open the microphone (new `mute` socket message).
+
+- New HUD look at `/next` (`phase1/hud/next.html`): system light or dark theme, glass panels, the orb in a segmented ring, Transcript on the left, and Settings as tabs. `/` and its WebSocket are unchanged.
+- The new page uses system fonts only and makes no web requests; the Google Fonts loader is not in it.
+
 ## v0.2.71 (branch `fix/v0.2.71-wake-hotword`)
 
 - The wake check now tells the English Whisper model to expect the wake name ("Friday") as a hotword, so a softly said name is heard more often. Only wake checks get the hotword; requests and every other check are unchanged.

@@ -1,0 +1,110 @@
+"""
+Checks for the new HUD look at /next (hud\\next.html), read as text, since there is no browser in the tests.
+
+- next.html has every element id that index.html has (ids with a template placeholder are skipped).
+- next.html has the drawing's blocks: the glass tile a1, the glass ring and the thinking canvas.
+- next.html loads nothing from the web: no Google Fonts, no http(s) src, href or url().
+- server.py serves next.html on /next and still serves index.html on /.
+- every WebSocket message type that index.html sends or handles also appears in next.html.
+
+Run them with:   .venv\\Scripts\\python.exe -m pytest tests\\test_hud_next.py
+"""
+
+import re
+from pathlib import Path
+
+HUD = Path(__file__).parent.parent / "hud"
+INDEX = HUD / "index.html"
+NEXT = HUD / "next.html"
+SERVER = Path(__file__).parent.parent / "server.py"
+
+
+def ids_in(text):
+    return {i for i in re.findall(r'\bid="([^"]+)"', text) if "$" not in i and "{" not in i}
+
+
+def test_next_keeps_every_element_id_of_index():
+    index_ids = ids_in(INDEX.read_text(encoding="utf-8"))
+    next_text = NEXT.read_text(encoding="utf-8")
+    missing = {i for i in index_ids if f'id="{i}"' not in next_text}
+    assert not missing, f"ids missing from next.html: {sorted(missing)}"
+
+
+def test_next_has_the_drawing_blocks():
+    text = NEXT.read_text(encoding="utf-8")
+
+    assert 'class="t a1' in text
+    assert 'class="ring' in text
+    assert 'id="brain"' in text
+    assert 'class="eng' in text
+
+
+def test_next_loads_nothing_from_the_web():
+    text = NEXT.read_text(encoding="utf-8")
+
+    assert "fonts.googleapis" not in text and "fonts.gstatic" not in text
+    assert not re.search(r'(src|href)\s*=\s*["\']https?:', text)
+    assert not re.search(r'url\(\s*["\']?https?:', text)
+    assert "@import" not in text
+
+
+def test_server_serves_next_on_slash_next_and_index_on_slash():
+    server = SERVER.read_text(encoding="utf-8")
+
+    assert 'HUD_NEXT = HERE / "hud" / "next.html"' in server
+    route = re.search(r'@app\.get\("/next"\)\s*\nasync def \w+\(\):\s*\n\s*return FileResponse\(HUD_NEXT\)', server)
+    assert route, "/next must return HUD_NEXT"
+
+
+def test_every_websocket_message_type_is_in_next():
+    index = INDEX.read_text(encoding="utf-8")
+    next_text = NEXT.read_text(encoding="utf-8")
+    types = set(re.findall(r"type:\s*'([a-z_]+)'", index)) | set(re.findall(r"m\.type\s*===\s*'([a-z_]+)'", index))
+    assert types, "index.html should send or handle some message types"
+    missing = {t for t in types if f"'{t}'" not in next_text}
+    assert not missing, f"message types missing from next.html: {sorted(missing)}"
+
+
+def test_clock_sits_top_right_with_seconds_day_and_full_month():
+    text = (Path(__file__).parent.parent / "hud" / "next.html").read_text(encoding="utf-8")
+    legacy = text[text.index('<div id="legacy"'):].split("\n", 1)[0]
+    assert 'class="clock"' in text and 'class="clock"' not in legacy
+    assert "weekday: 'long'" in text and "month: 'long'" in text
+
+
+def test_tool_answers_show_icons_as_drawn():
+    text = (Path(__file__).parent.parent / "hud" / "next.html").read_text(encoding="utf-8")
+    assert "toolIcon('Web search'" in text and "toolIcon('Instant answer'" in text
+    assert "T1 \u00b7 instant" not in text
+
+
+def test_sessions_and_usage_panels_keep_their_styles_in_both_themes():
+    text = (Path(__file__).parent.parent / "hud" / "next.html").read_text(encoding="utf-8")
+    block = text[text.index('<style id="next-panels">'):]
+    block = block[:block.index("</style>")]
+    assert "#panel-sessions, #panel-usage {" in block
+    for rule in (".tiles {", ".sess-node", ".panel {"):
+        assert rule in block
+
+
+def test_lost_drawing_styles_are_restored():
+    text = (Path(__file__).parent.parent / "hud" / "next.html").read_text(encoding="utf-8")
+    block = text[text.index('<style id="next-restore">'):]
+    block = block[:block.index("</style>")]
+    for rule in ("#pills span.on", "#talk", ".cmd-question", "nodeglow", ".em[data-model]", ".tiles .tile"):
+        assert rule in block
+
+
+def test_talk_is_labelled_talk_and_mute_shows_a_crossed_speaker():
+    text = (Path(__file__).parent.parent / "hud" / "next.html").read_text(encoding="utf-8")
+    assert "Tap to talk" not in text
+    assert "const SPEAKER_CUT_ICON" in text
+
+
+def test_new_conversation_button_sits_with_the_conversations_table():
+    text = (Path(__file__).parent.parent / "hud" / "next.html").read_text(encoding="utf-8")
+    legacy = text[text.index('<div id="legacy"'):].split("\n", 1)[0]
+    assert 'class="conv-bar" aria-label="Conversations"' not in text
+    assert 'id="conv-pick"' in legacy and 'id="conv-title"' in legacy
+    near = text[text.index('id="conv-f-archived"'):][:200]
+    assert 'id="conv-new"' in near
