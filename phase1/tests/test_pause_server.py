@@ -50,6 +50,54 @@ def test_a_pause_in_the_follow_up_window_keeps_the_window_open(env, monkeypatch)
     assert j.muted is False
 
 
+def test_a_paused_private_reply_is_not_saved_again(env, monkeypatch):
+    j = env.j
+    saved = []
+    monkeypatch.setattr(server.conversations, "append", lambda turn, **kw: saved.append(turn))
+    j.pause_hold = True
+    j._reply_private = True
+    j._reply_question = "BEL ka haal"
+    j._reply_taken = ["BEL 450"]
+    j._reply_done = 1
+    j._keep_pause()
+    j._keep_interrupted(j.kept)
+    assert saved == []
+
+
+def test_a_private_reply_cut_mid_generation_is_not_continued(env):
+    j = env.j
+    j.pause_hold = True
+    j._reply_private = True
+    j._generation_cut = True
+    j._reply_question = "BEL ka haal"
+    j._keep_pause()
+    assert j.kept.generation_cut is False
+
+
+def test_an_ordinary_reply_cut_mid_generation_is_still_continued(env):
+    j = env.j
+    j.pause_hold = True
+    j._reply_private = False
+    j._generation_cut = True
+    j._reply_question = "what time is it"
+    j._keep_pause()
+    assert j.kept.generation_cut is True
+
+
+def test_a_paused_ordinary_reply_is_still_saved(env, monkeypatch):
+    j = env.j
+    saved = []
+    monkeypatch.setattr(server.conversations, "append", lambda turn, **kw: saved.append(turn))
+    j.pause_hold = True
+    j._reply_private = False
+    j._reply_question = "what time is it"
+    j._reply_taken = ["It is noon"]
+    j._reply_done = 1
+    j._keep_pause()
+    j._keep_interrupted(j.kept)
+    assert [t["role"] for t in saved] == ["user", "assistant"]
+
+
 def test_a_closing_word_in_the_window_still_closes_it(env, monkeypatch):
     j = env.j
     monkeypatch.setattr(settings, "follow_up", lambda: True)

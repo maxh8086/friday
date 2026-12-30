@@ -496,6 +496,7 @@ class Friday:
         self.last_speech_at = 0.0  # time.monotonic() of the last block of speech heard at the microphone
         self._generation_cut = False   # this turn's engine did not finish before the pause
         self._reply_question = ""     # the request the turn being answered came from
+        self._reply_private = False   # the turn is private or kept private: a pause keeps no text of it for the log
         self.history = []          # transcript lines this session, kept for the tests; browsers load the store instead
         self.pick = None           # an open "which one?" question: {"action", "rows", "at"} (see _take_pick)
         self.claude_down = False   # True when the last Claude request failed
@@ -3644,6 +3645,7 @@ class Friday:
         self.reply_open = True                   # a pause word from now until the reply ends cuts it (_cut_reply)
         self._unspoken, self._late = [], []
         self._generation_cut, self._reply_question = False, text or ""
+        self._reply_private = False
         listen_again = False
         reopen = False                           # a voice reply that was spoken to the end opens a follow-up window
         muting = False                           # "mute yourself" (or the picker's mute): the microphone is muted after the line
@@ -3652,6 +3654,7 @@ class Friday:
         unrecorded_turn = contextlib.ExitStack() # the note for a dropped reply is not stored (see conversations.unrecorded)
         stream = None                           # the Local reply spoken while it is written (ReplyStream), if any
         streamed, errored = 0, False             # characters of the reply already spoken; the Local answer failed
+        private = keep_private = False           # set in the branches below; read by the finally (_reply_private)
         try:
             if self.stream is not None:          # a follow-up window is open: close it, so the reply is not heard
                 await self.stop_listening(cancel=True)
@@ -4112,6 +4115,7 @@ class Friday:
             if self.reply_stream is not None:        # never left running: the worker is joined on every path
                 await asyncio.to_thread(self.reply_stream.abandon)
             self.reply_open = False
+            self._reply_private = bool(private or keep_private)   # a private turn: its pause keeps nothing for the log
             self._keep_pause()                       # a pause cut this reply: what was not spoken is kept for resume
             self.busy = False
             self.sessions.set_state(sessions.CLAUDE_ID, "idle")
@@ -4220,8 +4224,11 @@ class Friday:
     def _keep_pause(self):
         """At the end of a reply a pause cut: the unspoken part is kept (pause_words.Kept) for the resume."""
         if self.pause_hold:
-            self.kept = pause_words.Kept(self._unspoken + self._late, self._generation_cut, self._reply_question,
-                                         spoken=self._spoken_text())
+            private = self._reply_private     # a private turn's question and spoken text are never kept as ordinary turns
+            # a private turn's model is not asked to continue: its continuation would be appended with no private flag
+            self.kept = pause_words.Kept(self._unspoken + self._late, self._generation_cut and not private,
+                                         "" if private else self._reply_question,
+                                         spoken="" if private else self._spoken_text())
 
     def _spoken_text(self):
         """The sentences of this speech run that were spoken in full, as one text."""
