@@ -167,7 +167,7 @@ def test_a_stale_key_is_refused_without_a_call(env, mailbox, no_model):
 def test_rows_carry_opaque_keys_and_keep_marks(env, mailbox, no_model):
     view = open_mail(env)
     for row in view["rows"]:
-        assert set(row) == {"key", "left", "main", "sub", "unread", "linkedin", "keep"}
+        assert set(row) == {"key", "left", "main", "sub", "unread", "linkedin", "keep", "at"}
         assert not any(mid in row["key"] for mid in mailbox.ids)
     starred = [row for row in view["rows"] if row["main"].startswith("Your receipt")]
     assert starred and starred[0]["keep"] is True
