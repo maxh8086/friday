@@ -72,6 +72,12 @@ TOOLS = [
         "parameters": {"type": "object", "properties": {}}}},
 ]
 TOOL_NAMES = tuple(tool["function"]["name"] for tool in TOOLS)
+# offered only while a reply is paused by a pause word (pause_words.py): "carry on" then says the kept part
+RESUME_TOOL = {"type": "function", "function": {
+    "name": "resume_reply",
+    "description": "Carry on the reply Friday was interrupted in, when the user asks her to continue, go on or say "
+                   "the rest. Not for a new question.",
+    "parameters": {"type": "object", "properties": {}}}}
 
 SYSTEM = (
     "You route a voice assistant's requests. If the user asks to see their own mail or calendar, hear their "
@@ -84,15 +90,16 @@ SYSTEM = (
     "to write, delete or change something, call no tool and reply with the word NONE.")
 
 
-def pick(text, now=None):
-    """(tool, args) for a request no fixed phrase matched. Never raises: any failure is "skipped"."""
+def pick(text, now=None, resume=False):
+    """(tool, args) for a request no fixed phrase matched. resume: a reply is paused, so resume_reply is offered.
+    Never raises: any failure is "skipped"."""
     try:
-        return _pick(text, now)
+        return _pick(text, now, resume)
     except Exception:
         return ("skipped", {})
 
 
-def _pick(text, now):
+def _pick(text, now, resume=False):
     if not text or len(text) > MAX_CHARS:
         return ("skipped", {})
     if not model_ready():
@@ -102,7 +109,7 @@ def _pick(text, now):
     body = {
         "model": settings.DEFAULT_LOCAL_MODEL,
         "messages": [{"role": "system", "content": system}, {"role": "user", "content": text}],
-        "tools": TOOLS,
+        "tools": TOOLS + [RESUME_TOOL] if resume else TOOLS,
         "temperature": 0,
         "max_tokens": MAX_TOKENS,
         "stream": False,
@@ -128,6 +135,8 @@ def _pick(text, now):
         what, when = args.get("what"), args.get("when")     # a missing or non-string value is "", and reads as no time
         return ("set_reminder", {"what": what if isinstance(what, str) else "",
                                  "when": when if isinstance(when, str) else ""})
+    if name == "resume_reply" and resume:
+        return ("resume_reply", {})
     if name in TOOL_NAMES:
         return (name, {})
     return ("none", {})

@@ -966,12 +966,14 @@ class Friday:
         if self.memory_book.answers(wake.strip_name(text)):
             await self.handle(text, source="voice")              # "yes" / "no" to "Forget this?": not an echo of it
             return
+        if self.pause_hold:
+            self._words_at = time.monotonic()            # the user is still talking: silence counts from these words
         if pause_words.is_pause(text, self._question_open()):
-            self._words_at = time.monotonic()
             self._finish_turn("pause")                    # "wait", "ruko", "sorry": nothing is said; the window stays open
             await self._listen_again_in_window("pause")
             return
         if is_closing(text):
+            self.pause_hold, self.kept = False, None     # "bas", "chup", "bye" end the conversation: the paused reply is dropped
             await self.say_line("you", text)
             self.voice_lock.end()
             self._finish_turn("ok")
@@ -980,7 +982,8 @@ class Friday:
         request = wake.strip_name(text)
         command = (brain.is_close_command(request) or brain.parse_background_command(request)
                    or conversations.parse_command(request) or mute_command.phrase(request) is not None
-                   or (self.pick_open() and conversations.parse_choice(request) is not None))   # a number answers "which one?"
+                   or (self.pick_open() and conversations.parse_choice(request) is not None)
+                   or (self.pause_hold and pause_words.is_resume(request)))   # a number answers "which one?"; "continue" while paused
         if not command and bargein.is_reply_echo(text, self.recent_spoken()):
             self._finish_turn("noise")
             await self._listen_again_in_window("echo of the reply")   # the reply's own last words, heard again: not a request
@@ -3369,9 +3372,13 @@ class Friday:
             if self._last_request_words:
                 rec.set(repeat_prev=bargein.word_overlap(request_words, self._last_request_words))
             self._last_request_words = request_words
+        held = self.kept if self.pause_hold else None      # a pause is open: its kept reply (pause_words.Kept)
+        self.pause_hold, self.kept = False, None           # a new request drops the paused reply (see _keep_interrupted)
+        if held is not None and not self.busy and pause_words.is_resume(text or ""):
+            await self._resume_after_pause(held, ask_model=False)   # "continue": at once, no model call
+            return
         self.busy = True
         self.reply_open = True                   # a pause word from now until the reply ends cuts it (_cut_reply)
-        self.pause_hold = False                  # a new request resolves an open pause (step 3 keeps the reply for "resume")
         self._unspoken, self._late = [], []
         self._generation_cut, self._reply_question = False, text or ""
         listen_again = False
@@ -3630,8 +3637,12 @@ class Friday:
                     # no fixed phrase and no vault answer: the local model may pick one of the actions (intent.py)
                     tool, args = "skipped", {}
                     if settings.understand_wordings():
-                        tool, args = await asyncio.to_thread(intent.pick, text)
+                        picked = (text,) if held is None else (text, None, True)   # resume_reply offered while paused
+                        tool, args = await asyncio.to_thread(intent.pick, *picked)
                         pick_outcome = tool
+                        if tool == "resume_reply" and held is not None:      # "carry on": the kept part, no model call
+                            await self._resume_after_pause(held, ask_model=False)
+                            return
                     if tool == "explain_mail" or (tool == "skipped" and mail_explain.person_mail_request(text)):
                         # one person's mail (mail_explain.py): private, no engine. When the picker cannot run, a mail
                         # word joined to a person gets the one sentence and goes to no engine.
@@ -3688,11 +3699,15 @@ class Friday:
                                 reply = await self._google_turn(google, hindi=in_hindi)
                             else:
                                 reply = reminders.listing(hindi=in_hindi)
+                if held is not None:
+                    self._keep_interrupted(held)         # the new request drops the paused reply; the turn is kept
                 if reply is not None:
                     answered_by = local_chat.route_label("instant")
                     store_engine = "instant"
                 else:                                      # Tier 2: the saved engine answers
                     await self.set_state("working")
+                    if held is not None:
+                        text = pause_words.interrupted_text(text)   # the engine is told the reply was dropped
                     cut_epoch = self.pause_epoch           # a pause cut while the engine writes: see the check below
                     if settings.engine() == "local":       # this computer only: no cloud call, no fallback
                         label_local = local_chat.route_label("local", settings.local_model())
@@ -3965,6 +3980,14 @@ class Friday:
         """The sentences of this speech run that were spoken in full, as one text."""
         return " ".join(self._reply_taken[:self._reply_done])
 
+    def _keep_interrupted(self, held):
+        """A new request drops a paused reply: the interrupted turn is saved to the conversation, the request and what
+        was spoken of its reply, so the engine sees it in the earlier exchange."""
+        if held.question:
+            conversations.append({"role": "user", "text": held.question, "engine": "", "model": ""})
+        if held.spoken:
+            conversations.append({"role": "assistant", "text": held.spoken, "engine": "", "model": ""})
+
     async def _pause_check(self):
         """Each pass of announce_loop: a pause that has been silent for PAUSE_SILENCE_SECONDS resumes (pause_words.py).
         Silence counts from the user's last words or the last speech heard, whichever is later."""
@@ -3972,10 +3995,12 @@ class Friday:
                 max(self._words_at, self.last_speech_at), time.monotonic()):
             await self._resume_after_pause()
 
-    async def _resume_after_pause(self):
-        """The user has been silent for PAUSE_SILENCE_SECONDS after their last words: the kept part is spoken from where
-        it stopped. If the model had not finished, it is asked to continue. Nothing kept: the window closes as usual."""
-        kept, self.kept = self.kept, None
+    async def _resume_after_pause(self, kept=None, ask_model=True):
+        """The user is finished (silence after PAUSE_SILENCE_SECONDS, or "continue" at once: ask_model False): the kept
+        part is spoken from where it stopped. If the model had not finished, it is asked to continue (ask_model).
+        Nothing kept: the window closes as usual."""
+        if kept is None:
+            kept, self.kept = self.kept, None
         self.pause_hold = False
         if kept is None or not (kept.sentences or kept.generation_cut):
             log.info("pause: silence, nothing kept to say")
@@ -3991,7 +4016,7 @@ class Friday:
             if kept.sentences:
                 await self.set_state("speaking")
                 await asyncio.to_thread(self.speak_reply, " ".join(kept.sentences))
-            if kept.generation_cut and not self.pause_hold:
+            if kept.generation_cut and ask_model and not self.pause_hold:
                 await self._continue_cut_reply(kept)
         finally:
             self.reply_open = False

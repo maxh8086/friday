@@ -94,3 +94,12 @@ def continue_prompt(question, said):
     return ("Friday was interrupted while answering the request below and was silent for a while. Continue the "
             "answer from where it stopped, saying only the rest and not repeating what was already said.\n"
             f"Request: {question}\nSaid so far: {said}")
+
+
+INTERRUPTED_NOTE = ("(Friday was interrupted while answering the last request and that reply is dropped. "
+                    "Answer the request below as new.)")
+
+
+def interrupted_text(text):
+    """The request as the engine gets it after a cut reply was dropped: a short note, then the user's words."""
+    return f"{INTERRUPTED_NOTE} {text}"
