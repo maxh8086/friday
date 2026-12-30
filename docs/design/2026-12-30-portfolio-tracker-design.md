@@ -141,6 +141,8 @@ This applies to everything Friday raises by itself: price alerts, the closing li
 * The user can answer "short में बताओ" (tell me short). Friday then gives only the stock name and a one-line update, and raises the full update again later.
 * (My call) The full update comes after market close that day. If the close has passed or the PC is off, it comes the next day. It starts with the same private question, so nothing is spoken without a yes. Short also needs private items unlocked.
 * (My call) After a no, or no answer, it stays waiting on the HUD without details, is not asked again, and is told when the user asks. Items waiting at the same time share one question.
+* (Asked for by the user) The user can also answer "silent". The notification then appears as text in the conversation, with no voice. This applies to every notification Friday raises by itself about the portfolio or a stock: alerts, reminders, the closing line and news.
+* (My call) "Silent" is an answer to that one notification, like "short", not a setting. The text is the full notification. As after a yes, private items are unlocked first if they are locked, and nothing is shown before that.
 
 ## News
 

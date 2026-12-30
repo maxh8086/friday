@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.2.78 (branch `docs/v0.2.78-owner-voice-design`)
+
+- Design: the owner's voice is required for mail, calendar, memory and reminders, and before the Windows Hello prompt. Approved; not built.
+- Portfolio design: "silent" is a third answer to a notification; its text appears in the conversation with no voice.
+- No behaviour change.
+
 ## v0.2.74 (branch `fix/v0.2.74-private-unlock`)
 
 - "open private items", "unlock private item", "private item open karo" and "private खोलो" now unlock private items. Whole-sentence matching is kept.
