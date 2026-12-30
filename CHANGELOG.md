@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.2.70 (branch `docs/v0.2.70-privacy-published`)
+
+- Published the privacy page and home page wording for portfolio quotes (`gh-pages`): the "Friday quotes" sheet, the NSE list downloads, what is kept on the computer and how to remove it.
+- No behaviour change.
+
 ## v0.2.69 (branch `docs/v0.2.67-memory-panel-design`)
 
 - Design approved for a Memory panel in the HUD: see what Friday remembers, with private items locked. Not built.
