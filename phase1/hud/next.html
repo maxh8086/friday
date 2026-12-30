@@ -1058,6 +1058,35 @@ body.lt .unread-zero{box-shadow:none!important}
 /* a finger needs 44px */
 @media (max-width:700px){body button:not(.unread-zero),body select{min-height:44px!important;min-width:44px}}
 </style>
+<style id="next-sizes">
+/* small screens and phones: bigger words; buttons and frames keep their size */
+@media (max-width:1150px),(max-height:800px){
+body .t.conv .log span,body .t.conv .log .empty{font-size:15.5px!important}
+body .t.conv .log .meta span,body .t.conv .log .meta .toolic,body .t.conv .log .secs,body .t.conv .log .when{font-size:13.5px!important}
+body textarea,body .google-search{font-size:15px!important}
+body button,body select{font-size:14.5px!important}
+body .t b,body .conv>b{font-size:17px}
+body .t small,body .t .dim,body .hint2,body .hint2 span,body .clock .d,body .mail-counts td,body .note,body .settings-note,body label,body .empty-note,body .sess-detail,body .m{font-size:15px!important}
+body .mail-counts th,body .mode-pill,body #voice-lock,body .t .tiny,body th,body caption,body legend span,body .label b,body .label i,body .counters div,body .services span{font-size:13.5px!important}
+body dialog.pnl td,body dialog.pnl li,body dialog.pnl p,body dialog.pnl label,body dialog.pnl span,body dialog.pnl small{font-size:15.5px!important}
+}
+@media (max-width:460px){body .clock .d{font-size:13px!important}}
+/* big screens: the words are right; the buttons around them were heavy */
+@media (min-width:1151px) and (min-height:801px){
+body button:not(.unread-zero),body select{padding-top:3px!important;padding-bottom:3px!important;min-height:26px!important;height:auto}
+body .eng button,body .eng select{padding-left:8px!important;padding-right:8px!important}
+}
+</style>
+<style id="next-recent">
+/* the newest thing you said and the newest answer stand out */
+body .log .msg.me:not(:has(~ .msg.me)){border-color:#9fd0ff!important;box-shadow:0 0 0 1px rgba(150,205,255,.8),0 0 14px 2px rgba(110,180,255,.65)!important}
+body .log .msg.fri:not(:has(~ .msg.fri)){border-color:#cdb0ff!important;box-shadow:0 0 0 1px rgba(200,170,255,.8),0 0 14px 2px rgba(165,120,255,.65)!important}
+/* light theme: an indigo edge and a shadow, as for its buttons */
+body.lt .log .msg.me:not(:has(~ .msg.me)){border:2px solid #2563c9!important;box-shadow:0 2px 3px rgba(28,30,80,.3),0 6px 14px rgba(28,60,140,.35)!important}
+body.lt .log .msg.fri:not(:has(~ .msg.fri)){border:2px solid #6a3fc4!important;box-shadow:0 2px 3px rgba(28,30,80,.3),0 6px 14px rgba(80,40,150,.35)!important}
+/* room inside the scrolling list, so the glow is not cut off */
+body .t.conv .log{padding-left:8px;padding-right:12px;padding-bottom:12px}
+</style>
 </head>
 <body>
 <nav class="nav" aria-label="Panels"><button type="button" data-open="sessions">Sessions</button><button type="button" data-open="usage">Usage</button></nav>
@@ -3429,12 +3458,12 @@ body .t.conv .log{overflow-x:hidden;overflow-wrap:anywhere}
     const big = innerWidth > 1150 && innerHeight > 800;
     // text grows only on a really tall window (a big monitor); a laptop keeps near-normal text and gets taller panels
     const k = big ? Math.min(2.2, Math.max(1, Math.min(1 + (innerHeight - 1100) / 500, innerHeight / 820, innerWidth / 1100))) : 1;
-    const row = big ? Math.min(58, Math.max(44, Math.floor((innerHeight / k - 265) / 12))) : 44;
+    const row = big ? Math.min(50, Math.max(44, Math.floor((innerHeight / k - 285) / 12))) : 44;
     document.querySelector('.grid').style.gridTemplateRows = row === 44 ? '' : 'repeat(12, ' + row + 'px)';
     // taller rows: the orb moves down with them, so no gap opens above Mute and Talk
     document.querySelectorAll('.grid>.ring, .grid>.orbw').forEach(o => { o.style.top = row === 44 ? '' : (290 + (row - 44) * 5) + 'px'; });
     parts.forEach(e => { e.style.zoom = k === 1 ? '' : k.toFixed(3); });
-    wrap.style.maxWidth = big ? Math.round(Math.min(1900, Math.max(1008, innerWidth * 0.92 / k))) + 'px' : '';
+    wrap.style.maxWidth = big ? Math.round(Math.min(1900, Math.max(1008, innerWidth * 0.84 / k))) + 'px' : '';
     if (typeof notch === 'function') requestAnimationFrame(notch);
     // Sessions, Usage and Settings cover the screen, so their contents get their own factor
     document.documentElement.style.setProperty('--panel-k', big ? Math.min(1.7, Math.max(1, innerHeight / 950)).toFixed(3) : 1);

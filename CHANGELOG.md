@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- New page: your newest message and the newest answer are highlighted.
+- New page: bigger text on small screens and phones; slimmer buttons and frames on big screens.
+
 ## v0.2.86 (branch `fix/laptop-scale`)
 
 - New page: one type scale (chat and controls 13px, labels at least 12px).
