@@ -123,6 +123,10 @@ decision, 30 December 2026). This includes visiting children; the owner can dele
 after their last visit, everyone else's three years after it. Every recognised visit starts the period again. The
 owner's own voice never expires. Relatives, and guests with no age group, count as "everyone else" **(my call)**.
 
+**What expiry removes** (the owner's decision). Only the voice print is deleted. The text record stays: name, relation,
+age group and last visit. Such a person is a new voice again; if they give the same name, Friday asks whether they
+are the one she knew, and on a yes saves their voice to the old record **(my call)**.
+
 **In the chat.** A guest's lines carry their name, or "Guest" before they give one.
 
 ### Greeting a known guest (stage 4)
