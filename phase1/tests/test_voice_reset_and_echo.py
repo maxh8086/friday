@@ -42,7 +42,7 @@ def test_a_newly_connected_hud_is_sent_the_lock_state(env):
 
 
 def test_the_follow_up_window_waits_before_it_listens():
-    assert server.FOLLOWUP_DELAY_SECONDS >= 0.6, "the speaker's tail must not be captured as a follow-up"
+    assert server.FOLLOWUP_DELAY_SECONDS >= 0.9, "the speaker's tail must not be captured as a follow-up"
 
 
 def _window_open(j, sentence):

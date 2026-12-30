@@ -12,6 +12,7 @@ import asyncio
 import logging
 import re
 import sys
+import time
 from pathlib import Path
 
 import numpy as np
@@ -307,3 +308,107 @@ def test_no_done_on_a_dead_microphone(env, monkeypatch):
 
     assert "stream" in events
     assert "done" not in events
+
+
+def _chime_spy(env, monkeypatch, busy_during_chime=False):
+    """Like spy(), but the ready chime records the time it ended and can take the microphone during itself."""
+    events = []
+    j = env.j
+    monkeypatch.setattr(server, "FOLLOWUP_DELAY_SECONDS", 0.0)
+    monkeypatch.setattr(server, "FOLLOWUP_CHIME_DELAY_SECONDS", 0.0)
+    monkeypatch.setattr(server, "SPEAKER_LAG_SECONDS", 0.05)
+
+    def chime():
+        events.append("ready")
+        if busy_during_chime:
+            j.busy = True
+    monkeypatch.setattr(sounds, "ready", chime)
+    monkeypatch.setattr(sounds, "done", lambda: events.append("done"))
+    monkeypatch.setattr(server, "sd", SpyDevice(server.sd, events))
+    return events
+
+
+def test_the_follow_up_chimes_then_waits_then_opens_the_microphone(env, monkeypatch):
+    events = _chime_spy(env, monkeypatch)
+    monkeypatch.setattr(settings, "sounds", lambda: True)
+    env.blocks = silence(10.0)
+    j = env.j
+
+    async def body():
+        await asyncio.wait_for(j._open_follow_up(), TIMEOUT)
+        await asyncio.wait_for(j.stop_listening(cancel=True), TIMEOUT)
+    run(env, body)
+
+    assert events.index("ready") < events.index("stream"), "the chime comes before the microphone"
+    assert events.count("ready") == 1
+    assert j.window_started is not None
+
+
+def test_the_follow_up_waits_out_the_speaker_lag_after_the_chime(env, monkeypatch):
+    monkeypatch.setattr(settings, "sounds", lambda: True)
+    monkeypatch.setattr(server, "FOLLOWUP_DELAY_SECONDS", 0.0)
+    monkeypatch.setattr(server, "FOLLOWUP_CHIME_DELAY_SECONDS", 0.0)
+    monkeypatch.setattr(server, "SPEAKER_LAG_SECONDS", 0.3)
+    env.blocks = silence(10.0)
+    j = env.j
+    marks = {}
+    monkeypatch.setattr(sounds, "ready", lambda: marks.setdefault("chime_end", time.monotonic()))
+    real_open = j._open_microphone
+
+    async def timed_open(*args, **kwargs):
+        marks.setdefault("mic", time.monotonic())
+        return await real_open(*args, **kwargs)
+    monkeypatch.setattr(j, "_open_microphone", timed_open)
+
+    async def body():
+        await asyncio.wait_for(j._open_follow_up(), TIMEOUT)
+        await asyncio.wait_for(j.stop_listening(cancel=True), TIMEOUT)
+    run(env, body)
+
+    assert "chime_end" in marks and "mic" in marks
+    assert marks["mic"] - marks["chime_end"] >= 0.25, "the microphone waits for the speaker to fall silent"
+
+
+def test_the_follow_up_has_no_chime_with_sounds_off(env, monkeypatch):
+    events = _chime_spy(env, monkeypatch)
+    monkeypatch.setattr(settings, "sounds", lambda: False)
+    env.blocks = silence(10.0)
+    j = env.j
+
+    async def body():
+        await asyncio.wait_for(j._open_follow_up(), TIMEOUT)
+        await asyncio.wait_for(j.stop_listening(cancel=True), TIMEOUT)
+    run(env, body)
+
+    assert "ready" not in events
+    assert "stream" in events, "the window still opens with sounds off"
+
+
+def test_a_reopening_after_noise_does_not_chime(env, monkeypatch):
+    events = _chime_spy(env, monkeypatch)
+    monkeypatch.setattr(settings, "sounds", lambda: True)
+    env.blocks = silence(10.0)
+    j = env.j
+    j.window_started = time.monotonic()
+
+    async def body():
+        await asyncio.wait_for(j._listen_again_in_window("noise"), TIMEOUT)
+        await asyncio.wait_for(j.stop_listening(cancel=True), TIMEOUT)
+    run(env, body)
+
+    assert "stream" in events, "the window listens again"
+    assert "ready" not in events, "a re-opening after noise never chimes"
+
+
+def test_no_window_when_talk_takes_the_microphone_during_the_chime(env, monkeypatch):
+    events = _chime_spy(env, monkeypatch, busy_during_chime=True)
+    monkeypatch.setattr(settings, "sounds", lambda: True)
+    env.blocks = silence(10.0)
+    j = env.j
+
+    run(env, lambda: asyncio.wait_for(j._open_follow_up(), TIMEOUT))
+
+    assert "ready" in events
+    assert "stream" not in events, "the window does not open over a turn that took the microphone"
+    assert j.window_started is None
+    assert j.follow_pending is False

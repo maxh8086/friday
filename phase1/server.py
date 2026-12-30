@@ -165,7 +165,9 @@ NO_SPEECH_SECONDS = 8.0      # listening gives up if nothing is heard for this l
 MAX_LISTEN_SECONDS = 120.0   # listening never runs longer than this
 NO_AUDIO_SECONDS = 5.0       # no audio blocks from the microphone for this long: it is dead
 FOLLOWUP_SECONDS = 20.0      # after a voice reply, the follow-up window lasts this long in all (noise re-opens it, not extends it)
-FOLLOWUP_DELAY_SECONDS = 0.6 # the window opens this long after the reply ends, so Friday does not hear the tail of its own voice
+FOLLOWUP_DELAY_SECONDS = 0.9 # the window opens this long after the reply ends, so Friday does not hear the tail of its own voice (the speaker is heard up to 0.46 s after a sentence)
+FOLLOWUP_CHIME_DELAY_SECONDS = 0.3 # with sounds on, the first window chimes this long after the reply ends (the chime is then heard before the wait)
+SPEAKER_LAG_SECONDS = 0.5    # the speaker plays this long after a sound is sent, so the chime is not recorded as the user
 FOLLOWUP_MIN_WORDS = 2       # in a follow-up, a shorter transcript that is not a command is noise
 BARGE_ECHO_SECONDS = 0.8     # a talk-over capture that began while Friday played starts with about this much of its own echo
 CLOSING_PHRASES = ("stop", "thanks", "thank you", "that's all", "thats all", "never mind", "nevermind",
@@ -177,7 +179,7 @@ EXPLAIN_PICK_SECONDS = 30.0  # "which one?" about one person's mail (mail_explai
 OLLAMA_SECONDS = 60.0        # how often llama-server (its running state and chat models) is checked
 TEST_PHRASE = "Testing one two three"   # the Test button speaks this with Kokoro and hears it back with Whisper
 HOLD_SECONDS = 25.0          # a barge-in hold releases itself after this long, if nothing else releases it
-TAIL_SECONDS = 0.2           # the phase is "tail" this long after the sound stops
+TAIL_SECONDS = 0.9           # the phase is "tail" this long after the sound stops: the speaker is still heard up to 0.46 s after it (measured), so 0.2 s let Friday hear her own end as the user
 LEVEL_WINDOW_SECONDS = 0.6   # the echo level is the loudest 0.1 s played in this window
 log = logging.getLogger("friday")   # the console and friday.log; never logs what was said
 
@@ -923,12 +925,13 @@ class Friday:
         """After a voice reply has been spoken: wait a moment, then listen for a follow-up without the wake word.
         Not when the reply was stopped (barge-in by name, or cancel), and not when something else has the microphone.
         Stop, Esc and a spoken hold ("wait") still open it: they cut the reply, they do not end the conversation."""
+        chime = settings.sounds()                 # with sounds on, the first opening chimes: Friday can hear you now
         try:
-            await asyncio.sleep(FOLLOWUP_DELAY_SECONDS)
+            await asyncio.sleep(FOLLOWUP_CHIME_DELAY_SECONDS if chime else FOLLOWUP_DELAY_SECONDS)
             if self.interrupt_pending:
                 log.info("follow-up not opened: interrupt (its request is answered first)")
                 return                            # the interrupt's request is answered next and keeps the lock
-            if self.stream is not None or self.busy or self.state != "idle" or self.talk_requested:
+            if self._follow_up_taken():
                 log.info("follow-up not opened: busy (state %s)", self.state)
                 return                            # something else has the microphone or the turn
             if self.hold.is_set():
@@ -941,12 +944,22 @@ class Friday:
                 self.voice_lock.end()             # no follow-up window opens: back to idle, the lock ends
                 await self.send(self.voice_lock_message())   # the HUD stops showing the lock
                 return
-            self.window_started = time.monotonic()   # a fresh 20 s window after this reply
+            if chime:
+                await asyncio.to_thread(sounds.ready)    # not recorded: the microphone is still closed
+                await asyncio.sleep(SPEAKER_LAG_SECONDS)
+                if self.interrupt_pending or self._follow_up_taken():
+                    log.info("follow-up not opened: busy after the chime (state %s)", self.state)
+                    return                        # Talk or another turn took the microphone during the chime
+            self.window_started = time.monotonic()   # a fresh 20 s window after this reply, from the moment the microphone opens
             self.follow_up_round = True
             await self._start_listening_soon()
         finally:
             self.follow_pending = False
             self.window_wanted = False
+
+    def _follow_up_taken(self):
+        """True when the microphone or the turn is in use, so a follow-up window must not open."""
+        return self.stream is not None or self.busy or self.state != "idle" or self.talk_requested
 
     def _new_turn(self, trigger):
         """A new turn. The previous open turn is finished first (outcome cancelled)."""
