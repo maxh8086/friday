@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.2.78 (branch `fix/v0.2.78-big-screens`)
+
+- New page: it now grows to fill large screens, and the chat no longer scrolls sideways.
+
 ## v0.2.77 (branch `feat/v0.2.77-image-notes`)
 
 - New page: Screenshot and Camera buttons left of Send (a picture can also be pasted or dropped). The local model on this PC makes study notes; no cloud engine gets the picture or the notes, and the picture is not kept.
