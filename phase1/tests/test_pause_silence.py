@@ -11,6 +11,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
+import local_chat   # noqa: E402
 import pause_words  # noqa: E402
 import server       # noqa: E402
 import settings     # noqa: E402
@@ -95,15 +96,14 @@ def test_nothing_kept_after_the_reply_ended_closes_as_usual(env, monkeypatch):
 def test_an_unfinished_reply_is_continued_by_the_engine(env, monkeypatch):
     j = env.j
     spoken, asked = [], []
-    monkeypatch.setattr(settings, "engine", lambda: "claude")
     monkeypatch.setattr(settings, "follow_up", lambda: False)
     monkeypatch.setattr(j, "speak_reply", lambda text: spoken.append(text))
-    monkeypatch.setattr(j, "_context_for", lambda text, chat=False: "")
+    monkeypatch.setattr(j, "_context_for", lambda text, chat=False, **kw: "")
 
-    def claude(text, context, search="ask", on_sentence=None, cancel=None):
-        asked.append(text)
-        return "This is the continuation.", False, 0
-    monkeypatch.setattr(j, "_ask_claude", claude)
+    def local(text, pending=None, approved=False, on_sentence=None, cancel=None, local_first=False):
+        asked.append(text)                       # the continuation goes to the local model first
+        return local_chat.Turn(reply="This is the continuation."), None
+    monkeypatch.setattr(j, "_ask_local", local)
     _paused(j, ["Left."], generation_cut=True)
 
     run(env, lambda: j._resume_after_pause())

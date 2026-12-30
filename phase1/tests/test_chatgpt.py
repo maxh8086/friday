@@ -597,26 +597,40 @@ def test_settings_accepts_chatgpt(monkeypatch):
     assert settings.engine() == "chatgpt"
 
 
-def test_with_engine_chatgpt_the_claude_brain_is_never_called(env, monkeypatch):
+def _local_answers(monkeypatch, seen):
+    """Local first (the user's decision): the local model answers; its context is recorded in seen."""
+    import local_chat as lc
+
+    def turn(self, text, system_prompt, model, context="", **kwargs):
+        seen.append(context)
+        return lc.Turn(reply="Local reply.")
+    monkeypatch.setattr(lc.LocalChat, "turn", turn)
+
+
+def test_with_engine_chatgpt_the_local_model_answers_and_chatgpt_waits_for_a_yes(env, monkeypatch):
     spoken, claude_calls, chat = _chatgpt_engine(env, monkeypatch)
+    seen = []
+    _local_answers(monkeypatch, seen)
     _handle(env, "explain the plan in detail")
+    assert spoken == ["Local reply."]
+    assert chat.asks == []                     # ChatGPT is not called without a yes
     assert claude_calls == []
-    assert spoken == ["From ChatGPT."]
-    assert chat.asks[0]["text"] == "explain the plan in detail"
 
 
 def test_private_facts_are_not_in_the_chatgpt_context(env, monkeypatch):
     spoken, claude_calls, chat = _chatgpt_engine(env, monkeypatch)
-    asked = []
+    asked, seen = [], []
 
     def known_facts(text, open_only=False):
         asked.append(open_only)
         return "PRIVATE-MAIL-FACT" if not open_only else "OPEN-FACT"
 
     monkeypatch.setattr(kb_search, "known_facts", known_facts)
+    _local_answers(monkeypatch, seen)
     _handle(env, "explain the plan in detail")
     assert asked == [True]
-    assert "PRIVATE-MAIL-FACT" not in chat.asks[0]["context"]
+    assert all("PRIVATE-MAIL-FACT" not in context for context in seen)   # the first hop: open facts only
+    assert chat.asks == []
 
 
 def test_a_google_calendar_request_never_reaches_chatgpt(env, monkeypatch):

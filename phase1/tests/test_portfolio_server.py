@@ -151,12 +151,15 @@ def test_another_request_drops_the_question_and_saves_nothing(env, portfolio):
 
 
 def test_weak_without_tool_goes_to_engine(env, portfolio, monkeypatch):
+    # local first (the user's decision): with Claude selected, the local model answers and Claude is not called
     portfolio["listed"] = [BEL]
     monkeypatch.setattr(settings, "engine", lambda: "claude")
     monkeypatch.setattr(portfolio_chat, "run", lambda *args, **kwargs: None)
+    import local_chat as lc
+    monkeypatch.setattr(server.Friday, "_ask_local", lambda self, text, **kwargs: (lc.Turn(reply="Local answer."), None))
     ask(env, "BEL ka haal")
-    assert len(portfolio["calls"]["claude"]) == 1
-    assert friday_lines(env)[-1] == "Claude's answer."
+    assert portfolio["calls"]["claude"] == []
+    assert friday_lines(env)[-1] == "Local answer."
 
 
 def test_a_store_error_while_routing_is_treated_as_no_companies(env, portfolio, monkeypatch):
@@ -326,7 +329,7 @@ def chat_ask(env, portfolio, monkeypatch):
     script = []
     calls = []
 
-    def fake(self, text, pending=None, approved=False, on_sentence=None, cancel=None):
+    def fake(self, text, pending=None, approved=False, on_sentence=None, cancel=None, local_first=False):
         calls.append(text)
         return script.pop(0), None
 

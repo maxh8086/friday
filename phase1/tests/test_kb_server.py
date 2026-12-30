@@ -200,10 +200,13 @@ def test_private_facts_stay_out_of_the_local_prompt_while_locked(env, local_engi
     assert "Priya helps with the SVM project." in local_engine["context"]
 
 
-def test_private_facts_never_reach_claude(env, claude_engine):
+def test_private_facts_never_reach_claude(env, local_engine, monkeypatch):
+    # local first (the user's decision): with Claude selected the local model is the first hop, and its context
+    # holds open facts only; Claude gets a question only after a yes
+    monkeypatch.setattr(server.settings, "engine", lambda: "claude")
     save_open_and_mail_facts()
     ask(env, "what is the status of the SVM project?")
-    context = claude_engine["context"]
+    context = local_engine["context"]
     assert "Priya helps with the SVM project." in context
     assert "Sam sent the mail" not in context
 
@@ -217,12 +220,14 @@ def test_a_broken_database_still_answers(env, local_engine, tmp_path, monkeypatc
     assert "Known facts" not in local_engine["context"]
 
 
-def test_a_broken_database_still_answers_with_claude(env, claude_engine, tmp_path, monkeypatch):
+def test_a_broken_database_still_answers_local_first(env, local_engine, tmp_path, monkeypatch):
+    # local first (the user's decision): the local model still answers when the fact store is broken
+    monkeypatch.setattr(server.settings, "engine", lambda: "claude")
     blocker = tmp_path / "blocker"
     blocker.write_text("x")
     monkeypatch.setattr(kb_store, "PATH", blocker / "memory.db")
     ask(env, "what is the status of the SVM project?")
-    assert friday_lines(env)[-1] == "Claude reply."
+    assert friday_lines(env)[-1] == "Local reply."
 
 
 # ----- found in review -----------------------------------------------------------

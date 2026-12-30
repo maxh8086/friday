@@ -11,6 +11,8 @@ from pathlib import Path
 
 import numpy as np
 
+import local_chat as lc
+
 sys.path.insert(0, str(Path(__file__).parent.parent))
 import pause_words  # noqa: E402
 import server       # noqa: E402
@@ -99,11 +101,11 @@ def test_a_late_result_from_an_engine_that_cannot_be_cancelled_is_discarded(env,
     monkeypatch.setattr(settings, "stream_replies", lambda: False)
     monkeypatch.setattr(j, "speak_reply", lambda text: spoken.append(text))
 
-    def slow_claude(text, context, search="ask", on_sentence=None, cancel=None):
-        j._cut_reply(window=True, pause=True)    # the user says "wait" while Claude is still answering
-        return "Here is the long answer about the meeting.", False, 0
-    monkeypatch.setattr(j, "_ask_claude", slow_claude)
-    monkeypatch.setattr(j, "_context_for", lambda text, chat=False: "")
+    def slow_local(text, pending=None, approved=False, on_sentence=None, cancel=None, local_first=False):
+        j._cut_reply(window=True, pause=True)    # the user says "wait" while the model is still answering
+        return lc.Turn(reply="Here is the long answer about the meeting."), None
+    monkeypatch.setattr(j, "_ask_local", slow_local)
+    monkeypatch.setattr(j, "_context_for", lambda text, chat=False, **kw: "")
 
     run(env, lambda: asyncio.wait_for(j.handle("tell me about the meeting", source="typed"), TIMEOUT))
 

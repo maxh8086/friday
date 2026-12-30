@@ -4280,7 +4280,12 @@ class Friday:
         prompt = pause_words.continue_prompt(kept.question, kept.spoken)
         context = await asyncio.to_thread(self._context_for, prompt, True)
         with conversations.unrecorded():                  # the instruction is not stored; only Friday's words are
-            text = await asyncio.to_thread(self._ask_continuation, prompt, context)
+            text, error = await asyncio.to_thread(self._ask_continuation, prompt, context)
+        if error and not self.pause_hold:                 # the local model failed: said, never silently dropped
+            await self.say_line("friday", error)
+            await self.set_state("speaking")
+            await asyncio.to_thread(self.speak_reply, error)
+            return
         if text and not self.pause_hold:
             conversations.append({"role": "assistant", "text": text, "engine": settings.engine(), "model": ""})
             await self.say_line("friday", text)
@@ -4288,16 +4293,14 @@ class Friday:
             await asyncio.to_thread(self.speak_reply, text)
 
     def _ask_continuation(self, prompt, context):
-        """From a worker thread: the selected engine's answer to the continue request, or "" when it failed."""
-        engine = settings.engine()
-        if engine == "local":
-            turn, error = self._ask_local(prompt)
-            return "" if error is not None else (getattr(turn, "reply", "") or "")
-        if engine == "chatgpt":
-            reply = self.chatgpt.ask(prompt, context)
-            return "" if reply == chatgpt.SORRY else (reply or "")
-        reply, wanted, _ = self._ask_claude(prompt, context)
-        return "" if wanted or brain.failed(reply) else (reply or "")
+        """From a worker thread: the local model's answer to the continue request (local first: nothing goes to the
+        cloud from here). Returns (text, error): text "" when nothing is to be said."""
+        turn, error = self._ask_local(prompt, local_first=True)
+        if error is not None:
+            return "", error
+        if getattr(turn, "claude_question", ""):          # the model wants Claude: not sent here, nothing is said
+            return "", None
+        return (getattr(turn, "reply", "") or ""), None
 
     def _keep_unspoken(self):
         """The sentences of this speech run that were not completed, in order: those taken but not spoken, then the

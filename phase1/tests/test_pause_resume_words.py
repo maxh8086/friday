@@ -12,6 +12,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 import intent          # noqa: E402
+import local_chat as lc  # noqa: E402
 import pause_words     # noqa: E402
 import server          # noqa: E402
 import settings        # noqa: E402
@@ -67,13 +68,13 @@ def test_continue_of_a_cut_reply_says_the_kept_part_then_the_engine_continues(en
     monkeypatch.setattr(j, "speak_reply", lambda text: spoken.append(text))
     monkeypatch.setattr(settings, "engine", lambda: "claude")
     monkeypatch.setattr(settings, "follow_up", lambda: False)
-    monkeypatch.setattr(j, "_context_for", lambda text, chat=False: "")
+    monkeypatch.setattr(j, "_context_for", lambda text, chat=False, **kw: "")
     monkeypatch.setattr(server.conversations, "append", lambda turn, **kw: saved.append((turn["role"], turn["text"])))
 
-    def claude(text, context, search="ask", on_sentence=None, cancel=None):
+    def local(text, pending=None, approved=False, on_sentence=None, cancel=None, local_first=False):
         asked.append(text)
-        return "And then the end.", False, 0
-    monkeypatch.setattr(j, "_ask_claude", claude)
+        return lc.Turn(reply="And then the end."), None
+    monkeypatch.setattr(j, "_ask_local", local)
     _paused(j, ["The rest of it."], generation_cut=True)
 
     run(env, lambda: asyncio.wait_for(j.handle("continue", source="voice"), TIMEOUT))
@@ -102,14 +103,14 @@ def test_other_words_drop_the_paused_reply_and_the_engine_gets_the_note(env, mon
     monkeypatch.setattr(settings, "stream_replies", lambda: False)
     monkeypatch.setattr(settings, "understand_wordings", lambda: True)
     monkeypatch.setattr(j, "speak_reply", lambda text: spoken.append(text))
-    monkeypatch.setattr(j, "_context_for", lambda text, chat=False: "")
+    monkeypatch.setattr(j, "_context_for", lambda text, chat=False, **kw: "")
     monkeypatch.setattr(server.intent, "pick", lambda text, now=None, resume=False: ("none", {}))
     monkeypatch.setattr(server.conversations, "append", lambda turn, **kw: saved.append((turn["role"], turn["text"])))
 
-    def claude(text, context, search="ask", on_sentence=None, cancel=None):
-        asked.append(text)
-        return "Lunch is at one.", False, 0
-    monkeypatch.setattr(j, "_ask_claude", claude)
+    def local(text, pending=None, approved=False, on_sentence=None, cancel=None, local_first=False):
+        asked.append(text)                       # local first: the note goes to the local model, not to a cloud engine
+        return lc.Turn(reply="Lunch is at one."), None
+    monkeypatch.setattr(j, "_ask_local", local)
     _paused(j, ["Left."])
 
     run(env, lambda: asyncio.wait_for(j.handle("what about lunch", source="voice"), TIMEOUT))
