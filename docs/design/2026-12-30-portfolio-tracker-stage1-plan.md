@@ -21,7 +21,7 @@
 - Facts only. No trading, no advice.
 - Portfolio turns are stored private and left out of the request log and daily note.
 - No new Python packages.
-- Branch `feat/v0.2.61-portfolio-quotes`, version `0.2.61`. Tests first.
+- Branch `feat/v0.2.61-portfolio-quotes`, version `0.2.64` or higher (0.2.63 is taken by the mail follow-ups branch). Tests first.
 - Test command, from `phase1`: `.venv\Scripts\python.exe -m pytest tests -q -p no:cacheprovider`
 
 ## Review Focus
@@ -344,8 +344,8 @@ def test_no_web_tool_is_offered(model_says):
 **Files:**
 - Modify: `phase1/turnlog.py:31`, the three version asserts (`test_one_breath.py`, `test_profile.py`, `test_turnlog.py`), `CHANGELOG.md`, `README.md`, `docs/PLAN.md`, the privacy page on the `gh-pages` branch
 
-- [ ] **Step 1:** Set `0.2.61` and add `## v0.2.61 (branch `feat/v0.2.61-portfolio-quotes`)` to the top of `CHANGELOG.md`.
+- [ ] **Step 1:** Set `0.2.64` (one above the highest) and add `## v0.2.64 (branch `feat/v0.2.61-portfolio-quotes`)` to the top of `CHANGELOG.md`.
 - [ ] **Step 2:** Privacy page: tickers go to a Google Sheet that Friday creates; a securities list is downloaded from NSE. Publishing it needs the user's yes.
 - [ ] **Step 3:** Run the full suite. Expected: PASS.
 - [ ] **Step 4:** Live, with the user: with engine set to Claude, say "market ka kya status hai?" and "BEL ka kya haal hai?". Expected: confirm question for BEL, then a price with its time, and the local model label on the reply.
-- [ ] **Step 5: Commit** `docs: v0.2.61 portfolio quotes`
+- [ ] **Step 5: Commit** `docs: v0.2.64 portfolio quotes`

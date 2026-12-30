@@ -185,3 +185,13 @@ Option C: the Market Analyst project (market-scanner) may offer data over MCP, a
 ## Left to the builder
 
 Function names and signatures, the local file layout, exact Hinglish wording, the name-matching method, the HUD table style, and the advice phrase list.
+
+## Spike results (2026-12-30, 09:20 to 09:42 IST)
+
+* BEL, Reliance, M&M, Liquid BeES, Nifty 50 (`INDEXNSE:NIFTY_50`) and Sensex (`INDEXBOM:SENSEX`) all returned price, day change, name and quote time, computed by the first read after writing.
+* Quote times are in India time. Ten minutes after the first read the sheet still showed the same values (up to 11 minutes old); twenty minutes after, they had refreshed.
+* NSE's `EQUITY_L.csv` downloads (about 190 KB, 2,670 lines). Its headers have leading spaces. It has ISIN, but no ETFs, so Liquid BeES is not in it.
+* The local model (Gemma 4 E4B) supports tools.
+* The Google Drive API is disabled in the user's Google Cloud project. The sheet works without it. The stage 2 backup needs it enabled.
+* A bug found live and fixed: the write range in the address must equal the range in the body.
+* Not checked: a BSE list, an ETF list.
