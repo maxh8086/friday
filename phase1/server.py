@@ -508,6 +508,9 @@ class Friday:
                                  web_mode=settings.web_search(), command_approver=self.commands.request)
         self.chatgpt = chatgpt.ChatGPT(system_prompt=instructions(cloud=True))   # no Codex process until first use
         self.asks = websearch.Asks()                # the open "Should I search the web?" question, if any
+        self._memory_print = None                   # the caller's print kept with an open "Forget this?" (v0.2.68)
+        self._round_trigger = None                  # the trigger of the listen round in progress ("talk", "wake", ...)
+        self._spoken_refused = set()                # questions whose "Say 'Friday, yes'" line was already said
         usage_log.maybe_prune()                    # keep 90 days of usage records
         turnlog.maybe_prune()                      # keep 90 days of turn records
         self.sessions = sessions.Registry()        # Sessions tab: fed by usage records and task start/finish
@@ -768,6 +771,7 @@ class Friday:
         self.follow_budget = self._window_left() if follow else FOLLOWUP_SECONDS   # what is left of the 20 s window
         trigger = self._next_trigger or ("wake_one_breath" if seed is not None else ("follow_up" if follow else "talk"))
         self._next_trigger = None
+        self._round_trigger = trigger
         if not await self._open_microphone(ready_tone=not follow, seed=seed):
             refused_busy = self.busy or self.stream is not None or self.opening   # a round is open or opening
             turnlog.Turn(trigger).finish("busy" if refused_busy else "error")   # refused: no open turn is touched
@@ -852,6 +856,7 @@ class Friday:
             self.busy = False
         if self.round_spoken is not None and text:
             text = bargein.strip_echo(text, self.round_spoken)     # the reply's own words, heard again, are not the request
+        heard = text                                              # as heard, before the name is taken off (the guard needs it)
         if self.one_breath_round and text:
             rest = wake.addressed_rest(text)      # "Friday what time is it" -> "what time is it" (no name left: "Yes?")
             if rest:
@@ -868,7 +873,11 @@ class Friday:
             return
         if self.voice_lock.locked:
             self.voice_lock.add_command(audio, talk.SAMPLE_RATE)   # only once it is known to be speech
-        await self.handle(text, source="voice")
+        if await self._refused_yes(heard, audio, listen_round=True):
+            self._finish_turn("other_voice", turn=turn)          # a yes from another voice: nothing runs, the question stays open
+            await self.set_state("idle")
+            return
+        await self.handle(self._yes_text(text), source="voice")
 
     async def _followup_heard(self, text, audio=None):
         """A follow-up window heard something. Silence or a closing phrase ends the window with no model call;
@@ -878,12 +887,17 @@ class Friday:
             self._finish_turn("nothing_heard")
             await self._listen_again_in_window("nothing transcribed")   # noise: the window stays open
             return
+        if await self._refused_yes(text, audio):
+            self._finish_turn("other_voice")
+            await self._listen_again_in_window("a yes from another voice")   # refused: the question stays open, the window too
+            return
         if (audio is not None and self.voice_lock.locked and not is_closing(text)
                 and bargein.classify(text, "", False, False) != "stop"
                 and not self.voice_lock.accepts(audio, talk.SAMPLE_RATE, names_friday=wake.heard_wake_word(text))):
             self._finish_turn("other_voice")
             await self._listen_again_in_window("another voice")  # ignored, nothing shown; the window stays open
             return
+        text = self._yes_text(text)                              # "Friday yes" -> "yes" when it answers the open question
         if self.asks.current() is not None and websearch.answer_kind(wake.strip_name(text)):
             await self.handle(text, source="voice")              # "yes" / "no" to the open search question
             return
@@ -2242,7 +2256,10 @@ class Friday:
             if self.state == "idle" and not self.busy:    # no voice lock starts from this capture: it was heard during the reply
                 await self._start_listening_soon()
             return
-        self._interrupt_with(core)                        # yes_no or request: answered once the reply has ended
+        if await self._refused_yes(text, utterance):      # a yes from another voice: the reply goes on, nothing is answered
+            self.hold.clear()
+            return
+        self._interrupt_with(self._yes_text(core))        # yes_no or request: answered once the reply has ended
 
     async def _listen_after_barge(self, utterance, spoken, core):
         """A request talked over the reply: the reply stops and Friday listens, keeping the words already said. The round
@@ -2311,7 +2328,9 @@ class Friday:
             await self._wait_until_idle()
             self.keep_lock = False
             return True
-        self._interrupt_with(bargein.request_text(text, spoken, True))
+        if await self._refused_yes(text, utterance):      # a yes from another voice: the reply goes on, nothing is answered
+            return False
+        self._interrupt_with(self._yes_text(bargein.request_text(text, spoken, True)))
         return False
 
     async def _answer_interrupt(self, core):
@@ -2692,9 +2711,78 @@ class Friday:
         wanted = self.brain.wanted_search if search == "ask" else None
         return reply, wanted, self.brain.searches
 
+    def _with_print(self, payload):
+        """Every open question keeps a copy of the caller's voice print (memory only, v0.2.68): a spoken yes to it
+        is checked against that print. None when no lock holds a print, and then nothing is checked."""
+        snapshot = getattr(self.voice_lock, "snapshot", None)
+        payload["print"] = snapshot() if snapshot is not None else None
+        return payload
+
+    def _print_for(self):
+        """The caller's print now (None when no lock holds one): kept with the "Forget this?" question."""
+        snapshot = getattr(self.voice_lock, "snapshot", None)
+        return snapshot() if snapshot is not None else None
+
     def _open_ask(self, text, kind, query, context="", pending=None):
         """Open the yes/no question for a search. Its buttons and the 30 seconds start once it is spoken."""
-        return self.asks.open({"text": text, "kind": kind, "query": query, "context": context, "pending": pending})
+        return self.asks.open(self._with_print({"text": text, "kind": kind, "query": query, "context": context,
+                                                "pending": pending}))
+
+    def _answers_yes(self, words):
+        """True when these words are a yes to the open question: the search / send question, or "Forget this?"."""
+        if self.asks.current() is not None and websearch.answer_kind(words) == "yes":
+            return True
+        found = kb_commands.match(words, pending=True)
+        return found is not None and found[0] == "yes" and self.memory_book.answers("yes")
+
+    def _yes_text(self, text):
+        """"Friday yes" -> "yes" when it is a yes to the open question. Anything else is returned unchanged
+        (wake.strip_name would leave "Friday yes" alone: no comma)."""
+        if not text:
+            return text
+        unnamed = wake.addressed_rest(text)
+        if unnamed is None:
+            unnamed = text
+        return unnamed if self._answers_yes(unnamed) else text
+
+    async def _refused_yes(self, text, audio, named=False, listen_round=False):
+        """True when a spoken yes must not answer the open question: the clip does not confirm against the print
+        kept with that question. Nothing runs, the question stays open, and Friday says its line once per question.
+        Not refused: no kept print, typed text (audio None), a reply that is not a yes, a no, and a listen round
+        that a Talk press started. listen_round is set only by the listen round itself: the Talk exemption and the
+        one-breath name apply to that round alone, never to a later talk-over or follow-up window."""
+        if audio is None or (listen_round and self._round_trigger == "talk"):
+            return False
+        if self.asks.current() is not None:
+            key, kept = self.asks.current()["id"], self.asks.current().get("print")
+            text_of_question = self.asks.current()["text"]
+        elif self._memory_print is not None and self.memory_book.answers("yes"):
+            key, kept, text_of_question = "memory", self._memory_print, ""
+        else:
+            return False
+        if kept is None:
+            return False
+        unnamed = wake.addressed_rest(text or "")
+        if unnamed is None:
+            unnamed = text or ""
+        if not self._answers_yes(unnamed):
+            return False
+        named = named or wake.heard_wake_word(text or "") or (listen_round and self.one_breath_round)
+        if self.voice_lock.confirms(kept, audio, talk.SAMPLE_RATE, names_friday=named):
+            return False
+        log.info("a spoken yes from another voice does not confirm the question (kept print)")
+        if key not in self._spoken_refused:
+            self._spoken_refused.add(key)
+            if key == "memory":
+                line = "Say 'Friday, yes'."
+            elif hindi_replies.wants(text_of_question):
+                line = "'Friday, हाँ' कहिए, या Yes दबाइए।"
+            else:
+                line = "Say 'Friday, yes', or tap Yes."
+            await self.say_line("friday", line)
+            if self.state != "speaking":
+                await asyncio.to_thread(self.speak_reply, line)
+        return True
 
     async def _expire_ask(self, ask_id):
         await asyncio.sleep(websearch.ANSWER_SECONDS)
@@ -2727,7 +2815,8 @@ class Friday:
         search_text = self.last_search_text if askclaude.wants_search_text(question) else ""
         sent = askclaude.message(question, search_text)
         # "context" holds the question alone (it is what gets stored when the answer comes back)
-        ask_id = self.asks.open({"text": sent, "kind": "send_claude", "query": "", "context": question, "pending": None})
+        ask_id = self.asks.open(self._with_print({"text": sent, "kind": "send_claude", "query": "", "context": question,
+                                                  "pending": None}))
         return "Send this to Claude?", ask_id, f"Send this to Claude?\n\n{sent}"
 
     async def _answer_ask(self, asked, answer):
@@ -3180,7 +3269,7 @@ class Friday:
                 if group[0] == "action":
                     reply, question = await asyncio.to_thread(self._group_question, group[1], in_hindi)
                     if question is not None:
-                        ask_id = self.asks.open(question)    # Yes and No on the line; 30 seconds, as for a search
+                        ask_id = self.asks.open(self._with_print(question))    # Yes and No on the line; 30 seconds, as for a search
                 else:
                     reply = await self._google_turn(group, hindi=in_hindi)
             elif not yes_only and (follow := self._mail_followup_pick(text)) is not None:
@@ -3208,7 +3297,7 @@ class Friday:
                     if view is not None:
                         await self.send(view)
                     if question is not None:
-                        ask_id = self.asks.open(question)    # Yes and No on the line; 30 seconds, as for a search
+                        ask_id = self.asks.open(self._with_print(question))    # Yes and No on the line; 30 seconds, as for a search
             elif not yes_only and (reminder := reminders.handle(text, hindi=in_hindi)) is not None:
                 self.wake_calendar()             # the Friday calendar copy is made now, not at the next minute
                 reply = reminder                 # "remind me ...", "set a timer ...", list and cancel: no model
@@ -3218,6 +3307,8 @@ class Friday:
             elif memory_here:                    # "remember ...", "forget ...", "what do you know about ...": no model
                 await self.set_state("working")  # the fact is written by a short model call, the word search is quick
                 reply = await asyncio.to_thread(self.memory_book.handle, text)
+                # "Forget this?" left waiting for yes: keep the caller's print with it, so a spoken yes is checked (v0.2.68)
+                self._memory_print = self._print_for() if self.memory_book.answers("yes") else None
                 keep_private = self.memory_book.last_private     # a private fact was in the answer: stored private
                 answered_by = local_chat.route_label("instant")
                 store_engine = "instant"
@@ -3232,8 +3323,9 @@ class Friday:
                 reply, shown = portfolio.reply, _portfolio_shown(portfolio)
                 answered_by = local_chat.route_label("local", settings.local_model())
                 if portfolio.confirm is not None:    # "Do you mean X?": yes or no, 30 seconds, as for a search
-                    ask_id = self.asks.open({"text": text, "kind": "portfolio_confirm", "query": "", "context": "",
-                                             "pending": None, "instrument": portfolio.confirm})
+                    ask_id = self.asks.open(self._with_print({"text": text, "kind": "portfolio_confirm", "query": "",
+                                                              "context": "", "pending": None,
+                                                              "instrument": portfolio.confirm}))
                 self._store_portfolio(text, reply, answered_by, started)
             elif rcmd:
                 kind, topic = rcmd
