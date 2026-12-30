@@ -175,3 +175,11 @@ def test_selector_split_pill_clock_and_light_glass():
     block = block[:block.index("</style>")]
     assert "body>.eng select" in block and '.eb[aria-pressed="false"]' in block
     assert "body.lt .clock" in block and "body.lt .unread-glow" in block and "border:1px solid #111" not in block
+
+
+def test_panels_are_readable_glass_and_recent_call_times_are_not_tiles():
+    text = (Path(__file__).parent.parent / "hud" / "next.html").read_text(encoding="utf-8")
+    assert '<li><span class="at">' in text and '<li><span class="t">' not in text
+    block = text[text.index('<style id="next-panels-type">'):]
+    block = block[:block.index("</style>")]
+    assert "--panel-k" in block and "body.lt dialog.pnl button" in block

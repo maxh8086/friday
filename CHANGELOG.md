@@ -4,6 +4,7 @@
 
 - New page: one type scale (chat and controls 13px, labels at least 12px).
 - New page: the model selector matches the buttons, an unpicked Claude button is a whole pill, the clock glows, and light mode keeps the glass look on picked items.
+- New page: Sessions, Usage and Settings are larger and grow with the screen, their buttons are glass again, and Recent calls no longer boxes each time.
 - New page: a laptop-sized window keeps near-normal text and gets taller panels; only a big monitor scales the text up.
 
 ## v0.2.81 (branch `fix/big-screens`)
