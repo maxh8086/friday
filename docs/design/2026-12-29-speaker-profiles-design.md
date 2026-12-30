@@ -236,6 +236,20 @@ a work computer Friday is formal.
 - At most one playful line in a visit, and none when the person sounds upset or hurried.
 - No line says "Friday", so she cannot wake herself.
 
+### Keeping the thread (stage 4)
+
+*Asked for by the owner, 30 December 2026. Not yet reviewed.* A line that code starts, such as a greeting, a tease or a
+question, is useless if the model does not know it was said: the reply to it then drifts off topic.
+
+1. **One way to speak.** A single function says a line and saves it to the conversation, so no spoken line is left out.
+   Today yes-or-no questions are only shown on screen and never saved.
+2. **A short note to the model** with each request: who is speaking, their relation, and what Friday just did. For
+   example: "You're talking to Priya, the owner's wife. You just teased her about the remote. She may answer in kind."
+3. **Code starts it, the model continues it.** The opening line may be fixed; the answer to the person's reply always
+   comes from the model.
+
+A guest's conversation and notes hold only their own talk, never the owner's.
+
 ### Relatives (stage 4)
 
 Only the owner sets a relationship, by voice ("Sunita is my mother") or on the settings screen. Friday runs the owner
