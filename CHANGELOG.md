@@ -1,8 +1,12 @@
 # Changelog
 
-## v0.2.80 (branch `fix/v0.2.80-claude-signed-out`)
+## v0.2.82 (branch `fix/v0.2.80-claude-signed-out`)
 
 - When Claude is not signed in, Friday now says so and how to sign in, instead of "Sorry, Claude had a problem with that."
+
+## v0.2.81 (branch `fix/big-screens`)
+
+- New page: it now grows to fill large screens, and the chat no longer scrolls sideways.
 
 ## v0.2.78 (branch `docs/v0.2.78-owner-voice-design`)
 

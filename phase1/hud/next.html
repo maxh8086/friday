@@ -2718,8 +2718,9 @@ const orb = (() => {
   g.strokeStyle='#ffffff';g.lineWidth=1.8;for(const s of signals){if(!calm)s.p+=.01*s.v;if(s.p>1){s.p=0;s.l=links[R()*links.length|0]}const{a,b}=s.l,q=Math.max(0,s.p-.3);g.globalAlpha=a.f*.9;g.beginPath();g.moveTo(a.X+(b.X-a.X)*q,a.Y+(b.Y-a.Y)*q);g.lineTo(a.X+(b.X-a.X)*s.p,a.Y+(b.Y-a.Y)*s.p);g.stroke()}
   for(const n of nodes){g.fillStyle=n.ph>4.8?'#7dffa8':n.ph<1.7?'#ffffff':'#b57bff';g.globalAlpha=n.f*(.6+Math.max(0,Math.sin(t*1.1+n.ph))*.4);g.beginPath();g.arc(n.X,n.Y,1.4+n.f*1.4,0,6.3);g.fill()}
   requestAnimationFrame(draw)})()})();
-function notch(){const w=document.querySelector('.orbw').getBoundingClientRect(),cx=w.x+w.width/2,cy=w.y+w.height*.43;
- document.querySelectorAll('.n').forEach(e=>{const r=e.getBoundingClientRect(),m=`radial-gradient(circle at ${cx-r.x}px ${cy-r.y}px,transparent 124px,var(--ln) 125px,#000 127px)`;e.style.mask=`radial-gradient(circle at ${cx-r.x}px ${cy-r.y}px,transparent 142px,#000 143px)`;e.style.webkitMask=e.style.mask})}
+function notch(){const w=document.querySelector('.orbw').getBoundingClientRect(),cx=w.x+w.width/2,cy=w.y+w.height*.43;const z=+document.querySelector('.wrap').style.zoom||1;   // large screens: the mask is drawn before the zoom
+
+ document.querySelectorAll('.n').forEach(e=>{const r=e.getBoundingClientRect(),m=`radial-gradient(circle at ${(cx-r.x)/z}px ${(cy-r.y)/z}px,transparent 124px,var(--ln) 125px,#000 127px)`;e.style.mask=`radial-gradient(circle at ${(cx-r.x)/z}px ${(cy-r.y)/z}px,transparent 142px,#000 143px)`;e.style.webkitMask=e.style.mask})}
 new ResizeObserver(notch).observe(document.querySelector('.grid'));addEventListener('resize',()=>{notch();});
 /* =====================================================================
    DEMO MODE — sample data, no server needed
@@ -3335,6 +3336,25 @@ body #shot-preview button{position:absolute;top:4px;right:4px;width:26px;height:
   const grid = document.querySelector('.grid'), hero = grid.querySelector('.hero');
   const fit = () => grid.style.setProperty('--orb-k', matchMedia('(max-width: 700px)').matches ? 1 : Math.max(0.55, Math.min(1, hero.offsetWidth / 360)).toFixed(2));
   new ResizeObserver(fit).observe(hero);
+  fit();
+})();
+</script>
+<style id="next-big">
+/* large screens: the whole page grows with the screen; the chat never scrolls sideways */
+body .t.conv .log{overflow-x:hidden;overflow-wrap:anywhere}
+</style>
+<script id="next-big-js">
+(() => {
+  const parts = ['.wrap', 'body>.nav', 'body>.eng', 'body>.clock', 'body>.gear'].map(q => document.querySelector(q)).filter(Boolean);
+  const wrap = parts[0];
+  const fit = () => {
+    const big = innerWidth > 1150 && innerHeight > 800;
+    const k = big ? Math.min(2.6, Math.max(1, Math.min(innerHeight / 800, innerWidth / 1100))) : 1;
+    parts.forEach(e => { e.style.zoom = k === 1 ? '' : k.toFixed(3); });
+    wrap.style.maxWidth = big ? Math.round(Math.min(1500, Math.max(1008, innerWidth * 0.94 / k))) + 'px' : '';
+    if (typeof notch === 'function') requestAnimationFrame(notch);
+  };
+  addEventListener('resize', fit);
   fit();
 })();
 </script>
