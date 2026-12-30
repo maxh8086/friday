@@ -78,16 +78,17 @@ Change the mail-explain design rule (CDSL mails are read by code, after permissi
 
 ## Added by the owner, proposed: broker connections, besides CDSL mail
 
-The owner wants at most three brokers, the largest by active clients, in addition to CDSL: Groww, Angel One, Zerodha (third-party trackers citing NSE, November 2026). Not approved; no code.
+The owner wants at most three brokers, the largest by active clients, in addition to CDSL: Groww, Angel One, Zerodha (third-party trackers citing NSE, November 2026), and then asked for Upstox too. Not approved; no code.
 
 | Broker | Official MCP | Public sign-in settings, read without logging in (2026-12-31) |
 |---|---|---|
 | Groww | `mcp.groww.in` | Has a client registration address; asks for a client secret; no refresh token, so a new sign-in when it expires |
 | Zerodha | `mcp.kite.trade/mcp` | Has a client registration address; no client secret, PKCE; no refresh token |
+| Upstox | `mcp.upstox.com/mcp`, read-only | Has a client registration address; no client secret, PKCE; lists refresh tokens (sources say sign-in still renews daily) |
 | Angel One | none found | Covered by CDSL mail. Its own SmartAPI (not MCP) would be a separate study |
 
 Not tested: whether Groww or Zerodha let an app like Friday register and read holdings. That needs a registration and the owner's sign-in; ask first.
 
 Rules: Friday's code is the client, so holdings never reach Claude or ChatGPT; only named read tools are ever called (both can place orders); tokens are kept encrypted; no sign-in today means "unavailable", not yesterday's number as current.
 
-Order proposed: (a) a connection test with Zerodha, then Groww; (b) if it works, a separate design for broker holdings, including which source wins when broker and CDSL disagree; (c) CDSL tasks 1 to 5 stay, task 0 first.
+Order proposed: (a) a connection test with Upstox first (read-only), then Zerodha, then Groww; (b) if it works, a separate design for broker holdings, including which source wins when broker and CDSL disagree; (c) CDSL tasks 1 to 5 stay, task 0 first.
