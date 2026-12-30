@@ -15,6 +15,7 @@ Names: list_conversations and open_conversation, because "list" and "open" would
 """
 
 import json
+from contextlib import contextmanager
 import os
 import re
 import threading
@@ -143,14 +144,32 @@ def set_claude(conv_id, claude_session, claude_seen, now=None):
         return True
 
 
+_UNRECORDED = [0]    # > 0 while an internal request runs (see unrecorded)
+
+
+@contextmanager
+def unrecorded():
+    """While this is open, the engines' own turns are not written: an internal request (the note for a dropped reply,
+    the request to continue a cut one) is not stored. The server stores what the user said and what Friday said."""
+    with _LOCK:
+        _UNRECORDED[0] += 1
+    try:
+        yield
+    finally:
+        with _LOCK:
+            _UNRECORDED[0] -= 1
+
+
 def append(turn, now=None, conv_id=None):
     """Add one turn: {'role', 'text', 'engine', 'model'}. To the conversation conv_id when it exists,
-    otherwise to the current one. Returns the conversation."""
+    otherwise to the current one. Returns the conversation. Not written while unrecorded() is open."""
     with _LOCK:
         t = _now(now)
         conv = _load(_path(conv_id)) if conv_id else None
         if conv is None:
             conv = current(now)
+        if _UNRECORDED[0]:
+            return conv
         entry = {"role": str(turn.get("role", "")), "text": str(turn.get("text", "")),
                  "engine": str(turn.get("engine", "")), "model": str(turn.get("model", "")), "ts": t}
         if turn.get("searched"):                 # the reply used a web search: the label shown in the Transcript

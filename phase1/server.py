@@ -10,6 +10,7 @@ Start it with run_hud.ps1. It opens http://localhost:8765 for you.
 
 import argparse
 import asyncio
+import contextlib
 import collections
 import json
 import logging
@@ -64,6 +65,8 @@ import commandapproval  # a background task's shell command: the owner's Yes or 
 import hindi_replies  # Hindi replies for the fixed mail, calendar, summary and reminder answers (hindi_replies.py)
 import reminders       # reminders and timers: "remind me ...", "set a timer ..." (reminders.py)
 import intent          # the local model picks an action when no fixed phrase matches (intent.py)
+import mute_command    # "mute yourself" and its Hindi forms mute Friday with one line, no model (mute_command.py)
+import pause_words     # "wait", "ruko", "sorry" pause Friday over a reply or in the window (pause_words.py)
 import mail_groups     # mail by group: the sorting, "next" and the spoken actions on a group (v0.2.53)
 import instruments     # the securities lists; routing reads their disk copies only (instruments.py)
 import portfolio_chat  # portfolio questions on the local model, checked before they are said (portfolio_chat.py)
@@ -396,6 +399,9 @@ class ReplyStream:
 
     def _queue(self, text):
         for part in (normalizer.split_sentences(talk.clean_for_speech(text)) if text.strip() else []):
+            if self.friday.pause_hold:
+                self.friday._late.append(part)       # a pause holds: a late sentence is kept, never spoken
+                continue
             self.friday.speaking_text = (self.friday.speaking_text + " " + part).strip()   # what is queued is Friday's own voice
             self.items.put(part)
 
@@ -407,9 +413,20 @@ class ReplyStream:
 
     def _run(self):
         try:
-            self.friday._speak_run(self._take, on_first=self._speaking)
+            self.friday._speak_run(self._take, on_first=self._speaking, rest=self._untaken)
         except Exception as error:               # kept for end(): a thread must not die with it unseen
             self.error = error
+
+    def _untaken(self):
+        """The sentences queued but not taken by the speech run (a pause leaves them unspoken)."""
+        left = []
+        while True:
+            try:
+                item = self.items.get_nowait()
+            except queue.Empty:
+                return left
+            if item is not None:
+                left.append(item)
 
     def _take(self, block):
         """The next sentence: at once when it is written (block False: NOT_YET when none is). Blocks otherwise,
@@ -468,6 +485,17 @@ class Friday:
         self.stop_speaking = False
         self.speaking_text = ""    # what is being spoken now: the wake listener ignores the name when it is in it
         self.reply_stream = None   # the Local reply being spoken while it is written (ReplyStream), or None
+        self.reply_open = False    # a reply is being answered or spoken (handle to its end): a pause can cut it
+        self.pause_epoch = 0       # bumped by each pause cut: a late engine result from before it is discarded
+        self.pause_hold = False    # a pause is open: nothing is spoken until it resumes (pause_words.py)
+        self.kept = None           # pause_words.Kept: the unspoken part of the cut reply
+        self._unspoken = []        # the sentences of the speech run that were not spoken (see _keep_unspoken)
+        self._late = []            # sentences the model wrote after a pause cut (ReplyStream._queue)
+        self._reply_taken, self._reply_done, self._reply_rest = [], 0, None   # this speech run's sentences (_took)
+        self._words_at = 0.0       # time.monotonic() of the user's last words during a pause (silence counts from here)
+        self.last_speech_at = 0.0  # time.monotonic() of the last block of speech heard at the microphone
+        self._generation_cut = False   # this turn's engine did not finish before the pause
+        self._reply_question = ""     # the request the turn being answered came from
         self.history = []          # transcript lines this session, kept for the tests; browsers load the store instead
         self.pick = None           # an open "which one?" question: {"action", "rows", "at"} (see _take_pick)
         self.claude_down = False   # True when the last Claude request failed
@@ -632,6 +660,7 @@ class Friday:
                 self.longest_gap = max(self.longest_gap, self.quiet_samples)   # the quiet gap just ended
             self.heard_speech = True
             self.quiet_samples = 0
+            self.last_speech_at = self.last_audio
         else:
             self.quiet_samples += frames
         total = self.listen_samples / talk.SAMPLE_RATE
@@ -1124,7 +1153,14 @@ class Friday:
         if self.memory_book.answers(wake.strip_name(text)):
             await self.handle(text, source="voice")              # "yes" / "no" to "Forget this?": not an echo of it
             return
+        if self.pause_hold:
+            self._words_at = time.monotonic()            # the user is still talking: silence counts from these words
+        if pause_words.is_pause(text, self._question_open()):
+            self._finish_turn("pause")                    # "wait", "ruko", "sorry": nothing is said; the window stays open
+            await self._listen_again_in_window("pause")
+            return
         if is_closing(text):
+            self.pause_hold, self.kept = False, None     # "bas", "chup", "bye" end the conversation: the paused reply is dropped
             await self.say_line("you", text)
             self.voice_lock.end()
             self._finish_turn("ok")
@@ -1132,8 +1168,9 @@ class Friday:
             return
         request = wake.strip_name(text)
         command = (brain.is_close_command(request) or brain.parse_background_command(request)
-                   or conversations.parse_command(request)
-                   or (self.pick_open() and conversations.parse_choice(request) is not None))   # a number answers "which one?"
+                   or conversations.parse_command(request) or mute_command.phrase(request) is not None
+                   or (self.pick_open() and conversations.parse_choice(request) is not None)
+                   or (self.pause_hold and pause_words.is_resume(request)))   # a number answers "which one?"; "continue" while paused
         if not command and bargein.is_reply_echo(text, self.recent_spoken()):
             self._finish_turn("noise")
             await self._listen_again_in_window("echo of the reply")   # the reply's own last words, heard again: not a request
@@ -1221,6 +1258,10 @@ class Friday:
         finally:
             self.follow_pending = False
             self.window_wanted = False
+
+    def _question_open(self):
+        """A yes/no question or a numbered "which one?" is open: "no" then answers it and does not pause (pause_words.py)."""
+        return self.asks.current() is not None or self.pick_open()
 
     def _follow_up_taken(self):
         """True when the microphone or the turn is in use, so a follow-up window must not open."""
@@ -2502,7 +2543,8 @@ class Friday:
             self.hold.clear()
             return
         if kind == "stop":
-            self._cut_reply(window=is_hold(text))         # "wait" / "hold on" cut the reply: the window still opens
+            pause = pause_words.is_pause(text, self._question_open())
+            self._cut_reply(window=is_hold(text) or pause, pause=pause)   # a pause keeps the window (pause_words.py)
             await self.say_line("you", core)
             ask = self.asks.current()
             if ask is not None and self.asks.expire(ask["id"]) is not None:
@@ -2542,11 +2584,17 @@ class Friday:
         finally:
             self.interrupt_pending = False
 
-    def _cut_reply(self, window=False):
-        """The reply stops now. window: the follow-up window still opens after it (a hold, or a caller's lock that goes on)."""
+    def _cut_reply(self, window=False, pause=False):
+        """The reply stops now. window: the follow-up window still opens after it (a hold, or a caller's lock that goes on).
+        pause: a pause word over a reply being answered or spoken: the unspoken part is kept and nothing is spoken until
+        the pause resumes (pause_words.py). A reply that already ended is only stopped."""
         self.stop_speaking = True
         self.window_wanted = window
         self.hold.clear()
+        if pause and self.reply_open:
+            self.pause_hold = True
+            self._words_at = time.monotonic()        # the silence that resumes the reply counts from these words
+            self.pause_epoch += 1                    # a late result from an engine call begun before now is dropped
         if self.reply_stream is not None:
             self.reply_stream.cancel.set()           # the model request is closed: nothing more is written or spoken
         if self.state == "speaking" and self.turn is not None:   # a talk-over: the reply's record keeps its speech
@@ -2574,7 +2622,8 @@ class Friday:
         spoken = self._spoken_now()
         kind = bargein.classify(text, spoken, self.asks.current() is not None, True, self.pick_open(), in_reply=True)
         if kind == "stop":
-            self._cut_reply(window=is_hold(text))
+            pause = pause_words.is_pause(text, self._question_open())
+            self._cut_reply(window=is_hold(text) or pause, pause=pause)
             return False
         if kind not in ("name", "request", "yes_no"):
             return False                                  # ignored: the reply goes on
@@ -2914,7 +2963,7 @@ class Friday:
             facts = ""
         return context + "\n\n" + facts if facts else context
 
-    def _ask_local(self, text, pending=None, approved=False, on_sentence=None, cancel=None):
+    def _ask_local(self, text, pending=None, approved=False, on_sentence=None, cancel=None, local_first=False):
         """The Local engine's turn, from this computer. Returns (turn, error): error is the short message to
         say when llama-server or the model fails (turn None); nothing falls back to a cloud model. A turn with
         turn.pending is a question for the user, not a reply yet. Resumes a pending turn when given one.
@@ -2938,6 +2987,8 @@ class Friday:
                 # the unlock tool: only while locked, on a personal computer, with a model that can call tools
                 extra = ({"can_unlock": True} if settings.is_personal() and not private_items.GATE.unlocked()
                          and local_chat.supports_tools(model) else {})
+                if local_first and local_chat.supports_tools(model):
+                    extra["can_ask_claude"] = True      # a cloud engine is selected: the local model may ask for Claude
                 turn = self.local_chat.turn(text, instructions() + note, model,
                                             self._context_for(text, open_only=not private_items.GATE.unlocked()), web=web, name=wake.name(),
                                             on_sentence=on_sentence, cancel=cancel, **extra)
@@ -3129,12 +3180,23 @@ class Friday:
             question = self.last_question or ""
         if not question:
             return "What should I ask Claude?", None, None
+        if self._stays_here(question):
+            return "That stays on this computer, so I won't send it to Claude.", None, None
         search_text = self.last_search_text if askclaude.wants_search_text(question) else ""
         sent = askclaude.message(question, search_text)
         # "context" holds the question alone (it is what gets stored when the answer comes back)
         ask_id = self.asks.open(self._with_print({"text": sent, "kind": "send_claude", "query": "", "context": question,
                                                   "pending": None}))
         return "Send this to Claude?", ask_id, f"Send this to Claude?\n\n{sent}"
+
+    def _stays_here(self, question):
+        """True when the question is about private items or the portfolio: it is never sent to Claude, approved or not."""
+        if private_items.phrase(question) is not None or local_chat._private_facts_present(question):
+            return True
+        try:
+            return portfolio_chat.match(question, self._portfolio_known(), instruments.cached(), False) is not None
+        except Exception:
+            return True                                       # when unsure, it stays here
 
     async def _answer_ask(self, asked, answer):
         """The yes or no to the open search question. Returns (reply, answered_by, shown) where shown is the
@@ -3426,10 +3488,11 @@ class Friday:
                             self.busy = False
                         await self.set_state("idle")
                     continue
-                if idle and reminders.due():
+                if idle and reminders.due() and not self.pause_hold:
                     await self._announce_due_reminders()
                     continue
-                if not self.announcements or not idle:
+                await self._pause_check()                        # the user is finished: the kept part is said
+                if not self.announcements or not idle or self.pause_hold:
                     await asyncio.sleep(0.5)
                     continue
                 name, text, ok, speak, model, conv_id = self.announcements.pop(0)
@@ -3572,10 +3635,22 @@ class Friday:
             if self._last_request_words:
                 rec.set(repeat_prev=bargein.word_overlap(request_words, self._last_request_words))
             self._last_request_words = request_words
+        held = self.kept if self.pause_hold else None      # a pause is open: its kept reply (pause_words.Kept)
+        self.pause_hold, self.kept = False, None           # a new request drops the paused reply (see _keep_interrupted)
+        if held is not None and not self.busy and pause_words.is_resume(text or ""):
+            await self._resume_after_pause(held)                    # "continue": at once; an unfinished reply continues
+            return
         self.busy = True
+        self.reply_open = True                   # a pause word from now until the reply ends cuts it (_cut_reply)
+        self._unspoken, self._late = [], []
+        self._generation_cut, self._reply_question = False, text or ""
         listen_again = False
         reopen = False                           # a voice reply that was spoken to the end opens a follow-up window
-        stream = None                            # the Local reply spoken while it is written (ReplyStream), if any
+        muting = False                           # "mute yourself" (or the picker's mute): the microphone is muted after the line
+        discarded = False                        # a late answer dropped after a pause cut (see the engine block)
+        cut_epoch = self.pause_epoch
+        unrecorded_turn = contextlib.ExitStack() # the note for a dropped reply is not stored (see conversations.unrecorded)
+        stream = None                           # the Local reply spoken while it is written (ReplyStream), if any
         streamed, errored = 0, False             # characters of the reply already spoken; the Local answer failed
         try:
             if self.stream is not None:          # a follow-up window is open: close it, so the reply is not heard
@@ -3612,11 +3687,12 @@ class Friday:
             explain_chosen = None if yes_only else self._explain_take(text)   # the same, for "which one?" about mail
             conv_cmd = None if yes_only or chosen is not None else conversations.parse_command(text)
             private_kind = None if yes_only else private_items.phrase(wake.strip_name(text or ""))
+            mute_hindi = None if yes_only else mute_command.phrase(text)   # None, or True when the line is Hindi
             reload_view = False                  # the Transcript is replaced by the conversation now current
             explain_window = None                # an explain_mail turn: True when it asks "which one?", False when it explains
             keep_focus = False                   # a turn about the mail on the screen keeps mail_focus; any other drops it
             # "ask Claude ..." only from the Local engine; with Claude as the engine the words are just a request
-            ask_question = None if yes_only or settings.engine() != "local" else askclaude.parse(text)
+            ask_question = None if yes_only else askclaude.parse(text)     # any engine: shown first, sent only after a yes
             if ask_question is None and asked is None:
                 self.last_search_text = ""       # "ask Claude" only takes the search of the reply just before it
             if asked is not None and answer is not None:          # the answer to "Should I search the web?"
@@ -3640,6 +3716,9 @@ class Friday:
             elif private_kind is not None:       # "unlock/lock private items": the gate's words; no engine, not stored or logged
                 reply = await self.private_reply(private_kind, in_hindi)
                 tier, private, store_engine = 1, True, "instant"
+            elif mute_hindi is not None:         # "mute yourself": one fixed line, no model; the mute follows it (mute_command.py)
+                reply, tier, store_engine = mute_command.reply(mute_hindi), 1, "instant"
+                answered_by, muting = local_chat.route_label("instant"), True
             elif yes_only:                       # only the name: answer, then listen once; no model
                 reply, tier = "Yes?", 1
                 listen_again = True
@@ -3822,8 +3901,12 @@ class Friday:
                     # no fixed phrase and no vault answer: the local model may pick one of the actions (intent.py)
                     tool, args = "skipped", {}
                     if settings.understand_wordings():
-                        tool, args = await asyncio.to_thread(intent.pick, text)
+                        picked = (text,) if held is None else (text, None, True)   # resume_reply offered while paused
+                        tool, args = await asyncio.to_thread(intent.pick, *picked)
                         pick_outcome = tool
+                        if tool == "resume_reply" and held is not None:      # "carry on": the kept part, no model call
+                            await self._resume_after_pause(held)
+                            return
                     if tool == "explain_mail" or (tool == "skipped" and mail_explain.person_mail_request(text)):
                         # one person's mail (mail_explain.py): private, no engine. When the picker cannot run, a mail
                         # word joined to a person gets the one sentence and goes to no engine.
@@ -3850,6 +3933,16 @@ class Friday:
                             reminder_question = True
                         else:
                             reply = REMINDER_MISSING
+                    elif tool == "mute_microphone":
+                        # "switch off your microphone" the fixed rules missed: the same line as "mute yourself" (mute_command.py)
+                        self.last_question = previous_question
+                        reply, tier, store_engine = mute_command.reply(in_hindi), 1, "instant"
+                        answered_by, muting = local_chat.route_label("instant"), True
+                    elif tool == "lock_private_items":
+                        # "lock my private things": the existing lock path, the same as "lock private items"
+                        self.last_question = previous_question
+                        private, store_engine, tier = True, "instant", 1
+                        reply = await self.private_reply("lock", in_hindi)
                     else:
                         google = None
                         if tool == "show_mail" and args["which"] in mail_groups.PICKED:
@@ -3870,82 +3963,81 @@ class Friday:
                                 reply = await self._google_turn(google, hindi=in_hindi)
                             else:
                                 reply = reminders.listing(hindi=in_hindi)
+                if held is not None:
+                    self._keep_interrupted(held)         # the new request drops the paused reply; the turn is kept
                 if reply is not None:
                     answered_by = local_chat.route_label("instant")
                     store_engine = "instant"
                 else:                                      # Tier 2: the saved engine answers
                     await self.set_state("working")
-                    if settings.engine() == "local":       # this computer only: no cloud call, no fallback
-                        label_local = local_chat.route_label("local", settings.local_model())
-                        if settings.stream_replies():      # the first sentence is spoken while the model is still writing
-                            stream = ReplyStream(self)
-                            stream.start()
-                        turn, error = await asyncio.to_thread(
-                            self._ask_local, text, on_sentence=stream.push if stream else None,
-                            cancel=stream.cancel if stream else None)
-                        if error is not None:
-                            stopped = stream is not None and stream.cancel.is_set()   # Stop, before anything was written
-                            reply, answered_by = "Stopped." if stopped else error, None
-                            errored = True
-                        elif getattr(turn, "unlock", ""):   # the model called unlock_private_items (v0.2.74)
-                            private, store_engine, tier = True, "instant", 1
-                            if turn.unlock == "user_asked":          # the words asked for it: the Hello check now
-                                reply = await self.private_reply("unlock", in_hindi)
-                                answered_by = local_chat.route_label("instant")
-                            else:                                    # needed to answer: yes or no first, the check after
-                                asked_in_hindi = portfolio_chat.hindi_question(text)
-                                reply = portfolio_chat.UNLOCK_ASK[1 if asked_in_hindi else 0]
-                                answered_by = label_local
-                                ask_id = self.asks.open(self._with_print({
-                                    "text": text, "kind": "unlock_confirm", "origin": "chat", "query": "",
-                                    "context": "", "pending": None, "hindi": asked_in_hindi}))
-                                self._store_portfolio(text, reply, answered_by, started)
-                        elif turn.pending is not None:     # ask mode: nothing searched yet, the user is asked first
-                            reply = websearch.question(turn.pending.query)
+                    if held is not None:
+                        text = pause_words.interrupted_text(text)   # the engine is told the reply was dropped
+                        unrecorded_turn.enter_context(conversations.unrecorded())
+                    cut_epoch = self.pause_epoch           # a pause cut while the engine writes: see the check below
+                    # the local model answers first, whatever engine is selected (local first). A cloud engine is only
+                    # reached through a yes to the question Friday shows (ask_claude, "ask Claude", a failed local model)
+                    local_first = settings.engine() != "local"
+                    label_local = local_chat.route_label("local", settings.local_model())
+                    if settings.stream_replies():      # the first sentence is spoken while the model is still writing
+                        stream = ReplyStream(self)
+                        stream.start()
+                    turn, error = await asyncio.to_thread(
+                        self._ask_local, text, on_sentence=stream.push if stream else None,
+                        cancel=stream.cancel if stream else None, local_first=local_first)
+                    if error is not None:
+                        stopped = stream is not None and stream.cancel.is_set()   # Stop, before anything was written
+                        reply, answered_by = "Stopped." if stopped else error, None
+                        errored = True
+                        if local_first and not stopped:    # the local model failed: say so, and ask before any cloud send
+                            spoken, ask_id, asked_shown = self._prepare_claude_send(text)
+                            reply = f"{error} {spoken}"
+                            shown = f"{error}\n\n{asked_shown}" if asked_shown else None
+                    elif getattr(turn, "claude_question", "") and local_first:   # the model asks for Claude: a yes first
+                        spoken, ask_id, shown = self._prepare_claude_send(turn.claude_question)
+                        reply, answered_by = spoken, label_local
+                    elif getattr(turn, "unlock", ""):   # the model called unlock_private_items (v0.2.74)
+                        private, store_engine, tier = True, "instant", 1
+                        if turn.unlock == "user_asked":          # the words asked for it: the Hello check now
+                            reply = await self.private_reply("unlock", in_hindi)
+                            answered_by = local_chat.route_label("instant")
+                        else:                                    # needed to answer: yes or no first, the check after
+                            asked_in_hindi = portfolio_chat.hindi_question(text)
+                            reply = portfolio_chat.UNLOCK_ASK[1 if asked_in_hindi else 0]
                             answered_by = label_local
-                            ask_id = self._open_ask(text, "local", turn.pending.query, pending=turn.pending)
-                        else:
-                            reply = turn.reply
-                            keep_private = bool(getattr(turn, "private", False))   # the Local engine stored it private
-                            streamed = turn.streamed_chars   # None: the spoken text is not the reply's start (logged once)
-                            searches_made = turn.searches
-                            answered_by = label_local + (websearch.SEARCHED_LABEL if turn.searches else "")
-                            shown = research.transcript_text(reply, turn.sources) if turn.sources else None
-                    elif settings.engine() == "chatgpt":      # ChatGPT, chat only: no web search, no Claude, no private facts
-                        context = await asyncio.to_thread(self._context_for, text, True)
-                        if settings.stream_replies() and brain.streams("off", text, conversations.current()):
-                            stream = ReplyStream(self)        # the ChatGPT reply is spoken while it is written
-                            stream.start()
-                        reply = await asyncio.to_thread(self.chatgpt.ask, text, context,
-                                                        stream.push if stream else None,
-                                                        stream.cancel if stream else None)
-                        streamed = self.chatgpt.streamed_chars   # None: the spoken text is not the reply's start
-                        errored = reply == chatgpt.SORRY        # an error after speech began is abandoned
-                        if errored and stream is not None and stream.cancel.is_set():   # Stop, not a fault in ChatGPT
-                            reply = "Stopped."
-                        answered_by = local_chat.route_label("chatgpt")
+                            ask_id = self.asks.open(self._with_print({
+                                "text": text, "kind": "unlock_confirm", "origin": "chat", "query": "",
+                                "context": "", "pending": None, "hindi": asked_in_hindi}))
+                            self._store_portfolio(text, reply, answered_by, started)
+                    elif turn.pending is not None:     # ask mode: nothing searched yet, the user is asked first
+                        reply = websearch.question(turn.pending.query)
+                        answered_by = label_local
+                        ask_id = self._open_ask(text, "local", turn.pending.query, pending=turn.pending)
                     else:
-                        context = await asyncio.to_thread(self._context_for, text, True)   # no private facts to Claude
-                        if settings.stream_replies() and brain.streams(settings.web_search(), text, conversations.current()):
-                            stream = ReplyStream(self)        # the Claude reply is spoken while it is written
-                            stream.start()
-                            reply, wanted, searches = await asyncio.to_thread(
-                                self._ask_claude, text, context, "ask", stream.push, stream.cancel)
-                            streamed = self.brain.streamed_chars    # None: the spoken text is not the reply's start
-                            errored = brain.failed(reply)           # an error after speech began is abandoned
-                            if errored and stream.cancel.is_set():  # Stop or a talk-over, not a fault in Claude
-                                reply = "Stopped."
-                        else:
-                            reply, wanted, searches = await asyncio.to_thread(self._ask_claude, text, context, "ask")
-                        searches_made = searches
-                        if wanted:                         # ask mode: Claude wanted the web; the user decides
-                            reply = websearch.question(wanted)
-                            ask_id = self._open_ask(text, "claude", wanted, context=context)
-                        else:
-                            self.claude_down = brain.failed(reply)
-                        answered_by = local_chat.route_label("claude", self.model) + (
-                            websearch.SEARCHED_LABEL if searches else "")
+                        reply = turn.reply
+                        keep_private = bool(getattr(turn, "private", False))   # the Local engine stored it private
+                        streamed = turn.streamed_chars   # None: the spoken text is not the reply's start (logged once)
+                        searches_made = turn.searches
+                        answered_by = label_local + (websearch.SEARCHED_LABEL if turn.searches else "")
+                        shown = research.transcript_text(reply, turn.sources) if turn.sources else None
                     tier = 2
+                    if self.pause_epoch != cut_epoch:      # a pause cut the answer while the engine wrote it
+                        self._generation_cut = True
+                        if stream is None:                 # no stream: the late result cannot be stopped, so it is dropped
+                            discarded = True
+                    unrecorded_turn.close()
+            if held is not None and tier == 2:      # the turn the note was for: the user's words and Friday's reply only
+                conversations.append({"role": "user", "text": original, "engine": settings.engine(), "model": ""})
+                if not discarded and reply:
+                    conversations.append({"role": "assistant", "text": reply, "engine": settings.engine(),
+                                          "model": answered_by or ""})
+            if discarded:
+                self._finish_turn("cut", turn=rec)        # never spoken or shown; the pause keeps what was not spoken
+                self.follow_pending = settings.follow_up()
+                self._end_turn_lock(keep=self.follow_pending)
+                await self.set_state("idle")
+                if self.follow_pending:
+                    asyncio.create_task(self._open_follow_up())
+                return
             if store_engine is not None and keep_private and not private:   # a private answer: the question public, the answer private
                 conversations.append({"role": "user", "text": text, "engine": store_engine, "model": ""}, now=started)
                 conversations.append({"role": "assistant", "text": reply, "engine": store_engine,
@@ -3995,9 +4087,13 @@ class Friday:
             if explain_window is not None:           # an explanation never opens the window; "which one?" does
                 reopen = explain_window and (source == "voice" or self.window_wanted) and not yes_only and (
                     not self.stop_speaking or self.window_wanted)
+            if muting:
+                reopen = False                       # a mute opens no follow-up window and no listen (mute_command.py)
             self.follow_pending = reopen and not listen_again     # the follow-up window is due (see the safety net)
             self._end_turn_lock(keep=reopen or listen_again)     # no window or listen: the lock ends before idle
             await self.set_state("idle")
+            if muting:
+                await self.set_mute(True)            # the line is spoken; now the HUD's Mute button shows muted
             if ask_id is not None:
                 asyncio.create_task(self._expire_ask(ask_id))  # 30 seconds from when the question was spoken
         except Exception as error:
@@ -4012,8 +4108,11 @@ class Friday:
             await asyncio.sleep(2)
             await self.set_state("idle")
         finally:
+            unrecorded_turn.close()
             if self.reply_stream is not None:        # never left running: the worker is joined on every path
                 await asyncio.to_thread(self.reply_stream.abandon)
+            self.reply_open = False
+            self._keep_pause()                       # a pause cut this reply: what was not spoken is kept for resume
             self.busy = False
             self.sessions.set_state(sessions.CLAUDE_ID, "idle")
             self.sessions.set_state(sessions.LOCAL_CONV_ID, "idle")
@@ -4095,15 +4194,22 @@ class Friday:
         self.stop_speaking = False
         self.window_wanted = False
         sentences = normalizer.split_sentences(talk.clean_for_speech(text))
-        self._speak_run(_taker(sentences))
+        self._speak_run(_taker(sentences), rest=lambda: sentences[len(self._reply_taken):])
 
-    def _speak_run(self, take, on_first=None):
+    def _speak_run(self, take, on_first=None, rest=None):
         """The speech of one reply, from a worker thread: the shared shell of speak (a whole reply) and of
         ReplyStream (a reply spoken while it is written). take: see _speak_sentences. on_first: called when the
-        first sentence is taken, before it sounds."""
+        first sentence is taken, before it sounds. rest: the sentences not taken yet, when the run ends early.
+        While a pause holds, nothing is spoken: the sentences are kept (_keep_unspoken)."""
         self.sessions.set_state(sessions.LOCAL_ID, "working")
+        self._reply_taken, self._reply_done, self._reply_rest = [], 0, rest
         try:
-            self._speak_sentences(take, on_first)
+            if self.pause_hold:
+                self._keep_unspoken()
+            else:
+                self._speak_sentences(take, on_first)
+            if self.pause_hold:
+                self._keep_unspoken()                 # a pause that cut this run: what was not spoken is kept
         finally:
             self.hold.clear()
             self._playing = False
@@ -4111,13 +4217,106 @@ class Friday:
             self.sessions.set_state(sessions.LOCAL_ID, "idle")
         self.send_from_thread({"type": "level", "value": 0})
 
+    def _keep_pause(self):
+        """At the end of a reply a pause cut: the unspoken part is kept (pause_words.Kept) for the resume."""
+        if self.pause_hold:
+            self.kept = pause_words.Kept(self._unspoken + self._late, self._generation_cut, self._reply_question,
+                                         spoken=self._spoken_text())
+
+    def _spoken_text(self):
+        """The sentences of this speech run that were spoken in full, as one text."""
+        return " ".join(self._reply_taken[:self._reply_done])
+
+    def _keep_interrupted(self, held):
+        """A new request drops a paused reply: the interrupted turn is saved to the conversation, the request and what
+        was spoken of its reply, so the engine sees it in the earlier exchange."""
+        if held.question:
+            conversations.append({"role": "user", "text": held.question, "engine": "", "model": ""})
+        if held.spoken:
+            conversations.append({"role": "assistant", "text": held.spoken, "engine": "", "model": ""})
+
+    async def _pause_check(self):
+        """Each pass of announce_loop: a pause that has been silent for PAUSE_SILENCE_SECONDS resumes (pause_words.py).
+        Silence counts from the user's last words or the last speech heard, whichever is later."""
+        if self.pause_hold and not self.busy and pause_words.silence_passed(
+                max(self._words_at, self.last_speech_at), time.monotonic()):
+            await self._resume_after_pause()
+
+    async def _resume_after_pause(self, kept=None):
+        """The user is finished (silence after PAUSE_SILENCE_SECONDS, or "continue" at once): the kept part is spoken from
+        where it stopped. If the model had not finished, it is then asked to continue. Nothing kept: the window closes as usual."""
+        if kept is None:
+            kept, self.kept = self.kept, None
+        self.pause_hold = False
+        if kept is None or not (kept.sentences or kept.generation_cut):
+            log.info("pause: silence, nothing kept to say")
+            return
+        log.info("pause: silence, the kept part is said (%d sentences%s)", len(kept.sentences),
+                 ", the model continues" if kept.generation_cut else "")
+        if self.stream is not None:
+            await self.stop_listening(cancel=True)   # the window's listen gives way to the speech
+        self.busy, self.reply_open = True, True
+        self._unspoken, self._late, self._reply_taken, self._reply_done = [], [], [], 0
+        self._generation_cut, self._reply_question = kept.generation_cut, kept.question
+        try:
+            if kept.sentences:
+                await self.set_state("speaking")
+                await asyncio.to_thread(self.speak_reply, " ".join(kept.sentences))
+            if kept.generation_cut and not self.pause_hold:
+                await self._continue_cut_reply(kept)
+        finally:
+            self.reply_open = False
+            self._keep_pause()
+            self.busy = False
+        reopen = settings.follow_up() and not self.pause_hold
+        self.follow_pending = reopen
+        self._end_turn_lock(keep=reopen)
+        await self.set_state("idle")
+        if reopen:
+            asyncio.create_task(self._open_follow_up())
+
+    async def _continue_cut_reply(self, kept):
+        """The model had not finished the cut reply: the engine is asked for the rest, which is spoken."""
+        prompt = pause_words.continue_prompt(kept.question, kept.spoken)
+        context = await asyncio.to_thread(self._context_for, prompt, True)
+        with conversations.unrecorded():                  # the instruction is not stored; only Friday's words are
+            text, error = await asyncio.to_thread(self._ask_continuation, prompt, context)
+        if error and not self.pause_hold:                 # the local model failed: said, never silently dropped
+            await self.say_line("friday", error)
+            await self.set_state("speaking")
+            await asyncio.to_thread(self.speak_reply, error)
+            return
+        if text and not self.pause_hold:
+            conversations.append({"role": "assistant", "text": text, "engine": settings.engine(), "model": ""})
+            await self.say_line("friday", text)
+            await self.set_state("speaking")
+            await asyncio.to_thread(self.speak_reply, text)
+
+    def _ask_continuation(self, prompt, context):
+        """From a worker thread: the local model's answer to the continue request (local first: nothing goes to the
+        cloud from here). Returns (text, error): text "" when nothing is to be said."""
+        turn, error = self._ask_local(prompt, local_first=True)
+        if error is not None:
+            return "", error
+        if getattr(turn, "claude_question", ""):          # the model wants Claude: not sent here, nothing is said
+            return "", None
+        return (getattr(turn, "reply", "") or ""), None
+
+    def _keep_unspoken(self):
+        """The sentences of this speech run that were not completed, in order: those taken but not spoken, then the
+        ones not taken yet. Kept for the pause (pause_words.Kept), and read when the reply is finished."""
+        left = self._reply_taken[self._reply_done:]
+        if self._reply_rest is not None:
+            left = left + list(self._reply_rest())
+        self._unspoken = left
+
     def _speak_sentences(self, take, on_first=None):
         """Speaks the sentences that take() gives, in order. take(block) returns the next sentence text, None when
         the reply has ended (or was stopped), or NOT_YET when block is False and none is written yet. The next
         sentence is made on the speech worker while this one plays, when it is already known. A pause comes
         between two sentences. Each Kokoro sentence is written to the usage log with its audio length."""
         pause = settings.sentence_pause()
-        current = take(True)                              # the first sentence (a streamed reply waits for it)
+        current = self._took(take(True))                  # the first sentence (a streamed reply waits for it)
         if current is not None and on_first is not None:
             on_first()
         speak_started = time.monotonic()
@@ -4126,7 +4325,7 @@ class Friday:
         while pending is not None:
             if self.stop_speaking:
                 break
-            ahead = take(False)                           # the next sentence, if it is already written
+            ahead = self._took(take(False))               # the next sentence, if it is already written
             ahead_pending = self.speech_pool.submit(self._make_sentence, ahead) if _is_text(ahead) else None
             samples, rate = self._wait_for(pending)
             if first and self.turn is not None:
@@ -4140,8 +4339,9 @@ class Friday:
             self.previous_sentence, self.current_sentence = self.current_sentence, current
             if not self._play_sentence(samples, rate):
                 break
+            self._reply_done += 1                         # this sentence was spoken in full
             if ahead is NOT_YET:
-                ahead = take(True)                        # wait for the next sentence, or the end of the reply
+                ahead = self._took(take(True))            # wait for the next sentence, or the end of the reply
                 if _is_text(ahead):
                     ahead_pending = self.speech_pool.submit(self._make_sentence, ahead)
             if not _is_text(ahead):
@@ -4150,6 +4350,12 @@ class Friday:
                 break
             current, pending = ahead, ahead_pending
         self._check_hold()                                # never return while held
+
+    def _took(self, sentence):
+        """Records a sentence handed over by take(), so a pause knows what was left unspoken."""
+        if _is_text(sentence):
+            self._reply_taken.append(sentence)
+        return sentence
 
     def _make_sentence(self, sentence):
         started = time.monotonic()
