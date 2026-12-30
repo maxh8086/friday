@@ -116,7 +116,8 @@ and changes only how Friday talks; it unlocks nothing.
 | Adult | The greetings below |
 | Elder | Respectful, with "aap": "Namaste <name> ji, aap kaise hain?" |
 
-A child's or teen's voice is saved only after the owner approves it with Windows Hello **(my call)**.
+A child's or teen's voice is saved like anyone else's, on their own yes, with no approval from the owner (the owner's
+decision, 30 December 2026). This includes visiting children; the owner can delete any saved guest.
 
 **In the chat.** A guest's lines carry their name, or "Guest" before they give one.
 
