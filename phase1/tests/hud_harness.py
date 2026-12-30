@@ -40,6 +40,7 @@ import local_chat   # noqa: E402
 import memory       # noqa: E402
 import server       # noqa: E402
 import sounds       # noqa: E402
+import speaker      # noqa: E402
 import settings     # noqa: E402
 import talk         # noqa: E402
 import usage_log    # noqa: E402
@@ -168,6 +169,10 @@ class SilentOutput:
 
     def close(self):
         pass
+
+
+def _no_output_stream(rate, callback):
+    raise RuntimeError("the harness never opens the speaker's output stream")
 
 
 class FakeSoundDevice:
@@ -323,6 +328,7 @@ def main():
     server.sd = fake_sd
     wake.sd = fake_sd
     sounds.sd = fake_sd          # the listening sounds play to nothing
+    speaker._default_open = _no_output_stream   # Friday's speech goes through sd.play, which is silent here
 
     print(f"Open http://127.0.0.1:{server.PORT}/#key={server.WS_TOKEN} in your browser. Press Ctrl+C to stop.")
     server.main(["--no-tray"])                         # the real startup path: builds Friday and serves the HUD (no tray in tests)

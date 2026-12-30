@@ -3,6 +3,7 @@ Shared test setup. Every test gets its own preferences file in a temporary folde
 reads or writes the user's real data folder.
 """
 
+import logging
 import sys
 from pathlib import Path
 
@@ -23,6 +24,7 @@ import reminders      # noqa: E402
 import local_chat     # noqa: E402
 import settings       # noqa: E402
 import sounds         # noqa: E402
+import speaker        # noqa: E402
 import turnlog        # noqa: E402
 import usage_log      # noqa: E402
 import voicelock      # noqa: E402
@@ -92,6 +94,21 @@ def no_listening_sounds(monkeypatch):
     """No test makes a real sound: the ready and done tones open a fake output stream."""
     monkeypatch.setattr(sounds, "sd", _NoSoundDevice())
     monkeypatch.setattr(sounds, "_warned", False)
+    yield
+
+
+def _no_output_stream(rate, callback):
+    raise RuntimeError("tests never open the speaker's output stream")
+
+
+@pytest.fixture(autouse=True)
+def no_speaker_stream(monkeypatch):
+    """No test opens the speaker's output stream: speaker.play then returns False and sd.play is used (or faked).
+    The speaker's warning that its stream failed is expected here, so this test logger drops it."""
+    monkeypatch.setattr(speaker, "_default_open", _no_output_stream)
+    quiet = logging.getLogger("friday.speaker.tests")
+    quiet.setLevel(logging.CRITICAL)
+    monkeypatch.setattr(speaker, "log", quiet)
     yield
 
 

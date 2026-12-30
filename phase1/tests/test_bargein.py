@@ -410,3 +410,76 @@ def test_interruption_keeps_only_the_users_words_after_the_echo(name):
 
 def test_interruption_keeps_a_hindi_question(name):
     assert bargein.interruption("आज मौसम कैसा है", INTERRUPT_SPOKEN) == "आज मौसम कैसा है"
+
+
+def _trusted_detector(speaker, trusted):
+    return bargein.BargeDetector(RATE, speaker.phase, speaker.ref, speaker.on_trigger, trusted=lambda: trusted)
+
+
+def test_trusted_cancelling_uses_the_fixed_level_for_a_quieter_voice():
+    """While cancelling is trusted, the residual echo is below CANCELLED_LEVEL and a voice at 0.018 triggers
+    at once, with no gain samples. Without trust the loud floor (0.02) applies and it does not trigger."""
+    for trusted, expected in ((True, 1), (False, 0)):
+        speaker = Speaker()
+        det = _trusted_detector(speaker, trusted)
+        speaker.current, speaker.level = "playing", 0.03
+        for _ in range(40):
+            det.feed(block(0.002))              # the cancelled residual
+        for _ in range(5):
+            det.feed(block(0.018))              # the voice
+        assert speaker.triggers == expected, trusted
+
+
+def test_trusted_needs_no_gain_samples_and_keeps_loud_ratios_out_of_the_history():
+    speaker = Speaker()
+    det = _trusted_detector(speaker, True)
+    speaker.current, speaker.level = "playing", 0.03
+    for _ in range(4):
+        det.feed(block(0.05))                   # loud from the first block, no history yet
+    assert speaker.triggers == 1
+    assert len(det.history) == 0
+    assert det.trigger_ratios == []
+
+
+def test_trusted_quiet_blocks_still_feed_the_history():
+    speaker = Speaker()
+    det = _trusted_detector(speaker, True)
+    speaker.current, speaker.level = "playing", 0.03
+    for _ in range(3):
+        det.feed(block(0.002))
+    assert len(det.history) == 3
+
+
+def test_untrusted_detector_is_the_old_rule_with_the_loud_floor():
+    speaker = Speaker()
+    det = bargein.BargeDetector(RATE, speaker.phase, speaker.ref, speaker.on_trigger)
+    speaker.current, speaker.level = "playing", 0.03
+    for _ in range(40):
+        det.feed(block(0.009))
+    for _ in range(5):
+        det.feed(block(0.012))
+    assert speaker.triggers == 0
+
+
+def test_trusted_capture_ends_after_a_second_of_quiet_and_reject_adds_nothing():
+    speaker = Speaker()
+    det = _trusted_detector(speaker, True)
+    speaker.current, speaker.level = "playing", 0.03
+    for _ in range(4):
+        det.feed(block(0.05))
+    assert det.capturing is True
+    det.reject()
+    assert len(det.history) == 0
+    speaker.current = "quiet"
+    speaker.level = 0.0
+    audio = None
+    for _ in range(bargein.END_QUIET_BLOCKS + 1):
+        finished = det.feed(block(0.0))
+        if finished is not None:
+            audio = finished
+    assert audio is not None and det.capturing is False
+
+
+def test_trusted_floor_is_the_fixed_level_and_below_the_loud_floor():
+    assert bargein.CANCELLED_LEVEL == 0.015
+    assert bargein.CANCELLED_LEVEL < bargein.LOUD_FLOOR

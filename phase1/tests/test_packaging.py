@@ -11,6 +11,7 @@ RUNTIME_PINS = {
     "kokoro-onnx": "0.7.0",
     "sounddevice": "0.5.6",
     "numpy": "2.5.5",
+    "pywebrtc-audio": "0.2.0",
     "fastapi": "0.168.5",
     "uvicorn[standard]": "0.58.0",
     "claude-agent-sdk": "0.2.205",

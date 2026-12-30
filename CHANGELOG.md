@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.2.60 (branch `feat/v0.2.60-echo-cancel`)
+
+- While Friday speaks, her own voice is removed from the microphone (WebRTC echo cancellation with noise suppression, `pywebrtc-audio` 0.2.0, Apache-2.0); her speech now goes through one output stream kept open (closed after 2 minutes idle) so the speaker delay stays steady; the delay is measured from what she says, so the first sentences after a start are not cancelled; without the package, or if the stream cannot open, speech plays as before.
+
 ## v0.2.59 (branch `fix/v0.2.59-speaker-tail`)
 
 - Friday waits 0.9 s (was 0.2 s) after a sentence before a sound counts as the user, so the tail of her own voice is not taken as talk-over. The follow-up window opens after 0.9 s (was 0.6 s). Cost: a word said within 0.9 s after a sentence may be missed. The follow-up window now chimes when Friday can hear you: with sounds on, the first opening plays the ready sound after 0.3 s, waits 0.5 s for the speaker, then opens the microphone; a re-opening after noise does not chime.

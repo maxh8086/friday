@@ -17,9 +17,12 @@ import contextlib
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
+import pytest  # noqa: E402
+import sounddevice as sd  # noqa: E402
 import bargein  # noqa: E402
 import server   # noqa: E402
 import settings # noqa: E402
+import speaker  # noqa: E402
 import talk     # noqa: E402
 import usage_log  # noqa: E402
 import wake     # noqa: E402
@@ -632,3 +635,146 @@ def test_wake_path_unnamed_request_during_speech_is_ignored(env, monkeypatch):
 
     run(env, body)
     assert j.stop_speaking is False and events == []
+
+
+class _SpyEcho:
+    """Stands in for echo.Canceller: records the calls the speak thread and the speaker make."""
+
+    def __init__(self):
+        self.calls = []
+
+    def wrote(self, samples, rate, glitch=False):
+        self.calls.append(("wrote", len(samples), rate))
+
+    def restarted(self):
+        self.calls.append(("restarted",))
+
+    def sentence_done(self):
+        self.calls.append(("sentence_done",))
+
+
+def test_speaking_tells_the_echo_canceller_each_sentence(env, monkeypatch):
+    _quiet_sentences(monkeypatch)
+    monkeypatch.setattr(server.sd, "play", lambda samples, rate: pytest.fail("sd.play used"), raising=False)
+    j = _real_speak(env)
+    spy = _SpyEcho()
+    j.echo = spy
+    j.speaker = speaker.Speaker(on_played=spy.wrote, on_open=spy.restarted,
+                                open_stream=lambda rate, callback: TickingStream(rate, callback))
+
+    j.speak("One. Two. Three.")
+
+    kinds = [c[0] for c in spy.calls]
+    assert kinds[0] == "restarted", "the stream opens once, before its first sample"
+    assert kinds.count("restarted") == 1
+    assert kinds.count("sentence_done") == 3
+    assert all(c[2] == 16000 for c in spy.calls if c[0] == "wrote")
+    assert all(c[1] > 0 for c in spy.calls if c[0] == "wrote")
+
+
+def test_the_wake_microphone_is_built_with_the_echo_process(env, monkeypatch):
+    built = []
+
+    class RecordingMic:
+        def __init__(self, rate, process=None):
+            built.append((rate, process))
+            self.is_open = False
+
+        def open(self):
+            self.is_open = True
+
+    monkeypatch.setattr(server.wake, "MicStream", RecordingMic)
+    j = env.j
+    j.wake_mic = None
+
+    j._wake_mic_ready()
+
+    assert built == [(talk.SAMPLE_RATE, j.echo.process)]
+
+
+def test_the_barge_detector_asks_the_echo_canceller_if_cancelling_is_trusted(env):
+    j = env.j
+    assert j.barge.trusted == j.echo.trusted
+
+
+class TickingStream:
+    """A fake output stream: a thread calls the speaker's callback every 10 ms, as a device would. No sound."""
+
+    def __init__(self, rate, callback):
+        self.rate = rate
+        self.callback = callback
+        self.active = False
+        self.written = 0
+        self._stop = threading.Event()
+
+    def start(self):
+        self.active = True
+        threading.Thread(target=self._run, daemon=True).start()
+
+    def _run(self):
+        while not self._stop.is_set():
+            out = np.zeros((160, 1), np.float32)
+            try:
+                self.callback(out, 160, None, None)
+            except sd.CallbackStop:
+                break
+            self.written += 160
+            time.sleep(0.01)
+        self.active = False
+
+    def stop(self):
+        self._stop.set()
+        self.active = False
+
+    def close(self):
+        self.stop()
+
+
+def test_speech_goes_through_the_own_speaker_and_sd_play_is_not_used(env, monkeypatch):
+    _quiet_sentences(monkeypatch)
+    j = _real_speak(env)
+    streams = []
+
+    def open_stream(rate, callback):
+        streams.append(TickingStream(rate, callback))
+        return streams[-1]
+
+    j.speaker = speaker.Speaker(on_played=j.echo.wrote, on_open=j.echo.restarted, open_stream=open_stream)
+    monkeypatch.setattr(server.sd, "play", lambda samples, rate: pytest.fail("sd.play used"), raising=False)
+    done = []
+    monkeypatch.setattr(j.echo, "sentence_done", lambda: done.append(1))
+
+    j.speak("One. Two. Three.")
+
+    assert len(streams) == 1, "one output stream for the whole reply"
+    assert streams[0].written >= 3 * 1600
+    assert len(done) == 3, "the delay is measured after each sentence"
+
+
+def test_the_own_speaker_wait_ends_once_the_samples_are_handed_over(env, monkeypatch):
+    _quiet_sentences(monkeypatch)
+    j = _real_speak(env)
+    j.speaker = speaker.Speaker(on_played=j.echo.wrote, on_open=j.echo.restarted,
+                                open_stream=lambda rate, callback: TickingStream(rate, callback))
+    started = time.time()
+
+    j.speak("Only one.")
+
+    assert time.time() - started < 1.0 + 2.0, "speak returns at the sentence end, not at the give-up time"
+    assert j.stop_speaking is False
+
+
+def test_the_own_speaker_is_not_used_when_its_stream_cannot_open(env, monkeypatch):
+    _quiet_sentences(monkeypatch)
+    j = _real_speak(env)
+
+    def refuse(rate, callback):
+        raise OSError("no device in the tests")
+
+    j.speaker = speaker.Speaker(on_played=j.echo.wrote, on_open=j.echo.restarted, open_stream=refuse)
+    played = []
+    monkeypatch.setattr(server.sd, "play", lambda samples, rate: played.append(len(samples)), raising=False)
+
+    j.speak("One. Two.")
+
+    assert len(played) == 2, "sd.play carries the sentences when the speaker cannot open"

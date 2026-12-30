@@ -54,6 +54,8 @@ import private_items  # "unlock private items" and "lock private items": the gat
 import hearing       # Hinglish hearing with Gemma, and its background preload (hearing.py)
 import websearch     # automatic web search: the ask-first question, yes/no words, search limits (websearch.py)
 import bargein       # talking over Friday while it speaks: the voice detector and the sorting of what was said
+import echo          # removes Friday's own voice from the microphone while she speaks (echo.py)
+import speaker       # Friday's speech through one output stream kept open, so the speaker delay holds (speaker.py)
 import voicelock     # caller voice lock: follow-ups, talk-over and wake words must match the caller's voice
 import askclaude     # "ask Claude ..." from the Local engine: shown first, sent only after a yes (askclaude.py)
 import commandapproval  # a background task's shell command: the owner's Yes or No on the HUD (commandapproval.py)
@@ -181,6 +183,7 @@ TEST_PHRASE = "Testing one two three"   # the Test button speaks this with Kokor
 HOLD_SECONDS = 25.0          # a barge-in hold releases itself after this long, if nothing else releases it
 TAIL_SECONDS = 0.9           # the phase is "tail" this long after the sound stops: the speaker is still heard up to 0.46 s after it (measured), so 0.2 s let Friday hear her own end as the user
 LEVEL_WINDOW_SECONDS = 0.6   # the echo level is the loudest 0.1 s played in this window
+SPEAKER_GIVE_UP_SECONDS = 2.0  # a sentence on the kept-open stream ends this long after its length at the latest
 log = logging.getLogger("friday")   # the console and friday.log; never logs what was said
 
 
@@ -447,7 +450,10 @@ class Friday:
         self.listen_follow = False     # True while the current listen is a follow-up window
         self.hold = threading.Event()  # set by a barge-in: the speak thread stops the sound and waits
         self.speech_pool = ThreadPoolExecutor(max_workers=1)   # makes the next sentence while this one plays
-        self.barge = bargein.BargeDetector(talk.SAMPLE_RATE, self.phase, self.ref, self.hold.set)
+        self.echo = echo.Canceller(talk.SAMPLE_RATE)
+        self.speaker = speaker.Speaker(on_played=self.echo.wrote, on_open=self.echo.restarted) if self.echo.available else None
+        self.barge = bargein.BargeDetector(talk.SAMPLE_RATE, self.phase, self.ref, self.hold.set,
+                                           trusted=self.echo.trusted)
         self.voice_lock = voicelock.VoiceLock(voicelock.load_embedder() if settings.voice_lock() else None)
         self.false_alarms = 0          # barge-in captures ignored during this reply
         self.keep_lock = False         # an interrupt (talk-over request or name) will be followed by a request or a listen
@@ -675,7 +681,7 @@ class Friday:
     def _wake_mic_ready(self):
         """The wake listener's microphone stream, opened once and kept open while it listens."""
         if self.wake_mic is None:
-            self.wake_mic = wake.MicStream(talk.SAMPLE_RATE)
+            self.wake_mic = wake.MicStream(talk.SAMPLE_RATE, process=self.echo.process)
         if not self.wake_mic.is_open:
             self.wake_mic.open()
         return self.wake_mic
@@ -3376,8 +3382,10 @@ class Friday:
         while True:
             first = samples[:window]                      # the first window is known before the sound starts
             self._levels.append((time.time(), float(np.sqrt(np.mean(np.square(first)))) if len(first) else 0.0))
-            self._playing = True                          # set before sd.play, so the stream's start is "playing"
-            sd.play(samples, rate)
+            self._playing = True                          # set before the sound starts, so the stream's start is "playing"
+            own = self.speaker is not None and self.speaker.play(samples, rate)   # the kept-open stream (speaker.py)
+            if not own:
+                sd.play(samples, rate)
             current = self.turn
             if current is not None:
                 current.stage_end("first_audio")
@@ -3385,7 +3393,9 @@ class Friday:
             cut = False
             while not self.stop_speaking:
                 elapsed = time.time() - started
-                if elapsed >= length:
+                if elapsed >= length and (not own or not self.speaker.playing()):
+                    break                                 # handed over to the device: the sentence is over
+                if elapsed >= length + SPEAKER_GIVE_UP_SECONDS:
                     break
                 if self.hold.is_set():
                     cut = True
@@ -3397,6 +3407,10 @@ class Friday:
                 self.send_from_thread({"type": "level", "value": min(1.0, level * 6)})
                 time.sleep(0.05)
             sd.stop()
+            if own:
+                if cut or self.stop_speaking:
+                    self.speaker.stop()                   # what was not handed to the device is dropped; the stream stays
+                self.echo.sentence_done()                 # the delay is measured from what she just said
             self._playing = False
             self._tail_started = time.time()
             if self.stop_speaking:
@@ -3845,6 +3859,8 @@ async def lifespan(app):
         friday.ollama_task.cancel()
         friday.quitting.set()                          # the wake listener thread sees this in stop() and ends
         friday._close_wake_mic()                       # and its microphone stream is closed
+        if getattr(friday, "speaker", None) is not None:
+            friday.speaker.close()                     # her speech stream is closed
         if friday.wake_task is not None:
             friday.wake_task.cancel()
         friday.brain.stop()                            # keeps the saved conversation for next time
