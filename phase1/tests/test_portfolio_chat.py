@@ -441,6 +441,20 @@ def test_ordinary_sentences_are_not_change_requests(text):
     assert portfolio_chat.match(text, [], [], False) != "strong"
 
 
+@pytest.mark.parametrize("text", [
+    "मेरे पास 50 BEL है", "मेरे पास ५० शेयर हैं", "BEL का खरीद भाव 300 रखो", "BEL का बेचने का लक्ष्य 450 रखो",
+    "BEL का सेल टारगेट 450", "खाता 1234 में BEL जोड़ो", "BEL 450 पर आए तो बताना", "10% गिरे तो बताना"])
+def test_devanagari_change_requests_are_strong_with_no_company_list(text):
+    assert portfolio_chat.change_request(text)
+    assert portfolio_chat.match(text, [], [], False) == "strong"
+
+
+@pytest.mark.parametrize("text", ["मेरे पास समय नहीं है", "बाज़ार 2% नीचे क्यों है", "मेरा बैंक खाता", "आज क्या हाल है"])
+def test_devanagari_ordinary_sentences_are_not_change_requests(text):
+    assert not portfolio_chat.change_request(text)
+    assert portfolio_chat.match(text, [], [], False) != "strong"
+
+
 def test_what_time_is_it_is_not_routed():
     assert portfolio_chat.match("what time is it", [], [], False) is None
 
