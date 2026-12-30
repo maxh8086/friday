@@ -106,7 +106,7 @@ def test_mail_request_sends_rows_with_linkedin_and_unread(env, inbox, no_model):
     assert view["kind"] == "mail" and view["title"] == "Mail today"
     assert view["rows"][0]["unread"] is True and view["rows"][0]["sub"] == ""
     assert view["rows"][1]["linkedin"] is True and view["rows"][1]["sub"] == "Social"
-    assert all(set(row) == {"key", "left", "main", "sub", "unread", "linkedin", "keep"} for row in view["rows"])
+    assert all(set(row) == {"key", "left", "main", "sub", "unread", "linkedin", "keep", "at"} for row in view["rows"])
     assert "m1" not in [row["main"] for row in view["rows"]]   # mail ids are never sent to the HUD
 
 

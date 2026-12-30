@@ -1,11 +1,18 @@
 # Changelog
 
-## v0.2.73 (branch `feat/v0.2.73-hud-next`)
+## v0.2.75 (branch `feat/v0.2.75-hud-next`)
 
 - Mute button on the new page: while muted the server does not open the microphone (new `mute` socket message).
-
 - New HUD look at `/next` (`phase1/hud/next.html`): system light or dark theme, glass panels, the orb in a segmented ring, Transcript on the left, and Settings as tabs. `/` and its WebSocket are unchanged.
 - The new page uses system fonts only and makes no web requests; the Google Fonts loader is not in it.
+
+## v0.2.72 (branch `feat/v0.2.72-mail-side-panel`)
+
+- Mail opens as a side panel in the HUD, in the same window: it covers the left and centre columns, and the transcript and the tabs stay visible and clickable. On a narrow window the mail sits above the transcript. Settings and the profile panel are still pop-ups.
+- The mail panel uses a Gmail-style look, light or dark following the system theme: a search pill, category tabs with a blue underline, round icon buttons for Trash, Archive, Mark read or unread and Remind, one-line rows with a hover action cluster, and a dark snackbar for status. No Google logo, fonts or images are loaded.
+- Each row shows when the mail arrived: the clock time today, "30 Dec" this year, "30/12/25" before. The server sends the time as an `at` field on each mail row.
+- Esc closes the open mail pane, and Space on a button in it works as that button. Space elsewhere still presses Talk.
+- At phone width each mail is two lines (sender and time, then subject); actions there come from the ticked toolbar.
 
 ## v0.2.71 (branch `fix/v0.2.71-wake-hotword`)
 
