@@ -418,7 +418,7 @@ def test_registration_body_asks_for_public_client_and_our_redirect():
     reg_call = next(c for c in server.calls if c[1].endswith("/register"))
     body = json.loads(reg_call[3])
     assert body["client_name"] == "Friday"
-    assert body["redirect_uris"] == ["http://127.0.0.1:8765/callback"]
+    assert body["redirect_uris"] == ["http://127.0.0.1:8797/callback"]
     assert body["token_endpoint_auth_method"] == "none"
     assert body["grant_types"] == ["authorization_code", "refresh_token"]
     assert body["response_types"] == ["code"]
