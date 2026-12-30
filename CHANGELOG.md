@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.2.71 (branch `fix/v0.2.71-wake-hotword`)
+
+- The wake check now tells the English Whisper model to expect the wake name ("Friday") as a hotword, so a softly said name is heard more often. Only wake checks get the hotword; requests and every other check are unchanged.
+- Measured before echo cancellation (v0.2.60) on 10 softly spoken recordings of one voice: the name was heard 2 times before and 7 after, with 0 false wakes on 24 synthetic phrases. Small sample.
+
 ## v0.2.70 (branch `docs/v0.2.70-privacy-published`)
 
 - Published the privacy page and home page wording for portfolio quotes (`gh-pages`): the "Friday quotes" sheet, the NSE list downloads, what is kept on the computer and how to remove it.

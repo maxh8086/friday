@@ -157,7 +157,8 @@ def transcribe(whisper, audio, kind="hear", english=False):
         if text is not None:
             _record_hearing(kind, audio, started)
             return text
-    segments, _ = whisper.transcribe(audio, language="en", beam_size=1, vad_filter=True)
+    extra = {"hotwords": wake.name()} if kind == "wake" else {}   # a softly said wake name: Whisper is told to expect it
+    segments, _ = whisper.transcribe(audio, language="en", beam_size=1, vad_filter=True, **extra)
     text = " ".join(segment.text for segment in segments).strip()
     _record_hearing(kind, audio, started)
     return text
