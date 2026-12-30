@@ -132,3 +132,9 @@ def test_a_click_outside_the_mail_panel_closes_it():
     block = text[text.index('<script id="next-mail-js">'):]
     block = block[:block.index("</script>")]
     assert "'.mailpane, .conv, .vreset, #mute, #talk'" in block and "closeGoogle()" in block
+
+
+def test_phones_switch_frames_with_a_dock():
+    text = (Path(__file__).parent.parent / "hud" / "next.html").read_text(encoding="utf-8")
+    assert all(f'data-view="{view}"' in text for view in ("chat", "mail", "tasks"))
+    assert "#dock{display:none}" in text and "touchend" in text and ".t.vit{display:none}" in text

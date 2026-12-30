@@ -153,3 +153,15 @@ def test_verified_unlock_opens_the_gate_and_lock_closes_it(monkeypatch):
 def test_gate_change_with_no_event_loop_does_nothing(monkeypatch):
     friday, _, _ = _bare_friday(monkeypatch)
     friday._private_changed(True)                 # no loop yet: nothing is sent, nothing raises
+
+
+def test_unlock_word_orders_and_hindi_forms_are_accepted():
+    for text in ["private item open karo", "private item open करो", "open private items", "unlock private item",
+                 "private खोलो", "Open private items.", "private items unlock karo"]:
+        assert private_items.phrase(text) == "unlock", text
+
+
+def test_unlock_forms_still_need_the_whole_sentence():
+    assert private_items.phrase("open private items and read mail") is None
+    assert private_items.phrase("unlock private site") is None
+    assert private_items.phrase("open private") is None

@@ -970,6 +970,18 @@ body .mailpane .google-table th{background:rgba(52,50,84,.92)}
 body.lt .mailpane .google-table th{background:rgba(232,234,250,.95)}
 #transcript .line>span:not(.meta){white-space:pre-wrap}
 </style>
+<style id="next-phone">
+@media (max-width:700px){body .t.vit{display:none}body .t.conv{height:840px;min-height:840px}}
+</style>
+<style id="next-scroll">
+/* a chat scrollbar that is always drawn, also where the browser would hide it */
+body .t.conv .log{overflow-y:scroll;scrollbar-width:auto;scrollbar-color:auto;padding-right:6px}
+body .t.conv .log::-webkit-scrollbar{width:8px}
+body .t.conv .log::-webkit-scrollbar-track{background:rgba(255,255,255,.10);border-radius:8px}
+body .t.conv .log::-webkit-scrollbar-thumb{background:rgba(190,205,255,.75);border-radius:8px}
+body.lt .t.conv .log::-webkit-scrollbar-track{background:rgba(60,60,120,.12)}
+body.lt .t.conv .log::-webkit-scrollbar-thumb{background:rgba(80,90,170,.65)}
+</style>
 </head>
 <body>
 <nav class="nav" aria-label="Panels"><button type="button" data-open="sessions">Sessions</button><button type="button" data-open="usage">Usage</button></nav>
@@ -979,7 +991,7 @@ body.lt .mailpane .google-table th{background:rgba(232,234,250,.95)}
 <div class="services" id="services" aria-label="Service status"><span class="svc" data-svc="server"><i></i>Server</span><span class="svc" data-svc="ollama"><i></i>llama-server</span><span class="svc" data-svc="whisper"><i></i>Whisper</span><span class="svc" data-svc="kokoro"><i></i>Kokoro</span><span class="svc" data-svc="claude"><i></i>Claude</span></div>
 <div class="pills mode-row"><span id="mode-pill" class="mode-pill" data-mode="offline" title="Server not running">Offline</span></div>
 <main class="grid">
- <section class="t a1 conv" aria-label="Conversation"><b>Conversation</b><div class="log" id="transcript"><div class="empty">Nothing yet. Press Talk or type below.</div></div><div class="cmd-cards" id="cmd-cards" aria-label="Command approvals"></div><form class="ask" id="ask"><textarea rows="3" id="ask-input" aria-label="Message" placeholder="Ask or continue… (Enter sends, Shift+Enter for a new line)"></textarea><div id="shot-preview" hidden><img alt="Picture to make notes from"><button type="button" id="shot-remove" title="Remove picture" aria-label="Remove picture">&#10005;</button></div><div class="ask-row"><button type="button" id="shot-screen" class="shot" title="Share a screenshot" aria-label="Share a screenshot"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v11H3zM8 20h8M12 16v4"/></svg></button><button type="button" id="shot-camera" class="shot" title="Take a photo" aria-label="Take a photo"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-2h6l2 2h3v11H4z"/><circle cx="12" cy="13" r="3"/></svg></button><button type="submit">Send</button></div></form></section>
+ <section class="t a1 conv" aria-label="Chat"><b>Chat</b><div class="log" id="transcript"><div class="empty">Nothing yet. Press Talk or type below.</div></div><div class="cmd-cards" id="cmd-cards" aria-label="Command approvals"></div><form class="ask" id="ask"><textarea rows="3" id="ask-input" aria-label="Message" placeholder="Ask or continue… (Enter sends, Shift+Enter for a new line)"></textarea><div id="shot-preview" hidden><img alt="Picture to make notes from"><button type="button" id="shot-remove" title="Remove picture" aria-label="Remove picture">&#10005;</button></div><div class="ask-row"><button type="button" id="shot-screen" class="shot" title="Share a screenshot" aria-label="Share a screenshot"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v11H3zM8 20h8M12 16v4"/></svg></button><button type="button" id="shot-camera" class="shot" title="Take a photo" aria-label="Take a photo"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-2h6l2 2h3v11H4z"/><circle cx="12" cy="13" r="3"/></svg></button><button type="submit">Send</button></div></form></section>
  <div class="vreset"><button type="button" id="voice-reset" disabled>Reset voice lock</button><span role="status" id="voice-lock">Voice lock: waiting for someone to say Friday</span></div>
  <section class="t hero n"><p class="heard" id="heard" hidden></p><span class="hint2">Say "<span id="hint-name">Friday</span>" to talk, also while it is speaking to interrupt. Headphones work best.</span></section>
   <section class="t d2 vit" aria-label="System vitals"><b>System vitals</b><div class="vr"><div><span class="dim">Requests today</span><b id="v-today">0</b></div><svg id="sp-hourly" viewBox="0 0 92 30" aria-hidden="true"></svg></div><div class="vr"><div><span class="dim">Avg Claude reply</span><b id="v-avg">--<small>s</small></b></div><svg id="sp-replies" viewBox="0 0 92 30" aria-hidden="true"></svg></div><div class="vr"><div><span class="dim">Study streak</span><b id="v-streak">0<small>days</small></b></div><svg id="sp-streak" viewBox="0 0 92 30" aria-hidden="true"></svg></div><div class="vr"><div><span class="dim">Applications</span><b id="v-apps">0<small>sent</small></b></div><svg id="sp-pipe" viewBox="0 0 92 30" aria-hidden="true"></svg></div></section>
@@ -3223,6 +3235,48 @@ body #shot-preview button{position:absolute;top:4px;right:4px;width:26px;height:
     }
     box.value = ''; growAsk();
   }, true);
+})();
+</script>
+<nav id="dock" aria-label="Show"><i aria-hidden="true"></i><button type="button" data-view="chat" aria-pressed="true">Chat</button><button type="button" data-view="mail" aria-pressed="false">Mail</button><button type="button" data-view="tasks" aria-pressed="false">Tasks</button></nav>
+<style id="next-dock">
+#dock{display:none}
+@media (max-width:700px){
+  body{padding-bottom:76px}
+  #dock{display:grid;grid-template-columns:repeat(3,1fr);position:fixed;left:14px;right:14px;bottom:10px;z-index:19;padding:5px;border-radius:999px;border:1px solid rgba(255,255,255,.22);background:linear-gradient(160deg,rgba(255,255,255,.14),rgba(255,255,255,.04)),rgba(20,18,34,.72);backdrop-filter:blur(20px) saturate(1.6);box-shadow:inset 0 1px 0 rgba(255,255,255,.22),0 10px 30px rgba(0,0,0,.35)}
+  body #dock button{position:relative;z-index:1;margin:0;padding:10px 0;border:0;background:none;box-shadow:none;color:#e9e9f2;font:500 13px 'Segoe UI',system-ui,sans-serif;letter-spacing:0;text-transform:none}
+  #dock i{position:absolute;top:5px;bottom:5px;left:5px;width:calc((100% - 10px)/3);border-radius:999px;border:1px solid #fff;box-shadow:0 0 10px rgba(190,225,255,.75),inset 0 0 10px rgba(255,255,255,.2);transition:transform .25s ease}
+  body[data-view="mail"] #dock i{transform:translateX(100%)}body[data-view="tasks"] #dock i{transform:translateX(200%)}
+  body.lt #dock{background:rgba(232,234,250,.8);border-color:rgba(255,255,255,.95)}body.lt #dock button{color:#111}body.lt #dock i{border-color:#111;box-shadow:none}
+  body[data-view="chat"] .t.d3,body[data-view="mail"] .t.conv,body[data-view="tasks"] .t.conv{display:none}
+  body .t.d3{min-height:420px}
+  body .t.d3 .tabs{display:none}
+  body.mail-open #dock{display:none}
+}
+@media (prefers-reduced-motion:reduce){#dock i{transition:none}}
+</style>
+<script id="next-dock-js">
+/* Phones: one frame at a time, picked in the dock or by swiping sideways on the frame. */
+(() => {
+  const views = ['chat', 'mail', 'tasks'], dock = document.getElementById('dock');
+  const conv = document.querySelector('.t.conv'), tile = document.querySelector('.t.d3');
+  const tabs = tile.querySelectorAll('[role=tab]');
+  const show = view => {
+    document.body.dataset.view = view;
+    dock.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.view === view)));
+    if (view !== 'chat') tabs[view === 'mail' ? 0 : 1].click();
+  };
+  dock.addEventListener('click', e => { const b = e.target.closest('button'); if (b) { show(b.dataset.view); (b.dataset.view === 'chat' ? conv : tile).scrollIntoView({ block: 'nearest' }); } });
+  [conv, tile].forEach(frame => {
+    let x = 0, y = 0;
+    frame.addEventListener('touchstart', e => { x = e.touches[0].clientX; y = e.touches[0].clientY; }, { passive: true });
+    frame.addEventListener('touchend', e => {
+      if (!matchMedia('(max-width: 700px)').matches || e.target.closest('textarea, input, table.google-table')) return;
+      const dx = e.changedTouches[0].clientX - x, dy = e.changedTouches[0].clientY - y;
+      if (Math.abs(dx) < 60 || Math.abs(dx) < 2 * Math.abs(dy)) return;
+      show(views[Math.min(2, Math.max(0, views.indexOf(document.body.dataset.view) + (dx < 0 ? 1 : -1)))]);
+    }, { passive: true });
+  });
+  show('chat');
 })();
 </script>
 </body>

@@ -14,11 +14,12 @@ import server          # noqa: E402
 import chatgpt         # noqa: E402
 import conversations   # noqa: E402
 import google_auth     # noqa: E402
+import hindi           # noqa: E402
 import instruments     # noqa: E402
 import local_chat      # noqa: E402
-import portfolio_chat  # noqa: E402
 import portfolio_store  # noqa: E402
 import private_items   # noqa: E402
+import portfolio_chat  # noqa: E402
 import quotes          # noqa: E402
 import settings        # noqa: E402
 from quotes import Quote  # noqa: E402
@@ -176,3 +177,210 @@ def test_a_mail_request_never_reaches_portfolio(env, portfolio, monkeypatch):
     monkeypatch.setattr(portfolio_chat, "run", lambda *args, **kwargs: calls.append(args))
     ask(env, "BEL mail")
     assert calls == []
+
+
+# ----- v0.2.74: ask to unlock, the Hello check after yes, Sensex ------------
+
+@pytest.fixture
+def locked(portfolio, monkeypatch):
+    """The gate starts closed; GATE.unlock is faked (no Windows Hello). Returns the list of unlock calls."""
+    state = {"open": False, "calls": [], "result": "verified"}
+    monkeypatch.setattr(private_items.GATE, "unlocked", lambda: state["open"])
+
+    def fake_unlock(prompt):
+        state["calls"].append(prompt)
+        if state["result"] == "verified":
+            state["open"] = True
+        return state["result"]
+
+    monkeypatch.setattr(private_items.GATE, "unlock", fake_unlock)
+    return state
+
+
+def test_locked_question_asks_and_reads_nothing(env, portfolio, locked):
+    portfolio["known"] = [BEL]
+    ask(env, "BEL ka haal")
+    assert friday_lines(env)[-1] == hindi.plain_stops(portfolio_chat.UNLOCK_ASK[1])     # say_line's own tidy-up
+    assert env.j.asks.current()["kind"] == "unlock_confirm"
+    line = [m for m in env.sent if m.get("type") == "transcript" and m.get("who") == "friday"][-1]
+    assert line.get("ask_id") == env.j.asks.current()["id"]                 # the Yes and No buttons on the line
+    assert locked["calls"] == []
+    assert not any("2,850" in line for line in friday_lines(env))
+
+
+def test_yes_runs_the_check_then_answers(env, portfolio, locked, monkeypatch):
+    portfolio["known"] = [BEL]
+    logged = []
+    monkeypatch.setattr(server.Friday, "log", lambda self, *a, **k: logged.append(a))
+    ask(env, "what is the BEL price")
+    assert locked["calls"] == []
+    ask(env, "yes")
+    assert len(locked["calls"]) == 1
+    assert "2,850.40" in friday_lines(env)[-1]
+    assert logged == []
+
+
+def test_hindi_yes_runs_the_check(env, portfolio, locked):
+    portfolio["known"] = [BEL]
+    ask(env, "BEL ka haal")
+    ask(env, "हाँ खोलो")
+    assert len(locked["calls"]) == 1 and "2,850.40" in friday_lines(env)[-1]
+
+
+def test_no_stays_locked(env, portfolio, locked):
+    portfolio["known"] = [BEL]
+    ask(env, "BEL ka haal")
+    ask(env, "no")
+    assert locked["calls"] == [] and env.j.asks.current() is None
+    assert not any("2,850" in line for line in friday_lines(env))
+
+
+def test_cancelled_check_says_so_and_reads_nothing(env, portfolio, locked):
+    portfolio["known"] = [BEL]
+    locked["result"] = "cancelled"
+    ask(env, "what is the BEL price")
+    ask(env, "yes")
+    assert friday_lines(env)[-1] == "Private items stay locked."
+    assert not any("2,850" in line for line in friday_lines(env))
+
+
+def test_unlock_then_unconfirmed_company_opens_the_confirm_question(env, portfolio, locked):
+    portfolio["listed"] = [BEL]
+    ask(env, "BEL ka haal")
+    ask(env, "yes")
+    assert env.j.asks.current()["kind"] == "portfolio_confirm"
+    assert "Do you mean Bharat Electronics Limited" in friday_lines(env)[-1]
+
+
+def test_near_miss_of_sensex_asks_first_and_reads_nothing(env, portfolio, monkeypatch):
+    calls = []
+    monkeypatch.setattr(quotes, "get", lambda symbols, sheet_id, now=None: calls.append(list(symbols)) or {})
+    ask(env, "can six price")
+    assert friday_lines(env)[-1] == portfolio_chat.SENSEX_ASK[0]
+    assert env.j.asks.current()["kind"] == "sensex_confirm"
+    assert calls == []
+
+
+def test_sensex_yes_reads_the_sensex_line_only(env, portfolio, monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    moment = datetime(2026, 12, 30, 11, 0, tzinfo=timezone(timedelta(hours=5, minutes=30)))
+    calls = []
+
+    def get(symbols, sheet_id, now=None):
+        calls.append(list(symbols))
+        return {quotes.SENSEX: Quote(quotes.SENSEX, 74000.5, 0.3, "SENSEX", moment, "fresh")}
+
+    monkeypatch.setattr(quotes, "get", get)
+    ask(env, "can six price")
+    ask(env, "yes")
+    assert calls and all(symbols == [quotes.SENSEX] for symbols in calls)
+    assert "74,000.50" in friday_lines(env)[-1] and "2,850" not in friday_lines(env)[-1]
+
+
+def test_recent_locked_sensex_price_is_answered_not_asked(env, portfolio, locked, monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    import time
+    moment = datetime(2026, 12, 30, 11, 0, tzinfo=timezone(timedelta(hours=5, minutes=30)))
+    monkeypatch.setattr(quotes, "get", lambda symbols, sheet_id, now=None: {
+        quotes.SENSEX: Quote(quotes.SENSEX, 74000.5, 0.3, "SENSEX", moment, "fresh"),
+        quotes.NIFTY: Quote(quotes.NIFTY, 22500.1, 0.4, "NIFTY 50", moment, "fresh")})
+    seen = []
+
+    def model(path, body=None, timeout=10):
+        if body and body["messages"][-1]["role"] == "tool":
+            message = {"content": "SENSEX is at 74,000.50."}
+        else:
+            seen.append([t["function"]["name"] for t in body["tools"]])
+            message = {"content": "", "tool_calls": [{"id": "c1", "function": {
+                "name": "market_status", "arguments": {}}}]}
+        return {"choices": [{"message": message}], "usage": {}}
+
+    monkeypatch.setattr(local_chat, "request", model)
+    env.j.last_portfolio_at = time.monotonic()
+    ask(env, "Sensex ka price")
+    assert env.j.asks.current() is None and locked["calls"] == []
+    assert "74,000.50" in friday_lines(env)[-1]
+    assert seen and "stock_status" not in seen[0]
+
+
+def test_portfolio_origin_unlock_question_runs_the_check_on_yes(env, portfolio, locked, monkeypatch):
+    portfolio["known"] = [BEL]
+    monkeypatch.setattr(portfolio_chat, "run", lambda text, level, model, hinglish, unlocked:
+                        portfolio_chat.Result(reply=portfolio_chat.UNLOCK_ASK[0], table="", confirm=None,
+                                              ask="unlock") if not unlocked else portfolio_chat.Result(
+                            reply="BEL is at 2,850.40.", table="", confirm=None))
+    ask(env, "what is the BEL price")
+    assert env.j.asks.current()["kind"] == "unlock_confirm" and locked["calls"] == []
+    ask(env, "yes")
+    assert len(locked["calls"]) == 1 and friday_lines(env)[-1] == "BEL is at 2,850.40."
+
+
+# ----- v0.2.74: the local model may call unlock_private_items (general chat) -----
+
+@pytest.fixture
+def chat_ask(env, portfolio, monkeypatch):
+    """The general Local path with the model replaced: a list of Turn results, one per call of _ask_local.
+    Intent picking is off, so no model is asked anything else."""
+    import intent
+    monkeypatch.setattr(intent, "pick", lambda text: ("skipped", {}))
+    script = []
+    calls = []
+
+    def fake(self, text, pending=None, approved=False, on_sentence=None, cancel=None):
+        calls.append(text)
+        return script.pop(0), None
+
+    monkeypatch.setattr(server.Friday, "_ask_local", fake)
+    return {"script": script, "calls": calls}
+
+
+def test_general_user_asked_unlock_runs_the_check_directly(env, portfolio, locked, chat_ask):
+    import local_chat as lc
+    chat_ask["script"].append(lc.Turn(reply=None, unlock="user_asked"))
+    ask(env, "tell me my bank details")
+    assert len(locked["calls"]) == 1
+    assert friday_lines(env)[-1] == "Private items are unlocked for 5 minutes."
+    assert env.j.asks.current() is None
+
+
+def test_general_needed_unlock_asks_first_then_answers_on_yes(env, portfolio, locked, chat_ask):
+    import local_chat as lc
+    chat_ask["script"] += [lc.Turn(reply=None, unlock="needed_to_answer"), lc.Turn(reply="Your bank note is here.")]
+    ask(env, "tell me my bank details")
+    assert friday_lines(env)[-1] == portfolio_chat.UNLOCK_ASK[0]
+    assert locked["calls"] == [] and env.j.asks.current()["kind"] == "unlock_confirm"
+    ask(env, "yes")
+    assert len(locked["calls"]) == 1
+    assert friday_lines(env)[-1] == "Your bank note is here."
+    assert len(chat_ask["calls"]) == 2
+    # the local turn stores its own answer (local_chat._finish): the server must not store a second copy
+    import conversations
+    stored = [turn["text"] for turn in conversations.current()["turns"] if turn["role"] == "assistant"]
+    assert "Your bank note is here." not in stored
+
+
+def test_general_needed_unlock_no_stays_locked(env, portfolio, locked, chat_ask):
+    import local_chat as lc
+    chat_ask["script"].append(lc.Turn(reply=None, unlock="needed_to_answer"))
+    ask(env, "tell me my bank details")
+    ask(env, "no")
+    assert locked["calls"] == [] and friday_lines(env)[-1] == "Private items stay locked."
+    assert len(chat_ask["calls"]) == 1
+
+
+def test_general_unlock_cancelled_check_gives_no_answer(env, portfolio, locked, chat_ask):
+    import local_chat as lc
+    locked["result"] = "cancelled"
+    chat_ask["script"].append(lc.Turn(reply=None, unlock="needed_to_answer"))
+    ask(env, "tell me my bank details")
+    ask(env, "yes")
+    assert friday_lines(env)[-1] == "Private items stay locked." and len(chat_ask["calls"]) == 1
+
+
+def test_claude_and_chatgpt_are_never_given_the_unlock_tool():
+    from pathlib import Path
+    root = Path(__file__).parent.parent
+    for name in ["brain.py", "chatgpt.py", "askclaude.py"]:
+        path = root / name
+        if path.exists():
+            assert "unlock_private_items" not in path.read_text(encoding="utf-8"), name

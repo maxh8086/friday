@@ -1,8 +1,10 @@
 # Changelog
 
-## v0.2.76 (branch `feat/v0.2.76-image-notes`)
+## v0.2.77 (branch `feat/v0.2.77-image-notes`)
 
 - New page: Screenshot and Camera buttons left of Send (a picture can also be pasted or dropped). The local model on this PC makes study notes; no cloud engine gets the picture or the notes, and the picture is not kept.
+- New page: the Conversation box is now Chat, with a scrollbar that is always drawn.
+- New page on phones: System vitals is hidden, the conversation is three times as tall, and a dock (or a sideways swipe) switches between Chat, Mail and Tasks.
 - Notes and their embeddings are saved in `data\notes.db`; type "search my notes for ..." to find them.
 
 ## v0.2.75 (branch `feat/v0.2.75-hud-next`)
@@ -11,6 +13,14 @@
 - Mute button on the new page: while muted the server does not open the microphone (new `mute` socket message).
 - New HUD look at `/next` (`phase1/hud/next.html`): system light or dark theme, glass panels, the orb in a segmented ring, Transcript on the left, and Settings as tabs. `/` and its WebSocket are unchanged.
 - The new page uses system fonts only and makes no web requests; the Google Fonts loader is not in it.
+
+## v0.2.74 (branch `fix/v0.2.74-private-unlock`)
+
+- "open private items", "unlock private item", "private item open karo" and "private खोलो" now unlock private items. Whole-sentence matching is kept.
+- A portfolio or stock question while locked now asks "Unlock now?" in the question's language. A yes runs the Windows Hello check and then answers the question; a no, or a cancelled check, stays locked. Nothing private is said before the check passes.
+- The local model can call an unlock tool (unlock_private_items). "user_asked" runs the check at once; "needed_to_answer" asks yes or no first, then answers the original question. Only the local model is offered the tool, and only on a personal computer, while locked and before any web search.
+- Market replies no longer say the internal data status (fresh, stale, status) as spoken text.
+- "Sensex ka price" and similar near misses ("can six ka price") are asked as "Did you mean Sensex?" before any price is read. The hearing model's spelling list now has Sensex, Nifty and the confirmed company names.
 
 ## v0.2.72 (branch `feat/v0.2.72-mail-side-panel`)
 
