@@ -1047,7 +1047,16 @@ body.lt button[aria-pressed="true"]:not(.unread-zero),body.lt button[aria-select
 body .unread-glow:not(.unread-zero){box-shadow:0 0 0 1px rgba(160,185,255,.7),0 0 11px 3px rgba(130,160,255,.75)!important}
 body.lt .unread-glow:not(.unread-zero){box-shadow:0 0 0 1px rgba(80,90,200,.7),0 0 11px 4px rgba(90,110,255,.65)!important}
 body .unread-zero,body.lt .unread-zero{box-shadow:none!important;text-shadow:none!important}
-@media (max-width:460px){body .clock .d{font-size:12px!important;white-space:normal;max-width:118px;margin-left:auto;line-height:1.3}}
+@media (max-width:460px){body .clock .d{font-size:12px!important;white-space:nowrap}}
+</style>
+<style id="next-shadow">
+/* light theme: depth comes from shadows, not glow (glow washes out on a pale page) */
+body.lt .clock,body.lt .clock .d{color:#14163a!important;text-shadow:none!important}
+body.lt button:not(.unread-zero),body.lt select,body.lt dialog.pnl button:not(.unread-zero),body.lt .unread-glow:not(.unread-zero){border:1px solid rgba(60,64,140,.28)!important;box-shadow:0 1px 2px rgba(28,30,80,.32),0 4px 10px rgba(28,30,80,.2),inset 0 1px 0 rgba(255,255,255,.55)!important}
+body.lt button[aria-pressed="true"]:not(.unread-zero),body.lt button[aria-selected="true"],body.lt dialog.pnl button[aria-pressed="true"],body.lt dialog.pnl button[aria-selected="true"],body.lt .eb[aria-pressed="true"]+.em,body.lt .who #pills span.on{border:2px solid #3d47b8!important;box-shadow:0 2px 3px rgba(28,30,80,.36),0 6px 14px rgba(28,30,80,.3),inset 0 1px 0 rgba(255,255,255,.55)!important}
+body.lt .unread-zero{box-shadow:none!important}
+/* a finger needs 44px */
+@media (max-width:700px){body button:not(.unread-zero),body select{min-height:44px!important;min-width:44px}}
 </style>
 </head>
 <body>
@@ -2576,8 +2585,10 @@ $('local-model').onchange = e => send({ type: 'set_local_model', model: e.target
 /* ---------- clock ---------- */
 function tick() {
   const d = new Date();
-  $('time').textContent = d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', second: '2-digit' });
-  $('date').textContent = d.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+  // a phone has no room for seconds or full names
+  const small = matchMedia('(max-width: 460px)').matches;
+  $('time').textContent = d.toLocaleTimeString('en-US', small ? { hour: 'numeric', minute: '2-digit' } : { hour: 'numeric', minute: '2-digit', second: '2-digit' });
+  $('date').textContent = d.toLocaleDateString('en-GB', small ? { weekday: 'short', day: 'numeric', month: 'short' } : { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
 }
 setInterval(tick, 1000); tick();
 

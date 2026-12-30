@@ -7,6 +7,7 @@
 - New page: Sessions, Usage and Settings are larger and grow with the screen, their buttons are glass again, and Recent calls no longer boxes each time.
 - New page: the light theme is less bright.
 - New page: the orb stays centred in its ring at every size, and the clock and buttons have a visible glow (a zero count stays plain).
+- New page: phones show a short time and date; light mode uses shadows instead of glow.
 - New page: a laptop-sized window keeps near-normal text and gets taller panels; only a big monitor scales the text up.
 
 ## v0.2.83 (branch `fix/v0.2.80-claude-signed-out`)

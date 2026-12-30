@@ -199,3 +199,16 @@ def test_ring_follows_the_orb_and_glows_are_visible_but_not_on_zero():
     block = block[:block.index("</style>")]
     assert "transform-origin:50% 43%" in block and "body.lt .clock" in block
     assert "body .unread-zero,body.lt .unread-zero{box-shadow:none!important" in block
+
+
+def test_phone_clock_is_short_and_light_mode_uses_shadows():
+    text = (Path(__file__).parent.parent / "hud" / "next.html").read_text(encoding="utf-8")
+    assert "weekday: 'short', day: 'numeric', month: 'short'" in text
+    block = text[text.index('<style id="next-shadow">'):]
+    block = block[:block.index("</style>")]
+    assert "0 4px 10px rgba(28,30,80" in block and "text-shadow:none" in block
+
+
+def test_phone_buttons_are_big_enough_to_tap():
+    text = (Path(__file__).parent.parent / "hud" / "next.html").read_text(encoding="utf-8")
+    assert "min-height:44px!important;min-width:44px" in text[text.index('<style id="next-shadow">'):]
