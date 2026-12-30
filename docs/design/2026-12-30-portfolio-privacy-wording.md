@@ -42,3 +42,13 @@ Friday does not sell or share your Google data, and sends it nowhere but between
 - The Drive bullet says "Google Sheet named by Friday". Confirm the sheet name before publishing if you want it stated.
 - The spike found the Google Drive API disabled in the user's Cloud project; the sheet works without it. No new scope is added, so the permission list on the page does not change.
 - The "What is kept" section is not changed here. The list of confirmed companies is stored on this computer only and is private.
+
+## Stage 2: holdings backup (proposed 2026-12-31, NOT published)
+
+The published Drive bullet says Friday makes one Google Sheet that holds none of the owner's holdings. Add this bullet after it:
+
+```html
+  <li><strong>Drive, backup file:</strong> once you add holdings, Friday keeps one file named "Friday portfolio backup.json" in your Drive. It holds the companies, the quantities with the last four digits of each demat account, your buy, sell and watch levels. It is plain text, without a passphrase, so anyone who can open your Drive can read it. Friday writes it after each change you confirm. You can delete it in Drive at any time.</li>
+```
+
+The "What is kept" section also needs: holdings and levels are stored on this computer, encrypted for your Windows account. The page's "Last updated" date changes when published.

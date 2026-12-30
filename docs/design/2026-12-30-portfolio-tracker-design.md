@@ -197,3 +197,11 @@ Function names and signatures, the local file layout, exact Hinglish wording, th
 * The Google Drive API is disabled in the user's Google Cloud project. The sheet works without it. The stage 2 backup needs it enabled.
 * A bug found live and fixed: the write range in the address must equal the range in the body.
 * Not checked: a BSE list, an ETF list.
+
+## Changes made in stage 2 (approved 2026-12-31)
+
+* Holding and level answers and change read-backs are written by code. The model only picks the tool and its arguments. Quote-only answers keep the model's words, with numbers bound to one company per sentence.
+* A Drive backup newer than this PC's copy is never overwritten; Friday only offers to restore it.
+* Code-written replies are English, or Devanagari Hindi for a Hindi or Hinglish question.
+* A buy-level watch is stored now; its alerts come in stage 4.
+* BSE-only companies are still "unavailable" (stage 2 Task 9 is pending).

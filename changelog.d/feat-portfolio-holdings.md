@@ -1,0 +1,4 @@
+- Add and correct holdings by voice or typing, per demat account, with average buy price, sell target and watch levels. Friday reads each change back and saves only after your yes.
+- Ask how the portfolio stands, or whether a company is above, near or below your sell or buy price. Code writes these answers, in English or Hindi.
+- Holdings and levels are backed up to a private file in your Google Drive, and can be restored. A newer backup is never overwritten. The Google Drive API must be enabled in your Cloud project.
+- A paused private reply is no longer saved where a cloud engine could read it later.
