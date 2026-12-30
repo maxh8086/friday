@@ -57,10 +57,6 @@ In "What is kept", add:
 Your shares and price levels are also kept on this computer, encrypted for your Windows account.
 ```
 
-In the sharing paragraph, replace the sentence about NSE downloads with:
-
-```
-Friday downloads public company lists from the two Indian stock exchanges, NSE and BSE, and refreshes them by itself. The exchanges see your computer's internet address, but not your name or your data.
-```
+In the sharing paragraph, delete the published sentences about downloading the securities lists from NSE ("Friday also downloads ... not your name or any of your data."). Friday no longer downloads them. The published sentence "When you ask about a company's price, the company's ticker symbol goes to the Google Sheet" stays true: the symbol of a new company goes there just before you confirm it.
 
 The page's "Last updated" date changes when published.

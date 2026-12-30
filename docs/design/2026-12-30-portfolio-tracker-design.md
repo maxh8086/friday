@@ -102,12 +102,12 @@ A correction sets the quantity as of that moment. Older mails are not applied ag
 
 **Backup:** the local document as plain JSON in a private Drive file, written after each confirmed change. The user decided against a passphrase. Restore is offered when the local file is missing. (My call) One PC is supported: Friday finds the file by its fixed name under `drive.file`, and never overwrites a backup newer than its own copy; it asks instead.
 
-**What leaves the PC:** tickers (sheet) and the backup file (Drive), both to Google. The securities list download sends nothing about the user, but the exchange sees the PC's address. The privacy page names both.
+**What leaves the PC:** ticker symbols (sheet) and the backup file (Drive), both to Google. The privacy page names both.
 
 ## Company names and tickers
 
-* ISIN to symbol comes from an exchange securities list, downloaded from the exchange. The user approved this. Stored symbols carry the exchange (`NSE:BEL`). (My call) NSE's list is used first, and BSE only for a company not on NSE. The list is refreshed monthly and when an ISIN is not found. Stage 0 confirms the exact files and that they can be downloaded.
-* A spoken name is matched first against held and watched names, then the list. A new name is read back and confirmed before use.
+* No securities list is downloaded (changed 2026-12-31, see 2026-12-31-portfolio-sheet-lookup-design.md). The local model suggests the symbol, the sheet returns the company's name, and the user confirms. Stored symbols carry the exchange (`NSE:BEL`).
+* A spoken name is matched against confirmed companies first.
 * If the name the sheet returns does not match the confirmed company, no price is given.
 
 ## CDSL import
@@ -204,5 +204,3 @@ Function names and signatures, the local file layout, exact Hinglish wording, th
 * A Drive backup newer than this PC's copy is never overwritten; Friday only offers to restore it.
 * Code-written replies are English, or Devanagari Hindi for a Hindi or Hinglish question.
 * A buy-level watch is stored now; its alerts come in stage 4.
-* BSE-only companies come from BSE's daily bhavcopy (`BhavCopy_BSE_CM_0_0_0_<date>_F_0000.CSV`, about 870 KB; columns `FinInstrmId`, `ISIN`, `FinInstrmNm`, `SctySrs`), quoted as `BOM:<code>`. Checked by one download on 2026-12-31.
-* The securities lists refresh themselves: checked at start-up and daily, downloaded when older than 30 days, and once a day at most when a name is not found.

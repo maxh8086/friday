@@ -1,6 +1,6 @@
 # Portfolio: symbols from the Sheet, not from exchange lists
 
-Date: 31 December 2026. Status: proposed, not approved. Changes "Company names and tickers" in 2026-12-30-portfolio-tracker-design.md. Ships in PR 82.
+Date: 31 December 2026. Status: approved by the owner on 31 December 2026 and built. Changes "Company names and tickers" in 2026-12-30-portfolio-tracker-design.md. Ships in PR 82.
 
 ## Intent
 
