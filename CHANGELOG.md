@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- New page, screen reader: the state (ready, listening, thinking, speaking), new answers and a service going down are announced.
+- New page: the main orb holds still with reduced motion; closing mail returns focus to its button, now named "Open mail".
+
 ## v0.2.90 (branch `fix/v0.2.86-first-look-account`)
 
 - Saving the mail first look now records the Google account when none was noted, so a later reconnect no longer runs the first look again.

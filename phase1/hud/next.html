@@ -1095,13 +1095,16 @@ body .clock{border:1px solid rgba(235,240,255,.95);border-radius:999px;padding:3
 body.lt .clock{border:2px solid #3d47b8;box-shadow:0 2px 3px rgba(28,30,80,.36),0 6px 14px rgba(28,30,80,.3),inset 0 1px 0 rgba(255,255,255,.55)}
 @media (max-width:460px){body .clock{padding:2px 9px}}
 </style>
+<style id="next-a11y">
+.a11y-only{position:absolute!important;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
+</style>
 </head>
 <body>
 <nav class="nav" aria-label="Panels"><button type="button" data-open="sessions">Sessions</button><button type="button" data-open="usage">Usage</button></nav>
 <div class="eng" role="group" aria-label="Who answers"><span class="split"><button type="button" class="eb" data-choice="local" aria-pressed="false">Local</button><select id="local-model" class="em" hidden aria-label="Local model"></select></span><span class="split"><button type="button" class="eb" data-choice="claude" data-claude-only aria-pressed="false" hidden>Claude</button><button type="button" class="em" data-model="haiku" aria-pressed="false">Haiku</button><button type="button" class="em" data-model="sonnet" aria-pressed="false">Sonnet</button></span><span class="split"><button type="button" class="eb" data-choice="chatgpt" data-chatgpt-only aria-pressed="false" hidden>ChatGPT</button></span></div>
 <div class="clock"><div class="t" id="time">--:--:--</div><div class="d" id="date"></div></div><button class="gear" type="button" id="open-settings" aria-label="Settings">&#9881;</button>
 <div class="wrap">
-<div class="services" id="services" aria-label="Service status"><span class="svc" data-svc="server"><i></i>Server</span><span class="svc" data-svc="ollama"><i></i>llama-server</span><span class="svc" data-svc="whisper"><i></i>Whisper</span><span class="svc" data-svc="kokoro"><i></i>Kokoro</span><span class="svc" data-svc="claude"><i></i>Claude</span></div>
+<div id="say-state" class="a11y-only" role="status"></div><div id="say-chat" class="a11y-only" role="status"></div><div class="services" id="services" aria-label="Service status"><span class="svc" data-svc="server"><i></i>Server</span><span class="svc" data-svc="ollama"><i></i>llama-server</span><span class="svc" data-svc="whisper"><i></i>Whisper</span><span class="svc" data-svc="kokoro"><i></i>Kokoro</span><span class="svc" data-svc="claude"><i></i>Claude</span></div>
 <div class="pills mode-row"><span id="mode-pill" class="mode-pill" data-mode="offline" title="Server not running">Offline</span></div>
 <main class="grid">
  <section class="t a1 conv" aria-label="Chat"><b>Chat</b><div class="log" id="transcript"><div class="empty">Nothing yet. Press Talk or type below.</div></div><div class="cmd-cards" id="cmd-cards" aria-label="Command approvals"></div><form class="ask" id="ask"><textarea rows="3" id="ask-input" aria-label="Message" placeholder="Ask or continue… (Enter sends, Shift+Enter for a new line)"></textarea><div id="shot-preview" hidden><img alt="Picture to make notes from"><button type="button" id="shot-remove" title="Remove picture" aria-label="Remove picture">&#10005;</button></div><div class="ask-row"><button type="button" id="shot-screen" class="shot" title="Share a screenshot" aria-label="Share a screenshot"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v11H3zM8 20h8M12 16v4"/></svg></button><button type="button" id="shot-camera" class="shot" title="Take a photo" aria-label="Take a photo"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-2h6l2 2h3v11H4z"/><circle cx="12" cy="13" r="3"/></svg></button><button type="submit">Send</button></div></form></section>
@@ -1112,7 +1115,7 @@ body.lt .clock{border:2px solid #3d47b8;box-shadow:0 2px 3px rgba(28,30,80,.36),
  </div>
  <div class="ring" aria-hidden="true"><i></i><b></b></div>
  <div class="orbw"><canvas id="orb" aria-hidden="true"></canvas><canvas id="brain" aria-hidden="true"></canvas></div>
- <section class="t d3" aria-label="Mail"><div class="tabs" role="tablist" aria-label="Mail or tasks"><button type="button" role="tab" aria-selected="true" aria-controls="tp-mail">Mail</button><button type="button" role="tab" aria-selected="false" aria-controls="tp-tasks">Today's tasks</button></div><div class="tp" id="tp-mail" role="tabpanel"><div id="mail-list"><div class="m dim">Say: show my mail</div></div><button type="button" id="mail-expand" title="Open" aria-label="Open"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7"/></svg></button></div><div class="tp" id="tp-tasks" role="tabpanel" hidden><div class="m dim">Not available yet</div></div></section><script id="next-mute">
+ <section class="t d3" aria-label="Mail"><div class="tabs" role="tablist" aria-label="Mail or tasks"><button type="button" role="tab" aria-selected="true" aria-controls="tp-mail">Mail</button><button type="button" role="tab" aria-selected="false" aria-controls="tp-tasks">Today's tasks</button></div><div class="tp" id="tp-mail" role="tabpanel"><div id="mail-list"><div class="m dim">Say: show my mail</div></div><button type="button" id="mail-expand" title="Open mail" aria-label="Open mail"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7"/></svg></button></div><div class="tp" id="tp-tasks" role="tabpanel" hidden><div class="m dim">Not available yet</div></div></section><script id="next-mute">
 /* Mute: the button shows only what the server says, so it never claims a mute that did not happen. */
 const SPEAKER_CUT_ICON = '<path d="M4 9v6h4l5 4V5L8 9zM16 9l5 6M21 9l-5 6"/>';
 function setMuted(on) {
@@ -1555,11 +1558,25 @@ function setConn(cls, text) {
 }
 
 /* ---------- service status row (under "Core · ready") ---------- */
+// words for a screen reader: emptied first, so the same words are read again
+function say(id, text) {
+  const box = document.getElementById(id);
+  if (!box) return;
+  box.textContent = '';
+  setTimeout(() => { box.textContent = text; }, 30);
+}
+let loadingChat = false;   // a loaded history is not news
 function setSvc(id, state, detail) {
   const chip = document.querySelector(`.svc[data-svc="${id}"]`);
   if (!chip) return;
+  const was = chip.dataset.state;
   chip.dataset.state = state;
   chip.title = detail || '';
+  // the colour alone says nothing to a screen reader, so the word is in the chip too
+  const word = state === 'ok' ? 'up' : (state === 'off' ? 'off' : 'not working');
+  const note = chip.querySelector('.a11y-only') || chip.appendChild(Object.assign(document.createElement('span'), { className: 'a11y-only' }));
+  note.textContent = ': ' + word + (state !== 'ok' && detail ? ', ' + detail : '');
+  if (was === 'ok' && state !== 'ok') say('say-state', chip.textContent);
 }
 function renderServices(items) {
   (items || []).forEach(it => setSvc(it.id, it.state, it.detail));
@@ -1795,6 +1812,7 @@ function addLine(m) {
   const lockedBtn = m.locked ? `<div class="ask-btns"><button type="button" data-private-unlock="1">Unlock</button></div>` : '';   // a private line while locked (v0.2.56)
   const meta = m.who === 'you' ? 'You' : esc(wakeName) + (model ? ' \u00b7 ' + esc(model) : '') + icons;
   div.innerHTML = `<div class="meta"><span>${meta}</span><span>${tier}${secs}${whenTag}</span></div><span>${esc(m.text)}</span>${ask}${lockedBtn}`;
+  if (m.who !== 'you' && !loadingChat) say('say-chat', wakeName + ': ' + m.text);
   box.appendChild(div);   // no cap on the lines: the whole conversation stays on screen (it is read from the store)
   if (followNewest) box.scrollTop = box.scrollHeight;
 }
@@ -1802,7 +1820,9 @@ function addLine(m) {
 function loadTranscript(lines, title) {
   const box = $('transcript');
   box.innerHTML = '<div class="empty">Nothing yet. Press Talk or type below.</div>';
+  loadingChat = true;
   lines.forEach(addLine);
+  loadingChat = false;
   box.scrollTop = box.scrollHeight;
   if (title !== undefined) $('conv-title').textContent = title || 'New conversation';
 }
@@ -2493,7 +2513,12 @@ function renderFirstLook(m) {
 // mail above the transcript); openMailPane shows one pane on the Command tab, closing Settings first.
 function syncMailPane() {
   const open = !$('google-popup').hidden || firstLookOpen();
+  const wasOpen = document.body.classList.contains('mail-open');
   document.body.classList.toggle('mail-open', open);
+  if (wasOpen && !open) setTimeout(() => {
+    const at = document.activeElement;
+    if (!at || at === document.body || (at.closest && at.closest('.mailpane'))) $('mail-expand').focus({ preventScroll: true });
+  }, 0);
   $('transcript').scrollTop = $('transcript').scrollHeight;
 }
 function openMailPane(id) {
@@ -2684,17 +2709,18 @@ const orb = (() => {
   }
   window.addEventListener('resize', resize);
 
+  const still = !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
   let frame = 0;
   function draw() {
-    frame++; t += 1 / 60;
-    for (let i = 0; i < 3; i++) color[i] += (target[i] - color[i]) * 0.045;
-    for (let i = 0; i < 3; i++) motion[i] += (targetMotion[i] - motion[i]) * 0.05;
-    level += ((S.level || 0) - level) * 0.22;
+    frame++; t += still ? 0 : 1 / 60;
+    for (let i = 0; i < 3; i++) color[i] += (target[i] - color[i]) * (still ? 1 : 0.045);
+    for (let i = 0; i < 3; i++) motion[i] += (targetMotion[i] - motion[i]) * (still ? 1 : 0.05);
+    level += ((still ? 0 : (S.level || 0)) - level) * 0.22;
     if (frame % 4 === 0) {
       document.documentElement.style.setProperty('--accent', color.map(Math.round).join(','));
       paintSprite(color.map(Math.round));
     }
-    rot += motion[0];
+    rot += still ? 0 : motion[0];
 
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, W, H);
@@ -2702,7 +2728,7 @@ const orb = (() => {
     const c = color.map(Math.round);
     const breathe = 1 + Math.sin(t * 1.3) * motion[2];
     const swell = 1 + level * 0.22;
-    const flicker = state === 'error' ? (Math.random() < 0.08 ? 0.4 : 1) : 1;
+    const flicker = state === 'error' && !still ? (Math.random() < 0.08 ? 0.4 : 1) : 1;
 
     const lite = false, PAL = lite ? LIGHTC : DARKC;   // light theme: dark particles on a pearl core
     for (const k in COLORS) PAL[k].forEach((v, i) => COLORS[k][i] = v);
@@ -3478,6 +3504,21 @@ body .t.conv .log{overflow-x:hidden;overflow-wrap:anywhere}
   };
   addEventListener('resize', fit);
   fit();
+})();
+</script>
+<script id="next-say-js">
+(() => {
+  const pills = document.getElementById('pills');
+  if (!pills) return;
+  let last = '';
+  const tell = () => {
+    const on = pills.querySelector('[data-s].on');
+    pills.querySelectorAll('[data-s]').forEach(e => { if (e === on) e.setAttribute('aria-current', 'true'); else e.removeAttribute('aria-current'); });
+    const word = on ? on.textContent.trim() : '';
+    if (word && word !== last) { if (last) say('say-state', 'Friday: ' + word); last = word; }
+  };
+  new MutationObserver(tell).observe(pills, { subtree: true, attributes: true, attributeFilter: ['class'] });
+  tell();
 })();
 </script>
 </body>

@@ -236,3 +236,39 @@ def test_top_frame_edge_in_light_mode_and_ring_round_the_clock():
     block = block[:block.index("</style>")]
     assert "body.lt .grid .t.hero{border:2px solid #fff" in block
     assert "body .clock{border:1px solid" in block and "body.lt .clock{border:2px solid" in block
+
+
+def _next() -> str:
+    return (Path(__file__).parent.parent / "hud" / "next.html").read_text(encoding="utf-8")
+
+
+def test_the_state_is_told_to_a_screen_reader():
+    text = _next()
+    assert 'id="say-state" class="a11y-only" role="status"' in text
+    assert "say('say-state'" in text
+
+
+def test_new_answers_are_announced_but_not_a_loaded_history():
+    text = _next()
+    assert 'id="say-chat" class="a11y-only" role="status"' in text
+    assert "if (m.who !== 'you' && !loadingChat) say('say-chat'" in text
+    assert "loadingChat = true;" in text and "loadingChat = false;" in text
+
+
+def test_the_main_orb_holds_still_with_reduced_motion():
+    text = _next()
+    assert "t += still ? 0 : 1 / 60;" in text and "rot += still ? 0 : motion[0];" in text
+    assert "(still ? 1 : 0.045)" in text and "state === 'error' && !still" in text
+
+
+def test_closing_mail_returns_focus_and_the_button_says_what_it_opens():
+    text = _next()
+    assert "$('mail-expand').focus({ preventScroll: true })" in text
+    assert 'aria-label="Open mail"' in text
+
+
+def test_a_service_being_down_is_said_in_words():
+    text = _next()
+    start = text.index("function setSvc(")
+    body = text[start:text.index("function renderServices", start)]
+    assert "a11y-only" in body and "say('say-state'" in body
