@@ -1,11 +1,20 @@
 # Changelog
 
-## Unreleased
+## v0.2.84 (branch `fix/laptop-scale`)
 
 - New page: one type scale (chat and controls 13px, labels at least 12px).
 - New page: the model selector matches the buttons, an unpicked Claude button is a whole pill, the clock glows, and light mode keeps the glass look on picked items.
 - New page: Sessions, Usage and Settings are larger and grow with the screen, their buttons are glass again, and Recent calls no longer boxes each time.
 - New page: a laptop-sized window keeps near-normal text and gets taller panels; only a big monitor scales the text up.
+
+## v0.2.83 (branch `fix/v0.2.80-claude-signed-out`)
+
+- When Claude is not signed in, Friday now says so and how to sign in, instead of "Sorry, Claude had a problem with that."
+
+## v0.2.82 (branch `feat/v0.2.79-voice-measure`)
+
+- Voice measurement spike: `phase1\spikes\voice_measure.py` (run by hand) enrols the owner from five sentences in memory, then scores owner, other-person and TV trials. It writes scores only to `phase1\data\voice_measure.csv`, proposes two thresholds and says pass or fail. It stops before recording if the speaker model cannot load.
+- No change to Friday's running code.
 
 ## v0.2.81 (branch `fix/big-screens`)
 
