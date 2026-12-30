@@ -119,6 +119,10 @@ and changes only how Friday talks; it unlocks nothing.
 A child's or teen's voice is saved like anyone else's, on their own yes, with no approval from the owner (the owner's
 decision, 30 December 2026). This includes visiting children; the owner can delete any saved guest.
 
+**How long a voice is kept** (the owner's decision, 30 December 2026). A child's or teen's voice is deleted one year
+after their last visit, everyone else's three years after it. Every recognised visit starts the period again. The
+owner's own voice never expires. Relatives, and guests with no age group, count as "everyone else" **(my call)**.
+
 **In the chat.** A guest's lines carry their name, or "Guest" before they give one.
 
 ### Greeting a known guest (stage 4)
