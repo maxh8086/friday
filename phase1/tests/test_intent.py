@@ -32,7 +32,8 @@ from test_google_server import events, inbox, no_model, ask, friday_lines, views
 REAL_PICK = intent.pick          # conftest replaces intent.pick with a "skipped" fake; these tests use the real one
 MODEL = settings.DEFAULT_LOCAL_MODEL
 NOW = datetime(2026, 12, 29, 14, 5)
-TOOL_NAMES = {"show_mail", "show_calendar", "daily_summary", "list_reminders", "explain_mail", "set_reminder"}
+TOOL_NAMES = {"show_mail", "show_calendar", "daily_summary", "list_reminders", "explain_mail", "set_reminder",
+              "mute_microphone", "lock_private_items"}
 MISSING = ("What should I remind you, and when? Say it in one sentence, with a time today or tomorrow, "
            "or in minutes or hours.")
 

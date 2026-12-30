@@ -58,6 +58,18 @@ TOOLS = [
             "when": {"type": "string", "description": "in N minutes, in N hours, at H, today at H or tomorrow at H, "
                                                       "in simple English"}},
             "required": ["what", "when"]}}},
+    {"type": "function", "function": {
+        "name": "mute_microphone",
+        "description": "Mute Friday's microphone. Call this only when the user clearly asks Friday herself to mute, "
+                       "turn off her microphone or stop listening. Never for muting something else (a meeting, TV, "
+                       "phone, speakers), never for a question about muting, and never for stop, wait or chup meaning "
+                       "stop talking. After it, only the Mute button can unmute her.",
+        "parameters": {"type": "object", "properties": {}}}},
+    {"type": "function", "function": {
+        "name": "lock_private_items",
+        "description": "Lock the user's private items (portfolio, holdings, private facts and private conversation) "
+                       "when they ask to lock or hide them. Not for unlocking.",
+        "parameters": {"type": "object", "properties": {}}}},
 ]
 TOOL_NAMES = tuple(tool["function"]["name"] for tool in TOOLS)
 

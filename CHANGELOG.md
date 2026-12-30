@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Mute by voice (branch `feat/voice-mute`): "mute yourself" and its Hindi and Hinglish forms, or a loosely worded mute request the picker understands, mutes Friday after one short line; unmute stays the HUD button.
+
 ## v0.2.91 (branch `docs/v0.2.89-enrol-plan`)
 
 - Build plan for voice-guided enrolment and voice testing. No behaviour change.

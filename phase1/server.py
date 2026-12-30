@@ -62,6 +62,7 @@ import commandapproval  # a background task's shell command: the owner's Yes or 
 import hindi_replies  # Hindi replies for the fixed mail, calendar, summary and reminder answers (hindi_replies.py)
 import reminders       # reminders and timers: "remind me ...", "set a timer ..." (reminders.py)
 import intent          # the local model picks an action when no fixed phrase matches (intent.py)
+import mute_command    # "mute yourself" and its Hindi forms mute Friday with one line, no model (mute_command.py)
 import mail_groups     # mail by group: the sorting, "next" and the spoken actions on a group (v0.2.53)
 import instruments     # the securities lists; routing reads their disk copies only (instruments.py)
 import portfolio_chat  # portfolio questions on the local model, checked before they are said (portfolio_chat.py)
@@ -946,7 +947,7 @@ class Friday:
             return
         request = wake.strip_name(text)
         command = (brain.is_close_command(request) or brain.parse_background_command(request)
-                   or conversations.parse_command(request)
+                   or conversations.parse_command(request) or mute_command.phrase(request) is not None
                    or (self.pick_open() and conversations.parse_choice(request) is not None))   # a number answers "which one?"
         if not command and bargein.is_reply_echo(text, self.recent_spoken()):
             self._finish_turn("noise")
@@ -3326,7 +3327,8 @@ class Friday:
         self.busy = True
         listen_again = False
         reopen = False                           # a voice reply that was spoken to the end opens a follow-up window
-        stream = None                            # the Local reply spoken while it is written (ReplyStream), if any
+        muting = False                           # "mute yourself" (or the picker's mute): the microphone is muted after the line
+        stream = None                           # the Local reply spoken while it is written (ReplyStream), if any
         streamed, errored = 0, False             # characters of the reply already spoken; the Local answer failed
         try:
             if self.stream is not None:          # a follow-up window is open: close it, so the reply is not heard
@@ -3363,6 +3365,7 @@ class Friday:
             explain_chosen = None if yes_only else self._explain_take(text)   # the same, for "which one?" about mail
             conv_cmd = None if yes_only or chosen is not None else conversations.parse_command(text)
             private_kind = None if yes_only else private_items.phrase(wake.strip_name(text or ""))
+            mute_hindi = None if yes_only else mute_command.phrase(text)   # None, or True when the line is Hindi
             reload_view = False                  # the Transcript is replaced by the conversation now current
             explain_window = None                # an explain_mail turn: True when it asks "which one?", False when it explains
             keep_focus = False                   # a turn about the mail on the screen keeps mail_focus; any other drops it
@@ -3391,6 +3394,9 @@ class Friday:
             elif private_kind is not None:       # "unlock/lock private items": the gate's words; no engine, not stored or logged
                 reply = await self.private_reply(private_kind, in_hindi)
                 tier, private, store_engine = 1, True, "instant"
+            elif mute_hindi is not None:         # "mute yourself": one fixed line, no model; the mute follows it (mute_command.py)
+                reply, tier, store_engine = mute_command.reply(mute_hindi), 1, "instant"
+                answered_by, muting = local_chat.route_label("instant"), True
             elif yes_only:                       # only the name: answer, then listen once; no model
                 reply, tier = "Yes?", 1
                 listen_again = True
@@ -3601,6 +3607,16 @@ class Friday:
                             reminder_question = True
                         else:
                             reply = REMINDER_MISSING
+                    elif tool == "mute_microphone":
+                        # "switch off your microphone" the fixed rules missed: the same line as "mute yourself" (mute_command.py)
+                        self.last_question = previous_question
+                        reply, tier, store_engine = mute_command.reply(in_hindi), 1, "instant"
+                        answered_by, muting = local_chat.route_label("instant"), True
+                    elif tool == "lock_private_items":
+                        # "lock my private things": the existing lock path, the same as "lock private items"
+                        self.last_question = previous_question
+                        private, store_engine, tier = True, "instant", 1
+                        reply = await self.private_reply("lock", in_hindi)
                     else:
                         google = None
                         if tool == "show_mail" and args["which"] in mail_groups.PICKED:
@@ -3746,9 +3762,13 @@ class Friday:
             if explain_window is not None:           # an explanation never opens the window; "which one?" does
                 reopen = explain_window and (source == "voice" or self.window_wanted) and not yes_only and (
                     not self.stop_speaking or self.window_wanted)
+            if muting:
+                reopen = False                       # a mute opens no follow-up window and no listen (mute_command.py)
             self.follow_pending = reopen and not listen_again     # the follow-up window is due (see the safety net)
             self._end_turn_lock(keep=reopen or listen_again)     # no window or listen: the lock ends before idle
             await self.set_state("idle")
+            if muting:
+                await self.set_mute(True)            # the line is spoken; now the HUD's Mute button shows muted
             if ask_id is not None:
                 asyncio.create_task(self._expire_ask(ask_id))  # 30 seconds from when the question was spoken
         except Exception as error:
