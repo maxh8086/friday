@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.2.83 (branch `docs/v0.2.83-guest-voices`)
+
+- Design (not reviewed or built): a new voice is asked its name and, if it agrees, saved as a guest; guests are named in the chat and greeted by name.
+- No behaviour change.
+
 ## v0.2.82 (branch `feat/v0.2.79-voice-measure`)
 
 - Voice measurement spike: `phase1\spikes\voice_measure.py` (run by hand) enrols the owner from five sentences in memory, then scores owner, other-person and TV trials. It writes scores only to `phase1\data\voice_measure.csv`, proposes two thresholds and says pass or fail. It stops before recording if the speaker model cannot load.

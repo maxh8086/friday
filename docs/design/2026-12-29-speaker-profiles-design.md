@@ -81,9 +81,46 @@ No internet or a server error is not a refusal and locks nothing. The lock survi
 
 ### A new voice (stage 4)
 
-A voice matching nobody that says "Friday" gets its answer (if a guest may have it), then "I don't know your voice yet.
-What's your name?" and "Should I remember your voice?" On yes, three more sentences are saved. On no, nothing is saved
-and that question waits until Friday restarts. Talk or a TV without "Friday" is never questioned.
+*Changed on 30 December 2026 at the owner's request. These changes are not yet reviewed or approved. Items marked
+(my call) were proposed by the assistant.*
+
+**When.** A voice that does not match the owner or a saved guest addresses Friday by name. Talk or a TV without
+"Friday" is never questioned. A voice Friday is only unsure about is not asked, so the owner with a cold is not
+treated as a stranger **(my call)**.
+
+**Asking the name.** Friday answers what a guest may have, then asks, in the speaker's language:
+
+- "Waise tum mujhe <owner name> to nahi lag rahe. Kya naam hai tumhara?"
+- "You don't sound like <owner name>. What's your name?"
+
+The line is fixed text, so it tells the speaker the owner's name; no model is given it **(my call)**.
+
+**Recording the voice.** Friday asks "Should I remember your voice?" On no, nothing is saved and the question waits
+until Friday restarts. On yes, it asks further questions, such as how the person is related to the owner, until it has
+enough speech: each answer needs at least 5 words, and a shorter one is asked again. The person is saved as a
+**guest** with their name.
+
+**Relation.** What a guest says their relation is stays unconfirmed, and unlocks nothing, until the owner approves it
+with Windows Hello.
+
+**In the chat.** A guest's lines carry their name, or "Guest" before they give one.
+
+### Greeting a known guest (stage 4)
+
+When a saved guest says "Friday" again, she greets them by name, in their language, once per visit. The local model
+writes the greeting from only the name, the time since they last spoke and the time of day. If it is busy or
+unavailable, a fixed line is used:
+
+| Since the last visit | Hindi or Hinglish | English |
+|---|---|---|
+| Same day | "Hi <name>, aur batao, batao." | "Hey <name>!" |
+| 1 to 2 days | "Hi <name>, kya chal raha hai aaj?" | "Hi <name>, how are you doing today?" |
+| 3 to 14 days | "Kaise ho <name>, kahan the itne din?" | "Hi <name>, where have you been?" (my call) |
+| Longer | "Arre <name>, kaafi time baad! Kaise ho?" | "<name>, it's been a while! How are you?" (my call) |
+| First visit of the morning | "Good morning <name>, aaj kaise ho?" (my call) | "Good morning <name>, how are you doing today?" |
+
+The morning line wins over the same-day and 1 to 2 day lines **(my call)**. Friday keeps each guest's last visit time
+for this.
 
 ### Relatives (stage 4)
 
