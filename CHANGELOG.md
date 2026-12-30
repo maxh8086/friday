@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.2.89 (branch `docs/v0.2.89-enrol-plan`)
+
+- Build plan for voice-guided enrolment and voice testing. No behaviour change.
+
 ## v0.2.88 (branch `docs/v0.2.88-voice-intro`)
 
 - Design (not reviewed or built): voice-guided owner enrolment and measurement, and the first-meeting questions.
