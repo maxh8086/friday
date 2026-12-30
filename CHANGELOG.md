@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.2.76 (branch `feat/v0.2.76-image-notes`)
+
+- New page: Screenshot and Camera buttons left of Send (a picture can also be pasted or dropped). The local model on this PC makes study notes; no cloud engine gets the picture or the notes, and the picture is not kept.
+- Notes and their embeddings are saved in `data\notes.db`; type "search my notes for ..." to find them.
+
 ## v0.2.75 (branch `feat/v0.2.75-hud-next`)
 
 - New page mail: the side panel, a tile with inbox counts (new `mail_counts` message), and separate Social and Promotions filters.

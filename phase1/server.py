@@ -78,6 +78,7 @@ import mail_actions    # what Friday changed in the mail, encrypted, and the und
 import mail_habits     # counts what you do with mail: read, trash, archive, replied (mail_habits.py)
 import daily           # the daily summary: today's events and mail as counts (daily.py)
 import kb_commands     # "remember ...", "forget ...", "what do you know about ..." (kb_commands.py)
+import image_notes     # lecture notes from a picture, local model only (image_notes.py)
 import kb_search       # the Known facts text put into the Local and Claude prompts (kb_search.py)
 import kb_embed        # the embedding server for meaning search, stopped when Friday quits (kb_embed.py)
 import kb_store        # the saved choices of the mail first look, and the habit counts (kb_store.py)
@@ -1451,6 +1452,29 @@ class Friday:
 
     async def _send_mail_counts(self, ws):
         await ws.send_json(await self.mail_counts_message())
+
+    async def image_notes_message(self, ws, msg):
+        """A picture from the new HUD: notes by the local model, sent back to that page only. Not logged, not kept."""
+        if not settings.is_personal():
+            await ws.send_json({"type": "note_result", "error": settings.off_text("Notes")})
+            return
+        try:
+            note = await asyncio.to_thread(image_notes.make, msg.get("image"), str(msg.get("ask") or ""),
+                                           settings.local_model())
+        except image_notes.NotesError as error:
+            await ws.send_json({"type": "note_result", "error": str(error)})
+            return
+        except Exception as error:
+            log.error("Image notes failed: %s", type(error).__name__)   # the type only: a text can hold the notes
+            await ws.send_json({"type": "note_result", "error": "I couldn't make notes from that picture."})
+            return
+        await ws.send_json({"type": "note_result", "title": note["title"], "text": note["text"]})
+
+    async def notes_search_message(self, ws, msg):
+        found = []
+        if settings.is_personal():
+            found = await asyncio.to_thread(image_notes.search, str(msg.get("query") or ""))
+        await ws.send_json({"type": "notes_found", "query": str(msg.get("query") or ""), "notes": found})
 
     def _focus_show(self, mails, current=None, gone=None):
         """The mails on the screen, for a follow-up about them (mail_followup.py). Kept MAIL_FOCUS_SECONDS from now.
@@ -4344,6 +4368,10 @@ async def websocket_endpoint(ws: WebSocket):
                 await ws.send_json(await asyncio.to_thread(friday.chatgpt_sign_out))
             elif kind == "mail_counts":                                # the new page's mail tile: numbers only
                 asyncio.create_task(friday._send_mail_counts(ws))
+            elif kind == "image_notes":                                # a picture for lecture notes: local model only
+                asyncio.create_task(friday.image_notes_message(ws, msg))
+            elif kind == "notes_search":
+                asyncio.create_task(friday.notes_search_message(ws, msg))
             elif kind in MAIL_MESSAGES:                                # the mail table: its own task, never the socket
                 asyncio.create_task(friday.mail_message(msg))
             elif kind == "command_answer":                             # the Yes / No buttons on a command question

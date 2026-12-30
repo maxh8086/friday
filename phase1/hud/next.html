@@ -968,6 +968,7 @@ body.lt .mailpane .google-scroll,body.lt .mailpane .google-explain{background:li
 body .mailpane:focus,body .mailpane:focus-visible{outline:none}
 body .mailpane .google-table th{background:rgba(52,50,84,.92)}
 body.lt .mailpane .google-table th{background:rgba(232,234,250,.95)}
+#transcript .line>span:not(.meta){white-space:pre-wrap}
 </style>
 </head>
 <body>
@@ -978,7 +979,7 @@ body.lt .mailpane .google-table th{background:rgba(232,234,250,.95)}
 <div class="services" id="services" aria-label="Service status"><span class="svc" data-svc="server"><i></i>Server</span><span class="svc" data-svc="ollama"><i></i>llama-server</span><span class="svc" data-svc="whisper"><i></i>Whisper</span><span class="svc" data-svc="kokoro"><i></i>Kokoro</span><span class="svc" data-svc="claude"><i></i>Claude</span></div>
 <div class="pills mode-row"><span id="mode-pill" class="mode-pill" data-mode="offline" title="Server not running">Offline</span></div>
 <main class="grid">
- <section class="t a1 conv" aria-label="Conversation"><b>Conversation</b><div class="log" id="transcript"><div class="empty">Nothing yet. Press Talk or type below.</div></div><div class="cmd-cards" id="cmd-cards" aria-label="Command approvals"></div><form class="ask" id="ask"><textarea rows="3" id="ask-input" aria-label="Message" placeholder="Ask or continue… (Enter sends, Shift+Enter for a new line)"></textarea><button type="submit">Send</button></form></section>
+ <section class="t a1 conv" aria-label="Conversation"><b>Conversation</b><div class="log" id="transcript"><div class="empty">Nothing yet. Press Talk or type below.</div></div><div class="cmd-cards" id="cmd-cards" aria-label="Command approvals"></div><form class="ask" id="ask"><textarea rows="3" id="ask-input" aria-label="Message" placeholder="Ask or continue… (Enter sends, Shift+Enter for a new line)"></textarea><div id="shot-preview" hidden><img alt="Picture to make notes from"><button type="button" id="shot-remove" title="Remove picture" aria-label="Remove picture">&#10005;</button></div><div class="ask-row"><button type="button" id="shot-screen" class="shot" title="Share a screenshot" aria-label="Share a screenshot"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v11H3zM8 20h8M12 16v4"/></svg></button><button type="button" id="shot-camera" class="shot" title="Take a photo" aria-label="Take a photo"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-2h6l2 2h3v11H4z"/><circle cx="12" cy="13" r="3"/></svg></button><button type="submit">Send</button></div></form></section>
  <div class="vreset"><button type="button" id="voice-reset" disabled>Reset voice lock</button><span role="status" id="voice-lock">Voice lock: waiting for someone to say Friday</span></div>
  <section class="t hero n"><p class="heard" id="heard" hidden></p><span class="hint2">Say "<span id="hint-name">Friday</span>" to talk, also while it is speaking to interrupt. Headphones work best.</span></section>
   <section class="t d2 vit" aria-label="System vitals"><b>System vitals</b><div class="vr"><div><span class="dim">Requests today</span><b id="v-today">0</b></div><svg id="sp-hourly" viewBox="0 0 92 30" aria-hidden="true"></svg></div><div class="vr"><div><span class="dim">Avg Claude reply</span><b id="v-avg">--<small>s</small></b></div><svg id="sp-replies" viewBox="0 0 92 30" aria-hidden="true"></svg></div><div class="vr"><div><span class="dim">Study streak</span><b id="v-streak">0<small>days</small></b></div><svg id="sp-streak" viewBox="0 0 92 30" aria-hidden="true"></svg></div><div class="vr"><div><span class="dim">Applications</span><b id="v-apps">0<small>sent</small></b></div><svg id="sp-pipe" viewBox="0 0 92 30" aria-hidden="true"></svg></div></section>
@@ -1462,6 +1463,8 @@ function onMessage(m) {
     case 'listen_kind': S.followUp = !!m.follow_up; setState(S.state); break;   // sent just before the listening state
     case 'wake_heard': showHeard(m.text || '', !!m.matched); break;
     case 'mail_counts': showMailCounts(m); break;
+    case 'note_result': addLine({ who: 'friday', text: m.error || m.text }); break;
+    case 'notes_found': addLine({ who: 'friday', text: m.notes.length ? m.notes.map(n => n.text).join('\n\n---\n\n') : 'I found nothing in your notes about that.' }); break;
     case 'mute': setMuted(!!m.muted); break;          // the server says whether the microphone is off
     case 'voice_lock': setVoiceLock(!!m.locked); break;   // locked: Friday follows the voice that called it
     case 'self_test': renderSelfTest(m.results); break;
@@ -3143,6 +3146,83 @@ body.lt #panel-sessions .panel,body.lt #panel-usage .panel,body.lt #panel-usage 
   window.addEventListener('resize', place);
   new MutationObserver(place).observe(document.body, { attributes: true, attributeFilter: ['class'] });
   place();
+})();
+</script>
+<dialog id="camera" aria-label="Camera"><video autoplay playsinline muted></video><div><button type="button" id="camera-take">Capture</button><button type="button" id="camera-close">Cancel</button></div></dialog>
+<style id="next-shot-style">
+.ask-row{display:flex;gap:6px;align-items:stretch}
+.ask-row [type=submit]{flex:1;margin:0}
+.ask-row .shot{flex:0 0 38px;width:38px;display:flex;align-items:center;justify-content:center;padding:0;margin:0}
+#shot-preview{position:relative;margin:4px 0}#shot-preview[hidden]{display:none}
+#shot-preview img{display:block;max-width:100%;max-height:120px;border-radius:10px;border:1px solid var(--ln)}
+body #shot-preview button{position:absolute;top:4px;right:4px;width:26px;height:26px;padding:0;margin:0;border-radius:50%;background:rgba(0,0,0,.75);color:#fff;border:1px solid #fff}
+#camera{max-width:min(92vw,720px);padding:12px;border-radius:18px;border:1px solid var(--ln);background:#15131f;color:#fff}
+#camera video{display:block;width:100%;border-radius:12px}
+#camera div{display:flex;gap:8px;justify-content:center;margin-top:10px}
+.note-text{white-space:pre-wrap}
+</style>
+<script id="next-shot-js">
+/* A picture for lecture notes: screenshot, camera, paste or drop. It is sent only when Send is pressed, and the
+   server gives it to the local model only. */
+(() => {
+  const preview = document.getElementById('shot-preview'), img = preview.querySelector('img'), box = document.getElementById('ask-input');
+  const dialog = document.getElementById('camera'), video = dialog.querySelector('video');
+  let picture = '', stream = null;
+  const shrink = (source, w, h) => {
+    const k = Math.min(1, 1600 / Math.max(w, h)), c = document.createElement('canvas');
+    c.width = Math.round(w * k); c.height = Math.round(h * k);
+    c.getContext('2d').drawImage(source, 0, 0, c.width, c.height);
+    return c.toDataURL('image/jpeg', 0.9);
+  };
+  const hold = data => { picture = data; img.src = data; preview.hidden = false; box.focus(); };
+  const drop = () => { picture = ''; img.removeAttribute('src'); preview.hidden = true; };
+  const stop = () => { if (stream) stream.getTracks().forEach(t => t.stop()); stream = null; video.srcObject = null; };
+  document.getElementById('shot-remove').onclick = drop;
+  document.getElementById('shot-screen').onclick = async () => {
+    try {
+      const s = await navigator.mediaDevices.getDisplayMedia({ video: true });
+      const v = document.createElement('video');
+      v.srcObject = s; v.muted = true; await v.play();
+      await new Promise(r => setTimeout(r, 300));
+      hold(shrink(v, v.videoWidth, v.videoHeight));
+      s.getTracks().forEach(t => t.stop());
+    } catch (e) { if (e.name !== 'NotAllowedError') toast('Could not take a screenshot.'); }
+  };
+  document.getElementById('shot-camera').onclick = async () => {
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1920 } } });
+      video.srcObject = stream; dialog.showModal();
+    } catch (e) { toast('Could not open the camera.'); }
+  };
+  document.getElementById('camera-take').onclick = () => { if (video.videoWidth) hold(shrink(video, video.videoWidth, video.videoHeight)); dialog.close(); };
+  document.getElementById('camera-close').onclick = () => dialog.close();
+  dialog.addEventListener('close', stop);
+  const fromFile = file => {
+    if (!file || !/^image\//.test(file.type)) return;
+    const i = new Image();
+    i.onload = () => { hold(shrink(i, i.naturalWidth, i.naturalHeight)); URL.revokeObjectURL(i.src); };
+    i.src = URL.createObjectURL(file);
+  };
+  box.addEventListener('paste', e => { const f = [...e.clipboardData.files][0]; if (f) { e.preventDefault(); fromFile(f); } });
+  document.getElementById('ask').addEventListener('dragover', e => e.preventDefault());
+  document.getElementById('ask').addEventListener('drop', e => { e.preventDefault(); fromFile(e.dataTransfer.files[0]); });
+  // Send, before the page's own handler: a held picture, or "search my notes for ..."
+  document.addEventListener('submit', e => {
+    if (e.target.id !== 'ask') return;
+    const text = box.value.trim(), wanted = /^search (?:my )?(?:lecture )?notes (?:for |about )?(.+)$/i.exec(text);
+    if (!picture && !wanted) return;
+    e.preventDefault(); e.stopPropagation();
+    if (picture) {
+      send({ type: 'image_notes', image: picture, ask: text });
+      addLine({ who: 'you', text: (text ? text + ' ' : '') + '[picture]' });
+      addLine({ who: 'friday', text: 'Reading the picture on this PC. This can take a minute.' });
+      drop();
+    } else {
+      send({ type: 'notes_search', query: wanted[1] });
+      addLine({ who: 'you', text });
+    }
+    box.value = ''; growAsk();
+  }, true);
 })();
 </script>
 </body>
