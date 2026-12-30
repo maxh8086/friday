@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.2.95 (branch `feat/v0.2.91-voice-enrolment`)
+
+- Friday can learn your voice by talking ("enrol my voice", checked with Windows Hello) and test voices. Nobody is refused yet.
+
 ## v0.2.94 (branch `fix/next-accessibility`)
 
 - New page, screen reader: the state (ready, listening, thinking, speaking), new answers and a service going down are announced.
