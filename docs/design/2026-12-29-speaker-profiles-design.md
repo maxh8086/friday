@@ -103,6 +103,21 @@ enough speech: each answer needs at least 5 words, and a shorter one is asked ag
 **Relation.** What a guest says their relation is stays unconfirmed, and unlocks nothing, until the owner approves it
 with Windows Hello.
 
+**What they do, and age group.** One of the further questions is "Waise tum karte kya ho?" ("So what do you do?").
+Friday takes the age group from the answer: **child**, **teen**, **adult** or **elder** (school, college, a job,
+retired). If the answer does not settle it, she asks "bachche, teen, bade ya buzurg?" **(my call)**, and if still
+unclear she talks as to an adult **(my call)**. Age is never guessed from the voice. The group is saved with the guest
+and changes only how Friday talks; it unlocks nothing.
+
+| Group | How Friday talks (examples, my call) |
+|---|---|
+| Child | Simple and playful: "Hi <name>! Aaj school mein kya hua?" |
+| Teen | Casual, like a friend: "Hey <name>! Kya scene hai aaj?" |
+| Adult | The greetings below |
+| Elder | Respectful, with "aap": "Namaste <name> ji, aap kaise hain?" |
+
+A child's or teen's voice is saved only after the owner approves it with Windows Hello **(my call)**.
+
 **In the chat.** A guest's lines carry their name, or "Guest" before they give one.
 
 ### Greeting a known guest (stage 4)
