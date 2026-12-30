@@ -20,6 +20,25 @@ LOCK_PHRASES = {
 }
 
 _TRAILING = re.compile(r"[\s.!?।]+$")
+# Whole-sentence forms of the unlock request (v0.2.74): "open private items", "unlock private item", "private item
+# open karo", "private item open करो", "private खोलो". Matched on the whole cleaned sentence only.
+UNLOCK_SENTENCE = re.compile(r"(?:unlock|open) private items?"
+                             r"|private items? (?:open|unlock) (?:karo|करो)"
+                             r"|private (?:kholo|खोलो)")
+UNLOCK_REASONS = ("user_asked", "needed_to_answer")
+# The one tool definition for the unlock request, offered to the local model only (local_chat.py).
+UNLOCK_TOOL = {"type": "function", "function": {
+    "name": "unlock_private_items",
+    "description": ("Private items (portfolio, holdings, the user's companies, private facts and private conversation) "
+                    "are locked. Call this with reason user_asked when the user asks to unlock or open them. Call it "
+                    "with reason needed_to_answer when you cannot answer the question without them: the computer then "
+                    "asks the user yes or no, checks their identity, and answers the question afterwards. Never say "
+                    "you cannot unlock, never ask for a password, and never guess private information. Do not call it "
+                    "for market index questions or general questions."),
+    "parameters": {"type": "object", "properties": {
+        "reason": {"type": "string", "enum": list(UNLOCK_REASONS),
+                   "description": "user_asked, or needed_to_answer"}},
+        "required": ["reason"]}}}
 
 REPLIES = {
     ("unlock", "verified"): ("Private items are unlocked for 5 minutes.",
@@ -77,7 +96,7 @@ def locked_note(hindi=False):
 def phrase(text):
     """'unlock', 'lock', or None when the whole sentence is not one of the phrases."""
     cleaned = _TRAILING.sub("", " ".join(str(text or "").split()).lower())
-    if cleaned in UNLOCK_PHRASES:
+    if cleaned in UNLOCK_PHRASES or UNLOCK_SENTENCE.fullmatch(cleaned):
         return "unlock"
     if cleaned in LOCK_PHRASES:
         return "lock"

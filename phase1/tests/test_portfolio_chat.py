@@ -231,7 +231,7 @@ def test_locked_market_is_answered_with_the_market_tool_only(model_says, quotes_
     quotes_say("NSE:BEL", 2850.0)
     sent = model_says(calls=[("market_status", {})], then="NIFTY 22,500.10 hai")
     result = portfolio_chat.run("market ka status", "weak", MODEL, True, False)
-    assert {t["function"]["name"] for t in sent[0]["tools"]} == {"market_status"}
+    assert {t["function"]["name"] for t in sent[0]["tools"]} == {"market_status", "unlock_private_items"}
     assert "22,500.10" in result.reply
 
 
@@ -288,3 +288,136 @@ def listed_is(monkeypatch):
     def install(items):
         monkeypatch.setattr(instruments, "listed", lambda now=None: list(items))
     return install
+
+
+# ----- v0.2.74: ask to unlock, Sensex, no status word in the reply -----------
+
+def test_facts_carry_no_status_word():
+    moment = datetime(2026, 12, 30, 11, 6, tzinfo=IST)
+    for status in ["fresh", "closed", "stale"]:
+        shown = portfolio_chat._Shown("BEL", Quote("NSE:BEL", 2850.4, 1.2, "BEL", moment, status))
+        fact = portfolio_chat._fact(shown).lower().replace(",", " ").split()
+        assert not {"fresh", "stale", "status"} & set(fact), status
+
+
+def test_model_reply_with_status_word_is_not_said(model_says, quotes_say):
+    portfolio_store.confirm(BEL_ITEM)
+    quotes_say("NSE:BEL", 2850.0, at="11:06")
+    model_says(calls=[("stock_status", {"name": "BEL"})], then="BEL 2850 as of 11:06 status fresh")
+    reply = portfolio_chat.run("BEL ka haal", "strong", MODEL, True, True).reply
+    assert "status" not in reply.lower() and "fresh" not in reply.lower()
+    assert "BEL: ₹2,850.00" in reply and "as of 11:06" in reply
+
+
+def test_check_reply_refuses_fresh_stale_and_status_words():
+    facts = "NSE:BEL price 2850.40 change 1.2 as of 11:06"
+    assert not portfolio_chat.check_reply("BEL 2850 as of 11:06 status fresh", facts, "x")
+    assert not portfolio_chat.check_reply("BEL 2850 as of 11:06, fresh", facts, "x")
+    assert not portfolio_chat.check_reply("BEL 2850 as of 11:06 is stale", facts, "x")
+    assert portfolio_chat.check_reply("BEL 2850 as of 11:06", facts, "x")
+
+
+def test_hindi_question_detection():
+    assert portfolio_chat.hindi_question("Sensex ka price")
+    assert portfolio_chat.hindi_question("मेरा पोर्टफोलियो")
+    assert portfolio_chat.hindi_question("BEL kitna hai")
+    assert not portfolio_chat.hindi_question("what is the price of rice")
+    assert not portfolio_chat.hindi_question("portfolio in English")
+
+
+def test_private_question_rules():
+    bel = [BEL_ITEM]
+    assert portfolio_chat.private_question("mera portfolio", "strong", [], [])
+    assert portfolio_chat.private_question("BEL ka haal", "weak", bel, [])         # a confirmed company
+    assert portfolio_chat.private_question("BEL ka bhav", "weak", [], bel)         # listed, with a price word
+    assert not portfolio_chat.private_question("BEL kaisa hai", "weak", [], bel)   # listed, no price word
+    assert not portfolio_chat.private_question("Sensex ka price", "strong", [], [])
+    assert not portfolio_chat.private_question("market ka status", "strong", [], [])
+
+
+def test_locked_strong_question_asks_in_its_language(monkeypatch, model_says):
+    monkeypatch.setattr(quotes, "get", lambda *a, **k: (_ for _ in ()).throw(AssertionError("read")))
+    portfolio_store.confirm(BEL_ITEM)
+    hindi = portfolio_chat.run("BEL ka haal", "strong", MODEL, True, False)
+    assert hindi.ask == "unlock" and hindi.reply == portfolio_chat.UNLOCK_ASK[1]
+    assert "BEL" not in hindi.reply and "2,850" not in hindi.reply
+    english = portfolio_chat.run("what is my portfolio", "strong", MODEL, False, False)
+    assert english.ask == "unlock" and english.reply == portfolio_chat.UNLOCK_ASK[0]
+
+
+def test_locked_listed_company_with_price_word_asks(monkeypatch, listed_is, model_says):
+    listed_is([BEL_ITEM])
+    monkeypatch.setattr(instruments, "cached", lambda: [BEL_ITEM])
+    model_says(content="", calls=[])
+    monkeypatch.setattr(quotes, "get", lambda *a, **k: (_ for _ in ()).throw(AssertionError("read")))
+    assert portfolio_chat.run("BEL ka bhav", "weak", MODEL, True, False).ask == "unlock"
+
+
+def test_locked_sensex_price_is_answered(model_says, quotes_say):
+    quotes_say("NSE:BEL", 2850.0)
+    model_says(calls=[("market_status", {})], then="SENSEX 74,000.50 hai")
+    sensex = portfolio_chat.run("Sensex ka price", "strong", MODEL, True, False)
+    assert sensex.ask == "" and "74,000.50" in sensex.reply
+
+
+def test_locked_market_status_is_answered(model_says, quotes_say):
+    quotes_say("NSE:BEL", 2850.0)
+    sent = model_says(calls=[("market_status", {})], then="NIFTY 22,500.10 hai")
+    market = portfolio_chat.run("market ka status", "strong", MODEL, True, False)
+    assert market.ask == "" and "22,500.10" in market.reply
+    assert {t["function"]["name"] for t in sent[0]["tools"]} == {"market_status", "unlock_private_items"}
+
+
+def test_near_sensex_detects_a_near_miss_only_with_a_price_word():
+    assert portfolio_chat.near_sensex("can six ka price hai", [])
+    assert portfolio_chat.near_sensex("sun sex ka price", [])
+    assert portfolio_chat.near_sensex("sansex ka bhav", [])
+    assert not portfolio_chat.near_sensex("Sensex ka price", [])
+    assert not portfolio_chat.near_sensex("सेंसेक्स का भाव", [])
+    assert not portfolio_chat.near_sensex("can six", [])
+    assert not portfolio_chat.near_sensex("what is the price of rice", [])
+    assert not portfolio_chat.near_sensex("portfolio sun sex ka price", [])
+    assert not portfolio_chat.near_sensex("BEL sun sex ka price", [BEL_ITEM])
+
+
+def test_unlock_yes_sentences():
+    for text in ["unlock", "yes unlock", "haan kholo", "हाँ खोलो", "हां खोलो", "खोलो", "kholo", "unlock karo",
+                 "unlock करो", "Unlock private items.", "open private items"]:
+        assert portfolio_chat.unlock_yes(text), text
+    assert not portfolio_chat.unlock_yes("no")
+    assert not portfolio_chat.unlock_yes("unlock the mail")
+
+
+def test_sensex_reads_only_the_sensex_row_and_no_model(monkeypatch, quotes_say):
+    quotes_say("NSE:BEL", 2850.0)
+    monkeypatch.setattr(local_chat, "request", lambda *a, **k: (_ for _ in ()).throw(AssertionError("model")))
+    result = portfolio_chat.sensex()
+    assert "74,000.50" in result.reply and "NIFTY" not in result.reply and "NIFTY" not in result.table
+    assert "SENSEX" in result.table
+
+
+def test_sensex_failure_is_said_plainly(monkeypatch):
+    def broken(symbols, sheet_id, now=None):
+        raise google_auth.GoogleError("Google didn't answer.")
+
+    monkeypatch.setattr(quotes, "get", broken)
+    assert "Google didn't answer." in portfolio_chat.sensex().reply
+
+
+def test_model_unlock_tool_adds_an_ask_on_a_question_code_did_not_call_private(model_says):
+    model_says(calls=[("unlock_private_items", {"reason": "needed_to_answer"})], then="")
+    result = portfolio_chat.run("market ka status", "weak", MODEL, True, False)
+    assert result.ask == "unlock" and result.reply == portfolio_chat.UNLOCK_ASK[1]
+
+
+def test_private_question_is_asked_even_when_the_model_ignores_the_tool(model_says, monkeypatch):
+    model_says(content="Sure, here it is.", calls=[])
+    monkeypatch.setattr(quotes, "get", lambda *a, **k: (_ for _ in ()).throw(AssertionError("read")))
+    result = portfolio_chat.run("mera portfolio", "strong", MODEL, False, False)
+    assert result.ask == "unlock" and result.reply == portfolio_chat.UNLOCK_ASK[0]
+
+
+def test_locked_model_is_offered_the_unlock_tool(model_says):
+    sent = model_says(content="", calls=[])
+    portfolio_chat.run("market ka status", "weak", MODEL, True, False)
+    assert {t["function"]["name"] for t in sent[0]["tools"]} == {"market_status", "unlock_private_items"}

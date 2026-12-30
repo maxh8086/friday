@@ -159,7 +159,7 @@ This applies to everything Friday raises by itself: price alerts, the closing li
 | `#N/A`, sheet error, offline, sign-in expired | Says unavailable and why |
 | Quote older than 30 minutes in market hours | Says unavailable, with the last quote time |
 | Exchange holiday or after close | Gives the last price with its date and time |
-| Private items locked | Asks the user to unlock before answering |
+| Private items locked | Asks yes or no to unlock (Windows Hello check after a yes), then answers the question. Nothing private is said before the check passes. A near miss of "Sensex" is asked first. |
 | One account never imported | Says which accounts the total covers |
 
 ## Testing

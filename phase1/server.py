@@ -290,6 +290,7 @@ def first_look_request(text):
 
 
 MAIL_WORDS = re.compile(r"(?<![a-z])(?:mails?|emails?)(?![a-z])|मेल")   # a mail request is never a portfolio question
+PORTFOLIO_ASKS = ("portfolio_confirm", "unlock_confirm", "sensex_confirm")   # the questions answered in _portfolio_answer
 PORTFOLIO_RECENT_SECONDS = 120   # after a portfolio turn, a follow-up is read as one (portfolio_chat.match)
 
 
@@ -2675,9 +2676,12 @@ class Friday:
                     note = "\n\n" + websearch.NO_TOOLS_NOTE
                 else:
                     note = ""
+                # the unlock tool: only while locked, on a personal computer, with a model that can call tools
+                extra = ({"can_unlock": True} if settings.is_personal() and not private_items.GATE.unlocked()
+                         and local_chat.supports_tools(model) else {})
                 turn = self.local_chat.turn(text, instructions() + note, model,
                                             self._context_for(text, open_only=not private_items.GATE.unlocked()), web=web, name=wake.name(),
-                                            on_sentence=on_sentence, cancel=cancel)
+                                            on_sentence=on_sentence, cancel=cancel, **extra)
                 before = (0, 0)
             else:
                 before = (pending.tokens_in, pending.tokens_out)     # already counted when the question opened
@@ -2731,8 +2735,12 @@ class Friday:
                                                 "pending": pending}))
 
     def _answers_yes(self, words):
-        """True when these words are a yes to the open question: the search / send question, or "Forget this?"."""
-        if self.asks.current() is not None and websearch.answer_kind(words) == "yes":
+        """True when these words are a yes to the open question: the search / send question, "Forget this?", or
+        the unlock question (v0.2.74: unlock_yes)."""
+        open_ask = self.asks.current()
+        if open_ask is not None and open_ask["kind"] == "unlock_confirm" and portfolio_chat.unlock_yes(words):
+            return True
+        if open_ask is not None and websearch.answer_kind(words) == "yes":
             return True
         found = kb_commands.match(words, pending=True)
         return found is not None and found[0] == "yes" and self.memory_book.answers("yes")
@@ -2827,10 +2835,6 @@ class Friday:
         yes = answer == "yes"
         if asked["kind"] == "mail_group":          # a spoken action on a mail group: only yes changes mail
             return await self._group_answer(asked, yes)
-        if asked["kind"] == "portfolio_confirm":  # "Do you mean X?": only yes saves the company
-            if not yes or not settings.is_personal():
-                return "Not added.", None, None
-            return await asyncio.to_thread(self._portfolio_confirmed, asked)
         if asked["kind"] in ("send_claude", "claude") and not settings.is_personal():
             return settings.off_text("Claude"), None, None     # Claude is off here: nothing is sent or stored
         if asked["kind"] == "send_claude":
@@ -2867,20 +2871,25 @@ class Friday:
 
     def _portfolio_turn(self, text):
         """Routing for one turn, in a worker thread: a Result, or None when this is not a portfolio question (or a
-        weak match the model did not answer with a tool). Never downloads: the securities lists are read from disk."""
+        weak match the model did not answer with a tool). Never downloads: the securities lists are read from disk.
+        A near miss of "Sensex" is asked first, before any price is read (v0.2.74)."""
         if not settings.is_personal() or MAIL_WORDS.search(text.lower()):
             return None
+        if portfolio_chat.near_sensex(text, self._portfolio_known()):
+            return portfolio_chat.Result(reply=portfolio_chat.SENSEX_ASK[1 if portfolio_chat.hindi_question(text) else 0],
+                                         table="", confirm=None, ask="sensex")
         recent = self.last_portfolio_at is not None and time.monotonic() - self.last_portfolio_at < PORTFOLIO_RECENT_SECONDS
         level = portfolio_chat.match(text, self._portfolio_known(), instruments.cached(), recent)
         if level is None:
             return None
         return self._portfolio_run(text, level, _last_answer())
 
-    def _portfolio_run(self, text, level, last_reply):
+    def _portfolio_run(self, text, level, last_reply, hinglish=None):
         """One portfolio turn on the local model, whatever engine is selected. A Local failure is the reply: no other
         engine answers it. Returns a Result, or None for a weak match the model did not answer with a tool."""
         unlocked = private_items.GATE.unlocked()
-        hinglish = hindi.wants_hinglish(text, last_reply)
+        if hinglish is None:
+            hinglish = portfolio_chat.hindi_question(text) or hindi.wants_hinglish(text, last_reply)
         try:
             return portfolio_chat.run(text, level, settings.local_model(), hinglish, unlocked)
         except local_chat.LocalError as error:
@@ -2888,13 +2897,79 @@ class Friday:
 
     def _portfolio_confirmed(self, asked):
         """Saves the company the user confirmed, then answers the question it came with (worker thread). A store error
-        is said plainly and nothing is answered."""
+        is said plainly and nothing is answered. Returns (reply, answered_by, shown, the Result for any next ask)."""
         try:
             portfolio_store.confirm(asked["instrument"])
         except portfolio_store.StoreError as error:
-            return str(error), None, None
-        result = self._portfolio_run(asked["text"], "strong", _last_answer())
-        return result.reply, local_chat.route_label("local", settings.local_model()), _portfolio_shown(result)
+            return str(error), None, None, None
+        result = self._portfolio_run(asked["text"], "strong", _last_answer(), asked.get("hindi"))
+        return result.reply, local_chat.route_label("local", settings.local_model()), _portfolio_shown(result), result
+
+    def _portfolio_ask(self, text, result, hindi_flag):
+        """Opens the yes or no question a portfolio Result asks, if any, and returns its id (None when it asks nothing).
+        The question keeps the caller's print like the others. Nothing is read before its yes (v0.2.74)."""
+        payload = {"text": text, "query": "", "context": "", "pending": None, "hindi": hindi_flag}
+        if result is None:
+            return None
+        if result.confirm is not None:             # "Do you mean X?": only yes saves the company
+            payload.update(kind="portfolio_confirm", instrument=result.confirm)
+        elif result.ask == "unlock":               # the private items: only a yes runs the Hello check
+            payload.update(kind="unlock_confirm", origin="portfolio")
+        elif result.ask == "sensex":               # "Did you mean Sensex?": only yes reads the SENSEX line
+            payload.update(kind="sensex_confirm")
+        else:
+            return None
+        return self.asks.open(self._with_print(payload))
+
+    def _store_private_answer(self, reply, answered_by):
+        """The assistant's line of a private answer, stored private (the question was stored when it was asked)."""
+        conversations.append({"role": "assistant", "text": reply, "engine": "local", "model": answered_by or "",
+                              "private": True})
+
+    async def _portfolio_answer(self, asked, answer):
+        """The yes or no to a portfolio question: "Do you mean X?", "Unlock private items?" or "Did you mean Sensex?".
+        Returns (reply, answered_by, shown, ask_id). Only a yes runs anything; a verified Hello check is the only way
+        private items are read (v0.2.74)."""
+        yes = answer == "yes"
+        hindi_flag = bool(asked.get("hindi"))
+        kind = asked["kind"]
+        if kind == "portfolio_confirm":
+            if not yes or not settings.is_personal():
+                return "Not added.", None, None, None
+            reply, answered_by, shown, result = await asyncio.to_thread(self._portfolio_confirmed, asked)
+            return reply, answered_by, shown, self._portfolio_ask(asked["text"], result, hindi_flag)
+        if kind == "sensex_confirm":
+            if not yes:
+                return ("ठीक है।" if hindi_flag else "Okay."), None, None, None
+            result = await asyncio.to_thread(portfolio_chat.sensex)
+            return result.reply, local_chat.route_label("instant"), _portfolio_shown(result), None
+        # unlock_confirm
+        if not yes or not settings.is_personal():
+            return private_items.reply("unlock", "cancelled", hindi_flag), None, None, None
+        await self.set_state("working")
+        result = await asyncio.to_thread(private_items.GATE.unlock, self.PRIVATE_PROMPT)
+        if result != "verified":
+            return private_items.reply("unlock", result, hindi_flag), None, None, None
+        if asked.get("origin") == "chat":          # the general question: answered now, with the gate open
+            return await self._chat_answer(asked)
+        outcome = await asyncio.to_thread(self._portfolio_run, asked["text"], "strong", _last_answer(), hindi_flag)
+        return (outcome.reply, local_chat.route_label("local", settings.local_model()), _portfolio_shown(outcome),
+                self._portfolio_ask(asked["text"], outcome, hindi_flag))
+
+    async def _chat_answer(self, asked):
+        """The general question that needed private items, answered once the Hello check passed (the gate is open, so
+        the unlock tool is not offered again). Returns (reply, answered_by, shown, ask_id)."""
+        turn, error = await asyncio.to_thread(self._ask_local, asked["text"])
+        if error is not None:
+            return error, None, None, None
+        if turn.pending is not None:               # ask mode: a web search needs a yes first
+            ask_id = self._open_ask(asked["text"], "local", turn.pending.query, pending=turn.pending)
+            return websearch.question(turn.pending.query), local_chat.route_label("local", settings.local_model()), None, ask_id
+        if turn.reply is None:
+            return "The local model gave no answer. Try again.", None, None, None
+        label = local_chat.route_label("local", settings.local_model()) + (websearch.SEARCHED_LABEL if turn.searches else "")
+        shown = research.transcript_text(turn.reply, turn.sources) if turn.sources else None
+        return turn.reply, label, shown, None
 
     def _store_portfolio(self, question, reply, answered_by, started):
         """A portfolio turn is stored private on both sides. It is never logged, put in the daily note or sent on."""
@@ -3191,6 +3266,8 @@ class Friday:
                 asked, answer = self.asks.take(text)     # any reply closes the question; only yes or no answers it
                 if asked is not None:
                     await self.send({"type": "web_question_end", "id": asked["id"]})
+                    if answer is None and asked["kind"] == "unlock_confirm" and portfolio_chat.unlock_yes(wake.strip_name(text)):
+                        answer = "yes"                   # "हाँ खोलो", "unlock": a yes to the unlock question (v0.2.74)
             # a memory request ("remember ...", "forget ...", yes or no to a forget question): kb_commands answers it
             memory_here = not yes_only and asked is None and self.memory_book.matches(text)
             if not memory_here:
@@ -3208,14 +3285,20 @@ class Friday:
                 self.last_search_text = ""       # "ask Claude" only takes the search of the reply just before it
             if asked is not None and answer is not None:          # the answer to "Should I search the web?"
                 await self.set_state("working")                   # the search and the answer can take minutes
-                reply, answered_by, shown = await self._answer_ask(asked, answer)
-                private = private or asked["kind"] in ("mail_group", "portfolio_confirm")   # group and portfolio turns are private
+                if asked["kind"] in PORTFOLIO_ASKS:              # "Do you mean X?", the unlock and Sensex questions
+                    reply, answered_by, shown, ask_id = await self._portfolio_answer(asked, answer)
+                else:
+                    reply, answered_by, shown = await self._answer_ask(asked, answer)
+                private = private or asked["kind"] in ("mail_group",) + PORTFOLIO_ASKS   # group and portfolio turns are private
                 keep_focus = asked["kind"] == "mail_group"           # its yes or no is about the mail on the screen
                 keep_private = asked["kind"] == "local" and bool(getattr(asked.get("pending"), "private", False))
                 tier = 2
-                if asked["kind"] == "portfolio_confirm":
+                if asked["kind"] in PORTFOLIO_ASKS:
                     tier, store_engine = 1, "instant"
-                    self._store_portfolio(asked["text"], reply, answered_by, started)
+                    if asked["kind"] == "portfolio_confirm":     # the question itself was stored with its reply
+                        self._store_portfolio(asked["text"], reply, answered_by, started)
+                    elif reply and asked.get("origin") != "chat":   # a general answer is stored by the local turn
+                        self._store_private_answer(reply, answered_by)
             elif private_kind is not None:       # "unlock/lock private items": the gate's words; no engine, not stored or logged
                 reply = await self.private_reply(private_kind, in_hindi)
                 tier, private, store_engine = 1, True, "instant"
@@ -3324,10 +3407,8 @@ class Friday:
                 self.last_portfolio_at = time.monotonic()
                 reply, shown = portfolio.reply, _portfolio_shown(portfolio)
                 answered_by = local_chat.route_label("local", settings.local_model())
-                if portfolio.confirm is not None:    # "Do you mean X?": yes or no, 30 seconds, as for a search
-                    ask_id = self.asks.open(self._with_print({"text": text, "kind": "portfolio_confirm", "query": "",
-                                                              "context": "", "pending": None,
-                                                              "instrument": portfolio.confirm}))
+                # "Do you mean X?", "Unlock private items?", "Did you mean Sensex?": yes or no, 30 seconds
+                ask_id = self._portfolio_ask(text, portfolio, portfolio_chat.hindi_question(text))
                 self._store_portfolio(text, reply, answered_by, started)
             elif rcmd:
                 kind, topic = rcmd
@@ -3443,6 +3524,19 @@ class Friday:
                             stopped = stream is not None and stream.cancel.is_set()   # Stop, before anything was written
                             reply, answered_by = "Stopped." if stopped else error, None
                             errored = True
+                        elif getattr(turn, "unlock", ""):   # the model called unlock_private_items (v0.2.74)
+                            private, store_engine, tier = True, "instant", 1
+                            if turn.unlock == "user_asked":          # the words asked for it: the Hello check now
+                                reply = await self.private_reply("unlock", in_hindi)
+                                answered_by = local_chat.route_label("instant")
+                            else:                                    # needed to answer: yes or no first, the check after
+                                asked_in_hindi = portfolio_chat.hindi_question(text)
+                                reply = portfolio_chat.UNLOCK_ASK[1 if asked_in_hindi else 0]
+                                answered_by = label_local
+                                ask_id = self.asks.open(self._with_print({
+                                    "text": text, "kind": "unlock_confirm", "origin": "chat", "query": "",
+                                    "context": "", "pending": None, "hindi": asked_in_hindi}))
+                                self._store_portfolio(text, reply, answered_by, started)
                         elif turn.pending is not None:     # ask mode: nothing searched yet, the user is asked first
                             reply = websearch.question(turn.pending.query)
                             answered_by = label_local

@@ -15,10 +15,13 @@ from dataclasses import dataclass, field
 
 import google_auth
 import hearing
+import hindi
+import hindi_replies
 import instruments
 import llama
 import local_chat
 import portfolio_store
+import private_items
 import quotes
 from instruments import Instrument
 from quotes import Quote
@@ -39,10 +42,21 @@ STOP_WORDS = {"limited", "ltd", "india", "indian", "the"}
 DEVANAGARI_DIGITS = str.maketrans("०१२३४५६७८९", "0123456789")
 INDEX_LABELS = {quotes.NIFTY: "NIFTY 50", quotes.SENSEX: "SENSEX"}
 
-UNLOCK = "Unlock Friday to hear stock or portfolio details."
+UNLOCK_ASK = ("That needs private items, which are locked. Unlock now?",
+              "यह private जानकारी अभी बंद है। Unlock करूँ?")
+SENSEX_ASK = ("Did you mean Sensex?", "क्या आपका मतलब Sensex था?")
 NOT_READY = "The local model is not ready, so I can't answer that yet."
 HOLDINGS = "Holdings aren't set up yet. I can read prices for companies you confirm."
 ASK_NAME = "I couldn't read a price from that. Say the company name again."
+PRICE_WORDS = re.compile(r"(?<![a-z0-9])(?:price|bhav|shares?|stock|rate|quote|haal|keemat|kimat|level|points)"
+                         r"(?![a-z0-9])|भाव|प्राइस|कीमत|शेयर|हाल")
+INDEX_WORDS = re.compile(r"(?<![a-z0-9])(?:nifty|sensex|market)(?![a-z0-9])|बाज़ार")
+SENSEX_SOUND = "snsks"             # the sound key of "sensex" (see _sound)
+HINDI_ROMAN = frozenset({"ka", "ki", "ke", "kya", "hai", "kaisa", "kaisi", "mera", "meri", "batao", "bhav", "haal",
+                         "kitna"})
+UNLOCK_SENTENCES = {"unlock", "yes unlock", "haan kholo", "हाँ खोलो", "हां खोलो", "खोलो", "kholo", "unlock karo",
+                    "unlock करो"}
+STATUS_WORD = re.compile(r"\b(?:fresh|stale)\b|\bstatus\s+(?:fresh|stale|closed|unavailable)\b")
 
 STOCK_TOOL = {"type": "function", "function": {
     "name": "stock_status",
@@ -62,6 +76,7 @@ class Result:
     table: str
     confirm: Instrument | None
     choices: list = field(default_factory=list)
+    ask: str = ""                # "" (none), "unlock" (ask to unlock private items) or "sensex" (did you mean Sensex?)
 
 
 @dataclass
@@ -95,6 +110,54 @@ def _company_hit(tokens, item):
         return True
     words = [word for word in _tokens(item.name) if word not in STOP_WORDS]
     return bool(words) and len(words[0]) >= 4 and words[0] in tokens
+
+
+def hindi_question(text):
+    """True when the question is Hindi or Hinglish. False for 'in english' (hindi.ENGLISH_REQUEST)."""
+    if hindi.ENGLISH_REQUEST.search(text or ""):
+        return False
+    if hindi.looks_hindi(text) or hindi_replies.wants(text):
+        return True
+    return any(word in HINDI_ROMAN for word in _tokens(text or ""))
+
+
+def private_question(text, level, known, listed):
+    """True when answering the question needs private items: a confirmed company, a listed company with a price word
+    (or a strong match), or a strong match that is not about the index. Decided by the words, before any model."""
+    lowered = text.lower()
+    tokens = _tokens(text)
+    if STRONG.search(lowered) or any(_company_hit(tokens, item) for item in known):
+        return True
+    words = [token for token in tokens if token not in ("nifty", "sensex", "market")]
+    if any(_company_hit(words, item) for item in listed) and (PRICE_WORDS.search(lowered) or level == "strong"):
+        return True
+    return level == "strong" and not INDEX_WORDS.search(lowered)
+
+
+def unlock_yes(text):
+    """True when the words are a yes to the unlock question: the unlock request, or one of the yes sentences."""
+    if private_items.phrase(text) == "unlock":
+        return True
+    cleaned = " ".join(re.sub(r"[^\w\u0900-\u097f\s]", "", str(text or "").lower()).split())
+    return cleaned in UNLOCK_SENTENCES
+
+
+def _sound(token):
+    """A rough sound key: x as ks, c as s, then no vowels (sensex and sansex both give snsks)."""
+    return re.sub(r"[aeiouy]", "", token.replace("x", "ks").replace("c", "s"))
+
+
+def near_sensex(text, known):
+    """True when a word (or two neighbouring words joined) sounds like Sensex, in a price question that names no
+    confirmed company and does not say Sensex. Such a question is asked first (SENSEX_ASK), never guessed."""
+    lowered = text.lower()
+    if STRONG.search(lowered) or any(_company_hit(_tokens(text), item) for item in known):
+        return False
+    if "sensex" in lowered or "सेंसेक्स" in text or not PRICE_WORDS.search(lowered):
+        return False
+    tokens = _tokens(text)
+    heard = [_sound(token) for token in tokens] + [_sound(a + b) for a, b in zip(tokens, tokens[1:])]
+    return SENSEX_SOUND in heard
 
 
 def match(text, known, listed, recent):
@@ -141,7 +204,7 @@ def check_reply(reply, facts, asked):
     """True when the model's reply may be said: not empty, no advice, and every number in it is in the facts (to the
     precision it is written with, so 2850 accepts 2850.40). The user's question (asked) is not a source of numbers
     and is not used."""
-    if not reply or not reply.strip() or ADVICE.search(reply.lower()):
+    if not reply or not reply.strip() or ADVICE.search(reply.lower()) or STATUS_WORD.search(reply.lower()):
         return False
     reply_times, reply_text = _scrubbed(reply)
     fact_times, fact_text = _scrubbed(facts)
@@ -157,13 +220,15 @@ def check_reply(reply, facts, asked):
 
 
 def _fact(shown):
-    """What the model is told about one quote. A stale or unavailable quote carries no price."""
+    """What the model is told about one quote. A stale or unavailable quote carries no price. The data status is not
+    written here: it is never said to the user (v0.2.74)."""
     if shown.usable:
         change = (f"change {shown.quote.change_pct:.2f} percent" if shown.quote.change_pct is not None
                   else "change unknown")
-        return f"{shown.label} price {shown.quote.price:.2f} {change} as of {shown.clock} status {shown.quote.status}"
+        closed = ", market closed" if shown.quote.status == "closed" else ""
+        return f"{shown.label} price {shown.quote.price:.2f} {change} as of {shown.clock}{closed}"
     if shown.quote.status == "stale":
-        return f"{shown.label} status stale, last quote {shown.clock}, no price given"
+        return f"{shown.label} price not available: the last quote, at {shown.clock}, is too old"
     detail = f", {shown.reason}" if shown.reason else ""
     return f"{shown.label} unavailable{detail}"
 
@@ -290,13 +355,37 @@ def _system(hinglish):
     return ("You are Friday's read-only quote helper. Answer only from the tool results. Use stock_status for a "
             "company the user named and market_status for the market. Never give a price, change, time or other "
             "number that the tool results do not give. Never advise to buy, sell or hold, and never predict. "
-            + language)
+            "Never mention data status labels or how the data was fetched. " + language)
 
 
 def _why(error):
     if isinstance(error, (google_auth.GoogleError, portfolio_store.StoreError)):
         return str(error)
     return "Friday couldn't read its quote data."
+
+
+def _known_or_none():
+    """The confirmed companies for routing while locked; an unreadable store counts as none (never raised here)."""
+    try:
+        return portfolio_store.known()
+    except portfolio_store.StoreError:
+        return []
+
+
+def _unlock_result(hinglish):
+    return Result(reply=UNLOCK_ASK[1 if hinglish else 0], table="", confirm=None, choices=[], ask="unlock")
+
+
+def sensex(_=None):
+    """The SENSEX line only, read after a yes to "did you mean Sensex?". No model is asked."""
+    try:
+        turn = _Turn()
+        turn.market()
+        turn.shown = [shown for shown in turn.shown if shown.label == "SENSEX"]
+        turn.facts = [_fact(shown) for shown in turn.shown]
+        return turn.result("", "")
+    except Exception as error:      # the same plain line as run()
+        return _plain(f"Quotes are unavailable right now: {_why(error)}")
 
 
 def run(text, level, model, hinglish, unlocked):
@@ -310,11 +399,12 @@ def run(text, level, model, hinglish, unlocked):
 
 
 def _run(text, level, model, hinglish, unlocked):
-    if not unlocked and level == "strong":
-        return _plain(UNLOCK)
+    # Locked: a question that needs private items is asked first, whatever the model would do (the code's own check)
+    if not unlocked and private_question(text, level, _known_or_none(), instruments.cached()):
+        return _unlock_result(hinglish)
     if not local_chat.supports_tools(model):
         return _plain(NOT_READY) if level == "strong" else None
-    tools = [STOCK_TOOL, MARKET_TOOL] if unlocked else [MARKET_TOOL]
+    tools = [STOCK_TOOL, MARKET_TOOL] if unlocked else [MARKET_TOOL, private_items.UNLOCK_TOOL]
     messages = [{"role": "system", "content": _system(hinglish)}, {"role": "user", "content": text}]
     turn = _Turn()
     content = ""
@@ -329,6 +419,8 @@ def _run(text, level, model, hinglish, unlocked):
         messages.append(llama.assistant_message(content, calls))
         for call in calls:
             name, args = call["function"]["name"], call["function"]["arguments"]
+            if name == private_items.UNLOCK_TOOL["function"]["name"] and not unlocked:
+                return _unlock_result(hinglish)     # the model asked for the unlock: the code's words, never its own
             if name == "stock_status" and unlocked:
                 outcome = turn.stock(str(args.get("name", "")))
                 if isinstance(outcome, Result):
