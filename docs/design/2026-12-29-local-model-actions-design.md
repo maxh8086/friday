@@ -109,12 +109,19 @@ collects a missing time.
 `in <n> minutes`, `in <n> hours`, `at <clock>`, `today at <clock>`, `tomorrow at <clock>`. The model adds am or pm
 only when the user's words say which (subah, shaam, raat and so on).
 
+`tonight at <clock>` is also a form. Its clock: 5 to 11 means pm today; 12 means the coming midnight; 1 to 4 means
+the coming early morning (the next day when said during the day). An explicit am or pm wins.
+
 ### What code checks
 
 - `when` is exactly one of those forms; the time is worked out by the parsers in `reminders.py`, so it is in the
   future. A bare "6 baje" means the next 6 o'clock, as "at 6" does today.
 - The user's words hold a number (digits or a number word), or noon or midnight. The model once invented "now".
 - Every word of `what` is in the user's words. An empty `what` is a plain reminder.
+- A word of `what` also counts as said when only a verb ending differs: ना/ने, or na/ne on a Latin word of 4 letters
+  or more (खाना / खाने, bhejna / bhejne). Other differences are refused.
+- A clock with am or pm and no day word that has passed means the next day. "today at <clock>" that has passed is
+  refused. A "tonight" time that has passed is refused.
 - Any check failing: "What should I remind you, and when? Say it in one sentence, with a time today or tomorrow,
   or in minutes or hours." Nothing is stored.
 

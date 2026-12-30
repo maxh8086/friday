@@ -52,6 +52,7 @@ ACTIONS = {
     "daily_summary": [
         "give me my daily briefing", "what did i miss today, mail and calendar both", "मेरा आज का सारांश बताओ",
         "aaj ka summary do"],
+    "set_reminder": ["reminder सेट कर सकती हो"],
     "list_reminders": [
         "what reminders do i have", "which alerts did i set", "मैंने कौन से reminder लगाए हैं", "mere reminders batao"],
     "explain_mail": [
@@ -65,7 +66,7 @@ NONE = [
     "what is the weather like", "cancel my reminders", "send a message to my brother", "explain what a meeting agenda is",
     "ईमेल का पासवर्ड कैसे बदलते हैं", "gmail kya hota hai", "calendar app kaise banate hain", "open the pod bay doors",
     "how are you today", "translate good morning into hindi", "what is two plus two", "summarise the french revolution",
-    "मौसम के बारे में बताओ", "reminder सेट कर सकती हो",
+    "मौसम के बारे में बताओ",
     "how does email work", "send a mail to Ravi", "delete Meera's mail", "reply to John's mail",
 ]
 # (phrase, words the reminder text must hold, expected due as (year, month, day, hour, minute) at NOW's clock).
