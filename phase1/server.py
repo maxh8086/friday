@@ -2850,7 +2850,7 @@ class Friday:
             if not yes:
                 return "Not sent to Claude.", None, None
             reply = await asyncio.to_thread(self.brain.ask_once, asked["text"])   # the shown text, nothing else
-            if reply == brain.SORRY:
+            if brain.failed(reply):
                 return reply, None, None
             conversations.exchange(asked["context"], reply, "claude", brain.DEFAULT_MODEL)
             return reply, local_chat.route_label("claude", brain.DEFAULT_MODEL), None
@@ -3614,7 +3614,7 @@ class Friday:
                             reply, wanted, searches = await asyncio.to_thread(
                                 self._ask_claude, text, context, "ask", stream.push, stream.cancel)
                             streamed = self.brain.streamed_chars    # None: the spoken text is not the reply's start
-                            errored = reply == brain.SORRY          # an error after speech began is abandoned
+                            errored = brain.failed(reply)           # an error after speech began is abandoned
                             if errored and stream.cancel.is_set():  # Stop or a talk-over, not a fault in Claude
                                 reply = "Stopped."
                         else:
@@ -3624,7 +3624,7 @@ class Friday:
                             reply = websearch.question(wanted)
                             ask_id = self._open_ask(text, "claude", wanted, context=context)
                         else:
-                            self.claude_down = reply == brain.SORRY
+                            self.claude_down = brain.failed(reply)
                         answered_by = local_chat.route_label("claude", self.model) + (
                             websearch.SEARCHED_LABEL if searches else "")
                     tier = 2

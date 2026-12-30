@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.2.79 (branch `fix/v0.2.79-claude-signed-out`)
+
+- When Claude is not signed in, Friday now says so and how to sign in, instead of "Sorry, Claude had a problem with that."
+
 ## v0.2.76 (branch `feat/v0.2.73-picked-reminders`)
 
 - Every new reminder now asks yes or no before it is kept. Friday says the words and the time, for example "Set a reminder at 6:00 pm today: paani peena. Yes or no?". Nothing is stored until you say yes.
