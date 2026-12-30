@@ -1,7 +1,7 @@
 # The local model picks the action when no fixed phrase matches
 
 **Status:** approved by the owner on 29 December 2026; reviewed by six reviewers, their findings folded in. Stage 1 is
-being built; stage 2 is not built. All examples are made up.
+built (v0.2.50) and stage 2 is built (v0.2.76). All examples are made up.
 
 ## Why
 
@@ -80,15 +80,81 @@ log records the outcome as one code, `tool`: a tool name, `none` or `skipped`; n
 
 A saved setting **"Understand other wordings"** (`understand_wordings`, on by default) turns it off.
 
-## Stage 2: reminders (to be detailed before building)
+## Stage 2: reminders (approved and built 30 December 2026, v0.2.76)
 
-The model can invent details: asked only "reminder सेट कर सकती हो", it returned `when="now"`. So:
+Real-model score: reminders 29 of 30, stage 1 phrases and "do nothing" phrases passing. "cancel my reminders" was
+removed from the "nothing" list because the fixed rules handle it before the model.
 
-- `what` must be words the user said; `when` must give a time in the future and within a year, using the parsers in
-  `reminders.py` where they can read it. Otherwise Friday asks what and when, and stores nothing.
-- Every picked reminder is read back and stored only on **yes**, then copied to the calendar as today.
-- The yes/no is a new kind of question with **its own branch** in `_answer_ask`. Without one, a yes would fall into
-  the branch that asks Claude.
+**Goal:** a reminder asked in other words, above all Hindi and Hinglish clock times, can be set. **Owner's rule:**
+Friday reads every new reminder back and stores it only after a yes, however it was worded.
+**Not goals:** weekdays and dates; timers, alarms, cancel or change by this route; a follow-up conversation that
+collects a missing time.
+
+### Approaches
+
+| Approach | Gain | Cost | Chosen |
+|---|---|---|---|
+| **A. The model rewords the time into simple English; code works it out** | many wordings; the model does no date arithmetic | it can reword wrongly, so every picked reminder is confirmed | **yes (owner)** |
+| B. The model gives the date and time | weekdays and dates too | more wrong times, harder to notice | no |
+| C. More fixed rules for "baje", "subah", "kal" | instant, predictable | only the listed wordings | no |
+
+### When the model is asked
+
+- The fixed reminder rules read the request: no model is needed, but it is read back and confirmed like any other.
+- The fixed rules see a **new reminder** but cannot read it ("mujhe 6 baje ... yaad dilana"): the picker is asked
+  before today's "I couldn't set that".
+- No fixed rule matches at all: the picker may choose `set_reminder`.
+- Timers, alarms, cancel, list and "that time has already passed" keep today's behaviour.
+
+### What the model returns
+
+`set_reminder(what, when)`. `what` is copied from the user's words, in the same script. `when` is one of:
+`in <n> minutes`, `in <n> hours`, `at <clock>`, `today at <clock>`, `tomorrow at <clock>`. The model adds am or pm
+only when the user's words say which (subah, shaam, raat and so on).
+
+`tonight at <clock>` is also a form. Its clock: 5 to 11 means pm today; 12 means the coming midnight; 1 to 4 means
+the coming early morning (the next day when said during the day). An explicit am or pm wins.
+
+### What code checks
+
+- `when` is exactly one of those forms; the time is worked out by the parsers in `reminders.py`, so it is in the
+  future. A bare "6 baje" means the next 6 o'clock, as "at 6" does today.
+- The user's words hold a number (digits or a number word), or noon or midnight. The model once invented "now".
+- Every word of `what` is in the user's words. An empty `what` is a plain reminder.
+- A word of `what` also counts as said when only a verb ending differs: ना/ने, or na/ne on a Latin word of 4 letters
+  or more (खाना / खाने, bhejna / bhejne). Other differences are refused.
+- A clock with am or pm and no day word that has passed means the next day. "today at <clock>" that has passed is
+  refused. A "tonight" time that has passed is refused.
+- Any check failing: "What should I remind you, and when? Say it in one sentence, with a time today or tomorrow,
+  or in minutes or hours." Nothing is stored.
+
+### Confirm and store
+
+This applies to every new reminder asked by voice or typing, from either way in. Timers are still set at once (a
+builder's call: the duration is in the command), as is the Remind button on a mail (the press is the confirmation).
+
+Friday asks "Set a reminder at 6:00 pm today: paani peena. Yes or no?" (in Hindi when asked in Hindi), with the Yes
+and No buttons and the usual 30 seconds. The voice lock's check on a spoken yes applies. **Yes** stores it, and it
+is copied to the calendar as today. No, or silence, stores nothing. This question has its own branch in
+`_answer_ask`.
+
+### When the picker cannot run
+
+Model not loaded, timeout, bad reply, or "Understand other wordings" off: wordings the fixed rules read are still
+confirmed and stored; anything else behaves as today.
+
+### Changes and tests
+
+| File | Change |
+|---|---|
+| `phase1/intent.py` | the `set_reminder` tool and instruction |
+| `phase1/reminders.py` | tell an unreadable new reminder apart; work out a new reminder without storing it, so it can be confirmed first |
+| `phase1/server.py` | the two ways in, the question, its yes/no branch |
+| `phase1/tests/` | fake model replies for every rule above |
+| `phase1/tests/e2e/score_intent.py` | reminder phrases in English, Hindi and Hinglish, with the expected time |
+
+Ships when, with the real model, at least 90% of at least 30 reminder phrases give the right time and words, the
+stage 1 phrases still pass, and no "nothing" phrase triggers an action.
 
 ## Changes needed (stage 1)
 

@@ -160,6 +160,9 @@ def hud_url():
     """The private link Friday opens: the key sits in the #fragment, so it is never sent to the server."""
     return f"http://localhost:{PORT}/#key={WS_TOKEN}"
 BUSY_NOTICE = "Still working on the last request."
+# the picker's set_reminder had no usable time or words: said in English, whatever the request's language
+REMINDER_MISSING = ("What should I remind you, and when? Say it in one sentence, with a time today or tomorrow, "
+                    "or in minutes or hours.")
 SILENCE_SECONDS = 2.0        # your turn ends after this much quiet, once you have spoken (setting end_wait)
 
 
@@ -2833,6 +2836,12 @@ class Friday:
         """The yes or no to the open search question. Returns (reply, answered_by, shown) where shown is the
         transcript text (with sources) when it differs from what is spoken."""
         yes = answer == "yes"
+        if asked["kind"] == "reminder":            # a new reminder: stored only on yes
+            if not yes:
+                return (hindi_replies.reminder_not_set() if asked["hindi"] else "Not set."), local_chat.route_label("instant"), None
+            reply = reminders.confirm(asked["draft"], hindi=asked["hindi"])
+            self.wake_calendar()                   # the Friday calendar copy is made now, not at the next minute
+            return reply, local_chat.route_label("instant"), None
         if asked["kind"] == "mail_group":          # a spoken action on a mail group: only yes changes mail
             return await self._group_answer(asked, yes)
         if asked["kind"] in ("send_claude", "claude") and not settings.is_personal():
@@ -2861,6 +2870,14 @@ class Friday:
             reply = websearch.WITHOUT + reply
             shown = None if shown is None else websearch.WITHOUT + shown
         return reply, label, shown
+
+    def _ask_reminder(self, draft, said, hindi):
+        """Opens the yes or no question for a new reminder (only the latest one can be answered). Returns (question,
+        ask id). The request's words are kept as the question's context; nothing is stored until a yes."""
+        question = reminders.question(draft, hindi=hindi)
+        ask_id = self.asks.open(self._with_print({"text": question, "kind": "reminder", "query": "", "context": said,
+                                                  "pending": None, "draft": draft, "hindi": hindi}))
+        return question, ask_id
 
     # ----- portfolio questions (v0.2.64, portfolio_chat.py) ---------------
     def _portfolio_known(self):
@@ -3261,6 +3278,7 @@ class Friday:
             pick_outcome = None                  # what the local picker chose, when it ran (the turn record's tool code)
             shown = None                         # transcript text when it differs from the spoken reply (sources)
             ask_id = None                        # the search question this turn opens, if any
+            reminder_question = False            # this turn asks yes or no to a new reminder: logged as said
             asked, answer = None, None
             if not yes_only and self.asks.current() is not None:
                 asked, answer = self.asks.take(text)     # any reply closes the question; only yes or no answers it
@@ -3299,6 +3317,8 @@ class Friday:
                         self._store_portfolio(asked["text"], reply, answered_by, started)
                     elif reply and asked.get("origin") != "chat":   # a general answer is stored by the local turn
                         self._store_private_answer(reply, answered_by)
+                if asked["kind"] == "reminder":
+                    tier, store_engine = 1, "instant"
             elif private_kind is not None:       # "unlock/lock private items": the gate's words; no engine, not stored or logged
                 reply = await self.private_reply(private_kind, in_hindi)
                 tier, private, store_engine = 1, True, "instant"
@@ -3384,8 +3404,22 @@ class Friday:
                     if question is not None:
                         ask_id = self.asks.open(self._with_print(question))    # Yes and No on the line; 30 seconds, as for a search
             elif not yes_only and (reminder := reminders.handle(text, hindi=in_hindi)) is not None:
-                self.wake_calendar()             # the Friday calendar copy is made now, not at the next minute
-                reply = reminder                 # "remind me ...", "set a timer ...", list and cancel: no model
+                if isinstance(reminder, reminders.Draft):     # a new reminder: read back, stored only on yes
+                    reply, ask_id = self._ask_reminder(reminder, text, in_hindi)
+                    reminder_question = True
+                elif isinstance(reminder, reminders.Unread) and settings.understand_wordings():
+                    # a new reminder the fixed rules cannot read: the picker may read it (intent.py)
+                    tool, args = await asyncio.to_thread(intent.pick, text)
+                    pick_outcome = tool
+                    draft = reminders.draft_from(args["what"], args["when"], text) if tool == "set_reminder" else None
+                    if draft is not None:
+                        reply, ask_id = self._ask_reminder(draft, text, in_hindi)
+                        reminder_question = True
+                    else:
+                        reply = REMINDER_MISSING if tool == "set_reminder" else reminder
+                else:
+                    self.wake_calendar()         # the Friday calendar copy is made now, not at the next minute
+                    reply = reminder             # "set a timer ...", list and cancel: no model
                 answered_by = local_chat.route_label("instant")
                 store_engine = "instant"
                 tier = 1
@@ -3487,6 +3521,17 @@ class Friday:
                                 await self.send(view)
                         else:
                             reply, explain_window = mail_explain.line("unavailable", in_hindi), False
+                    elif tool == "set_reminder":
+                        # a reminder the fixed rules could not read: asked, and stored only on yes (intent.py)
+                        self.last_question = previous_question   # a picked request is not "ask Claude"-able either
+                        store_engine = "instant"
+                        tier = 1
+                        draft = reminders.draft_from(args["what"], args["when"], text)
+                        if draft is not None:
+                            reply, ask_id = self._ask_reminder(draft, text, in_hindi)
+                            reminder_question = True
+                        else:
+                            reply = REMINDER_MISSING
                     else:
                         google = None
                         if tool == "show_mail" and args["which"] in mail_groups.PICKED:
@@ -3598,7 +3643,7 @@ class Friday:
             await self.say_line("friday", shown or reply, secs, tier, model=answered_by, ask_id=ask_id)   # full text, before speech
             if rcmd is None and not private and not keep_private:     # research topics, results, Google mail and private answers are never logged
                 # the proposed search words are never written to disk: only the count is logged, in the Claude/local usage
-                logged = "Asked before searching the web." if ask_id is not None and ask_question is None else reply
+                logged = "Asked before searching the web." if ask_id is not None and ask_question is None and not reminder_question else reply
                 self.log(label or original, logged, secs, source, tier, answered_by)
             await self.send({"type": "stats", "data": stats()})
             await self.send({"type": "panels", "data": memory.panels()})

@@ -49,16 +49,27 @@ TOOLS = [
         "name": "list_reminders",
         "description": "List the user's saved reminders and timers.",
         "parameters": {"type": "object", "properties": {}}}},
+    {"type": "function", "function": {
+        "name": "set_reminder",
+        "description": "Set a reminder the user asked for, in other words than the fixed phrases. It is read back "
+                       "and kept only after the user says yes.",
+        "parameters": {"type": "object", "properties": {
+            "what": {"type": "string", "description": "what to be reminded of, in the user's words"},
+            "when": {"type": "string", "description": "in N minutes, in N hours, at H, today at H or tomorrow at H, "
+                                                      "in simple English"}},
+            "required": ["what", "when"]}}},
 ]
 TOOL_NAMES = tuple(tool["function"]["name"] for tool in TOOLS)
 
 SYSTEM = (
     "You route a voice assistant's requests. If the user asks to see their own mail or calendar, hear their "
     "daily summary, or list their reminders, call the matching tool. If the user asks what a mail from one person "
-    "or company says, call explain_mail with that name in English letters. The user may speak English, Hindi or "
+    "or company says, call explain_mail with that name in English letters. If the user asks to be reminded of "
+    "something, call set_reminder. Copy \"what\" from the user's words in the same script. Write \"when\" in "
+    "simple English as one of: in N minutes, in N hours, at H, today at H, tomorrow at H; add am or pm only when "
+    "the user's words say which. Timers and alarms get no tool. The user may speak English, Hindi or "
     "Hinglish. For anything else, including general questions about email, calendars or reminders, requests "
-    "to write, delete or change something, and requests to set a new reminder, call no tool and reply with the "
-    "word NONE.")
+    "to write, delete or change something, call no tool and reply with the word NONE.")
 
 
 def pick(text, now=None):
@@ -101,6 +112,10 @@ def _pick(text, now):
         import mail_explain      # imported here: mail_explain imports mail_groups, which imports this module
         sender = mail_explain.clean_name(args.get("sender"))
         return ("explain_mail", {"sender": sender}) if sender else ("none", {})
+    if name == "set_reminder":
+        what, when = args.get("what"), args.get("when")     # a missing or non-string value is "", and reads as no time
+        return ("set_reminder", {"what": what if isinstance(what, str) else "",
+                                 "when": when if isinstance(when, str) else ""})
     if name in TOOL_NAMES:
         return (name, {})
     return ("none", {})

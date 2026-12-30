@@ -95,6 +95,7 @@ def memory_calls(env, monkeypatch, facts):
 # ---------------------------------------------------------------------------
 def test_a_reminder_stays_a_reminder(env, local_engine, memory_calls):
     ask(env, "remind me to call the bank in 20 minutes")
+    ask(env, "yes")
     assert memory_calls == []
     assert any("I'll remind you" in line for line in friday_lines(env))
     assert local_engine["calls"] == 0

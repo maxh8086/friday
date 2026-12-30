@@ -21,6 +21,7 @@ import threading
 import time
 import base64
 import uuid
+from dataclasses import dataclass
 from datetime import datetime, time as dtime, timedelta
 from pathlib import Path
 
@@ -33,6 +34,7 @@ HERE = Path(__file__).parent
 PATH = HERE / "data" / "reminders.json"
 LATE_SECONDS = 120            # a reminder more than this late is said as "You missed ..."
 TIMER_TEXT = "timer"
+PASSED = "That time has passed, so I didn't set it."
 
 log = logging.getLogger("friday")
 _lock = threading.RLock()
@@ -264,6 +266,146 @@ def _task_text(text):
 
 
 # ---------------------------------------------------------------------------
+# A reminder read from a local model's words and time (stored only after a yes)
+# ---------------------------------------------------------------------------
+@dataclass(frozen=True)
+class Draft:
+    """A new reminder, read but not stored: it is stored only by confirm(), after a yes. hindi: the request was Hindi."""
+    text: str
+    due: float
+    hindi: bool = False
+
+
+class Unread(str):
+    """The refusal for a new reminder the fixed rules cannot read (the picker may still read it)."""
+
+
+MAX_AHEAD = 365 * 24 * 60                    # minutes; a reminder further ahead is refused
+DRAFT_WHEN = re.compile(rf"(?:in\s+(?P<dur>{DUR})|(?:(?P<day>today|tomorrow|tonight)\s+)?at\s+(?P<clock>{CLOCK}))", re.I)
+NUM_TOKEN = re.compile(r"\d")
+DO_NUM = {"do", "das"}                       # Latin "2" and "10": a number only before a time unit
+DO_NEXT = {"baje", "bje", "minute", "minutes", "ghante", "ghanta"}
+NUM_WORDS = (set(NUMW.split("|")) | {w for w in HI_NUM if w not in DO_NUM}
+             | set("dedh dhai sava paune gyarah baarah barah डेढ़ ढाई सवा पौने ग्यारह बारह".split())
+             | {"noon", "midnight"})
+WORD_EDGES = " \t\n.,!?;:\"'()[]{}\u0964\u0965\u2019"
+
+
+def _words(s):
+    """The words of a sentence, casefolded; a Devanagari word keeps its vowel marks."""
+    return [w for w in (t.strip(WORD_EDGES) for t in s.casefold().split()) if w]
+
+
+VERB_ENDS = ("ना", "ने")                     # Devanagari verb endings (the infinitive and its oblique form)
+
+
+def _verb_stem(w):
+    """The word without its verb ending: ना/ने, or na/ne on a Latin word of 4 letters or more; None otherwise."""
+    if len(w) > 2 and w.endswith(VERB_ENDS):
+        return w[:-2]
+    if len(w) >= 4 and w.isascii() and w.isalpha() and w.endswith(("na", "ne")):
+        return w[:-2]
+    return None
+
+
+def _said_word(w, said_words):
+    """True when the word is said, or said with only a verb ending different (दवा खाना / खाने, bhejna / bhejne)."""
+    if w in said_words:
+        return True
+    stem = _verb_stem(w)
+    return stem is not None and any(_verb_stem(s) == stem for s in said_words)
+
+
+def _draft_clock(clock, day, now_dt):
+    """draft_from's clock: 'tonight' (pm for 5 to 11, midnight for 12, early morning for 1 to 4) and a passed
+    am/pm clock with no day word, which is tomorrow. Other clocks use _resolve_clock, as the fixed rules do."""
+    c = router.words_to_digits(clock.lower()).strip()
+    base = now_dt.date()
+    if day != "tonight":
+        try:
+            return _resolve_clock(clock, day, now_dt)
+        except _Past:
+            if day is None and re.search(r"(?:am|pm)$", c):
+                return _resolve_clock(clock, "tomorrow", now_dt)
+            raise
+    next_midnight = datetime.combine(base + timedelta(days=1), dtime(0, 0))
+    if c == "midnight":
+        return next_midnight
+    m = re.fullmatch(r"(\d{1,2})(?::(\d{2}))?\s*(am|pm)?", c)
+    if not m:
+        raise _Refused
+    hour, minute, ampm = int(m.group(1)), int(m.group(2) or 0), m.group(3)
+    if minute > 59:
+        raise _Refused
+    if ampm:
+        if not 1 <= hour <= 12:
+            raise _Refused
+        t = datetime.combine(base, dtime(hour % 12 + (12 if ampm == "pm" else 0), minute))
+        if t <= now_dt:
+            raise _Past
+        return t
+    if hour == 12 and minute == 0:
+        return next_midnight
+    if hour == 0 or hour > 23 or (hour == 12 and minute):
+        raise _Refused
+    if 5 <= hour <= 11:
+        t = datetime.combine(base, dtime(hour + 12, minute))
+        if t <= now_dt:
+            raise _Past
+        return t
+    if 1 <= hour <= 4:                       # the coming early morning: today only if said before 5 am
+        t = datetime.combine(base, dtime(hour, minute))
+        if now_dt.hour >= 5 or t <= now_dt:
+            t += timedelta(days=1)
+        return t
+    t = datetime.combine(base, dtime(hour, minute))   # 13 to 23 on the 24-hour clock
+    if t <= now_dt:
+        raise _Past
+    return t
+
+
+def _said_a_number(words):
+    for i, w in enumerate(words):
+        if NUM_TOKEN.search(w) or w in NUM_WORDS:
+            return True
+        if w in DO_NUM and i + 1 < len(words) and words[i + 1] in DO_NEXT:
+            return True
+    return False
+
+
+def draft_from(what, when, said, now=None):
+    """A Draft for a reminder the local model read, or None when it cannot be trusted. Pure: stores nothing.
+    `when` must be "in N minutes|hours" or "[today |tomorrow ]at CLOCK"; `said` (the user's words) must hold a
+    number, and every word of `what` must be in `said`."""
+    now_ts = time.time() if now is None else now
+    now_dt = datetime.fromtimestamp(now_ts)
+    m = DRAFT_WHEN.fullmatch(when.strip())
+    if not m:
+        return None
+    try:
+        if m.group("dur"):
+            minutes = _dur_minutes(m.group("dur"))
+            if not minutes or minutes <= 0 or minutes > MAX_AHEAD:
+                return None
+            due_ts = now_ts + minutes * 60
+        else:
+            day = (m.group("day") or "").lower() or None
+            due_ts = _draft_clock(m.group("clock"), day, now_dt).timestamp()
+    except (_Refused, _Past):
+        return None
+    if due_ts <= now_ts or due_ts - now_ts > MAX_AHEAD * 60:
+        return None
+    said_words = _words(said)
+    if not _said_a_number(said_words):
+        return None
+    cleaned = HI_FILLER.sub(" ", HI_CMD.sub(" ", what))
+    task = _task_text(cleaned) if cleaned.strip() else "reminder"
+    if task != "reminder" and not all(_said_word(w, said_words) for w in _words(task)):
+        return None
+    return Draft(task, due_ts)
+
+
+# ---------------------------------------------------------------------------
 # Replies
 # ---------------------------------------------------------------------------
 def _store(text, due_ts, now_dt, hindi=False):
@@ -293,8 +435,7 @@ def _set_english(body, now_ts, now_dt):
     else:
         day = (m.group("day0") or m.group("day1") or "").lower() or None
         due_ts = _resolve_clock(m.group("clock"), day, now_dt).timestamp()
-    task = _task_text(body[:start] + " " + body[end:])
-    return _store(task, due_ts, now_dt)
+    return Draft(_task_text(body[:start] + " " + body[end:]), due_ts)
 
 
 def _set_hindi(text, now_ts, now_dt):
@@ -311,7 +452,7 @@ def _set_hindi(text, now_ts, now_dt):
         raise _Refused
     task = text[:m.start()] + " " + text[m.end():]
     task = HI_FILLER.sub(" ", HI_CMD.sub(" ", task))
-    return _store(_task_text(task), now_ts + minutes * 60, now_dt, hindi=True)
+    return Draft(_task_text(task), now_ts + minutes * 60, hindi=True)
 
 
 def _timer_minutes(text):
@@ -425,6 +566,8 @@ def _handle(text, now, hindi=False):
     now_ts = time.time() if now is None else now
     now_dt = datetime.fromtimestamp(now_ts)
     s = _tidy(text)
+    # a new reminder (not an alarm, a timer, a list or a cancel): its refusal is Unread, so the picker may still read it
+    new_reminder = not OTHER_COMMAND.search(s) and bool(REMIND.match(s) or HINDI_COMMAND.search(s) or HI_TIME.search(s))
     try:
         if LIST.match(s):
             return _list(now_dt, hindi)
@@ -445,9 +588,37 @@ def _handle(text, now, hindi=False):
             return _set_english(s[remind.end():], now_ts, now_dt)
         raise _Refused
     except _Refused:
-        return f"I couldn't set that. {FORMS}"
+        refusal = f"I couldn't set that. {FORMS}"
+        return Unread(refusal) if new_reminder else refusal
     except _Past:
         return f"I couldn't set that, because that time has already passed. {FORMS}"
+
+
+def question(draft, hindi=False, now=None):
+    """The yes or no question for a new reminder, said before anything is stored."""
+    now_dt = datetime.fromtimestamp(time.time() if now is None else now)
+    dt = datetime.fromtimestamp(int(round(draft.due)))
+    day = _day_word(dt, now_dt)
+    text = "" if draft.text == "reminder" else draft.text
+    if hindi:
+        return hindi_replies.reminder_question({"today": "आज", "tomorrow": "कल"}.get(day, day), _clock_full(dt), text)
+    tail = f": {text}" if text else ""
+    return f"Set a reminder at {_clock_full(dt)} {day}{tail}. Yes or no?"
+
+
+def confirm(draft, hindi=False, now=None):
+    """Stores a reminder the user said yes to, and returns the reply. A time that has passed stores nothing."""
+    now_ts = time.time() if now is None else now
+    if draft.due <= now_ts:
+        return hindi_replies.reminder_passed() if hindi else PASSED
+    now_dt = datetime.fromtimestamp(now_ts)
+    if not hindi:
+        return _store(draft.text, draft.due, now_dt, hindi=draft.hindi)
+    dt = datetime.fromtimestamp(int(round(draft.due)))
+    day = _day_word(dt, now_dt)
+    _add(draft.text, draft.due)
+    return hindi_replies.reminder_set({"today": "आज", "tomorrow": "कल"}.get(day, day), _clock_full(dt),
+                                      "" if draft.text == "reminder" else draft.text)
 
 
 def announcement(items, now=None):
