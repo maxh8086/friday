@@ -24,7 +24,7 @@ person.
 
 1. At the time: "<name>, dawai le li?"
 2. With no "yes": she asks again after about 1 hour and 2 hours.
-3. At 3 hours with no "yes" it is recorded as **missed**, and the owner is told when next there **(proposed)**.
+3. At 3 hours with no "yes" it is recorded as **missed**, and the owner is told when next there. Nobody else is told (owner decision).
 
 "Haan" records it as taken, with the time. "Baad mein" waits for the next ask. "Skip" records it as skipped. She asks
 only while someone is at the computer; an ask that falls while nobody is there waits, and the 3-hour limit still
@@ -60,6 +60,4 @@ longest stretch and late nights, with one suggestion.
 
 ## Open questions
 
-- Is telling the owner about an elder's missed dose enough, or should someone else be told? There is no phone or
-  message sending today.
 - Should an elder's records be shown to that elder when they ask?
