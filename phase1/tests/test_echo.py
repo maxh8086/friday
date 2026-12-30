@@ -325,6 +325,114 @@ def test_the_real_processor_removes_the_echo_while_friday_speaks():
     assert 20 * np.log10(rms_out / rms_in) <= -10.0
 
 
+# ----- the speaker slips: its callbacks stop for a while and no underflow is reported --------------------------
+# Opening a microphone on Windows does this to the kept-open output stream. The samples are played later, not
+# lost, so from then on the sample count is behind the clock.
+
+STALL = 5               # ticks without an output callback: 0.5 s
+STALL_AT = 35           # in the silence between the two sentences
+
+
+def two_sentences():
+    """A sentence at 0-3 s and another at 4-7 s of the reference."""
+    reference = np.zeros(int(14 * RATE), np.float32)
+    reference[:3 * RATE] = speechlike(3.0, 2)
+    reference[4 * RATE:7 * RATE] = speechlike(3.0, 6)
+    return reference
+
+
+class Room:
+    """The speaker and the microphone over time. A tick is 0.1 s: the speaker writes its next blocks, then the
+    microphone delivers a block. The microphone hears what the speaker really played, DELAY later."""
+
+    def __init__(self, reference, played=None):
+        self.clock = Clock()
+        self.fake = FakeProcessor()
+        self.c = echo.Canceller(RATE, make_processor=lambda rate: self.fake, clock=self.clock)
+        self.reference = reference
+        self.mic = mic_with_echo(reference if played is None else played, 14.0, 2)
+        self.written = 0
+        self.tick = 0
+
+    def run(self, until, writes=lambda k: 1):
+        """Runs the ticks before `until`; writes(k) is the number of blocks the speaker writes at tick k."""
+        while self.tick < until:
+            self.clock.now = self.tick / 10
+            for _ in range(writes(self.tick)):
+                start = self.written * BLOCK
+                self.c.wrote(self.reference[start:start + BLOCK], RATE)
+                self.written += 1
+            if self.tick >= 1:
+                self.c.process(block_at(self.mic, self.clock.now))
+            self.tick += 1
+
+
+def stalled(k):
+    return 0 if STALL_AT <= k < STALL_AT + STALL else 1
+
+
+def slipped_room():
+    """The first sentence measured, then a 0.5 s stall of the speaker: everything after it sounds 0.5 s late."""
+    reference = two_sentences()
+    cut = STALL_AT * BLOCK
+    played = np.concatenate([reference[:cut], np.zeros(STALL * BLOCK, np.float32), reference[cut:]])
+    room = Room(reference, played)
+    room.run(31, stalled)
+    room.c.sentence_done()
+    assert room.c.delay == pytest.approx(0.6, abs=0.01)
+    return room
+
+
+def test_an_unreported_stall_of_the_speaker_does_not_change_the_measured_delay():
+    room = slipped_room()
+
+    room.run(82, stalled)                       # the second sentence and its echo
+    room.c.sentence_done()
+
+    assert room.c.delay == pytest.approx(0.6, abs=0.01)
+
+
+def test_after_a_stall_the_processor_still_gets_the_reference_that_matches_the_echo():
+    """Before the next measurement: the reference must lead the echo by the margin, as it did before the stall."""
+    room = slipped_room()
+    room.run(46, stalled)
+    room.fake.calls.clear()
+
+    room.run(72, stalled)                       # the second sentence, as the microphone hears it
+
+    near = np.concatenate([n for n, _ in room.fake.calls]).astype(np.float64)
+    far = np.concatenate([f for _, f in room.fake.calls]).astype(np.float64)
+    lags = range(0, RATE)
+    lead = max(lags, key=lambda lag: float(np.dot(near[lag:], far[:len(far) - lag])))
+    assert lead == pytest.approx(echo.MARGIN_SECONDS * RATE, abs=0.01 * RATE)
+
+
+def test_a_late_callback_that_catches_up_does_not_move_the_reference():
+    """Three callbacks come late, all at once; nothing was played late, so the positions stay."""
+    room = Room(two_sentences())
+    room.run(31)
+    room.c.sentence_done()
+    k = 45 * BLOCK                                  # a sample written after the late callbacks
+    before = room.c._clock_of_locked(k)
+
+    room.run(46, lambda k: 0 if 35 <= k < 38 else 4 if k == 38 else 1)
+
+    assert room.c._clock_of_locked(k) == before
+    room.run(82)
+    room.c.sentence_done()
+    assert room.c.delay == pytest.approx(0.6, abs=0.01)
+
+
+def test_a_slow_speaker_clock_is_followed():
+    """The device takes its samples 2% slower than the clock: the error stays within the drift allowance."""
+    room = Room(np.zeros(int(14 * RATE), np.float32))
+
+    room.run(130, lambda k: 0 if k % 50 == 49 else 1)      # one block in fifty never asked for
+
+    k = room.written * BLOCK - BLOCK                       # the last block written, at tick 129
+    assert abs(room.c._clock_of_locked(k) - 129 * BLOCK) <= echo.DRIFT_SECONDS * RATE
+
+
 def test_microphone_blocks_pass_through_the_process_hook_before_the_queue():
     seen = []
 

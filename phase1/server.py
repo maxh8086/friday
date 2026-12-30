@@ -508,7 +508,7 @@ class Friday:
                                  web_mode=settings.web_search(), command_approver=self.commands.request)
         self.chatgpt = chatgpt.ChatGPT(system_prompt=instructions(cloud=True))   # no Codex process until first use
         self.asks = websearch.Asks()                # the open "Should I search the web?" question, if any
-        self._memory_print = None                   # the caller's print kept with an open "Forget this?" (v0.2.65)
+        self._memory_print = None                   # the caller's print kept with an open "Forget this?" (v0.2.68)
         self._round_trigger = None                  # the trigger of the listen round in progress ("talk", "wake", ...)
         self._spoken_refused = set()                # questions whose "Say 'Friday, yes'" line was already said
         usage_log.maybe_prune()                    # keep 90 days of usage records
@@ -2712,7 +2712,7 @@ class Friday:
         return reply, wanted, self.brain.searches
 
     def _with_print(self, payload):
-        """Every open question keeps a copy of the caller's voice print (memory only, v0.2.65): a spoken yes to it
+        """Every open question keeps a copy of the caller's voice print (memory only, v0.2.68): a spoken yes to it
         is checked against that print. None when no lock holds a print, and then nothing is checked."""
         snapshot = getattr(self.voice_lock, "snapshot", None)
         payload["print"] = snapshot() if snapshot is not None else None
@@ -3307,7 +3307,7 @@ class Friday:
             elif memory_here:                    # "remember ...", "forget ...", "what do you know about ...": no model
                 await self.set_state("working")  # the fact is written by a short model call, the word search is quick
                 reply = await asyncio.to_thread(self.memory_book.handle, text)
-                # "Forget this?" left waiting for yes: keep the caller's print with it, so a spoken yes is checked (v0.2.65)
+                # "Forget this?" left waiting for yes: keep the caller's print with it, so a spoken yes is checked (v0.2.68)
                 self._memory_print = self._print_for() if self.memory_book.answers("yes") else None
                 keep_private = self.memory_book.last_private     # a private fact was in the answer: stored private
                 answered_by = local_chat.route_label("instant")

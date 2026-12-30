@@ -1,5 +1,5 @@
 """
-A short "yes" from another voice must not confirm an open question (v0.2.65). voicelock.snapshot / confirms
+A short "yes" from another voice must not confirm an open question (v0.2.68). voicelock.snapshot / confirms
 (the print kept with a question) and the server's guard. Fake embedder only: each clip carries its voice in its
 first two samples. No model, no microphone.
 

@@ -70,6 +70,12 @@ Check: the tail test above; then by ear, a long reply with nobody speaking is no
   Otherwise it behaves as before, so a failing canceller cannot make things worse through a low level.
 - The package (`pywebrtc-audio` 0.2.0) is pinned and optional.
 
+**The stream can slip (found after v0.2.63, fixed in v0.2.66).** The kept-open stream stops being asked for samples
+while Windows opens a microphone, up to about 0.6 s, with no underflow flag. The sample count then falls behind the
+clock and stays behind. Friday opens the microphone for every turn, so the error added up: the log showed delays of
+616, 1076, 1414 and 1496 ms within one stream, and reductions near 0 dB. Silent test on the same speaker, 40
+microphone opens: the old position was 1.33 s wrong, the checked one 0.02 s (worst 0.04 s). Not yet tried by ear.
+
 **Why one kept-open stream.** The first build used `sd.play` per sentence, as planned here. The start of playback then
 moved by up to 84 ms from sentence to sentence, and cancelling removed 9 dB (about 35 dB when each sentence's timing
 was worked out afterwards). With one stream the delay held within 2 to 7 ms.
