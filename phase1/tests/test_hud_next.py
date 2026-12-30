@@ -228,3 +228,11 @@ def test_the_newest_messages_of_both_sides_stand_out():
     block = block[:block.index("</style>")]
     for who in ("me", "fri"):
         assert f".msg.{who}:not(:has(~ .msg.{who}))" in block and f"body.lt .log .msg.{who}" in block
+
+
+def test_top_frame_edge_in_light_mode_and_ring_round_the_clock():
+    text = (Path(__file__).parent.parent / "hud" / "next.html").read_text(encoding="utf-8")
+    block = text[text.index('<style id="next-edges">'):]
+    block = block[:block.index("</style>")]
+    assert "body.lt .grid .t.hero{border:2px solid #fff" in block
+    assert "body .clock{border:1px solid" in block and "body.lt .clock{border:2px solid" in block
