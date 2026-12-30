@@ -1,8 +1,13 @@
 # Changelog
 
-## v0.2.84 (branch `fix/v0.2.84-first-look-account`)
+## v0.2.86 (branch `fix/v0.2.86-first-look-account`)
 
 - Saving the mail first look now records the Google account when none was noted, so a later reconnect no longer runs the first look again.
+
+## v0.2.85 (branch `docs/v0.2.83-guest-voices`)
+
+- Design (not reviewed or built): a new voice is asked its name and, if it agrees, saved as a guest; guests are named in the chat and greeted by name.
+- No behaviour change.
 
 ## v0.2.83 (branch `fix/v0.2.80-claude-signed-out`)
 
