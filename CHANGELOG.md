@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.2.65 (branch `fix/v0.2.65-short-yes`)
+
+- A short "yes" from another voice no longer answers Friday's open question. When a question opens during a locked conversation, a copy of the caller's voice print stays with it (in memory only). A spoken "yes" counts only if it matches that voice and has at least 1 s of speech or says "Friday". Otherwise the question stays open and Friday says "Say 'Friday, yes', or tap Yes." once.
+- "No" and "stop" work from anyone, as before. Typed answers, the Talk button and conversations without a voice lock are unchanged.
+- The same check covers the "Forget this?" question and a named "yes" spoken over a reply.
+
 ## v0.2.63 (branch `feat/v0.2.63-mail-follow-ups`)
 
 - You can now talk about the mail on the screen. After a mail list, a group, the daily summary or an explained mail, "read the second one", "the last one", "read the one about the electricity bill", "read the one from Meera", "tell me more", "what does it say" and "next one" work on that mail (also in Hinglish and Hindi). "Archive it", "delete it", "mark it read" and "skip it" ask yes or no first and change only that one mail. "Read it" with several mails on the screen asks which one. The context lasts 3 minutes and ends with any other request. Such turns are private like the mail explanations: the mail's text is never stored or logged.
