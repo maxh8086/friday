@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Mute by voice (branch `feat/voice-mute`): "mute yourself" and its Hindi and Hinglish forms, or a loosely worded mute request the picker understands, mutes Friday after one short line; unmute stays the HUD button.
+- Pause and resume (branch `feat/voice-mute`): a pause word ("wait", "ruko", "sorry", or "no" when no question is open) over a reply stops the sound at once and cancels the reply being written; nothing is spoken while you talk, and the unspoken part is kept. After 3 s of silence after your last words the kept part is spoken from where it stopped, and an unfinished reply is asked to continue. "Continue" resumes at once with no model call; any other words take the normal path with a note that the paused reply was dropped, and the interrupted turn is saved to the conversation.
 
 ## v0.2.91 (branch `docs/v0.2.89-enrol-plan`)
 

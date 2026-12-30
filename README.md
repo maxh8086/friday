@@ -274,6 +274,8 @@ Say "unlock private items" (or type it) to open private items after a Windows He
 
 Say "mute yourself" (or "go on mute", "mute karo", "apna mic band karo", or the Hindi forms) to mute Friday: she says one short line, then the Mute button shows muted. Only the Mute button unmutes her; there is no voice or typed unmute.
 
+Say "wait", "ruko", "sorry" or "stop" over a reply to pause Friday: she stops at once and says nothing while you talk. If you then say nothing for 3 seconds, she carries on from where she stopped; say "continue" to carry on at once. Any other words are a new request, and the paused reply is dropped. "Bas", "chup" and "bye" still end the conversation.
+
 This is a gate in Friday, not a lock on the data: nothing is encrypted, so another program under your Windows account can read the saved files. The live mail and calendar panels are not behind it. To try the check by itself, run `python -m winhello` from `phase1`.
 
 ### Named background tasks
