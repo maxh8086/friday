@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.2.85 (branch `docs/v0.2.83-guest-voices`)
+
+- Design (not reviewed or built): a new voice is asked its name and, if it agrees, saved as a guest; guests are named in the chat and greeted by name.
+- No behaviour change.
+
 ## v0.2.83 (branch `fix/v0.2.80-claude-signed-out`)
 
 - When Claude is not signed in, Friday now says so and how to sign in, instead of "Sorry, Claude had a problem with that."
