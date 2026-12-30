@@ -4,7 +4,9 @@ Echo cancellation while Friday speaks: her own voice is removed from the microph
 The reference is what the speaker actually wrote (speaker.py calls wrote() from its output callback), resampled
 to 16 kHz and counted in samples. Its place on the canceller's clock is the clock time of the first block of its
 epoch plus the sample count, so the speaker's delay is measured in samples and does not depend on how late each
-block was written. The microphone is counted the same way. The delay is measured after each sentence by
+block was written. The microphone is counted the same way. Both counts are compared with the clock and anchored
+again when they drift from it: the speaker can stop taking samples for a while without saying so (opening a
+microphone on Windows does it), and everything after that is heard later. The delay is measured after each sentence by
 cross-correlation; the WebRTC processor (pywebrtc_audio) then removes the echo frame by frame. Each cancelled
 block adds to a reduction figure in dB. Cancelling is trusted only after the figure has held up (trusted()).
 Without the package nothing changes. Only numbers are logged, never audio or words.
@@ -24,7 +26,7 @@ MAX_DELAY_SECONDS = 1.5      # the longest speaker delay searched
 HISTORY_SECONDS = 6.0        # microphone audio kept for measuring the delay
 MEASURE_MIN_SECONDS = 2.0    # less than this: no measurement
 PEAK_RATIO = 5.0             # the correlation peak must be this many times the rms of the correlation
-DRIFT_SECONDS = 0.1          # the microphone position is re-anchored when it drifts this far from the clock
+DRIFT_SECONDS = 0.1          # a sample count is anchored again when it drifts this far from the clock
 AFTER_SECONDS = 1.0          # cancelling goes on this long after the last sound can still arrive
 ANCHOR_SECONDS = 1.0         # the first this long of blocks fix a position (the smallest offset is kept), then it is frozen
 REDUCTION_SECONDS = 0.5      # cancelled sound added up for one reduction figure
@@ -141,20 +143,22 @@ class Canceller:
 
     def _anchor_reference_locked(self, now, glitch):
         """The clock position of the reference: the smallest (now - samples written before) over the first
-        ANCHOR_SECONDS of an epoch, then frozen. A glitch starts a new epoch from this block on."""
+        ANCHOR_SECONDS of an epoch, then frozen. A new epoch starts from this block on after a glitch, and when a
+        frozen position is DRIFT_SECONDS off the clock: the device can pause without reporting an underflow. A
+        callback that is only late is followed by its catch-up, so the smallest offset gives the old position back."""
         before = self._ref_count
         offset = now - before
-        if not self._epochs or glitch:
-            self._epochs.append(_Epoch(before, offset, now))
-            del self._epochs[:-EPOCHS_KEPT]
-            return
-        epoch = self._epochs[-1]
-        if epoch.frozen:
-            return
-        if now - epoch.started < ANCHOR_SECONDS * self.rate:
-            epoch.anchor = min(epoch.anchor, offset)
-        else:
-            epoch.frozen = True
+        if self._epochs and not glitch:
+            epoch = self._epochs[-1]
+            if not epoch.frozen:
+                if now - epoch.started < ANCHOR_SECONDS * self.rate:
+                    epoch.anchor = min(epoch.anchor, offset)
+                    return
+                epoch.frozen = True
+            if abs(offset - epoch.anchor) <= DRIFT_SECONDS * self.rate:
+                return
+        self._epochs.append(_Epoch(before, offset, now))
+        del self._epochs[:-EPOCHS_KEPT]
 
     def _store_locked(self, out):
         n = len(out)

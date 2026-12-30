@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.2.66 (branch `fix/v0.2.66-speaker-slip`)
+
+- Echo cancellation keeps working after the microphone is opened again. On Windows, opening a microphone can pause Friday's speech stream for up to about 0.6 s without reporting it; everything after that is heard later, the error added up with each turn (measured: 1.3 s after 40 opens), and Friday could hear and answer herself. The speaker's sample count is now checked against the clock, as the microphone's already was, and anchored again when it is more than 0.1 s off (measured on the same speaker: within 0.05 s).
+
 ## v0.2.63 (branch `feat/v0.2.63-mail-follow-ups`)
 
 - You can now talk about the mail on the screen. After a mail list, a group, the daily summary or an explained mail, "read the second one", "the last one", "read the one about the electricity bill", "read the one from Meera", "tell me more", "what does it say" and "next one" work on that mail (also in Hinglish and Hindi). "Archive it", "delete it", "mark it read" and "skip it" ask yes or no first and change only that one mail. "Read it" with several mails on the screen asks which one. The context lasts 3 minutes and ends with any other request. Such turns are private like the mail explanations: the mail's text is never stored or logged.
