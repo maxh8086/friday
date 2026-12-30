@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.2.94 (branch `docs/v0.2.94-guest-banter`)
+
+- Design (not reviewed or built): teasing, funny and caring lines for partners, children, elders, friends and the office, with limits.
+- No behaviour change.
+
 ## v0.2.89 (branch `fix/screen-sizing`)
 
 - New page: the top frame has a visible edge in light mode, and the clock has the Ready button's ring.
