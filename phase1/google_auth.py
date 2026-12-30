@@ -701,7 +701,8 @@ def sheet_create(title):
     """A new spreadsheet in India time; returns its id."""
     _sheets_ready()
     reply = _sheet_change("POST", SHEETS_URL,
-                          {"properties": {"title": str(title), "timeZone": SHEET_TIME_ZONE}})
+                          {"properties": {"title": str(title), "timeZone": SHEET_TIME_ZONE,
+                                          "autoRecalc": "MINUTE"}})
     sheet_id = reply.get("spreadsheetId")
     if not isinstance(sheet_id, str) or SHEET_ID.fullmatch(sheet_id) is None:
         raise GoogleError("Google sent a sheet Friday couldn't read.")

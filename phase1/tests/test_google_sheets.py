@@ -1,3 +1,5 @@
+import json
+
 import pytest, google_auth, google_fakes
 
 def test_create_uses_india_time(monkeypatch):
@@ -5,6 +7,12 @@ def test_create_uses_india_time(monkeypatch):
     fake.route(google_auth.SHEETS_URL, lambda m, u, h, b: google_fakes.json_reply({"spreadsheetId": "abc_1"}))
     assert google_auth.sheet_create("Friday quotes") == "abc_1"
     assert b"Asia/Kolkata" in fake.calls[-1][3]
+
+def test_create_recalculates_every_minute(monkeypatch):
+    fake = google_fakes.install(monkeypatch); google_fakes.connect()
+    fake.route(google_auth.SHEETS_URL, lambda m, u, h, b: google_fakes.json_reply({"spreadsheetId": "abc_1"}))
+    google_auth.sheet_create("Friday quotes")
+    assert json.loads(fake.calls[-1][3])["properties"]["autoRecalc"] == "MINUTE"
 
 @pytest.mark.parametrize("symbol", ["=IMPORTXML(1)", "BEL", "NSE:BEL\"", ""])
 def test_write_refuses_anything_but_a_symbol(monkeypatch, symbol):
