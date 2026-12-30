@@ -1,8 +1,13 @@
 # Changelog
 
-## v0.2.87 (branch `fix/v0.2.86-first-look-account`)
+## v0.2.90 (branch `fix/v0.2.86-first-look-account`)
 
 - Saving the mail first look now records the Google account when none was noted, so a later reconnect no longer runs the first look again.
+
+## v0.2.88 (branch `docs/v0.2.88-voice-intro`)
+
+- Design (not reviewed or built): voice-guided owner enrolment and measurement, and the first-meeting questions.
+- No behaviour change.
 
 ## v0.2.86 (branch `fix/laptop-scale`)
 
