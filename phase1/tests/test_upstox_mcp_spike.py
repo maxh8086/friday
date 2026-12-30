@@ -459,3 +459,10 @@ def test_every_request_names_the_app():
 
     spike.Client(transport).request("step", "GET", spike.METADATA_URL, {"Accept": "application/json"})
     assert seen["User-Agent"] == "Friday/1.0"
+
+
+def test_sign_in_port_is_not_fridays_own():
+    """Friday's server holds 8765, so the callback needs another port."""
+    import upstox_mcp_spike as spike
+    assert spike.REDIRECT_PORT == 8797
+    assert spike.REDIRECT_URI == "http://127.0.0.1:8797/callback"
