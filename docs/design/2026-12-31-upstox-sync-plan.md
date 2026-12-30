@@ -15,6 +15,7 @@ Status: proposed, not approved. No app code until the owner approves.
 * Only `get-holdings` is called, by exact name; every request goes to `https://mcp.upstox.com`, no redirects. User-Agent `Friday/1.0`. Callback `127.0.0.1:8797`.
 * Needs the Hello unlock, at the request and again at the yes. Token and client id in memory only.
 * Nothing saved without yes. All lines are private. Logs hold step, type and HTTP status only.
+* Typed holdings keep counting towards status (owner, 31 December 2026). Every status answer says where its numbers came from: "Upstox as of <time>", "typed by you", or both.
 * Holdings go to the local model only. No trading, no advice; "unavailable" instead of guessing.
 * No restart of Friday, no version or CHANGELOG edit; note in `changelog.d/feat-portfolio-cdsl-import.md`.
 * Tests from `phase1`: `.venv\Scripts\python.exe -m pytest tests -q -p no:cacheprovider`. Invented data, fake Upstox, no network.
@@ -47,7 +48,7 @@ Tests: the spike's, moved, plus `test_only_get_holdings_is_called`, `test_token_
 
 Produces `propose(rows, holdings, levels) -> Sync(added, changed, gone, buys, same_as_typed, skipped)`, `readback(sync, hindi) -> str`, `portfolio_store.apply_sync(account, sync, drop_typed: bool, when) -> None` (one write, one revision), `synced_at(account) -> str`.
 
-Tests: `test_added_changed_gone`, `test_unsettled_and_pledged_said`, `test_typed_duplicate_listed_not_removed`, `test_empty_list_says_all_removed`, `test_average_zero_keeps_buy`, `test_levels_and_watches_untouched`, `test_readback_names_upstox_whole`, `test_summary_says_as_of`.
+Tests: `test_added_changed_gone`, `test_unsettled_and_pledged_said`, `test_typed_duplicate_listed_not_removed`, `test_empty_list_says_all_removed`, `test_average_zero_keeps_buy`, `test_levels_and_watches_untouched`, `test_readback_names_upstox_whole`, `test_summary_says_as_of`, `test_summary_labels_typed_and_mixed`.
 
 ## Task 3: `server.py`
 
