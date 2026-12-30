@@ -3349,9 +3349,14 @@ body .t.conv .log{overflow-x:hidden;overflow-wrap:anywhere}
   const wrap = parts[0];
   const fit = () => {
     const big = innerWidth > 1150 && innerHeight > 800;
-    const k = big ? Math.min(2.6, Math.max(1, Math.min(innerHeight / 800, innerWidth / 1100))) : 1;
+    // text grows only on a really tall window (a big monitor); a laptop keeps near-normal text and gets taller panels
+    const k = big ? Math.min(2.2, Math.max(1, Math.min(1 + (innerHeight - 1100) / 500, innerHeight / 820, innerWidth / 1100))) : 1;
+    const row = big ? Math.min(58, Math.max(44, Math.floor((innerHeight / k - 265) / 12))) : 44;
+    document.querySelector('.grid').style.gridTemplateRows = row === 44 ? '' : 'repeat(12, ' + row + 'px)';
+    // taller rows: the orb moves down with them, so no gap opens above Mute and Talk
+    document.querySelectorAll('.grid>.ring, .grid>.orbw').forEach(o => { o.style.top = row === 44 ? '' : (290 + (row - 44) * 5) + 'px'; });
     parts.forEach(e => { e.style.zoom = k === 1 ? '' : k.toFixed(3); });
-    wrap.style.maxWidth = big ? Math.round(Math.min(1500, Math.max(1008, innerWidth * 0.94 / k))) + 'px' : '';
+    wrap.style.maxWidth = big ? Math.round(Math.min(1900, Math.max(1008, innerWidth * 0.92 / k))) + 'px' : '';
     if (typeof notch === 'function') requestAnimationFrame(notch);
   };
   addEventListener('resize', fit);

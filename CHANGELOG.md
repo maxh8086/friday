@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- New page: a laptop-sized window keeps near-normal text and gets taller panels; only a big monitor scales the text up.
+
 ## v0.2.81 (branch `fix/big-screens`)
 
 - New page: it now grows to fill large screens, and the chat no longer scrolls sideways.

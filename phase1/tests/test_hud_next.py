@@ -154,3 +154,8 @@ def test_large_screens_scale_the_page_and_the_chat_never_scrolls_sideways():
     text = (Path(__file__).parent.parent / "hud" / "next.html").read_text(encoding="utf-8")
     assert 'id="next-big-js"' in text and "e.style.zoom" in text
     assert ".log{overflow-x:hidden;overflow-wrap:anywhere}" in text
+
+
+def test_a_laptop_screen_is_not_zoomed_like_a_big_monitor():
+    text = (Path(__file__).parent.parent / "hud" / "next.html").read_text(encoding="utf-8")
+    assert "(innerHeight - 1100) / 500" in text and "gridTemplateRows" in text
