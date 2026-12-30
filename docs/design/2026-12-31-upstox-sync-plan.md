@@ -63,3 +63,12 @@ Privacy page wording for the Upstox connection (what is read, that no order tool
 ## Not in this plan
 
 Zerodha, Groww, CDSL mail, syncing by itself, price alerts (stage 4). No live sync is run until the owner does it.
+
+## Zerodha and the official documents (read 2026-12-31)
+
+* The owner asked to wire Zerodha too and to follow the brokers' own documents. Groww and Angel One wait.
+* Zerodha call: tool `portfolio`, `{"mode": "holdings", "type": "full", "limit": 500}`, follow `pagination.has_more`. The same server has order, GTT and alert tools: Friday never calls them.
+* Zerodha `quantity` is "Realised Quantity(T+2)", so `t1_quantity` is added to it.
+* Upstox `quantity` is "The total holding qty"; whether `t1_quantity` is inside it is not stated. The review focus above stands for Upstox only.
+* Neither page says whether `collateral_quantity` is inside `quantity`: it is said, not added.
+* Upstox MCP: "Re-authorize once per day." Zerodha: "Sessions expire automatically", no length given.

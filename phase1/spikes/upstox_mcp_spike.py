@@ -42,15 +42,20 @@ USER_AGENT = "Friday/1.0"
 GRANT_TYPES = ["authorization_code", "refresh_token"]
 BROKERS = {"upstox": ("mcp.upstox.com", ["authorization_code", "refresh_token"]),
            "zerodha": ("mcp.kite.trade", ["authorization_code"])}
-EQUITY_TOOLS = ("get-holdings", "get_holdings")   # by exact name; mutual funds are never read
+# The one call each broker may receive: the tool by exact name, with fixed arguments. Zerodha groups reads under
+# "portfolio"; the mode picks holdings. Nothing else is ever called.
+CALLS = {"upstox": ("get-holdings", {}),
+         "zerodha": ("portfolio", {"mode": "holdings", "type": "full", "limit": 500})}
+HOLDINGS_CALL = CALLS["upstox"]
 FORBIDDEN_WORDS = ("place", "order", "modify", "cancel", "exit", "convert", "create", "delete", "update")
 ERROR_CODE_RE = re.compile(r"^[a-z_]{1,40}$")
 
 
 def set_broker(name):
     """Points every request at one broker's server. Only that host is allowed afterwards."""
-    global HOST, ISSUER, METADATA_URL, TOKEN_URL, MCP_URL, GRANT_TYPES
+    global HOST, ISSUER, METADATA_URL, TOKEN_URL, MCP_URL, GRANT_TYPES, HOLDINGS_CALL
     HOST, GRANT_TYPES = BROKERS[name]
+    HOLDINGS_CALL = CALLS[name]
     ISSUER = f"https://{HOST}"
     METADATA_URL = ISSUER + "/.well-known/oauth-authorization-server"
     TOKEN_URL = ISSUER + "/token"
@@ -58,7 +63,7 @@ def set_broker(name):
 
 
 def pick_holdings_tool(names):
-    return next((name for name in names if name in EQUITY_TOOLS), None)
+    return HOLDINGS_CALL[0] if HOLDINGS_CALL[0] in names else None
 
 
 class SpikeError(Exception):
@@ -459,9 +464,10 @@ class McpSession:
         return [t for t in tools if isinstance(t, dict) and isinstance(t.get("name"), str)]
 
     def call_holdings(self, name):
-        if not is_holdings_tool(name):
+        tool, arguments = HOLDINGS_CALL
+        if name != tool:
             raise SpikeError("tool allow-list")
-        result = self._rpc("tools/call", "tools/call", {"name": name, "arguments": {}})
+        result = self._rpc("tools/call", "tools/call", {"name": tool, "arguments": dict(arguments)})
         return extract_holdings(result)
 
 

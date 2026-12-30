@@ -37,7 +37,7 @@ class FakeServer:
         self.reg = reg if reg is not None else as_json(
             {"client_id": "CID-1", "client_secret": "SECRET-2"}, status=201)
         self.tools = tools if tools is not None else [
-            {"name": "get_holdings"}, {"name": "place_order"}, {"name": "get_quotes"}]
+            {"name": "get-holdings"}, {"name": "place_order"}, {"name": "get_quotes"}]
         self.call_result = call_result if call_result is not None else {
             "content": [{"type": "text", "text": json.dumps({"holdings": [
                 {"symbol": "SECRET-VALUE-42", "quantity": 7, "account_id": "ACCT-99"},
@@ -168,7 +168,7 @@ def test_no_redirect_handler_returns_none_so_urllib_does_not_follow():
 # ---- tool allow-list -----------------------------------------------------
 
 @pytest.mark.parametrize("name, allowed", [
-    ("get_holdings", True),
+    ("get-holdings", True),
     ("Portfolio_Holdings", True),
     ("holdings_list", True),
     ("place_order", False),
@@ -470,7 +470,7 @@ def test_sign_in_port_is_not_fridays_own():
 
 def test_zerodha_uses_its_own_host_and_no_refresh_grant(monkeypatch):
     import upstox_mcp_spike as spike
-    for name in ("HOST", "ISSUER", "METADATA_URL", "MCP_URL", "GRANT_TYPES"):
+    for name in ("HOST", "ISSUER", "METADATA_URL", "MCP_URL", "GRANT_TYPES", "HOLDINGS_CALL"):
         monkeypatch.setattr(spike, name, getattr(spike, name))      # restored after the test
     spike.set_broker("zerodha")
     assert spike.MCP_URL == "https://mcp.kite.trade/mcp"
@@ -482,6 +482,26 @@ def test_zerodha_uses_its_own_host_and_no_refresh_grant(monkeypatch):
 
 def test_equity_holdings_tool_is_preferred_over_mutual_funds():
     import upstox_mcp_spike as spike
-    assert spike.pick_holdings_tool(["get_mf_holdings", "get_holdings"]) == "get_holdings"
     assert spike.pick_holdings_tool(["get-mf-holdings", "get-holdings"]) == "get-holdings"
-    assert spike.pick_holdings_tool(["get_mf_holdings", "place_order"]) is None
+    assert spike.pick_holdings_tool(["get-mf-holdings", "place-order"]) is None
+
+
+@pytest.mark.parametrize("broker, tool, arguments", [
+    ("upstox", "get-holdings", {}),
+    ("zerodha", "portfolio", {"mode": "holdings", "type": "full", "limit": 500}),
+])
+def test_each_broker_has_one_fixed_holdings_call(monkeypatch, broker, tool, arguments):
+    import upstox_mcp_spike as spike
+    for name in ("HOST", "ISSUER", "METADATA_URL", "MCP_URL", "GRANT_TYPES", "HOLDINGS_CALL"):
+        monkeypatch.setattr(spike, name, getattr(spike, name))
+    spike.set_broker(broker)
+    assert spike.pick_holdings_tool(["alerts", "gtt", "orders", "get-order-book", tool]) == tool
+    sent = []
+    session = spike.McpSession(client=None, token="t")
+    monkeypatch.setattr(session, "_rpc", lambda step, method, params: sent.append(params) or
+                        {"structuredContent": {"data": []}})
+    session.call_holdings(tool)
+    assert sent == [{"name": tool, "arguments": arguments}]
+    for other in ("orders", "gtt", "alerts"):
+        with pytest.raises(spike.SpikeError):
+            session.call_holdings(other)
