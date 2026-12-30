@@ -148,3 +148,9 @@ def test_mid_width_screens_keep_the_side_panels_readable():
 def test_settings_has_a_theme_tab():
     text = (Path(__file__).parent.parent / "hud" / "next.html").read_text(encoding="utf-8")
     assert "<h3>Theme</h3>" in text and "'friday-theme'" in text and "[['', 'Default (follow the system)'], ['dark', 'Dark'], ['light', 'Light']]" in text
+
+
+def test_large_screens_scale_the_page_and_the_chat_never_scrolls_sideways():
+    text = (Path(__file__).parent.parent / "hud" / "next.html").read_text(encoding="utf-8")
+    assert 'id="next-big-js"' in text and "e.style.zoom" in text
+    assert ".log{overflow-x:hidden;overflow-wrap:anywhere}" in text

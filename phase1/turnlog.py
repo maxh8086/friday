@@ -28,7 +28,7 @@ import usage_log
 HERE = Path(__file__).parent
 DIR = HERE / "data" / "turns"      # read at call time; tests point it at a temporary folder
 KEEP_DAYS = 90
-VERSION = "0.2.79"
+VERSION = "0.2.82"
 SCHEMA = 1
 
 TRIGGERS = ("wake", "wake_one_breath", "talk", "follow_up", "typed", "barge", "answer")
