@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.2.72 (branch `feat/v0.2.72-mail-side-panel`)
+
+- Mail opens as a side panel in the HUD, in the same window: it covers the left and centre columns, and the transcript and the tabs stay visible and clickable. On a narrow window the mail sits above the transcript. Settings and the profile panel are still pop-ups.
+- The mail panel uses a Gmail-style look, light or dark following the system theme: a search pill, category tabs with a blue underline, round icon buttons for Trash, Archive, Mark read or unread and Remind, one-line rows with a hover action cluster, and a dark snackbar for status. No Google logo, fonts or images are loaded.
+- Each row shows when the mail arrived: the clock time today, "30 Dec" this year, "30/12/25" before. The server sends the time as an `at` field on each mail row.
+- Esc closes the open mail pane, and Space on a button in it works as that button. Space elsewhere still presses Talk.
+- At phone width each mail is two lines (sender and time, then subject); actions there come from the ticked toolbar.
+
 ## v0.2.71 (branch `fix/v0.2.71-wake-hotword`)
 
 - The wake check now tells the English Whisper model to expect the wake name ("Friday") as a hotword, so a softly said name is heard more often. Only wake checks get the hotword; requests and every other check are unchanged.

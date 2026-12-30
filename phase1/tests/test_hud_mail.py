@@ -5,7 +5,8 @@ Mail pop-up and daily summary in the HUD (hud\\index.html), read as text, since 
 - The message types the server sends and the ones the HUD sends have their names in the script.
 - The Google part of the script writes only text (textContent), never HTML from a message.
 - The server does the filtering: the HUD has no client-side filter over the rows.
-- Esc closes the pop-up; Space and typing in it never press Talk.
+- The mail panes are not modal (v0.2.72): Esc closes the open pane; Space on a button or control in it is left to that
+  control; Space elsewhere and typing in a field never press Talk.
 
 Run them with:   .venv\\Scripts\\python.exe -m pytest tests\\test_hud_mail.py -q -p no:cacheprovider
 """
@@ -143,7 +144,7 @@ def test_the_server_does_the_filtering_so_the_hud_has_no_client_side_filter():
     assert "=== 'linkedin'" not in block and "=== 'social'" not in block and "r.linkedin)" not in block
 
 
-def test_the_popup_keys_come_before_talk_and_space_does_not_press_talk():
+def test_the_pane_keys_come_before_talk_and_space_stays_with_its_control():
     text = page_text()
     guard = text.index("if (!$('google-popup').hidden)")
     assert guard < text.index("if (e.code === 'Space')")
