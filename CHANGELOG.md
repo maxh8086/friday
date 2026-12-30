@@ -1,10 +1,15 @@
 # Changelog
 
-## v0.2.92 (branch `fix/next-accessibility`)
+## v0.2.93 (branch `fix/next-accessibility`)
 
 - New page, screen reader: the state (ready, listening, thinking, speaking), new answers and a service going down are announced.
 - New page: the clock no longer overlaps the model buttons in a narrow window.
 - New page: the main orb holds still with reduced motion; closing mail returns focus to its button, now named "Open mail".
+
+## v0.2.92 (branch `docs/v0.2.94-guest-banter`)
+
+- Design (not reviewed or built): teasing, funny and caring lines for partners, children, elders, friends and the office, with limits.
+- No behaviour change.
 
 ## v0.2.91 (branch `docs/v0.2.89-enrol-plan`)
 
