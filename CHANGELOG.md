@@ -1,6 +1,6 @@
 # Changelog
 
-## v0.2.92 (branch `docs/v0.2.89-enrol-plan`)
+## v0.2.90 (branch `docs/v0.2.89-enrol-plan`)
 
 - Build plan for voice-guided enrolment and voice testing. No behaviour change.
 
