@@ -168,6 +168,28 @@ class VoiceLock:
             log.info("voice lock: another voice ignored (score %.2f, needs %.2f)", self.last_score, threshold)
         return accepted
 
+    def snapshot(self):
+        """An opaque copy of the print (template and threshold), kept with an open question. None when not locked
+        or when there is no print. The copy lives in memory only and works after end()."""
+        if not self.locked or not self.available or self._template is None:
+            return None
+        threshold = COMMAND_THRESHOLD if self._has_command else WAKE_THRESHOLD
+        return (self._template.copy(), threshold)
+
+    def confirms(self, print_, audio, rate, names_friday=False):
+        """True only when the clip may confirm: at least MIN_SECONDS of speech (or it says the name) and a voice
+        that matches the copied print. Unreadable audio or no print: False. Works after end()."""
+        if print_ is None or audio is None:
+            return False
+        template, threshold = print_
+        speech = speech_part(audio, rate)
+        if len(speech) / rate < MIN_SECONDS and not names_friday:
+            return False
+        vector = self._unit(speech, rate) if len(speech) else None
+        if vector is None:
+            return False
+        return float(np.dot(template, vector)) >= threshold
+
     def end(self):
         """Release the lock and forget the voice print."""
         self.locked = False
