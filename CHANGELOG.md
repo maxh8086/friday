@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.2.93 (branch `ci/release-on-merge`)
+
+- Versions are assigned by CI after each merge; each pull request adds a note in `changelog.d/` and no longer edits the version or this file.
+- No change to how Friday behaves.
+
 ## v0.2.92 (branch `docs/v0.2.94-guest-banter`)
 
 - Design (not reviewed or built): teasing, funny and caring lines for partners, children, elders, friends and the office, with limits.

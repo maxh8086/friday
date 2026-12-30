@@ -1,2 +1,0 @@
-- Versions are assigned by CI after each merge; each pull request adds a note in `changelog.d/` and no longer edits the version or this file.
-- No change to how Friday behaves.
