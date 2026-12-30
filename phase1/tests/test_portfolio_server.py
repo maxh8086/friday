@@ -622,7 +622,7 @@ def test_a_price_level_is_a_change_not_a_reminder(env, portfolio, monkeypatch):
 def test_a_timed_reminder_about_a_sell_target_stays_a_reminder(env, portfolio, monkeypatch):
     portfolio["known"] = [BEL]
     change_model(monkeypatch, "set_levels", {"name": "BEL", "sell": 450})
-    ask(env, "remind me at 5 pm to check my sell target")
+    ask(env, "remind me tomorrow at 5 pm to check my sell target")   # "tomorrow": never already past
     assert env.j.asks.current()["kind"] == "reminder"
     assert portfolio["calls"]["claude"] == []
 
