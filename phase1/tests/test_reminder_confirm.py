@@ -1,12 +1,14 @@
 """
 Every new reminder is read back and stored only on yes (reminders.handle -> Draft, confirm; server.Friday asks).
-Timers and the list and cancel commands stay immediate. Times are relative ("in 20 minutes") so no test needs the clock.
+Timers and the list and cancel commands stay immediate. The clock the reminder code reads is pinned to
+NOON, so "in 10 minutes" never falls on the next day however late the tests run.
 """
 
 import re
 import sys
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -17,6 +19,12 @@ from test_google_server import ask, friday_lines   # noqa: F401,E402
 
 NOON = time.mktime((2026, 12, 28, 12, 0, 0, 0, 0, -1))
 PASSED = "That time has passed, so I didn't set it."
+
+
+@pytest.fixture(autouse=True)
+def noon(monkeypatch):
+    # only the reminder module's clock: the server's own timers keep the real one
+    monkeypatch.setattr(reminders, "time", SimpleNamespace(time=lambda: NOON))
 
 
 def stored():
@@ -53,7 +61,7 @@ def test_a_second_request_replaces_the_first(env):
 
 
 def test_a_late_yes_stores_nothing():
-    late = reminders.Draft("call the bank", time.time() - 1)
+    late = reminders.Draft("call the bank", NOON - 1)
     assert reminders.confirm(late) == PASSED
     assert reminders._load() == []
 
