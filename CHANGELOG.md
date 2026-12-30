@@ -1,6 +1,6 @@
 # Changelog
 
-## v0.2.84 (branch `fix/laptop-scale`)
+## v0.2.86 (branch `fix/laptop-scale`)
 
 - New page: one type scale (chat and controls 13px, labels at least 12px).
 - New page: the model selector matches the buttons, an unpicked Claude button is a whole pill, the clock glows, and light mode keeps the glass look on picked items.
@@ -9,6 +9,11 @@
 - New page: the orb stays centred in its ring at every size, and the clock and buttons have a visible glow (a zero count stays plain).
 - New page: phones show a short time and date; light mode uses shadows instead of glow.
 - New page: a laptop-sized window keeps near-normal text and gets taller panels; only a big monitor scales the text up.
+
+## v0.2.85 (branch `docs/v0.2.83-guest-voices`)
+
+- Design (not reviewed or built): a new voice is asked its name and, if it agrees, saved as a guest; guests are named in the chat and greeted by name.
+- No behaviour change.
 
 ## v0.2.83 (branch `fix/v0.2.80-claude-signed-out`)
 
