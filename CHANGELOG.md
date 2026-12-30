@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.2.73 (branch `feat/v0.2.73-picked-reminders`)
+
+- Every new reminder now asks yes or no before it is kept. Friday says the words and the time, for example "Set a reminder at 6:00 pm today: paani peena. Yes or no?". Nothing is stored until you say yes.
+- Reminders can be asked in other words. When the fixed wordings cannot read a request, the local model reads the words and a simple time. Hindi clock times such as "shaam 6 baje" work this way too.
+- Reminders take no weekdays or dates: "today" or "tomorrow" with a clock time, or "in" some minutes or hours.
+- Timers and the Remind button on mail are unchanged. They still set at once.
+
 ## v0.2.72 (branch `feat/v0.2.72-mail-side-panel`)
 
 - Mail opens as a side panel in the HUD, in the same window: it covers the left and centre columns, and the transcript and the tabs stay visible and clickable. On a narrow window the mail sits above the transcript. Settings and the profile panel are still pop-ups.

@@ -289,10 +289,10 @@ Say or type, for example:
 - "set a timer for 10 minutes", "set a 10 minute timer"
 - Hindi and Hinglish, after a while only: "10 मिनट बाद chai याद दिलाना", "आधे घंटे बाद", "10 minute baad chai yaad dilana"
 - "what are my reminders", "cancel the reminder to call the bank", "cancel the timer", "cancel all reminders"
-- Other wordings of mail, calendar, the daily summary and the reminder list (English, Hindi, Hinglish): the local model
+- Other wordings of mail, calendar, the daily summary, the reminder list and new reminders (English, Hindi, Hinglish): the local model
   picks the action when no fixed phrase matches. "Understand other wordings" in Settings turns it off.
 
-Friday says back the time it set. A time with no am or pm is the next time the clock shows it. A reminder request never reaches a model: when it cannot be understood, Friday says so and gives these forms. When a reminder is due, Friday shows it, plays the ready sound if sounds are on, and says it, once. More than two minutes late, it says "You missed a reminder at 3 pm: ..." instead. Reminders are kept in `data\reminders.json` by the HUD only; the terminal version says "Reminders work in the HUD."
+Friday reads back each new reminder and asks yes or no; it keeps the reminder only after yes. A time with no am or pm is the next time the clock shows it. A reminder request the fixed wordings cannot read may go to the local model, which reads its words and time. When it cannot be understood, Friday says so and gives these forms. When a reminder is due, Friday shows it, plays the ready sound if sounds are on, and says it, once. More than two minutes late, it says "You missed a reminder at 3 pm: ..." instead. Reminders are kept in `data\reminders.json` by the HUD only; the terminal version says "Reminders work in the HUD."
 
 ## Background research
 
