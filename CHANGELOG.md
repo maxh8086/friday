@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.2.74 (branch `fix/v0.2.74-private-unlock`)
+
+- "open private items", "unlock private item", "private item open karo" and "private खोलो" now unlock private items. Whole-sentence matching is kept.
+- A portfolio or stock question while locked now asks "Unlock now?" in the question's language. A yes runs the Windows Hello check and then answers the question; a no, or a cancelled check, stays locked. Nothing private is said before the check passes.
+- The local model can call an unlock tool (unlock_private_items). "user_asked" runs the check at once; "needed_to_answer" asks yes or no first, then answers the original question. Only the local model is offered the tool, and only on a personal computer, while locked and before any web search.
+- Market replies no longer say the internal data status (fresh, stale, status) as spoken text.
+- "Sensex ka price" and similar near misses ("can six ka price") are asked as "Did you mean Sensex?" before any price is read. The hearing model's spelling list now has Sensex, Nifty and the confirmed company names.
+
 ## v0.2.72 (branch `feat/v0.2.72-mail-side-panel`)
 
 - Mail opens as a side panel in the HUD, in the same window: it covers the left and centre columns, and the transcript and the tabs stay visible and clickable. On a narrow window the mail sits above the transcript. Settings and the profile panel are still pop-ups.
