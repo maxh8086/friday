@@ -84,6 +84,7 @@ CHANGE = re.compile(
     r"|(?<![a-z0-9])track\s+kar"
     r"|\d+(?:\.\d+)?\s*(?:shares?|units?|शेयर)(?![a-z0-9])"
     r"|(?<![a-z0-9])mere\s+paas\s+\d"
+    r"|(?<![a-z0-9])i\s+have\s+\d+(?:\.\d+)?\s+[a-z&]+(?:\s+[a-z&]+)?\s+shares?(?![a-z0-9])"
     r"|(?<![a-z0-9])account\s+\d{4}(?!\d)"
     r"|(?<![a-z0-9])\d+(?:\.\d+)?\s*(?:pe|par|पर)\s+(?:aa\s*jaaye|aa\s*jaye|aa\s*jay|aa\s*jae|aaye|aye|आए|आ\s*जाए)"
     r"(?![a-z])")
