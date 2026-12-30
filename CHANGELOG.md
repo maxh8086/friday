@@ -4,6 +4,12 @@
 
 - Saving the mail first look now records the Google account when none was noted, so a later reconnect no longer runs the first look again.
 
+## v0.2.89 (branch `fix/screen-sizing`)
+
+- New page: the top frame has a visible edge in light mode, and the clock has the Ready button's ring.
+- New page: your newest message and the newest answer are highlighted.
+- New page: bigger text on small screens and phones; slimmer buttons and frames on big screens.
+
 ## v0.2.88 (branch `docs/v0.2.88-voice-intro`)
 
 - Design (not reviewed or built): voice-guided owner enrolment and measurement, and the first-meeting questions.
