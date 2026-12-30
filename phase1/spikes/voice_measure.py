@@ -22,7 +22,9 @@ import numpy as np
 ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
+import speakers   # noqa: E402
 import voicelock  # noqa: E402
+from speakers import score, template  # noqa: E402
 
 RATE = 16000
 ENROL_SECONDS = 6.0
@@ -71,29 +73,11 @@ class Trial:
     score: float | None   # None when under MIN_SECONDS of speech or no vector
 
 
-def template(vectors):
-    """The unit average of unit vectors: the owner's print."""
-    units = [v / np.linalg.norm(v) for v in vectors]
-    mean = np.mean(units, axis=0)
-    return mean / np.linalg.norm(mean)
-
-
-def score(print_, vector):
-    if vector is None or np.linalg.norm(vector) == 0:
-        return None
-    return float(np.dot(print_, vector / np.linalg.norm(vector)))
-
-
 def thresholds(trials):
-    """(lower, upper): upper sits just above the highest non-owner score, lower just below the lowest owner
-    score (never above upper). None without a scored owner trial and a scored non-owner trial."""
+    """speakers.thresholds applied to this run's trials: owner scores against every other scored trial."""
     owner = [t.score for t in trials if t.group == "owner" and t.score is not None]
     other = [t.score for t in trials if t.group != "owner" and t.score is not None]
-    if not owner or not other:
-        return None
-    upper = max(other) + MARGIN
-    lower = min(upper, min(owner) - MARGIN)
-    return (round(lower, 4), round(upper, 4))
+    return speakers.thresholds(owner, other)
 
 
 def passed(trials):
