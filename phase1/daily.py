@@ -40,9 +40,10 @@ def _counts(items, unit):
     return f"{len(items)} {unit}" + ("" if len(items) == 1 else "s")
 
 
-def build(now=None, hindi=False):
+def build(now=None, hindi=False, shown=None):
     """(spoken, view) for today: counts only in the spoken line; the view has the events, then the main mail.
-    hindi=True gives the Hindi spoken line; the view is the same."""
+    hindi=True gives the Hindi spoken line; the view is the same. shown, a list, gets the mail items put in the rows,
+    in row order (for "read the first one", v0.2.63)."""
     now = google_auth.naive_local(now) if now is not None else datetime.now()
     midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
     events = calendar_read.today(now)
@@ -88,8 +89,11 @@ def build(now=None, hindi=False):
     rows = [{"left": e["when"], "main": e["title"], "sub": "Event", "unread": False, "linkedin": False}
             for e in event_list]
     skipped = mail_actions.skipped_ids()     # left off the screen rows (the counts above stay as they are)
+    row_mails = [m for m in mail_list if m["category"] == "main" and m.get("id") not in skipped]
     rows += [{"left": m["sender"], "main": m["subject"], "sub": "Mail", "unread": m["unread"],
-              "linkedin": m["linkedin"]} for m in mail_list if m["category"] == "main" and m.get("id") not in skipped]
+              "linkedin": m["linkedin"]} for m in row_mails]
+    if shown is not None:
+        shown.extend(row_mails)
     view = {"type": "google_view", "kind": "summary", "title": "Today", "rows": rows, "note": note,
             "more": bool(events["more"] or mails["more"])}
     return spoken, view
