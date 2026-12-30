@@ -83,7 +83,9 @@ was worked out afterwards). With one stream the delay held within 2 to 7 ms.
 | Cancelling, level 0.008 | 1 | 2 of 3 |
 
 Her voice came through 16 to 49 dB quieter. Both rows with no cancelling and with cancelling interrupted once on the
-very first sentence after a start, before any delay is known. A second voice was added to the microphone signal in
+very first sentence after a start, before any delay is known.
+Fixed in v0.2.62: the cause was the detector learning the echo's level from the silence before a late speaker
+was heard. Three fresh starts on the user's speaker: 3 of 3 interrupted before, 0 of 3 after. A second voice was added to the microphone signal in
 software, not spoken in the room. **Talking over her is better but not reliable.** Not yet tried with the user's voice.
 
 ### Step 3: cut only on good evidence, and resume in place

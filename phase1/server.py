@@ -183,6 +183,7 @@ TEST_PHRASE = "Testing one two three"   # the Test button speaks this with Kokor
 HOLD_SECONDS = 25.0          # a barge-in hold releases itself after this long, if nothing else releases it
 TAIL_SECONDS = 0.9           # the phase is "tail" this long after the sound stops: the speaker is still heard up to 0.46 s after it (measured), so 0.2 s let Friday hear her own end as the user
 LEVEL_WINDOW_SECONDS = 0.6   # the echo level is the loudest 0.1 s played in this window
+ECHO_ARRIVAL_SECONDS = 1.2   # a Bluetooth speaker is heard up to 0.8 s late: quiet before this is not her echo's level
 SPEAKER_GIVE_UP_SECONDS = 2.0  # a sentence on the kept-open stream ends this long after its length at the latest
 log = logging.getLogger("friday")   # the console and friday.log; never logs what was said
 
@@ -453,7 +454,7 @@ class Friday:
         self.echo = echo.Canceller(talk.SAMPLE_RATE)
         self.speaker = speaker.Speaker(on_played=self.echo.wrote, on_open=self.echo.restarted) if self.echo.available else None
         self.barge = bargein.BargeDetector(talk.SAMPLE_RATE, self.phase, self.ref, self.hold.set,
-                                           trusted=self.echo.trusted)
+                                           trusted=self.echo.trusted, arrived=self.echo_arrived)
         self.voice_lock = voicelock.VoiceLock(voicelock.load_embedder() if settings.voice_lock() else None)
         self.false_alarms = 0          # barge-in captures ignored during this reply
         self.keep_lock = False         # an interrupt (talk-over request or name) will be followed by a request or a listen
@@ -467,6 +468,7 @@ class Friday:
         self.previous_sentence = ""
         self._playing = False          # True while a sentence is sounding
         self._tail_started = float("-inf")
+        self._sound_started = float("-inf")   # when the sentence now playing was handed to the speaker
         self._last_request_words = frozenset()   # the previous request's words, for the turn record's repeat_prev (never stored)
         self._levels = collections.deque()   # (time, level) of the sound played, for ref()
 
@@ -3383,6 +3385,7 @@ class Friday:
             first = samples[:window]                      # the first window is known before the sound starts
             self._levels.append((time.time(), float(np.sqrt(np.mean(np.square(first)))) if len(first) else 0.0))
             self._playing = True                          # set before the sound starts, so the stream's start is "playing"
+            self._sound_started = time.time()
             own = self.speaker is not None and self.speaker.play(samples, rate)   # the kept-open stream (speaker.py)
             if not own:
                 sd.play(samples, rate)
@@ -3444,6 +3447,10 @@ class Friday:
                 return False
             time.sleep(0.05)
         return not self.stop_speaking
+
+    def echo_arrived(self):
+        """True once the sentence that is playing can be heard at the microphone (the speaker plays late)."""
+        return time.time() - self._sound_started >= ECHO_ARRIVAL_SECONDS
 
     def phase(self):
         """"playing" while a sentence sounds, "tail" for TAIL_SECONDS after, else "quiet"."""

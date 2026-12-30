@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.2.62 (branch `fix/v0.2.62-first-sentence-echo`)
+
+- Friday no longer interrupts herself on her first sentence after a start. A speaker heard late left the microphone quiet for the first 0.6 s, so the talk-over detector learned that her echo was almost silent. It now learns the level only from 1.2 s into a sentence.
+
 ## v0.2.60 (branch `feat/v0.2.60-echo-cancel`)
 
 - While Friday speaks, her own voice is removed from the microphone (WebRTC echo cancellation with noise suppression, `pywebrtc-audio` 0.2.0, Apache-2.0); her speech now goes through one output stream kept open (closed after 2 minutes idle) so the speaker delay stays steady; the delay is measured from what she says, so the first sentences after a start are not cancelled; without the package, or if the stream cannot open, speech plays as before.
