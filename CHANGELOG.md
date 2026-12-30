@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.2.97 (branch `fix/reminder-test-midnight`)
+
+- No change to how Friday behaves: a reminder test no longer fails when run just before midnight.
+
 ## v0.2.96 (branch `docs/wellbeing-design`)
 
 - Design (not reviewed or built): medicines per person and digital wellbeing.
