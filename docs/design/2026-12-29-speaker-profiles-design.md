@@ -121,7 +121,9 @@ decision, 30 December 2026). This includes visiting children; the owner can dele
 
 **How long a voice is kept** (the owner's decision, 30 December 2026). A child's or teen's voice is deleted one year
 after their last visit, everyone else's three years after it. Every recognised visit starts the period again. The
-owner's own voice never expires. Relatives, and guests with no age group, count as "everyone else" **(my call)**.
+owner's own voice and family voices never expire, at any age. Family means a relation the owner has approved with
+Windows Hello, so a guest cannot stay for ever by claiming it **(my call)**. Guests with no age group count as
+"everyone else" **(my call)**.
 
 **What expiry removes** (the owner's decision). Only the voice print is deleted. The text record stays: name, relation,
 age group and last visit. Such a person is a new voice again; if they give the same name, Friday asks whether they
