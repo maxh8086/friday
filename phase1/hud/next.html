@@ -982,6 +982,20 @@ body .t.conv .log::-webkit-scrollbar-thumb{background:rgba(190,205,255,.75);bord
 body.lt .t.conv .log::-webkit-scrollbar-track{background:rgba(60,60,120,.12)}
 body.lt .t.conv .log::-webkit-scrollbar-thumb{background:rgba(80,90,170,.65)}
 </style>
+<style id="next-type">
+/* one readable type scale at every size: chat 15px, controls 13px, nothing to read under 12px */
+body .t.conv .log span,body .t.conv .log .empty{font-size:15px!important;line-height:1.5}
+body .t.conv .log .meta span,body .t.conv .log .meta .toolic,body .t.conv .log .secs,body .t.conv .log .when{font-size:12px!important}
+body textarea,body .google-search{font-size:14px!important}
+body button,body select{font-size:13px!important}
+body .t b,body .conv>b{font-size:15px}
+body .t small,body .t .dim,body .hint2,body .hint2 span,body .clock .d,body .mail-counts td{font-size:13px!important}
+body .mail-counts th,body .mode-pill,body #voice-lock,body .t .tiny,body th,body caption,body legend span,body .label b,body .label i,body .counters div{font-size:12px!important}
+body .services span{font-size:12px!important;letter-spacing:.1em}
+/* with Mail open on a wide screen, the chat gets shorter so Mute, Talk and Reset stay on screen */
+@media (min-width:861px){body.mail-open .t.conv{height:calc(100vh - 272px)!important;min-height:300px}body.mail-open .grid{grid-template-rows:auto!important}}
+body .note,body .settings-note,body label,body .empty-note,body .sess-detail,body .m{font-size:13px!important}
+</style>
 </head>
 <body>
 <nav class="nav" aria-label="Panels"><button type="button" data-open="sessions">Sessions</button><button type="button" data-open="usage">Usage</button></nav>

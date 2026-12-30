@@ -159,3 +159,11 @@ def test_large_screens_scale_the_page_and_the_chat_never_scrolls_sideways():
 def test_a_laptop_screen_is_not_zoomed_like_a_big_monitor():
     text = (Path(__file__).parent.parent / "hud" / "next.html").read_text(encoding="utf-8")
     assert "(innerHeight - 1100) / 500" in text and "gridTemplateRows" in text
+
+
+def test_one_readable_type_scale():
+    text = (Path(__file__).parent.parent / "hud" / "next.html").read_text(encoding="utf-8")
+    block = text[text.index('<style id="next-type">'):]
+    block = block[:block.index("</style>")]
+    assert "font-size:15px" in block and "font-size:12px" in block
+    assert not any(f"font-size:{n}px" in block for n in range(1, 12))
