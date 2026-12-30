@@ -132,6 +132,7 @@ class Pending:
     hidden: bool = False          # private material was left out while locked: the reply says so
     hinglish: bool = False        # the question is Hinglish: Devanagari prompt, reply checked (hindi.py)
     can_unlock: bool = False      # the unlock tool may be offered (personal computer, gate closed, no search yet)
+    can_ask_claude: bool = False  # the ask_claude tool may be offered (a cloud engine is selected: local first)
 
 
 @dataclass
@@ -148,6 +149,7 @@ class Turn:
                                   # the start of the reply after post-processing
     private: bool = False         # the reply used private material: stored private, never logged
     unlock: str = ""              # the model called unlock_private_items: its reason (private_items.UNLOCK_REASONS)
+    claude_question: str = ""     # the model asked for Claude: the question it would send (never sent before a yes)
 
 
 def request(path, body=None, timeout=10):
@@ -238,6 +240,32 @@ def _calls_of(message):
             for call_ in message.get("tool_calls") or []]
 
 
+ASK_CLAUDE_TOOL = {"type": "function", "function": {
+    "name": "ask_claude",
+    "description": "Ask Claude, a cloud model, a question you cannot answer well yourself. Only when the user's request "
+                   "needs it. Friday shows the user the exact question and sends it only after they say yes. Never put "
+                   "private items, portfolio or holdings in the question.",
+    "parameters": {"type": "object", "properties": {
+        "question": {"type": "string", "description": "the question, in the user's words"}},
+        "required": ["question"]}}}
+
+
+def _claude_question(calls):
+    """The question of the ask_claude call in these tool calls, or None when there is no such call."""
+    for call_ in calls or []:
+        if call_["function"].get("name") != ASK_CLAUDE_TOOL["function"]["name"]:
+            continue
+        args = call_["function"].get("arguments") or {}
+        if isinstance(args, str):
+            try:
+                args = json.loads(args or "{}")
+            except ValueError:
+                args = {}
+        question = args.get("question") if isinstance(args, dict) else None
+        return " ".join(str(question or "").split()) or ""
+    return None
+
+
 def _unlock_reason(calls):
     """The reason of the unlock_private_items call in these tool calls (user_asked or needed_to_answer), or None when
     there is none. A missing or unknown reason is needed_to_answer: the user is asked first."""
@@ -311,7 +339,7 @@ class LocalChat:
         return turn.reply, turn.tokens_in, turn.tokens_out
 
     def turn(self, text, system_prompt, model, context="", web=None, name="", on_sentence=None, cancel=None,
-             can_unlock=False):
+             can_unlock=False, can_ask_claude=False):
         """One question. With web (a Web), the model may call web_search. In "ask" mode the first call stops
         here as a Turn with a pending question; nothing is searched until resume(..., approved=True).
         can_unlock: the model may call unlock_private_items (private_items.UNLOCK_TOOL) while the gate is closed and
@@ -356,7 +384,7 @@ class LocalChat:
         messages = [{"role": "system", "content": system}] + history + [{"role": "user", "content": text}]
         return self._advance(Pending(text=text, model=model, messages=messages, name=name, conv_id=conv["id"],
                                      asked_at=time.time(), hinglish=hinglish, private=used, hidden=hidden,
-                                     can_unlock=can_unlock and not unlocked),
+                                     can_unlock=can_unlock and not unlocked, can_ask_claude=can_ask_claude),
                              web, on_sentence, cancel)
 
     def resume(self, pending, approved, web, on_sentence=None, cancel=None):
@@ -377,7 +405,8 @@ class LocalChat:
                 state.messages[0] = {"role": "system", "content": state.messages[0]["content"].replace(
                     websearch.TOOL_RULES, websearch.NO_TOOLS_NOTE)}
             offer = state.can_unlock and state.rounds == 0 and not private_items.GATE.unlocked()
-            tools = (web_tools or []) + ([private_items.UNLOCK_TOOL] if offer else [])
+            ask_offer = state.can_ask_claude and state.rounds == 0 and not (state.private or state.hidden)
+            tools = (web_tools or []) + ([private_items.UNLOCK_TOOL] if offer else []) + ([ASK_CLAUDE_TOOL] if ask_offer else [])
             body = {"model": state.model, "messages": state.messages, "stream": False,
                     "chat_template_kwargs": {"enable_thinking": False}}
             if tools:
@@ -394,6 +423,11 @@ class LocalChat:
                 calls = [{"id": "call_text", "function": {"name": "web_search", "arguments": {"query": written}}}]
                 content = ""
             message = llama.assistant_message(content, calls)
+            question = _claude_question(calls)
+            if question is not None and not (state.private or state.hidden):
+                # the model cannot answer well itself: the question goes to the user to approve (server.py), nothing is sent
+                return Turn(reply=None, pending=None, sources=list(state.sources), searches=state.searches,
+                            tokens_in=state.tokens_in, tokens_out=state.tokens_out, claude_question=question or state.text)
             reason = _unlock_reason(calls)
             if reason is not None:           # the unlock request: returned at once, nothing else runs or is stored
                 return Turn(reply=None, pending=None, sources=list(state.sources), searches=state.searches,

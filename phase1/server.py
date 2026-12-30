@@ -2776,7 +2776,7 @@ class Friday:
             facts = ""
         return context + "\n\n" + facts if facts else context
 
-    def _ask_local(self, text, pending=None, approved=False, on_sentence=None, cancel=None):
+    def _ask_local(self, text, pending=None, approved=False, on_sentence=None, cancel=None, local_first=False):
         """The Local engine's turn, from this computer. Returns (turn, error): error is the short message to
         say when llama-server or the model fails (turn None); nothing falls back to a cloud model. A turn with
         turn.pending is a question for the user, not a reply yet. Resumes a pending turn when given one.
@@ -2800,6 +2800,8 @@ class Friday:
                 # the unlock tool: only while locked, on a personal computer, with a model that can call tools
                 extra = ({"can_unlock": True} if settings.is_personal() and not private_items.GATE.unlocked()
                          and local_chat.supports_tools(model) else {})
+                if local_first and local_chat.supports_tools(model):
+                    extra["can_ask_claude"] = True      # a cloud engine is selected: the local model may ask for Claude
                 turn = self.local_chat.turn(text, instructions() + note, model,
                                             self._context_for(text, open_only=not private_items.GATE.unlocked()), web=web, name=wake.name(),
                                             on_sentence=on_sentence, cancel=cancel, **extra)
@@ -2943,12 +2945,23 @@ class Friday:
             question = self.last_question or ""
         if not question:
             return "What should I ask Claude?", None, None
+        if self._stays_here(question):
+            return "That stays on this computer, so I won't send it to Claude.", None, None
         search_text = self.last_search_text if askclaude.wants_search_text(question) else ""
         sent = askclaude.message(question, search_text)
         # "context" holds the question alone (it is what gets stored when the answer comes back)
         ask_id = self.asks.open(self._with_print({"text": sent, "kind": "send_claude", "query": "", "context": question,
                                                   "pending": None}))
         return "Send this to Claude?", ask_id, f"Send this to Claude?\n\n{sent}"
+
+    def _stays_here(self, question):
+        """True when the question is about private items or the portfolio: it is never sent to Claude, approved or not."""
+        if private_items.phrase(question) is not None or local_chat._private_facts_present(question):
+            return True
+        try:
+            return portfolio_chat.match(question, self._portfolio_known(), instruments.cached(), False) is not None
+        except Exception:
+            return True                                       # when unsure, it stays here
 
     async def _answer_ask(self, asked, answer):
         """The yes or no to the open search question. Returns (reply, answered_by, shown) where shown is the
@@ -3430,7 +3443,7 @@ class Friday:
             explain_window = None                # an explain_mail turn: True when it asks "which one?", False when it explains
             keep_focus = False                   # a turn about the mail on the screen keeps mail_focus; any other drops it
             # "ask Claude ..." only from the Local engine; with Claude as the engine the words are just a request
-            ask_question = None if yes_only or settings.engine() != "local" else askclaude.parse(text)
+            ask_question = None if yes_only else askclaude.parse(text)     # any engine: shown first, sent only after a yes
             if ask_question is None and asked is None:
                 self.last_search_text = ""       # "ask Claude" only takes the search of the reply just before it
             if asked is not None and answer is not None:          # the answer to "Should I search the web?"
@@ -3712,76 +3725,51 @@ class Friday:
                         text = pause_words.interrupted_text(text)   # the engine is told the reply was dropped
                         unrecorded_turn.enter_context(conversations.unrecorded())
                     cut_epoch = self.pause_epoch           # a pause cut while the engine writes: see the check below
-                    if settings.engine() == "local":       # this computer only: no cloud call, no fallback
-                        label_local = local_chat.route_label("local", settings.local_model())
-                        if settings.stream_replies():      # the first sentence is spoken while the model is still writing
-                            stream = ReplyStream(self)
-                            stream.start()
-                        turn, error = await asyncio.to_thread(
-                            self._ask_local, text, on_sentence=stream.push if stream else None,
-                            cancel=stream.cancel if stream else None)
-                        if error is not None:
-                            stopped = stream is not None and stream.cancel.is_set()   # Stop, before anything was written
-                            reply, answered_by = "Stopped." if stopped else error, None
-                            errored = True
-                        elif getattr(turn, "unlock", ""):   # the model called unlock_private_items (v0.2.74)
-                            private, store_engine, tier = True, "instant", 1
-                            if turn.unlock == "user_asked":          # the words asked for it: the Hello check now
-                                reply = await self.private_reply("unlock", in_hindi)
-                                answered_by = local_chat.route_label("instant")
-                            else:                                    # needed to answer: yes or no first, the check after
-                                asked_in_hindi = portfolio_chat.hindi_question(text)
-                                reply = portfolio_chat.UNLOCK_ASK[1 if asked_in_hindi else 0]
-                                answered_by = label_local
-                                ask_id = self.asks.open(self._with_print({
-                                    "text": text, "kind": "unlock_confirm", "origin": "chat", "query": "",
-                                    "context": "", "pending": None, "hindi": asked_in_hindi}))
-                                self._store_portfolio(text, reply, answered_by, started)
-                        elif turn.pending is not None:     # ask mode: nothing searched yet, the user is asked first
-                            reply = websearch.question(turn.pending.query)
+                    # the local model answers first, whatever engine is selected (local first). A cloud engine is only
+                    # reached through a yes to the question Friday shows (ask_claude, "ask Claude", a failed local model)
+                    local_first = settings.engine() != "local"
+                    label_local = local_chat.route_label("local", settings.local_model())
+                    if settings.stream_replies():      # the first sentence is spoken while the model is still writing
+                        stream = ReplyStream(self)
+                        stream.start()
+                    turn, error = await asyncio.to_thread(
+                        self._ask_local, text, on_sentence=stream.push if stream else None,
+                        cancel=stream.cancel if stream else None, local_first=local_first)
+                    if error is not None:
+                        stopped = stream is not None and stream.cancel.is_set()   # Stop, before anything was written
+                        reply, answered_by = "Stopped." if stopped else error, None
+                        errored = True
+                        if local_first and not stopped:    # the local model failed: say so, and ask before any cloud send
+                            spoken, ask_id, asked_shown = self._prepare_claude_send(text)
+                            reply = f"{error} {spoken}"
+                            shown = f"{error}\n\n{asked_shown}" if asked_shown else None
+                    elif getattr(turn, "claude_question", "") and local_first:   # the model asks for Claude: a yes first
+                        spoken, ask_id, shown = self._prepare_claude_send(turn.claude_question)
+                        reply, answered_by = spoken, label_local
+                    elif getattr(turn, "unlock", ""):   # the model called unlock_private_items (v0.2.74)
+                        private, store_engine, tier = True, "instant", 1
+                        if turn.unlock == "user_asked":          # the words asked for it: the Hello check now
+                            reply = await self.private_reply("unlock", in_hindi)
+                            answered_by = local_chat.route_label("instant")
+                        else:                                    # needed to answer: yes or no first, the check after
+                            asked_in_hindi = portfolio_chat.hindi_question(text)
+                            reply = portfolio_chat.UNLOCK_ASK[1 if asked_in_hindi else 0]
                             answered_by = label_local
-                            ask_id = self._open_ask(text, "local", turn.pending.query, pending=turn.pending)
-                        else:
-                            reply = turn.reply
-                            keep_private = bool(getattr(turn, "private", False))   # the Local engine stored it private
-                            streamed = turn.streamed_chars   # None: the spoken text is not the reply's start (logged once)
-                            searches_made = turn.searches
-                            answered_by = label_local + (websearch.SEARCHED_LABEL if turn.searches else "")
-                            shown = research.transcript_text(reply, turn.sources) if turn.sources else None
-                    elif settings.engine() == "chatgpt":      # ChatGPT, chat only: no web search, no Claude, no private facts
-                        context = await asyncio.to_thread(self._context_for, text, True)
-                        if settings.stream_replies() and brain.streams("off", text, conversations.current()):
-                            stream = ReplyStream(self)        # the ChatGPT reply is spoken while it is written
-                            stream.start()
-                        reply = await asyncio.to_thread(self.chatgpt.ask, text, context,
-                                                        stream.push if stream else None,
-                                                        stream.cancel if stream else None)
-                        streamed = self.chatgpt.streamed_chars   # None: the spoken text is not the reply's start
-                        errored = reply == chatgpt.SORRY        # an error after speech began is abandoned
-                        if errored and stream is not None and stream.cancel.is_set():   # Stop, not a fault in ChatGPT
-                            reply = "Stopped."
-                        answered_by = local_chat.route_label("chatgpt")
+                            ask_id = self.asks.open(self._with_print({
+                                "text": text, "kind": "unlock_confirm", "origin": "chat", "query": "",
+                                "context": "", "pending": None, "hindi": asked_in_hindi}))
+                            self._store_portfolio(text, reply, answered_by, started)
+                    elif turn.pending is not None:     # ask mode: nothing searched yet, the user is asked first
+                        reply = websearch.question(turn.pending.query)
+                        answered_by = label_local
+                        ask_id = self._open_ask(text, "local", turn.pending.query, pending=turn.pending)
                     else:
-                        context = await asyncio.to_thread(self._context_for, text, True)   # no private facts to Claude
-                        if settings.stream_replies() and brain.streams(settings.web_search(), text, conversations.current()):
-                            stream = ReplyStream(self)        # the Claude reply is spoken while it is written
-                            stream.start()
-                            reply, wanted, searches = await asyncio.to_thread(
-                                self._ask_claude, text, context, "ask", stream.push, stream.cancel)
-                            streamed = self.brain.streamed_chars    # None: the spoken text is not the reply's start
-                            errored = brain.failed(reply)           # an error after speech began is abandoned
-                            if errored and stream.cancel.is_set():  # Stop or a talk-over, not a fault in Claude
-                                reply = "Stopped."
-                        else:
-                            reply, wanted, searches = await asyncio.to_thread(self._ask_claude, text, context, "ask")
-                        searches_made = searches
-                        if wanted:                         # ask mode: Claude wanted the web; the user decides
-                            reply = websearch.question(wanted)
-                            ask_id = self._open_ask(text, "claude", wanted, context=context)
-                        else:
-                            self.claude_down = brain.failed(reply)
-                        answered_by = local_chat.route_label("claude", self.model) + (
-                            websearch.SEARCHED_LABEL if searches else "")
+                        reply = turn.reply
+                        keep_private = bool(getattr(turn, "private", False))   # the Local engine stored it private
+                        streamed = turn.streamed_chars   # None: the spoken text is not the reply's start (logged once)
+                        searches_made = turn.searches
+                        answered_by = label_local + (websearch.SEARCHED_LABEL if turn.searches else "")
+                        shown = research.transcript_text(reply, turn.sources) if turn.sources else None
                     tier = 2
                     if self.pause_epoch != cut_epoch:      # a pause cut the answer while the engine wrote it
                         self._generation_cut = True
