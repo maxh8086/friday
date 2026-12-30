@@ -124,7 +124,7 @@ def test_a_group_request_opens_its_table_and_speaks_counts_only(env, box, no_mod
 def test_the_keys_and_marks_are_the_same_as_the_mail_table(env, box, no_model):
     say(env, "bank mails first")
     [view] = views(env)
-    assert set(view["rows"][0]) == {"key", "left", "main", "sub", "unread", "linkedin", "keep"}
+    assert set(view["rows"][0]) == {"key", "left", "main", "sub", "unread", "linkedin", "keep", "at"}
     starred = [r for r in view["rows"] if r["main"] == "Account balance update, starred"]
     assert starred[0]["keep"] is True
     assert not any(mid in r["key"] for r in view["rows"] for mid in INBOX)

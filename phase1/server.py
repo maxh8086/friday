@@ -1445,7 +1445,8 @@ class Friday:
             keyed[key] = item
             rows.append({"key": key, "left": item["sender"], "main": item["subject"],
                          "sub": names.get(item["category"], ""), "unread": item["unread"],
-                         "linkedin": item["linkedin"], "keep": bool(item["starred"] or item["important"])})
+                         "linkedin": item["linkedin"], "keep": bool(item["starred"] or item["important"]),
+                         "at": item["received"]})
         view_id = secrets.token_hex(6)
         self.mail_view = {"id": view_id, "filter": filter, "query": query, "next": result["next"], "rows": keyed}
         self._focus_show(mails)                  # the mails on the screen, for "read the second one" (v0.2.63)
@@ -1722,7 +1723,8 @@ class Friday:
             keyed[key] = item
             rows.append({"key": key, "left": item["sender"], "main": item["subject"],
                          "sub": names.get(item["category"], ""), "unread": item["unread"],
-                         "linkedin": item["linkedin"], "keep": bool(item["starred"] or item["important"])})
+                         "linkedin": item["linkedin"], "keep": bool(item["starred"] or item["important"]),
+                         "at": item["received"]})
         view_id = secrets.token_hex(6)
         self.mail_view = {"id": view_id, "filter": "group", "query": "", "next": None, "rows": keyed, "group": group}
         self._focus_show(mails)                  # the group's mails are on the screen (v0.2.63)

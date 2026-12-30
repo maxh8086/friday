@@ -361,43 +361,116 @@
   .settings-card { max-height: calc(100vh - 32px); overflow-y: auto; }
   .settings-card h2 { margin: 0 0 12px; font: 500 15px var(--sans); letter-spacing: 0.24em; text-transform: uppercase; }
   .settings-note { margin: 0 0 16px; color: var(--dim); font-size: 11px; line-height: 1.55; }
-  .settings-card.google-card { width: min(760px, 94vw); max-width: 94vw; }
-  .settings-actions.google-filters { justify-content: flex-start; margin: 0 0 10px; }
-  .google-filters button[aria-pressed="true"] { border-color: rgba(var(--accent), 0.7); color: var(--accent-ink, var(--text)); }
-  .google-scroll { max-height: 60vh; overflow: auto; border: 1px solid var(--line-strong); background: rgba(0,0,0,0.25); }
-  .google-table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 11px; line-height: 1.45; }
-  .google-explain { margin: 0 0 0.6em; font-size: 12px; line-height: 1.45; }
-  .google-explain-mail { max-height: 9em; overflow-y: auto; white-space: pre-wrap; border: 1px solid var(--line-strong); padding: 0.4em; margin-top: 0.4em; }
-  .google-explain[hidden] { display: none; }
-  .google-table th, .google-table td { text-align: left; padding: 7px 9px; vertical-align: top; border-bottom: 1px solid var(--line); white-space: normal; overflow-wrap: anywhere; }
-  .google-table th { position: sticky; top: 0; background: rgba(10,12,16,0.96); font-weight: 500; color: var(--dim); letter-spacing: 0.12em; text-transform: uppercase; font-size: 9.5px; }
-  .google-table th.col-tick, .google-table td.col-tick { width: 5%; text-align: center; }
-  .google-table th.col-from { width: 24%; }
-  .google-table th.col-type { width: 14%; }
-  .google-table th.col-action, .google-table td.col-action { width: 17%; }
-  .google-table td select { font: 400 11px var(--mono); max-width: 100%; }
-  .google-table tr.unread td { font-weight: 700; }
-  .google-table td input[type="checkbox"], .google-table th input[type="checkbox"], .google-bar input[type="checkbox"] { width: auto; padding: 0; }
-  .google-keep { margin-left: 6px; padding: 0 4px; border: 1px solid var(--line-strong); color: var(--dim); font-size: 9px; letter-spacing: 0.08em; text-transform: uppercase; white-space: nowrap; }
-  .google-bar { display: grid; gap: 6px; margin: 0 0 10px; }
-  .google-bar[hidden], .google-readonly[hidden], .google-note[hidden], .google-status[hidden], .google-confirm[hidden], .google-write[hidden] { display: none; }
-  .google-bar-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 11px; color: var(--dim); }
-  .google-bar-row label { display: inline; margin: 0; font-size: 11px; letter-spacing: 0; text-transform: none; }
-  .google-bar-row button, .google-bar-row select, .google-filters button { font-size: 11px; }
-  .google-confirm { color: var(--text); }
-  .google-bar-row button, .google-bar-row select { min-height: 30px; padding: 0 10px; font: 500 11px var(--mono); color: var(--text); background: rgba(255,255,255,0.04); border: 1px solid var(--line-strong); cursor: pointer; }
-  .google-bar-row select option, .google-table td select option { background: #101216; }
-  .google-table td select { color: var(--text); background: rgba(255,255,255,0.04); border: 1px solid var(--line-strong); }
-  .google-bar-row button:hover:not(:disabled) { border-color: rgba(var(--accent), 0.7); background: rgba(var(--accent), 0.08); }
-  .google-bar-row button:disabled { opacity: 0.45; cursor: default; }
-  .settings-card input.google-search { width: 15em; padding: 6px 8px; font-size: 11px; }
-  .google-status { min-height: 1.5em; margin: 10px 0 0; }
-  .first-look-lines p { margin: 2px 0; font-size: 11px; color: var(--dim); overflow-wrap: anywhere; }
-  .google-table td.first-look-group { color: var(--dim); letter-spacing: 0.12em; text-transform: uppercase; font-size: 9.5px; padding-top: 12px; }
-  #first-look-table th.col-tick, #first-look-table td.col-tick { width: 3.5em; min-width: 3.5em; white-space: nowrap; }
-  #first-look-table th:nth-child(2), #first-look-table td:nth-child(2) { width: auto; }
-  #first-look-table th:nth-child(3), #first-look-table td:nth-child(3) { width: 6.5em; white-space: nowrap; }
-  #first-look-table th:nth-child(4), #first-look-table td:nth-child(4) { width: 30%; }
+  /* ---------- mail panes (v0.2.69): Google and the first look sit in the page grid over the left and core columns, light or dark like Gmail, as the system is set ---------- */
+  .mailpane {
+    grid-column: 1 / 3; grid-row: 3; position: relative; z-index: 5; min-height: 0; overflow: hidden;
+    display: flex; color-scheme: light; background: var(--g-page); color: var(--g-text);
+    font: 400 13px/1.4 "Google Sans", Roboto, "Segoe UI", Arial, sans-serif;
+  }
+  .mailpane { --g-page: #f6f8fc; --g-text: #202124; --g-muted: #5f6368; --g-blue: #0b57d0; --g-surface: #fff; --g-line: #e0e2e6; --g-line-soft: #e8eaed; --g-line-button: #dadce0; --g-hover: #f1f3f4; --g-hover-tab: #eef3fb; --g-read: #f2f6fc; --g-selected: #c2dbff; --g-search: #eaf1fb; --g-said: #e8f0fe; --g-keep: #fce8b2; --g-warn: #fef7e0; --g-warn-line: #f9e08a; --g-snack-link: #8ab4f8; --g-on-blue: #fff; --g-snack: #202124; --g-snack-text: #f1f3f4; }
+  @media (prefers-color-scheme: dark) {
+    .mailpane { color-scheme: dark; --g-page: #1f1f1f; --g-text: #e3e3e3; --g-muted: #c4c7c5; --g-blue: #a8c7fa; --g-surface: #2a2a2b; --g-line: #444746; --g-line-soft: #3c4043; --g-line-button: #5f6368; --g-hover: #37393b; --g-hover-tab: #2d3138; --g-read: #1b1b1c; --g-selected: #004a77; --g-search: #3c4043; --g-said: #1c2f4a; --g-keep: #594a10; --g-warn: #3a3420; --g-warn-line: #6b5a1e; --g-snack-link: #0b57d0; --g-on-blue: #062e6f; --g-snack: #e3e3e3; --g-snack-text: #1f1f1f; }
+  }
+  .mailpane .mail-card,
+  .mailpane .google-card {
+    width: 100%; height: 100%; min-height: 0; display: flex; flex-direction: column; gap: 8px;
+    padding: 14px 18px; overflow-y: auto; scrollbar-width: thin; background: var(--g-page);
+  }
+  .mailpane .mail-head { display: flex; align-items: center; gap: 14px; }
+  .mailpane .mail-head h2 { margin: 0; flex: 0 0 auto; font: 400 22px/1.2 "Google Sans", Roboto, "Segoe UI", Arial, sans-serif; color: var(--g-text); letter-spacing: 0; text-transform: none; }
+  .mailpane .google-search { flex: 0 1 560px; min-width: 0; width: auto; margin-left: auto; padding: 9px 16px; border: 0; border-radius: 24px; background: var(--g-search); color: var(--g-text); font: 400 14px "Google Sans", Roboto, "Segoe UI", Arial, sans-serif; outline: none; }
+  .mailpane .google-search::placeholder { color: var(--g-muted); }
+  .mailpane .google-search:focus { background: var(--g-surface); box-shadow: 0 1px 3px rgba(60, 64, 67, 0.3); }
+  .mailpane .mail-x { flex: 0 0 auto; width: 36px; height: 36px; min-height: 36px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--g-muted); font: 400 24px/1 Roboto, Arial, sans-serif; display: grid; place-items: center; cursor: pointer; }
+  .mailpane .mail-x:hover:not(:disabled) { background: var(--g-line-soft); color: var(--g-text); }
+  .visually-hidden { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+  .mailpane button, .mailpane select { font: 500 12px "Google Sans", Roboto, "Segoe UI", Arial, sans-serif; color: var(--g-text); background: var(--g-surface); border: 1px solid var(--g-line-button); border-radius: 16px; padding: 0 12px; min-height: 30px; cursor: pointer; }
+  .mailpane button:hover:not(:disabled), .mailpane select:hover { background: var(--g-hover); }
+  .mailpane button:disabled { opacity: 0.45; cursor: default; }
+  .mailpane button:focus-visible, .mailpane select:focus-visible, .mailpane input:focus-visible, .mailpane .google-explain-mail:focus-visible { outline: 2px solid var(--g-blue); outline-offset: 2px; }
+  .mailpane label { display: inline; margin: 0; font-size: 12px; letter-spacing: 0; text-transform: none; color: var(--g-muted); }
+  .mailpane .mail-tabs { display: flex; flex-wrap: wrap; gap: 0; margin: 0; border-bottom: 1px solid var(--g-line); }
+  .mailpane .mail-tabs button { min-height: 40px; padding: 0 14px; border: 0; border-radius: 0; background: transparent; color: var(--g-muted); border-bottom: 3px solid transparent; }
+  .mailpane .mail-tabs button:hover:not(:disabled) { background: var(--g-hover-tab); }
+  .mailpane .mail-tabs button[aria-pressed="true"] { color: var(--g-blue); border-bottom-color: var(--g-blue); font-weight: 700; }
+  .mailpane .google-bar { display: grid; gap: 6px; margin: 0; }
+  .mailpane .google-bar-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12px; color: var(--g-muted); }
+  .mailpane .google-bar-row select { min-height: 28px; }
+  .mailpane .ticked-label { margin-right: 6px; font-size: 12px; color: var(--g-muted); }
+  .mailpane .icon-btn { width: 32px; height: 32px; min-height: 32px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--g-muted); display: inline-grid; place-items: center; }
+  .mailpane .icon-btn:hover:not(:disabled) { background: var(--g-line-soft); color: var(--g-text); }
+  .mailpane .text-btn { min-height: 28px; padding: 0 10px; font-size: 12px; border-radius: 14px; }
+  .mailpane svg { width: 18px; height: 18px; fill: currentColor; display: block; }
+  .mailpane .google-confirm { padding: 8px 12px; border: 1px solid var(--g-warn-line); border-radius: 8px; background: var(--g-warn); color: var(--g-text); }
+  .mailpane .google-confirm button:first-of-type { background: var(--g-blue); border-color: var(--g-blue); color: var(--g-on-blue); }
+  .mailpane .google-bar input[type="checkbox"] { width: auto; padding: 0; }
+  .mailpane .google-scroll { flex: 1 1 auto; min-height: 160px; max-height: none; overflow: auto; border: 0; border-radius: 8px; background: var(--g-surface); box-shadow: 0 1px 2px rgba(60, 64, 67, 0.3); }
+  .mailpane .google-table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 13px; line-height: 1.4; color: var(--g-text); }
+  .mailpane .google-table th, .mailpane .google-table td { text-align: left; height: 40px; padding: 0 10px; vertical-align: middle; border: 0; border-bottom: 1px solid var(--g-line-soft); white-space: normal; overflow-wrap: anywhere; }
+  .mailpane .google-table th { position: sticky; top: 0; z-index: 1; height: 36px; background: var(--g-surface); font-weight: 400; font-size: 12px; color: var(--g-muted); letter-spacing: 0; text-transform: none; border-bottom: 1px solid var(--g-line); }
+  .mailpane .google-table th.col-tick, .mailpane .google-table td.col-tick { width: 44px; text-align: center; padding: 0 4px; }
+  .mailpane .google-table th.col-from, .mailpane .google-table td.col-from { width: 22%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .mailpane .google-table th.col-date, .mailpane .google-table td.col-date { width: 16%; text-align: right; white-space: nowrap; }
+  .mailpane .google-table td.col-subject { overflow: hidden; }
+  .mailpane .google-table td input[type="checkbox"], .mailpane .google-table th input[type="checkbox"] { width: auto; padding: 0; margin: 0; accent-color: var(--g-blue); }
+  .mailpane .google-table tr.unread td { font-weight: 700; }
+  .mailpane .google-table tbody tr { background: var(--g-read); }
+  .mailpane .google-table tbody tr.unread { background: var(--g-surface); }
+  .mailpane .google-table tbody tr:hover td { background: var(--g-surface); box-shadow: inset 0 1px 0 var(--g-line-button), inset 0 -1px 0 var(--g-line-button); }
+  .mailpane .google-table tbody tr.selected td { background: var(--g-selected); }
+  .mailpane .google-keep { flex: 0 0 auto; margin-left: 6px; padding: 0 5px; border-radius: 4px; background: var(--g-keep); color: var(--g-text); font-size: 11px; letter-spacing: 0; text-transform: none; white-space: nowrap; }
+  .mailpane .mail-chip { flex: 0 0 auto; margin-left: 6px; padding: 0 6px; border-radius: 4px; background: var(--g-line-soft); color: var(--g-muted); font-size: 11px; white-space: nowrap; }
+  .mailpane .subject-line { display: flex; align-items: center; min-width: 0; }
+  .mailpane .subject-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .mailpane .when { color: var(--g-muted); font-size: 12px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .mailpane .row-actions { display: none; justify-content: flex-end; align-items: center; gap: 2px; }
+  .mailpane .google-table tbody tr:hover .row-actions,
+  .mailpane .google-table tbody tr:focus-within .row-actions { display: inline-flex; }
+  .mailpane .google-table tbody tr:hover .when:not(:only-child),
+  .mailpane .google-table tbody tr:focus-within .when:not(:only-child) { display: none; }
+  .mailpane .row-act { width: 30px; height: 30px; min-height: 30px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--g-muted); display: inline-grid; place-items: center; }
+  .mailpane .row-act svg { width: 17px; height: 17px; }
+  .mailpane .row-act:hover:not(:disabled) { background: var(--g-line-soft); color: var(--g-text); }
+  .mailpane .google-table td.first-look-group { padding-top: 12px; height: auto; color: var(--g-blue); font-size: 12px; font-weight: 500; letter-spacing: 0; text-transform: none; border-bottom: 0; }
+  .mailpane .first-look-lines p { margin: 2px 0; font-size: 12px; color: var(--g-muted); overflow-wrap: anywhere; }
+  .mailpane #first-look-table th.col-tick, .mailpane #first-look-table td.col-tick { width: 3.5em; min-width: 3.5em; white-space: nowrap; }
+  .mailpane #first-look-table th:nth-child(2), .mailpane #first-look-table td:nth-child(2) { width: auto; }
+  .mailpane #first-look-table th:nth-child(3), .mailpane #first-look-table td:nth-child(3) { width: 6.5em; white-space: nowrap; }
+  .mailpane #first-look-table th:nth-child(4), .mailpane #first-look-table td:nth-child(4) { width: 30%; }
+  .mailpane .google-explain { margin: 0; padding: 14px 18px; border-radius: 8px; background: var(--g-surface); box-shadow: 0 1px 2px rgba(60, 64, 67, 0.3); font-size: 13px; }
+  .mailpane .google-explain p { margin: 0 0 6px; }
+  .mailpane .google-explain #google-explain-head { font-size: 12px; color: var(--g-muted); }
+  .mailpane .google-explain #google-explain-subject { font: 400 20px/1.3 "Google Sans", Roboto, "Segoe UI", Arial, sans-serif; color: var(--g-text); }
+  .mailpane .google-explain #google-explain-said { padding: 10px 12px; border-radius: 8px; background: var(--g-said); color: var(--g-text); }
+  .mailpane .google-explain-mail { max-height: 9em; overflow-y: auto; white-space: pre-wrap; border: 0; border-top: 1px solid var(--g-line); padding: 10px 0 0; margin-top: 8px; color: var(--g-text); }
+  .mailpane .google-status { min-height: 1.5em; margin: 0; color: var(--g-text); }
+  .mailpane .google-status.has-text { min-height: 40px; padding: 8px 14px; border-radius: 6px; background: var(--g-snack); color: var(--g-snack-text); }
+  .mailpane .google-status.has-text button { background: transparent; border: 0; color: var(--g-snack-link); }
+  .mailpane .settings-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; margin: 0; }
+  .mailpane .settings-actions button { min-height: 28px; padding: 0 12px; border-radius: 14px; color: var(--g-text); background: var(--g-surface); border: 1px solid var(--g-line-button); font: 500 12px "Google Sans", Roboto, "Segoe UI", Arial, sans-serif; letter-spacing: 0; text-transform: none; }
+  .mailpane .settings-actions button:hover:not(:disabled) { background: var(--g-hover); }
+  body.mail-open::after { display: none; }   /* no scanlines over the light mail pane */
+  .mailpane .note { margin: 0; font-size: 12px; color: var(--g-muted); }
+  .google-bar[hidden], .google-readonly[hidden], .google-note[hidden], .google-status[hidden], .google-confirm[hidden], .google-write[hidden], .google-explain[hidden] { display: none; }
+  @media (hover: none) {
+    .mailpane .row-actions { display: inline-flex; }
+    .mailpane .when:not(:only-child) { display: none; }
+  }
+  /* phone width: two-line rows (sender and date, then subject); actions come from the ticked toolbar */
+  @media (max-width: 700px) {
+    .mailpane #google-table, .mailpane #google-table thead, .mailpane #google-table tbody { display: block; }
+    .mailpane #google-table thead th:not(.col-tick) { display: none; }
+    .mailpane #google-table thead tr { display: block; }
+    .mailpane #google-table thead th.col-tick { display: block; position: static; width: auto; text-align: left; padding-left: 14px; line-height: 36px; }
+    .mailpane #google-table tbody tr { display: grid; grid-template-columns: 36px minmax(0, 1fr) auto; border-bottom: 1px solid var(--g-line-soft); padding: 6px 0; }
+    .mailpane #google-table tbody td { display: block; height: auto; width: auto; border: 0; padding: 1px 8px 1px 0; }
+    .mailpane #google-table tbody td.col-tick { grid-column: 1; grid-row: 1 / 3; width: auto; padding: 2px 0 0; }
+    .mailpane #google-table tbody td.col-from { grid-column: 2; grid-row: 1; width: auto; }
+    .mailpane #google-table tbody td.col-date { grid-column: 3; grid-row: 1; width: auto; }
+    .mailpane #google-table tbody td.col-subject { grid-column: 2 / 4; grid-row: 2; }
+    .mailpane #google-table .row-actions { display: none; }
+    .mailpane #google-table .when { display: inline; }
+  }
   .settings-card label { display: block; font-size: 9.5px; letter-spacing: 0.18em; text-transform: uppercase; color: var(--dim); margin-bottom: 6px; }
   .settings-card input {
     width: 100%; font: 400 12px var(--mono); color: var(--text); background: rgba(0,0,0,0.4);
@@ -422,6 +495,15 @@
     .panel.grow { min-height: 220px; }
     header { padding: 12px 16px; flex-wrap: wrap; gap: 12px; }
     footer { position: static; z-index: auto; padding: 12px 16px; flex-wrap: wrap; gap: 8px; }
+    body.mail-open { overflow: hidden; }
+    body.mail-open .app { height: 100dvh; grid-template-columns: 1fr; grid-template-rows: minmax(0, 3fr) minmax(0, 2fr);
+           grid-template-areas: "mail" "right"; }
+    body.mail-open header, body.mail-open .tabs, body.mail-open .left, body.mail-open .core, body.mail-open footer { display: none !important; }
+    body.mail-open .mailpane { grid-area: mail; }
+    body.mail-open .right { min-height: 0; }
+    body.mail-open .right .hint, body.mail-open .right .conv-bar, body.mail-open .right .lock-row, body.mail-open .right .label { display: none !important; }
+    body.mail-open .right .ask textarea { min-height: 36px; max-height: 60px; }
+    body.mail-open .right .talk { padding: 8px; font-size: 10px; margin-bottom: 6px; }
   }
 </style>
 </head>
@@ -625,6 +707,118 @@
     <span id="foot-voice">Voice local · Whisper + Kokoro</span>
     <span id="foot-model">Claude · haiku</span>
   </footer>
+  <div id="google-popup" class="mailpane" role="dialog" aria-labelledby="google-popup-title" tabindex="-1" hidden>
+    <div class="mail-card google-card">
+      <div class="mail-head">
+        <h2 id="google-popup-title">Google</h2>
+        <input id="google-search" class="google-search" type="search" maxlength="100" placeholder="Search mail" aria-label="Search mail">
+        <button id="google-close" class="mail-x" type="button" aria-label="Close" title="Close"><span class="visually-hidden">Close</span><span aria-hidden="true">&times;</span></button>
+      </div>
+      <div class="mail-tabs google-filters" id="google-filters" hidden>
+        <button type="button" data-filter="today" aria-pressed="false">Today</button>
+        <button type="button" data-filter="all" aria-pressed="false">All</button>
+        <button type="button" data-filter="unread" aria-pressed="false">Unread</button>
+        <button type="button" data-filter="linkedin" aria-pressed="false">LinkedIn</button>
+        <button type="button" data-filter="social" aria-pressed="false">Promotions and social</button>
+      </div>
+      <div class="google-bar" id="google-bar" hidden>
+        <div class="google-bar-row mail-toolbar">
+          <span class="ticked-label">Ticked (<span id="google-ticked-count">0</span>):</span>
+          <button type="button" data-tick="trash" class="icon-btn google-write" title="Trash" aria-label="Trash"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg><span class="visually-hidden">Trash</span></button>
+          <button type="button" data-tick="archive" class="icon-btn google-write" title="Archive" aria-label="Archive"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M20.54 5.23l-1.39-1.68C18.88 3.21 18.47 3 18 3H6c-.47 0-.88.21-1.16.55L3.46 5.23C3.17 5.57 3 6.02 3 6.5V19c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V6.5c0-.48-.17-.93-.46-1.27zM12 17.5L6.5 12H10v-2h4v2h3.5L12 17.5zM5.12 5l.81-1h12l.94 1H5.12z"/></svg><span class="visually-hidden">Archive</span></button>
+          <button type="button" data-tick="read" class="icon-btn google-write" title="Mark read" aria-label="Mark read"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M20 8l-8 5-8-5V6l8 5 8-5v2zm0-4H4C2.9 4 2 4.9 2 6v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2z"/></svg><span class="visually-hidden">Mark read</span></button>
+          <button type="button" data-tick="unread" class="icon-btn google-write" title="Mark unread" aria-label="Mark unread"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M20 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm0 4l-8 5-8-5V6l8 5 8-5v2z"/></svg><span class="visually-hidden">Mark unread</span></button>
+          <button type="button" data-tick="skip" class="icon-btn " title="Skip" aria-label="Skip"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 4l10 8-10 8V4zm12 0h2v16h-2z"/></svg><span class="visually-hidden">Skip</span></button>
+          <button type="button" data-tick="remind" class="icon-btn google-write" title="Remind me" aria-label="Remind me"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M11.99 2C6.47 2 2 6.48 2 12s4.47 10 9.99 10C17.52 22 22 17.52 22 12S17.52 2 11.99 2zM12 20c-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8-3.58 8-8 8zm.5-13H11v6l5.25 3.15.75-1.23-4.5-2.67z"/></svg><span class="visually-hidden">Remind me</span></button>
+        </div>
+        <div class="google-bar-row">
+          <span>All in this filter:</span>
+          <button type="button" data-all="trash" class="text-btn google-write">Trash</button>
+          <button type="button" data-all="archive" class="text-btn google-write">Archive</button>
+          <button type="button" data-all="read" class="text-btn google-write">Mark read</button>
+          <button type="button" data-all="unread" class="text-btn google-write">Mark unread</button>
+          <button type="button" data-all="skip" class="text-btn ">Skip</button>
+        </div>
+        <div class="google-bar-row google-write">
+          <label for="google-when">Reminder time</label>
+          <select id="google-when">
+            <option value="1h">In 1 hour</option>
+            <option value="evening">This evening</option>
+            <option value="tomorrow">Tomorrow 9 am</option>
+          </select>
+        </div>
+        <div class="google-bar-row google-confirm" id="google-confirm" role="group" aria-label="Confirm" hidden>
+          <span id="google-confirm-text"></span>
+          <button type="button" id="google-confirm-yes">Yes, do it</button>
+          <button type="button" id="google-confirm-no">Cancel</button>
+        </div>
+      </div>
+      <p class="note google-readonly" id="google-readonly" hidden>Read only. Open Settings and press Connect Google to allow changes.</p>
+      <p class="note google-note" id="google-note" hidden></p>
+      <div class="google-explain" id="google-explain" hidden>
+        <p id="google-explain-head"></p>
+        <p id="google-explain-subject"></p>
+        <p id="google-explain-said"></p>
+        <div class="google-explain-mail" id="google-explain-mail" tabindex="0" aria-label="The text of the mail"></div>
+      </div>
+      <div class="google-scroll">
+        <table class="google-table" id="google-table">
+          <thead id="google-head"></thead>
+          <tbody id="google-rows"></tbody>
+        </table>
+      </div>
+      <div class="google-bar-row google-status" id="google-status" role="status">
+        <span id="google-status-text"></span>
+        <button type="button" id="google-stop" hidden>Stop</button>
+        <button type="button" id="google-undo" hidden>Undo</button>
+      </div>
+      <p class="note" id="google-more" hidden>There are more. Use Next 50 to see them.</p>
+      <div class="settings-actions mail-footer">
+        <button id="google-next" type="button" hidden>Next 50</button>
+        <button id="google-summary-btn" type="button">Today's summary</button>
+        <button id="google-undo-today" type="button">Undo today</button>
+      </div>
+    </div>
+  </div>
+  <div id="first-look-popup" class="mailpane" role="dialog" aria-labelledby="first-look-title" tabindex="-1" hidden>
+    <div class="mail-card google-card">
+      <div class="mail-head">
+        <h2 id="first-look-title">Your mail, last 30 days</h2>
+      </div>
+      <p class="note" id="first-look-state" role="status"></p>
+      <div class="first-look-lines" id="first-look-head"></div>
+      <div class="google-scroll">
+        <table class="google-table" id="first-look-table">
+          <thead><tr><th class="col-tick">Tick</th><th class="col-from">From</th><th>Mails</th><th>What you did</th></tr></thead>
+          <tbody id="first-look-rows"></tbody>
+        </table>
+      </div>
+      <div class="google-bar">
+        <div class="google-bar-row">
+          <button id="first-look-save" type="button" disabled>Save my choices</button>
+          <button id="first-look-later" type="button" disabled>Not now</button>
+        </div>
+        <div class="google-bar-row">
+          <button id="first-look-trash" type="button" disabled>Trash their mail now</button>
+          <button id="first-look-archive" type="button" disabled>Archive their mail now</button>
+          <button id="first-look-tag" type="button" disabled>Tag their mail now</button>
+        </div>
+        <div class="google-bar-row google-confirm" id="first-look-confirm" role="group" aria-label="Confirm" hidden>
+          <span id="first-look-confirm-text"></span>
+          <button type="button" id="first-look-confirm-yes">Confirm</button>
+          <button type="button" id="first-look-confirm-no">Cancel</button>
+        </div>
+      </div>
+      <p class="note google-readonly" id="first-look-readonly" hidden>Press Connect Google to allow changing mail.</p>
+      <div class="google-bar-row google-status" id="first-look-status" role="status">
+        <span id="first-look-status-text"></span>
+        <button type="button" id="first-look-undo" hidden>Undo</button>
+      </div>
+      <div class="settings-actions">
+        <button id="first-look-close" type="button">Close</button>
+      </div>
+    </div>
+  </div>
 </div>
 <div class="toast" id="toast"></div>
 <div id="settings" class="settings" role="dialog" aria-modal="true" aria-labelledby="settings-title" hidden>
@@ -717,115 +911,6 @@
     </div>
   </div>
 </div>
-<div id="google-popup" class="settings" role="dialog" aria-modal="true" aria-labelledby="google-popup-title" hidden>
-  <div class="settings-card google-card">
-    <h2 id="google-popup-title">Google</h2>
-    <div class="settings-actions google-filters" id="google-filters" hidden>
-      <button type="button" data-filter="today" aria-pressed="false">Today</button>
-      <button type="button" data-filter="all" aria-pressed="false">All</button>
-      <button type="button" data-filter="unread" aria-pressed="false">Unread</button>
-      <button type="button" data-filter="linkedin" aria-pressed="false">LinkedIn</button>
-      <button type="button" data-filter="social" aria-pressed="false">Promotions and social</button>
-      <input id="google-search" class="google-search" type="search" maxlength="100" placeholder="Search mail" aria-label="Search mail">
-    </div>
-    <div class="google-bar" id="google-bar" hidden>
-      <div class="google-bar-row">
-        <span>Ticked (<span id="google-ticked-count">0</span>):</span>
-        <button type="button" data-tick="trash" class="google-write">Trash</button>
-        <button type="button" data-tick="archive" class="google-write">Archive</button>
-        <button type="button" data-tick="read" class="google-write">Mark read</button>
-        <button type="button" data-tick="unread" class="google-write">Mark unread</button>
-        <button type="button" data-tick="skip">Skip</button>
-        <button type="button" data-tick="remind" class="google-write">Remind</button>
-      </div>
-      <div class="google-bar-row">
-        <span>All in this filter:</span>
-        <button type="button" data-all="trash" class="google-write">Trash</button>
-        <button type="button" data-all="archive" class="google-write">Archive</button>
-        <button type="button" data-all="read" class="google-write">Mark read</button>
-        <button type="button" data-all="unread" class="google-write">Mark unread</button>
-        <button type="button" data-all="skip">Skip</button>
-      </div>
-      <div class="google-bar-row google-write">
-        <label for="google-when">Reminder time</label>
-        <select id="google-when">
-          <option value="1h">In 1 hour</option>
-          <option value="evening">This evening</option>
-          <option value="tomorrow">Tomorrow 9 am</option>
-        </select>
-      </div>
-      <div class="google-bar-row google-confirm" id="google-confirm" role="group" aria-label="Confirm" hidden>
-        <span id="google-confirm-text"></span>
-        <button type="button" id="google-confirm-yes">Yes, do it</button>
-        <button type="button" id="google-confirm-no">Cancel</button>
-      </div>
-    </div>
-    <p class="note google-readonly" id="google-readonly" hidden>Read only. Open Settings and press Connect Google to allow changes.</p>
-    <p class="note google-note" id="google-note" hidden></p>
-    <div class="google-explain" id="google-explain" hidden>
-      <p id="google-explain-head"></p>
-      <p id="google-explain-subject"></p>
-      <p id="google-explain-said"></p>
-      <div class="google-explain-mail" id="google-explain-mail" tabindex="0" aria-label="The text of the mail"></div>
-    </div>
-    <div class="google-scroll">
-      <table class="google-table" id="google-table">
-        <thead id="google-head"></thead>
-        <tbody id="google-rows"></tbody>
-      </table>
-    </div>
-    <div class="google-bar-row google-status" id="google-status" role="status">
-      <span id="google-status-text"></span>
-      <button type="button" id="google-stop" hidden>Stop</button>
-      <button type="button" id="google-undo" hidden>Undo</button>
-    </div>
-    <p class="note" id="google-more" hidden>There are more. Use Next 50 to see them.</p>
-    <div class="settings-actions">
-      <button id="google-next" type="button" hidden>Next 50</button>
-      <button id="google-summary-btn" type="button">Today's summary</button>
-      <button id="google-undo-today" type="button">Undo today</button>
-      <button id="google-close" type="button">Close</button>
-    </div>
-  </div>
-</div>
-<div id="first-look-popup" class="settings" role="dialog" aria-modal="true" aria-labelledby="first-look-title" hidden>
-  <div class="settings-card google-card">
-    <h2 id="first-look-title">Your mail, last 30 days</h2>
-    <p class="note" id="first-look-state" role="status"></p>
-    <div class="first-look-lines" id="first-look-head"></div>
-    <div class="google-scroll">
-      <table class="google-table" id="first-look-table">
-        <thead><tr><th class="col-tick">Tick</th><th class="col-from">From</th><th>Mails</th><th>What you did</th></tr></thead>
-        <tbody id="first-look-rows"></tbody>
-      </table>
-    </div>
-    <div class="google-bar">
-      <div class="google-bar-row">
-        <button id="first-look-save" type="button" disabled>Save my choices</button>
-        <button id="first-look-later" type="button" disabled>Not now</button>
-      </div>
-      <div class="google-bar-row">
-        <button id="first-look-trash" type="button" disabled>Trash their mail now</button>
-        <button id="first-look-archive" type="button" disabled>Archive their mail now</button>
-        <button id="first-look-tag" type="button" disabled>Tag their mail now</button>
-      </div>
-      <div class="google-bar-row google-confirm" id="first-look-confirm" role="group" aria-label="Confirm" hidden>
-        <span id="first-look-confirm-text"></span>
-        <button type="button" id="first-look-confirm-yes">Confirm</button>
-        <button type="button" id="first-look-confirm-no">Cancel</button>
-      </div>
-    </div>
-    <p class="note google-readonly" id="first-look-readonly" hidden>Press Connect Google to allow changing mail.</p>
-    <div class="google-bar-row google-status" id="first-look-status" role="status">
-      <span id="first-look-status-text"></span>
-      <button type="button" id="first-look-undo" hidden>Undo</button>
-    </div>
-    <div class="settings-actions">
-      <button id="first-look-close" type="button">Close</button>
-    </div>
-  </div>
-</div>
-
 <script>
 /* =====================================================================
    Friday HUD
@@ -1346,19 +1431,20 @@ $('ask-input').addEventListener('keydown', e => {
 });
 document.addEventListener('keydown', e => {
   if (!$('profile-panel').hidden) return;          // the first-run choice cannot be dismissed: keys do nothing here
-  if (!$('google-popup').hidden) {                  // the Google table is open: Esc closes it; no Talk, no cancel
-    if (e.key === 'Escape') closeGoogle();
-    return;
-  }
-  if (firstLookOpen()) {                            // the first look panel is open: Esc hides it (the look stays)
-    if (e.key === 'Escape') $('first-look-popup').hidden = true;
-    return;
-  }
   if (!$('settings').hidden) {                      // while Settings is open, keys only close it
     if (e.key === 'Escape') closeSettings();
     return;
   }
+  // The mail panes are not modal (v0.2.69): Esc closes the open pane; Space on a control inside it stays that control's.
+  const paneOpen = !$('google-popup').hidden || firstLookOpen();
+  if (paneOpen && e.key === 'Escape') {
+    if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') { e.target.blur(); return; }
+    if (!$('google-popup').hidden) closeGoogle(); else $('first-look-popup').hidden = true;
+    syncMailPane();
+    return;
+  }
   if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') { if (e.key === 'Escape') e.target.blur(); return; }
+  if (paneOpen && e.code === 'Space' && e.target.closest('button, select, [tabindex]:not(.mailpane), .google-explain-mail')) return;
   if (e.code === 'Space') { e.preventDefault(); talkPressed(); }
   if (e.key === 'Escape') send({ type: 'cancel' });
 });
@@ -1431,8 +1517,7 @@ function googleHeadRow(kind, canChange) {
       all.id = 'google-tick-all';
       th.replaceChildren(all);
     }
-    add('From', 'col-from'); add('Subject'); add('Type', 'col-type');
-    if (canChange) add('Action', 'col-action');
+    add('From', 'col-from'); add('Subject'); add('Date', 'col-date');
   } else if (kind === 'summary') {
     add('When / From', 'col-from'); add('What'); add('Kind', 'col-type');
   } else {
@@ -1441,6 +1526,55 @@ function googleHeadRow(kind, canChange) {
   return tr;
 }
 function mailType(row) { return row.linkedin ? 'LinkedIn' : (row.sub || ''); }
+const GOOGLE_ICON_PATHS = {
+  archive: 'M20.54 5.23l-1.39-1.68C18.88 3.21 18.47 3 18 3H6c-.47 0-.88.21-1.16.55L3.46 5.23C3.17 5.57 3 6.02 3 6.5V19c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V6.5c0-.48-.17-.93-.46-1.27zM12 17.5L6.5 12H10v-2h4v2h3.5L12 17.5zM5.12 5l.81-1h12l.94 1H5.12z',
+  trash: 'M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z',
+  read: 'M20 8l-8 5-8-5V6l8 5 8-5v2zm0-4H4C2.9 4 2 4.9 2 6v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2z',
+  unread: 'M20 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm0 4l-8 5-8-5V6l8 5 8-5v2z',
+  remind: 'M11.99 2C6.47 2 2 6.48 2 12s4.47 10 9.99 10C17.52 22 22 17.52 22 12S17.52 2 11.99 2zM12 20c-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8-3.58 8-8 8zm.5-13H11v6l5.25 3.15.75-1.23-4.5-2.67z',
+};
+const GOOGLE_SVG_NS = 'http://www.w3.org/2000/svg';
+function googleIcon(name) {
+  const svg = document.createElementNS(GOOGLE_SVG_NS, 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.setAttribute('focusable', 'false');
+  const path = document.createElementNS(GOOGLE_SVG_NS, 'path');
+  path.setAttribute('d', GOOGLE_ICON_PATHS[name]);
+  svg.appendChild(path);
+  return svg;
+}
+// The time a mail arrived: a clock time today, "30 Dec" this year, "30/12/25" before. Empty when the server has no time.
+function mailWhen(at) {
+  if (!at) return '';
+  const d = new Date(at * 1000);
+  const now = new Date();
+  if (d.toDateString() === now.toDateString()) return d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  const two = n => String(n).padStart(2, '0');
+  if (d.getFullYear() === now.getFullYear()) return `${d.getDate()} ${d.toLocaleString([], { month: 'short' })}`;
+  return `${two(d.getDate())}/${two(d.getMonth() + 1)}/${String(d.getFullYear()).slice(-2)}`;
+}
+// Hover or focus on a row shows these over its time; touch screens and narrow windows always show them.
+function googleRowActions(row) {
+  const subject = row.main || 'mail';
+  const group = document.createElement('span');
+  group.className = 'row-actions';
+  group.setAttribute('role', 'group');
+  group.setAttribute('aria-label', `Action… for ${subject}`);
+  ['archive', 'trash', row.unread ? 'read' : 'unread', 'remind'].forEach(action => {
+    const label = `${GOOGLE_ACTION_WORDS[action]}: ${subject}`;
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'row-act';
+    b.title = label;
+    b.setAttribute('aria-label', label);
+    b.disabled = googleBusy;
+    b.appendChild(googleIcon(action));
+    b.onclick = () => googleAct(action, [row.key]);
+    group.appendChild(b);
+  });
+  return group;
+}
 function googleRow(kind, row, canChange) {   // canChange: the tick column (mail always has one)
   const tr = document.createElement('tr');
   if (kind !== 'mail') {
@@ -1448,42 +1582,50 @@ function googleRow(kind, row, canChange) {   // canChange: the tick column (mail
     return tr;
   }
   if (row.unread) tr.className = 'unread';
+  if (googleTicked.has(row.key)) tr.classList.add('selected');
   if (canChange) {
     const td = document.createElement('td');
     td.className = 'col-tick';
     td.appendChild(googleCheck(`Tick: ${row.main || 'mail'}`, googleTicked.has(row.key), e => {
       if (e.target.checked) googleTicked.add(row.key); else googleTicked.delete(row.key);
+      tr.classList.toggle('selected', e.target.checked);
       updateTicked();
     }));
     tr.appendChild(td);
   }
   tr.appendChild(googleCell(row.left));
-  const subject = googleCell(row.main);
+  const subject = document.createElement('td');
+  subject.className = 'col-subject';
+  const line = document.createElement('span');
+  line.className = 'subject-line';
+  const text = document.createElement('span');
+  text.className = 'subject-text';
+  text.textContent = row.main == null ? '' : String(row.main);
+  line.appendChild(text);
   if (row.keep) {
     const mark = document.createElement('span');
     mark.className = 'google-keep';
     mark.title = 'Starred or important: left out of the all-in-this-filter actions';
     mark.textContent = 'keep';
-    subject.appendChild(mark);
+    line.appendChild(mark);
   }
+  const type = mailType(row);
+  if (type) {
+    const chip = document.createElement('span');
+    chip.className = 'mail-chip';
+    chip.textContent = type;
+    line.appendChild(chip);
+  }
+  subject.appendChild(line);
   tr.appendChild(subject);
-  tr.appendChild(googleCell(mailType(row)));
-  if (canChange) {
-    const td = document.createElement('td');
-    td.className = 'col-action';
-    const select = document.createElement('select');
-    select.setAttribute('aria-label', `Action for ${row.main || 'mail'}`);
-    select.disabled = googleBusy;
-    select.appendChild(new Option('Action…', ''));
-    Object.entries(GOOGLE_ACTION_WORDS).forEach(([value, label]) => select.appendChild(new Option(label, value)));
-    select.onchange = () => {
-      const action = select.value;
-      select.value = '';
-      if (action) googleAct(action, [row.key]);
-    };
-    td.appendChild(select);
-    tr.appendChild(td);
-  }
+  const when = document.createElement('td');
+  when.className = 'col-date';
+  const time = document.createElement('span');
+  time.className = 'when';
+  time.textContent = mailWhen(row.at);
+  when.appendChild(time);
+  if (googleCanChange()) when.appendChild(googleRowActions(row));
+  tr.appendChild(when);
   return tr;
 }
 function drawGoogleRows() {
@@ -1520,6 +1662,7 @@ function setGoogleStatus(text, opts = {}) {
   $('google-status-text').textContent = text || '';
   $('google-stop').hidden = !opts.stop;
   $('google-undo').hidden = !opts.undo;
+  $('google-status').classList.toggle('has-text', !!(text || opts.stop || opts.undo));
 }
 function plural(n, one, many) { return n === 1 ? one : `${n} ${many}`; }
 function confirmQuestion(action, n) {
@@ -1614,6 +1757,7 @@ function renderGoogle(m) {
   const explained = !!m.explain;
   $('google-explain').hidden = !explained;
   if (explained) $('google-filters').hidden = true;
+  $('google-search').hidden = $('google-filters').hidden;
   const allRow = $('google-bar').querySelector('[data-all]');
   if (allRow) allRow.closest('.google-bar-row').hidden = explained;
   if (explained) {
@@ -1625,8 +1769,8 @@ function renderGoogle(m) {
     googleTicked = new Set((m.rows || []).map(r => r.key));
   }
   drawGoogleRows();
-  $('google-popup').hidden = false;
-  $('google-close').focus();
+  openMailPane('google-popup');
+  $('google-popup').querySelector('.mail-card').scrollTop = 0;   // a new view starts at its top
 }
 /* ---------- the mail first look: the panel after Google connects, or "Look at my mail again" ---------- */
 let firstLook = null;             // the look on screen: the server's ready message (it carries no Gmail ids)
@@ -1732,6 +1876,7 @@ function drawFirstLookButtons() {
 function firstLookStatus(text, opts = {}) {
   $('first-look-status-text').textContent = text || '';
   $('first-look-undo').hidden = !opts.undo;
+  $('first-look-status').classList.toggle('has-text', !!(text || opts.undo));
 }
 function firstLookAct(kind) {
   if (!firstLook || firstLookBusy) return;
@@ -1770,7 +1915,7 @@ function renderFirstLook(m) {
     $('first-look-confirm').hidden = true;
     $('first-look-state').textContent = 'Reading your last 30 days of mail. Nothing will be changed.';
     firstLookStatus('');
-    $('first-look-popup').hidden = false;
+    openMailPane('first-look-popup');
     drawFirstLook();
     return;
   }
@@ -1782,13 +1927,13 @@ function renderFirstLook(m) {
     $('first-look-confirm').hidden = true;
     $('first-look-state').textContent = 'Nothing has been changed. Tick the rows you want, then press a button.';
     firstLookStatus('');
-    $('first-look-popup').hidden = false;
+    openMailPane('first-look-popup');
     drawFirstLook();
     return;
   }
   if (m.state === 'failed') {
     firstLookBusy = false;
-    $('first-look-popup').hidden = false;
+    openMailPane('first-look-popup');
     $('first-look-state').textContent = m.message || "I couldn't read your mail.";
     drawFirstLookButtons();
     return;
@@ -1800,10 +1945,29 @@ function renderFirstLook(m) {
     firstLookBusy = false;
     firstLookPending = null;
     $('first-look-popup').hidden = true;
+    syncMailPane();
     drawFirstLook();
   }
 }
 
+// The mail panes (v0.2.69) sit in the page grid, not over it. syncMailPane marks the page while one is open (narrow:
+// mail above the transcript); openMailPane shows one pane on the Command tab, closing Settings first.
+function syncMailPane() {
+  const open = !$('google-popup').hidden || firstLookOpen();
+  document.body.classList.toggle('mail-open', open);
+  $('transcript').scrollTop = $('transcript').scrollHeight;
+}
+function openMailPane(id) {
+  closeSettings();
+  if (activeTab !== 'command') showTab('command');
+  const pane = $(id);
+  const wasHidden = pane.hidden;
+  pane.hidden = false;
+  syncMailPane();
+  const focused = document.activeElement;
+  const typing = !!focused && ['INPUT', 'TEXTAREA', 'SELECT'].includes(focused.tagName);
+  if (wasHidden && !typing) pane.focus({ preventScroll: true });
+}
 function closeGoogle() {
   $('google-popup').hidden = true;
   $('google-rows').replaceChildren();
@@ -1814,6 +1978,7 @@ function closeGoogle() {
   googleBusy = false;
   setGoogleStatus('');
   hideGoogleConfirm();
+  syncMailPane();
 }
 // Filter buttons and search: the server answers with a new google_view.
 document.querySelectorAll('#google-filters [data-filter]').forEach(b => b.onclick = () => {
@@ -1885,7 +2050,7 @@ $('first-look-confirm-no').onclick = () => {
   drawFirstLookButtons();
 };
 $('first-look-undo').onclick = () => { $('first-look-undo').hidden = true; firstLookUndo = true; send({ type: 'google_undo', scope: 'last' }); };
-$('first-look-close').onclick = () => { $('first-look-popup').hidden = true; };
+$('first-look-close').onclick = () => { $('first-look-popup').hidden = true; syncMailPane(); };
 $('chatgpt-sign-in').onclick = () => send({ type: 'chatgpt_sign_in' });
 $('chatgpt-sign-out').onclick = () => send({ type: 'chatgpt_sign_out' });
 
@@ -2171,6 +2336,11 @@ function showTab(name) {
     b.tabIndex = on ? 0 : -1;
   });
   ['.left', '.core', '.right'].forEach(sel => { document.querySelector(sel).hidden = name !== 'command'; });
+  if (name !== 'command') {                          // a mail pane shows on the Command tab only (v0.2.69)
+    if (!$('google-popup').hidden) closeGoogle();
+    $('first-look-popup').hidden = true;
+  }
+  syncMailPane();
   // The Transcript sits in the .right column, which was hidden while another tab was shown: scroll once it is visible.
   if (name === 'command') $('transcript').scrollTop = $('transcript').scrollHeight;
   $('view-sessions').hidden = name !== 'sessions';
