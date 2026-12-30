@@ -18,8 +18,10 @@ from pathlib import Path
 import conversations
 import hearing     # hearing.generating marks Gemma busy while a reply is written (hearing.py)
 import hindi
+import kb_search    # the known facts for a prompt: the private ones only while the gate is open (kb_search.py)
 import llama
 import normalizer
+import private_items  # the gate for private items: their turns reach the model only while it is open
 import recall      # questions about earlier chat: the saved record goes into the system prompt (recall.py)
 import settings
 from sentence_stream import Sentences as _Sentences, blocks_stream as _blocks_stream
@@ -126,6 +128,8 @@ class Pending:
     declined: bool = False
     tokens_in: int = 0
     tokens_out: int = 0
+    private: bool = False         # private material went into the prompt while open: the reply is stored private
+    hidden: bool = False          # private material was left out while locked: the reply says so
     hinglish: bool = False        # the question is Hinglish: Devanagari prompt, reply checked (hindi.py)
 
 
@@ -141,6 +145,7 @@ class Turn:
     search_text: str = ""         # the web search text this reply used (kept in memory only, for "ask Claude")
     streamed_chars: int = 0       # characters of reply already passed to on_sentence; None when that text is not
                                   # the start of the reply after post-processing
+    private: bool = False         # the reply used private material: stored private, never logged
 
 
 def request(path, body=None, timeout=10):
@@ -231,10 +236,31 @@ def _calls_of(message):
             for call_ in message.get("tool_calls") or []]
 
 
-def _messages(conv):
-    """The last 20 exchanges of a conversation as chat messages, for the model."""
-    return [{"role": turn.get("role"), "content": turn.get("text", "")}
-            for turn in (conv.get("turns") or [])[-2 * TURNS:]]
+def _history_turns(conv, unlocked=False):
+    """The turns the model sees as history: private ones only while unlocked; action lines never (they reach the
+    model only through the recall block)."""
+    return [turn for turn in conversations.visible(conv.get("turns") or [], unlocked) if not turn.get("action")][-2 * TURNS:]
+
+
+def _messages(conv, unlocked=False):
+    """The last 20 exchanges of a conversation as chat messages, for the model. Private turns only while unlocked."""
+    return [{"role": turn.get("role"), "content": turn.get("text", "")} for turn in _history_turns(conv, unlocked)]
+
+
+def _private_facts_present(text):
+    """True when the known facts for this question include a private one (mail or calendar)."""
+    try:
+        return kb_search.known_facts(text, open_only=False) != kb_search.known_facts(text, open_only=True)
+    except Exception:
+        return False
+
+
+def prompt_privacy(unlocked, facts_private, recall_private, recall_differs, history_private):
+    """(used, hidden) for one prompt. used: private material went into the prompt while open, so the reply is
+    private and stored so. hidden: private material was left out while locked, so the reply says so."""
+    used = bool(unlocked and (facts_private or recall_private or history_private))
+    hidden = bool((not unlocked) and (facts_private or recall_differs))
+    return used, hidden
 
 
 class LocalChat:
@@ -273,7 +299,8 @@ class LocalChat:
         Hinglish, nor for a round that is a tool call). cancel: a threading.Event that ends a streamed reply early."""
         self.switch_to(model)
         conv = conversations.current()
-        raw = _messages(conv)
+        unlocked = private_items.GATE.unlocked()
+        raw = _messages(conv, unlocked=unlocked)
         last_reply = next((m["content"] for m in reversed(raw) if m["role"] == "assistant"), "")
         history = hindi.clean_history(raw)
         hinglish = hindi.wants_hinglish(text, last_reply)
@@ -291,13 +318,23 @@ class LocalChat:
             system += where + "\n\n" + hindi.HINGLISH_RULES
         else:
             system = system_prompt + where
-        if recall.wants(text):                    # a question about earlier talk: the saved chat record is added
-            system += "\n\n" + recall.block(conversations.timed_turns(), text, time.time())
+        all_turns = conversations.timed_turns()
+        shown_turns = conversations.visible(all_turns, unlocked)
+        now = time.time()
+        recall_wanted = recall.wants(text)
+        recall_private = bool(recall_wanted and any(t.get("private") for t in all_turns))
+        recall_differs = bool(recall_wanted and recall.block(all_turns, text, now) != recall.block(shown_turns, text, now))
+        if recall_wanted:                         # a question about earlier talk: the saved chat record is added
+            system += "\n\n" + recall.block(shown_turns, text, now)
+        history_private = any(t.get("private") for t in _history_turns(conv, unlocked))
+        used, hidden = prompt_privacy(unlocked, _private_facts_present(text), recall_private, recall_differs,
+                                      history_private)
         if recall.wants(text) and recall.names_time(text):
             history = []        # the recent exchanges have no times; the model took them for the time asked about
         messages = [{"role": "system", "content": system}] + history + [{"role": "user", "content": text}]
         return self._advance(Pending(text=text, model=model, messages=messages, name=name, conv_id=conv["id"],
-                                     asked_at=time.time(), hinglish=hinglish), web, on_sentence, cancel)
+                                     asked_at=time.time(), hinglish=hinglish, private=used, hidden=hidden),
+                             web, on_sentence, cancel)
 
     def resume(self, pending, approved, web, on_sentence=None, cancel=None):
         """The answer to the permission question: yes runs the waiting search, no answers without search."""
@@ -400,10 +437,13 @@ class LocalChat:
             content = websearch.CANT_ANSWER
         if state.failed:
             content = websearch.FAILED + " " + content
+        if state.hidden:                          # private material was left out: the reply says so (stored and spoken)
+            content = content + private_items.locked_note(state.hinglish)
         conversations.append({"role": "user", "text": state.text, "engine": "local", "model": state.model},
                              now=state.asked_at, conv_id=state.conv_id)
         conversations.append({"role": "assistant", "text": content, "engine": "local", "model": state.model,
-                              "searched": bool(state.searches), "sources": list(state.sources)},
+                              "searched": bool(state.searches), "sources": list(state.sources),
+                              "private": bool(state.private)},
                              conv_id=state.conv_id)
         search_text = ""
         if state.searches:
@@ -416,7 +456,7 @@ class LocalChat:
         else:                                     # post-processing changed the start: the caller cannot rely on it
             streamed = None
         return Turn(reply=content, pending=None, sources=list(state.sources), searches=state.searches,
-                    tokens_in=state.tokens_in, tokens_out=state.tokens_out, search_text=search_text,
+                    tokens_in=state.tokens_in, tokens_out=state.tokens_out, search_text=search_text, private=bool(state.private),
                     streamed_chars=streamed)
 
     def _rewrite(self, state, text):

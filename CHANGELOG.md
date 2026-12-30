@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.2.57 (branch `feat/v0.2.57-private-hello`)
+
+- Private items behind Windows Hello (stage 2 of the mail explain design): "unlock private items" (or "show private items", "प्राइवेट खोलो") asks Windows Hello once and opens private items for 5 minutes, without sliding; "lock private items" closes them. A Windows lock closes them too, noticed by a check every 2 seconds. Chat turns never pop the Hello prompt.
+- Private turns are stored with a private mark: engines (Claude, its reseed, ChatGPT) never receive them, the Local model sees them only while open, and the Transcript shows "Private item (locked)" with its time while closed. The HUD has an Unlock button on a locked line.
+- Each mail change Friday makes is saved as a private line ("Mail from Meera Kulkarni: archived."): the sender and the action, or the count for several, never the subject or text. Not written on a work computer, to the daily note or to the request log.
+- Saved facts from mail and calendar now need the check too: the Local model gets them only while open, and "what do you know about ...", "why", "forget" and a correction ask Windows Hello first. A reply made with private material is stored private and not logged.
+- No encryption, no fact learning, nothing typed is classified. `python -m winhello` runs the check by hand.
+
 ## v0.2.56 (branch `feat/v0.2.56-bench-log`)
 
 - Turn log: four numeric fields for measuring echo and repeats. `since_speech_ms` (ms from Friday's last audio to the listen's start, 0 while it plays; omitted before Friday has spoken), `reply_echo` (0..1: share of the transcript's words that Friday just said; omitted when nothing was said or the transcript is empty), `repeat_prev` (0..1: word overlap with the previous request in this process; omitted for the first) and `barge_phase` (`playing` or `quiet` for a talk-over turn). No words are stored.

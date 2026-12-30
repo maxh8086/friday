@@ -232,6 +232,19 @@ def no_embedding_server(tmp_path, monkeypatch):
     yield
 
 
+@pytest.fixture(autouse=True)
+def no_windows_hello(monkeypatch):
+    """No test pops a real Windows Hello prompt: the PowerShell call behind winhello.verify raises if it is reached.
+    Tests of winhello pass their own fake runner."""
+    import winhello
+
+    def _never(env, timeout):
+        raise AssertionError("tests never run the real Windows Hello check")
+
+    monkeypatch.setattr(winhello, "_powershell", _never)
+    yield
+
+
 @pytest.fixture
 def real_sqlite_vec():
     """The real sqlite-vec module, the one meaning search uses. Imports fail loudly if it is missing."""

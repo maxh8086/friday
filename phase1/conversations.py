@@ -155,15 +155,24 @@ def append(turn, now=None, conv_id=None):
                  "engine": str(turn.get("engine", "")), "model": str(turn.get("model", "")), "ts": t}
         if turn.get("searched"):                 # the reply used a web search: the label shown in the Transcript
             entry["searched"] = True
+        if turn.get("private"):                  # a private item: never sent to an engine, hidden while locked
+            entry["private"] = True
+        if turn.get("action"):                   # an action line (a mail change): private, and never sent to the model
+            entry["action"] = True
         sources = [url for url in (turn.get("sources") or []) if isinstance(url, str)]
         if sources:                              # the pages read, listed under the reply in the Transcript
             entry["sources"] = sources
         conv["turns"].append(entry)
-        if not conv.get("title") and entry["role"] == "user" and entry["text"].strip():
+        if not conv.get("title") and entry["role"] == "user" and entry["text"].strip() and not entry.get("private"):
             conv["title"] = _title(entry["text"])
         conv["last_used"] = t
         _save(conv)
         return conv
+
+
+def visible(turns, unlocked):
+    """The turns to show: private ones only while the gate is open (unlocked is True)."""
+    return [turn for turn in (turns or []) if unlocked or not (isinstance(turn, dict) and turn.get("private"))]
 
 
 def list_conversations(archived=False):

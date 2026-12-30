@@ -264,6 +264,12 @@ Friday keeps one Claude conversation open. The MCP servers and hooks start once,
 
 Say "close the conversation" (or "new conversation") to end it. The next question then starts fresh. Switching between Haiku and Sonnet keeps the same conversation.
 
+### Private items
+
+Say "unlock private items" (or type it) to open private items after a Windows Hello check; they stay open for 5 minutes, then close again, and a Windows lock closes them at once. "Lock private items" closes them early. Private items are the lines Friday saves when it changes mail (sender and action, never the subject or text), saved facts from mail and calendar, and replies made with either. While closed, a private line shows as "Private item (locked)" in the Transcript and the Local model gets none of them; Claude and ChatGPT never get them. Asking what Friday knows about someone, or to forget or correct a private fact, asks for Hello; ordinary chat never does.
+
+This is a gate in Friday, not a lock on the data: nothing is encrypted, so another program under your Windows account can read the saved files. The live mail and calendar panels are not behind it. To try the check by itself, run `python -m winhello` from `phase1`.
+
 ### Named background tasks
 
 Say "run a background task: <what to do>", or "run a background task called alpha: <what to do>". Up to three run at once, each as its own Agent SDK query. When one finishes, Friday says so out loud, and the full answer appears in the transcript.

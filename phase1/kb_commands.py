@@ -15,6 +15,7 @@ import hearing
 import kb_ontology
 import kb_store
 import local_chat
+import private_items   # the gate for private facts (mail and calendar): open 5 minutes after a Windows Hello check
 import websearch
 from kb_store import KBError
 
@@ -172,10 +173,13 @@ def _nobody(name):
 class Memory:
     """One per Friday. ask_model is like local_chat.request; model() returns the model name; now() the time."""
 
-    def __init__(self, ask_model, model, now=time.time):
+    def __init__(self, ask_model, model, now=time.time, gate=None):
         self._ask = ask_model
         self._model = model
         self._now = now
+        self._gate = gate                    # the private items gate (private_items.GATE unless a test gives one)
+        self.last_private = False            # the last answer showed a private fact: the server stores it private
+        self._hidden = False                 # the last answer left private facts out: the locked note is added
         self._pending = None     # (fact ids, time) while a forget question waits for yes or no
         self._last = None        # (fact id, time) of the fact last mentioned: remember, ask with one, why, correct
 
@@ -214,7 +218,32 @@ class Memory:
 
     # --- entry point ------------------------------------------------------------
     def handle(self, text):
-        """The reply for a memory request, or None when the text is not one (the caller carries on)."""
+        """The reply for a memory request, or None when the text is not one (the caller carries on).
+        A private fact is shown only while the gate is open; a closed gate asks Windows Hello first (when a private
+        fact would be shown) and the reply says what was left out."""
+        self.last_private = False
+        self._hidden = False
+        reply = self._handle(text)
+        if reply is not None and self._hidden:
+            reply += private_items.locked_note(bool(HINDI.search(str(text or ""))))
+        return reply
+
+    def _private_open(self):
+        """True when private facts may be shown: the gate is open, or the Hello check just verified."""
+        gate = self._gate or private_items.GATE
+        return gate.unlocked() or gate.unlock(private_items.PROMPT) == "verified"
+
+    def _gated(self, facts):
+        """The facts to show: private ones only when the gate is open (or the check verifies). Marks what it did."""
+        if not any(fact.private for fact in facts):
+            return facts
+        if self._private_open():
+            self.last_private = True
+            return facts
+        self._hidden = True
+        return [fact for fact in facts if not fact.private]
+
+    def _handle(self, text):
         hi = bool(HINDI.search(str(text or "")))
         pending = self._pending_now()
         found = match(text, pending=pending is not None, recent=self._recent_now() is not None)
@@ -273,7 +302,7 @@ class Memory:
     def _facts_for(self, who):
         """The current facts about who (a name, or me), newest first. Word search when no named thing has any."""
         if who.casefold() in ME:
-            return kb_store.you_facts()
+            return self._gated(kb_store.you_facts())
         facts = []
         for thing in kb_store.find_things(who):
             facts += kb_store.facts_about(thing)
@@ -284,7 +313,7 @@ class Memory:
             if fact.id not in seen:
                 seen.add(fact.id)
                 unique.append(fact)
-        return unique
+        return self._gated(unique)
 
     def _nothing_about(self, who, hi):
         if not hi and who.casefold() in ME:
@@ -356,6 +385,12 @@ class Memory:
         fact = kb_store.get(recent[0])
         if fact is None:
             return _pick(hi, NOTHING_TO_EXPLAIN)
+        if fact.private:                     # a private fact is explained only with the gate open (or a verified check)
+            if not self._private_open():
+                self._hidden = True
+                return _pick(hi, ("Private items are locked, so I can't say.",
+                                  "निजी जानकारी बंद है, इसलिए नहीं बता सकता।"))
+            self.last_private = True
         when = datetime.fromtimestamp(fact.created_at)
         if hi:
             return f"तुमने मुझे {when.day}/{when.month} को बताया था: {_sentence(fact.note)}"
@@ -366,6 +401,12 @@ class Memory:
         old = kb_store.get(recent[0]) if recent is not None else None
         if old is None:
             return _pick(hi, NOTHING_RECENT)
+        if old.private:                      # a private fact is changed only with the gate open (or a verified check)
+            if not self._private_open():
+                self._hidden = True
+                return _pick(hi, ("Private items are locked, so I didn't change that.",
+                                  "निजी जानकारी बंद है, इसलिए मैंने वह नहीं बदला।"))
+            self.last_private = True
         if len(new.split()) < MIN_WHOLE_WORDS or re.match(r"(?i)(?:it's|it is)\b", new):
             self._mention(old.id)                # still the fact being corrected
             return _pick(hi, WHOLE)
