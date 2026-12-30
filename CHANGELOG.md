@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.2.84 (branch `fix/v0.2.84-first-look-account`)
+
+- Saving the mail first look now records the Google account when none was noted, so a later reconnect no longer runs the first look again.
+
 ## v0.2.83 (branch `fix/v0.2.80-claude-signed-out`)
 
 - When Claude is not signed in, Friday now says so and how to sign in, instead of "Sorry, Claude had a problem with that."

@@ -530,3 +530,46 @@ def test_pending_needs_a_connected_sign_in(gmail, monkeypatch):
     fl.on_connected()
     monkeypatch.setattr(google_auth, "status", lambda: "signed_out")
     assert fl.pending() is False
+
+
+# ---------------------------------------------------------------------------
+# mail_first_look.answered: records the account when none was noted
+# ---------------------------------------------------------------------------
+def test_answered_records_the_account_when_none_was_noted(gmail):
+    assert kb_store.meta_get("mail_account") is None
+    assert kb_store.meta_get("first_look_pending") is None
+    fl.answered()
+    assert kb_store.meta_get("mail_account") == "me@example.com"
+    assert kb_store.meta_get("first_look_done") == "me@example.com"
+    assert fl.on_connected() is False            # the reconnect does not run the first look again
+
+
+def test_answered_records_nothing_when_account_fails_and_does_not_raise(gmail, monkeypatch):
+    def broken():
+        raise google_auth.GoogleError("made up")
+    monkeypatch.setattr(fl, "account", broken)
+    fl.answered()
+    assert kb_store.meta_get("mail_account") is None
+    assert kb_store.meta_get("first_look_done") is None
+
+
+def test_answered_survives_a_network_error_from_account(gmail, monkeypatch):
+    def offline():
+        raise OSError("made up")
+    monkeypatch.setattr(fl, "account", offline)
+    fl.answered()
+    assert kb_store.meta_get("mail_account") is None
+    assert kb_store.meta_get("first_look_done") is None
+
+
+def test_answered_does_not_call_account_when_an_account_is_noted(gmail, monkeypatch):
+    kb_store.meta_set("mail_account", "old@example.com")
+    calls = []
+
+    def spy():
+        calls.append(1)
+        return "new@example.com"
+    monkeypatch.setattr(fl, "account", spy)
+    fl.answered()
+    assert calls == []
+    assert kb_store.meta_get("first_look_done") == "old@example.com"
