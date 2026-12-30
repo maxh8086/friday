@@ -3290,5 +3290,31 @@ body #shot-preview button{position:absolute;top:4px;right:4px;width:26px;height:
   new ResizeObserver(clear).observe(conv);
 })();
 </script>
+<style id="next-mid">
+/* between a phone and a wide screen: the side panels keep a readable width, the orb shrinks to the space left */
+.grid .ring,.grid .orbw{scale:var(--orb-k,1)}
+@media (min-width:861px) and (max-width:1150px){
+  body .grid{grid-template-columns:minmax(230px,1fr) minmax(0,1fr) minmax(0,1fr) minmax(262px,1fr)!important}
+}
+@media (min-width:701px) and (max-width:860px){
+  body .grid{grid-template-columns:minmax(0,1fr) minmax(0,1fr)!important}
+  body .grid .hero{grid-area:1/1/6/3!important}
+  body .grid .who{grid-area:7/1/13/3!important}
+  body .grid .t.conv{grid-area:13/1/15/2!important;height:640px}
+  body .grid .t.vit{grid-area:13/2/14/3!important}
+  body .grid .t.d3{grid-area:14/2/15/3!important}
+  body .grid .vreset{grid-area:15/1/16/2!important}
+  body.mail-open .mailpane{left:14px!important;top:58px!important}
+}
+.mail-counts th,.mail-counts td{white-space:nowrap}
+</style>
+<script id="next-mid-js">
+(() => {
+  const grid = document.querySelector('.grid'), hero = grid.querySelector('.hero');
+  const fit = () => grid.style.setProperty('--orb-k', matchMedia('(max-width: 700px)').matches ? 1 : Math.max(0.55, Math.min(1, hero.offsetWidth / 360)).toFixed(2));
+  new ResizeObserver(fit).observe(hero);
+  fit();
+})();
+</script>
 </body>
 </html>

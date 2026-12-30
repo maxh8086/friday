@@ -138,3 +138,8 @@ def test_phones_switch_frames_with_a_dock():
     text = (Path(__file__).parent.parent / "hud" / "next.html").read_text(encoding="utf-8")
     assert all(f'data-view="{view}"' in text for view in ("chat", "mail", "tasks"))
     assert "#dock{display:none}" in text and "touchend" in text and ".t.vit{display:none}" in text
+
+
+def test_mid_width_screens_keep_the_side_panels_readable():
+    text = (Path(__file__).parent.parent / "hud" / "next.html").read_text(encoding="utf-8")
+    assert "minmax(262px,1fr)" in text and "--orb-k" in text and 'id="next-mid-js"' in text
