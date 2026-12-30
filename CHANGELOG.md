@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.2.63 (branch `feat/v0.2.63-mail-follow-ups`)
+
+- You can now talk about the mail on the screen. After a mail list, a group, the daily summary or an explained mail, "read the second one", "the last one", "read the one about the electricity bill", "read the one from Meera", "tell me more", "what does it say" and "next one" work on that mail (also in Hinglish and Hindi). "Archive it", "delete it", "mark it read" and "skip it" ask yes or no first and change only that one mail. "Read it" with several mails on the screen asks which one. The context lasts 3 minutes and ends with any other request. Such turns are private like the mail explanations: the mail's text is never stored or logged.
+
 ## v0.2.62 (branch `fix/v0.2.62-first-sentence-echo`)
 
 - Friday no longer interrupts herself on her first sentence after a start. A speaker heard late left the microphone quiet for the first 0.6 s, so the talk-over detector learned that her echo was almost silent. It now learns the level only from 1.2 s into a sentence.
