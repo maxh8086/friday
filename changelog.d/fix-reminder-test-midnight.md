@@ -1,0 +1,1 @@
+- No change to how Friday behaves: a reminder test no longer fails when run just before midnight.
