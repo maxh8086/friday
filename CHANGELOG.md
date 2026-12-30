@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.2.91 (branch `docs/v0.2.89-enrol-plan`)
+
+- Build plan for voice-guided enrolment and voice testing. No behaviour change.
+
 ## v0.2.90 (branch `fix/v0.2.86-first-look-account`)
 
 - Saving the mail first look now records the Google account when none was noted, so a later reconnect no longer runs the first look again.
