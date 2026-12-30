@@ -303,54 +303,39 @@ def _claude(env, monkeypatch, stream=True, web="off"):
     return spoken, made, events
 
 
-def test_first_sentence_reaches_the_speech_maker_before_brain_ask_returns(env, monkeypatch):
+# Local first (the user's decision): Claude is not asked for a first answer, so none of its sentences stream from a
+# first answer. The local model answers; Claude is asked only after a yes (the search question, ask Claude).
+def test_a_first_answer_is_local_so_claude_is_not_asked_and_nothing_streams_from_it(env, monkeypatch):
     spoken, made, events = _claude(env, monkeypatch)
-    seen_before_return = []
-
-    class Streaming(StreamingBrain):
-        def ask(self, text, context="", search="ask", on_sentence=None, cancel=None):
-            on_sentence("First sentence here.")
-            seen_before_return.append(_wait(events["made"].setdefault("First sentence here.", threading.Event())))
-            self.streamed_chars = len("First sentence here.")
-            return "First sentence here. Second one."
-
-    env.j.brain = Streaming()
+    env.j.brain = StreamingBrain()
     _handle(env)
+    assert env.j.brain.kwargs == []
+    assert env.j.claude_down is False
 
-    assert seen_before_return == [True], "the first sentence must be made while Claude is still writing"
-    assert spoken == ["First sentence here.", "Second one."]
 
-
-def test_setting_off_asks_without_a_sentence_callback(env, monkeypatch):
+def test_setting_off_claude_is_not_asked_for_a_first_answer(env, monkeypatch):
     _claude(env, monkeypatch, stream=False)
     env.j.brain = StreamingBrain()
     _handle(env)
-    assert env.j.brain.kwargs and env.j.brain.kwargs[0]["on_sentence"] is None
+    assert env.j.brain.kwargs == []
 
 
 @pytest.mark.parametrize("web", ["ask"])
-def test_web_ask_mode_asks_without_a_sentence_callback(env, monkeypatch, web):
+def test_web_ask_mode_claude_is_not_asked_for_a_first_answer(env, monkeypatch, web):
     _claude(env, monkeypatch, web=web)
     env.j.brain = StreamingBrain()
     _handle(env)
-    assert env.j.brain.kwargs and env.j.brain.kwargs[0]["on_sentence"] is None
+    assert env.j.brain.kwargs == []
 
 
-def test_stop_during_a_claude_reply_says_stopped_and_does_not_mark_claude_down(env, monkeypatch):
+def test_a_stop_during_the_local_first_answer_does_not_mark_claude_down(env, monkeypatch):
     spoken, made, events = _claude(env, monkeypatch)
 
     class Stopping(StreamingBrain):
         def ask(self, text, context="", search="ask", on_sentence=None, cancel=None):
-            asyncio.run_coroutine_threadsafe(env.j.cancel(), env.j.loop).result(TIMEOUT)   # the Stop button
-            _wait(cancel)
-            self.streamed_chars = 0
-            return brain.SORRY                        # what an interrupted query comes back as
+            raise AssertionError("Claude is not asked for a first answer")
 
     env.j.brain = Stopping()
     _handle(env)
-
-    said = [row["text"] for row in env.j.history if row.get("who") == "friday"]
-    assert said[-1] == "Stopped."
     assert env.j.claude_down is False
-    assert spoken == []
     assert env.j.busy is False and env.j.state == "idle"
