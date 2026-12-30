@@ -166,12 +166,9 @@ def isolated_google(tmp_path, monkeypatch):
 
 @pytest.fixture(autouse=True)
 def isolated_portfolio(tmp_path, monkeypatch):
-    """The portfolio store and the securities list caches go to a temporary folder, never to phase1\\data."""
-    import instruments
+    """The portfolio store goes to a temporary folder, never to phase1\\data."""
     import portfolio_store
     monkeypatch.setattr(portfolio_store, "FILE", tmp_path / "portfolio" / "portfolio.bin")
-    monkeypatch.setattr(instruments, "CACHE", tmp_path / "instruments" / "instruments.csv")
-    monkeypatch.setattr(instruments, "ETF_CACHE", tmp_path / "instruments" / "etf_instruments.csv")
     yield
 
 

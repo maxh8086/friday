@@ -1,11 +1,15 @@
-"""The protected portfolio store: confirmed companies and the quote sheet's id. Tests never use the network or DPAPI
-outside this Windows user's own temporary files."""
+"""The protected portfolio store: confirmed companies, accounts, holdings, levels, watches and the quote sheet's id.
+Tests never use the network or DPAPI outside this Windows user's own temporary files."""
+
+from decimal import Decimal
 
 import pytest
 
 import google_auth
 import portfolio_store
 from instruments import Instrument
+
+BEL = Instrument("INE000000001", "NSE:BEL", "Bharat Electronics Limited")
 
 
 def test_confirm_is_kept_and_encrypted():
@@ -38,7 +42,10 @@ def test_damaged_file_is_not_overwritten_by_confirm():
 
 
 def test_missing_file_loads_as_empty():
-    assert portfolio_store.load() == {"version": 1, "sheet_id": "", "instruments": {}}
+    assert portfolio_store.load() == {
+        "version": 2, "sheet_id": "", "instruments": {}, "accounts": {}, "holdings": [], "levels": {},
+        "watches": {}, "revision": 0, "backup_revision": 0,
+    }
     assert portfolio_store.known() == []
 
 
@@ -47,3 +54,118 @@ def test_sheet_is_created_once(monkeypatch):
     monkeypatch.setattr(google_auth, "sheet_create", lambda title: calls.append(title) or "abc_1")
     assert portfolio_store.sheet_id() == portfolio_store.sheet_id() == "abc_1"
     assert calls == ["Friday quotes"]
+
+
+# --- stage 2: accounts, holdings, levels, watches, revision, backup ---
+
+def _write_file(data):
+    """Saves a raw store dict through the real encryption, so a test can start from an older shape."""
+    portfolio_store.FILE.parent.mkdir(parents=True, exist_ok=True)
+    portfolio_store.save(data)
+
+
+def test_a_version_1_file_loads_with_no_holdings():
+    _write_file({"version": 1, "sheet_id": "s", "instruments": {}})
+    assert portfolio_store.holdings() == []
+    assert portfolio_store.levels() == {}
+    assert portfolio_store.revision() == 0
+
+
+def test_same_account_and_isin_is_corrected_not_added():
+    portfolio_store.set_holding(BEL, "1234", Decimal("50"))
+    portfolio_store.set_holding(BEL, "1234", Decimal("12.5"))
+    holdings = portfolio_store.holdings()
+    assert len(holdings) == 1
+    assert holdings[0].quantity == Decimal("12.5")
+    assert holdings[0].account == "1234"
+    assert holdings[0].isin == "INE000000001"
+    assert holdings[0].symbol == "NSE:BEL"
+    assert holdings[0].company == "Bharat Electronics Limited"
+
+
+def test_two_accounts_hold_the_same_company():
+    portfolio_store.set_holding(BEL, "1234", Decimal("50"))
+    portfolio_store.set_holding(BEL, "5678", Decimal("10"), account_name="Zerodha")
+    assert sorted(h.account for h in portfolio_store.holdings()) == ["1234", "5678"]
+    assert portfolio_store.accounts() == {"5678": "Zerodha"}
+
+
+def test_quantity_zero_removes():
+    portfolio_store.set_holding(BEL, "1234", Decimal("50"))
+    portfolio_store.set_holding(BEL, "1234", Decimal("0"))
+    assert portfolio_store.holdings() == []
+
+
+def test_set_levels_keeps_the_other_level():
+    portfolio_store.set_levels(BEL, None, 450.0)
+    portfolio_store.set_levels(BEL, 300.0, None)
+    assert portfolio_store.levels() == {"NSE:BEL": portfolio_store.Levels("NSE:BEL", 300.0, 450.0)}
+
+
+def test_set_watch_and_unwatch():
+    portfolio_store.set_watch(BEL, 400.0, "09:30", 2.0)
+    watch = portfolio_store.watches()["NSE:BEL"]
+    assert watch == portfolio_store.Watch("NSE:BEL", 400.0, "09:30", 2.0, "armed")
+    assert portfolio_store.unwatch("NSE:BEL") is True
+    assert portfolio_store.watches() == {}
+    assert portfolio_store.unwatch("NSE:BEL") is False
+
+
+def test_every_change_raises_the_revision():
+    assert portfolio_store.revision() == 0
+    portfolio_store.confirm(BEL)
+    after_confirm = portfolio_store.revision()
+    assert after_confirm == 1
+    portfolio_store.set_holding(BEL, "1234", Decimal("50"))
+    assert portfolio_store.revision() == after_confirm + 1
+    before = portfolio_store.revision()
+    portfolio_store.set_levels(BEL, None, 450.0)
+    assert portfolio_store.revision() == before + 1
+    before = portfolio_store.revision()
+    portfolio_store.set_watch(BEL, 400.0, "09:30", 2.0)
+    assert portfolio_store.revision() == before + 1
+    before = portfolio_store.revision()
+    portfolio_store.unwatch("NSE:BEL")
+    assert portfolio_store.revision() == before + 1
+
+
+def test_export_leaves_out_backup_revision_and_restore_round_trips(tmp_path):
+    portfolio_store.set_holding(BEL, "1234", Decimal("50"), account_name="Zerodha")
+    portfolio_store.set_levels(BEL, 300.0, 450.0)
+    portfolio_store.set_watch(BEL, 400.0, "09:30", 2.0)
+    exported = portfolio_store.export()
+    assert "backup_revision" not in exported
+    assert exported["revision"] == portfolio_store.revision()
+
+    portfolio_store.FILE.unlink()
+    portfolio_store.restore(exported)
+    assert portfolio_store.export() == exported
+    assert portfolio_store.holdings()[0].quantity == Decimal("50")
+    assert portfolio_store.backup_revision() == exported["revision"]
+
+
+def test_restore_refuses_a_bad_shape_and_changes_nothing():
+    portfolio_store.set_holding(BEL, "1234", Decimal("50"))
+    before = portfolio_store.export()
+    with pytest.raises(portfolio_store.StoreError):
+        portfolio_store.restore({"holdings": "x"})
+    assert portfolio_store.export() == before
+
+
+def test_restore_keeps_local_sheet_id_and_copies_the_old_file():
+    local = portfolio_store.load()
+    local["sheet_id"] = "local_sheet"
+    _write_file(local)
+    old_bytes = portfolio_store.FILE.read_bytes()
+    portfolio_store.restore({"version": 2, "instruments": {}, "accounts": {}, "holdings": [], "levels": {},
+                             "watches": {}, "revision": 7})
+    assert portfolio_store.load()["sheet_id"] == "local_sheet"
+    assert portfolio_store.revision() == 7
+    assert portfolio_store.backup_revision() == 7
+    assert portfolio_store.FILE.with_name("portfolio.bin.before-restore").read_bytes() == old_bytes
+
+
+def test_mark_backed_up_sets_the_backup_revision():
+    portfolio_store.confirm(BEL)
+    portfolio_store.mark_backed_up(portfolio_store.revision())
+    assert portfolio_store.backup_revision() == portfolio_store.revision() == 1

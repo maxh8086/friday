@@ -12,6 +12,7 @@ import argparse
 import asyncio
 import contextlib
 import collections
+import dataclasses
 import json
 import logging
 import logging.handlers
@@ -68,9 +69,10 @@ import intent          # the local model picks an action when no fixed phrase ma
 import mute_command    # "mute yourself" and its Hindi forms mute Friday with one line, no model (mute_command.py)
 import pause_words     # "wait", "ruko", "sorry" pause Friday over a reply or in the window (pause_words.py)
 import mail_groups     # mail by group: the sorting, "next" and the spoken actions on a group (v0.2.53)
-import instruments     # the securities lists; routing reads their disk copies only (instruments.py)
 import portfolio_chat  # portfolio questions on the local model, checked before they are said (portfolio_chat.py)
 import portfolio_store  # the companies the user confirmed, and the quote sheet's id (portfolio_store.py)
+import portfolio_change  # proposed holding, level and watch changes: read back, saved only on yes (portfolio_change.py)
+import portfolio_backup  # the portfolio's backup in Drive, and restore from it (portfolio_backup.py)
 import mail_followup   # what "read the second one", "tell me more", "archive it" mean for the mail on the screen (v0.2.63)
 import mail_explain    # explain one person's mail with the local model: the search, the text, the call (v0.2.55)
 import calendar_sync  # copies reminders to the Friday calendar in Google Calendar (calendar_sync.py)
@@ -302,14 +304,81 @@ def first_look_request(text):
 
 
 MAIL_WORDS = re.compile(r"(?<![a-z])(?:mails?|emails?)(?![a-z])|मेल")   # a mail request is never a portfolio question
-PORTFOLIO_ASKS = ("portfolio_confirm", "unlock_confirm", "sensex_confirm")   # the questions answered in _portfolio_answer
+PORTFOLIO_ASKS = ("portfolio_confirm", "unlock_confirm", "sensex_confirm", "portfolio_change", "portfolio_restore")
 PORTFOLIO_RECENT_SECONDS = 120   # after a portfolio turn, a follow-up is read as one (portfolio_chat.match)
+PENDING_ACCOUNT_SECONDS = 60     # "Which demat account?" waits this long for its answer; then the words are a new request
+PORTFOLIO_SAVE_WORDS = {"save", "save karo", "सेव करो"}   # a yes to a proposed change, in addition to the yes words
+DEVANAGARI_DIGITS = str.maketrans("०१२३४५६७८९", "0123456789")
+# Fixed replies in English and Devanagari, as (English, Hindi) pairs.
+SAVED_ON_PC = ("Saved on this PC.", "इस PC पर सेव हो गया।")
+NOT_SAVED = ("Not saved.", "सेव नहीं हुआ।")
+SAVE_FAILED = ("Nothing was saved. Say the change again.", "कुछ सेव नहीं हुआ। बदलाव फिर से बोलें।")
+BACKUP_DONE = ("Friday backed up the portfolio to Drive.", "Drive पर पोर्टफोलियो का बैकअप हो गया।")
+BACKUP_FAILED = ("Friday couldn't back up to Drive: {why}", "Drive पर बैकअप नहीं हुआ: {why}")
+BACKUP_NEWER = (portfolio_backup.NEWER_TEXT, "Drive पर इस PC से नया पोर्टफोलियो बैकअप है, इसलिए Friday ने उसे नहीं बदला। "
+                "उसे रिस्टोर करें, या Drive में फ़ाइल का नाम बदलें या हटाएँ।")
+RESTORE_ASK = ("Drive has a portfolio backup and this PC doesn't. Restore it?",
+               "Drive पर पोर्टफोलियो का बैकअप है और इस PC पर नहीं है। उसे रिस्टोर करें?")
+RESTORED = ("Restored the portfolio from Drive: {count} holdings.", "Drive से पोर्टफोलियो रिस्टोर हुआ: {count} होल्डिंग।")
+BACKUP_LOCKED = ("Private items are locked. Unlock them, then say backup again.",
+                 "निजी चीज़ें बंद हैं। पहले खोलें, फिर फिर से बैकअप कहें।")
+OKAY = ("Okay.", "ठीक है।")
+REPLACE_ASK = ("Replace the portfolio on this PC with the Drive backup?",
+               "Drive के बैकअप से इस PC का पोर्टफोलियो बदलें?")
+LOCKED_NOT_SAVED = ("Private items are locked, so nothing was saved. Unlock them and say the change again.",
+                    "निजी चीज़ें बंद हैं, इसलिए कुछ सेव नहीं हुआ। उन्हें खोलें और बदलाव फिर से बोलें।")
+# a time or a duration in the words makes it a reminder ("at 5 pm", "5 baje", "in 10 minutes", "kal subah"), not a level
+TIME_WORDS = re.compile(
+    r"\b\d{1,2}(?::\d{2})?\s*(?:am|pm|a\.m\.|p\.m\.)(?![a-z])"
+    r"|\b\d{1,2}:\d{2}\b"
+    r"|\b\d+\s*(?:seconds?|secs?|minutes?|mins?|hours?|hrs?)\b"
+    r"|\b(?:tomorrow|today|tonight|morning|evening|afternoon|baje)\b"
+    r"|\d{1,2}\s*बजे|कल|आज|सुबह|शाम|रात|दोपहर|मिनट|घंटे|घंटा",
+    re.IGNORECASE)
 
 
 def _last_answer():
     """The text of the last reply in the current conversation ("" when there is none)."""
     turns = conversations.current().get("turns") or []
     return next((turn.get("text", "") for turn in reversed(turns) if turn.get("role") == "assistant"), "")
+
+
+def _pick(pair, hindi_text):
+    """The English or Devanagari form of a fixed (English, Hindi) pair."""
+    return pair[1] if hindi_text else pair[0]
+
+
+def _save_yes(text):
+    """True when the words are a save to a proposed change: "save", "save karo" or "सेव करो" (the yes words are
+    checked by websearch.answer_kind)."""
+    cleaned = " ".join(re.sub(r"[^\w\u0900-\u097f\s]", "", str(text or "").lower()).split())
+    return cleaned in PORTFOLIO_SAVE_WORDS
+
+
+def _states_time(text):
+    """True when the words state a time or a duration: a reminder, not a price level."""
+    return TIME_WORDS.search(text or "") is not None
+
+
+def _short_account_answer(text):
+    """True when the words are only an account answer: at most six words, the four digits and no other number, and
+    not a change request that names a quantity. A longer sentence is a new request."""
+    cleaned = (text or "").translate(DEVANAGARI_DIGITS).strip()
+    if len(cleaned.split()) > 6:
+        return False
+    numbers = re.findall(r"\d+(?:\.\d+)?", cleaned)
+    if any(not re.fullmatch(r"\d{4}", number) for number in numbers) or len(numbers) > 1:
+        return False
+    return True                    # a quantity is a number, so a change request that names one already failed above
+
+
+def _backup_line(status, message, hindi_text):
+    """The one line that says how the Drive backup went; "saved" gives the saved line."""
+    if status == "newer":
+        return _pick(BACKUP_NEWER, hindi_text)
+    if status == "failed":
+        return _pick(BACKUP_FAILED, hindi_text).format(why=message)
+    return _pick(BACKUP_DONE, hindi_text)
 
 
 def _portfolio_shown(result):
@@ -496,6 +565,7 @@ class Friday:
         self.last_speech_at = 0.0  # time.monotonic() of the last block of speech heard at the microphone
         self._generation_cut = False   # this turn's engine did not finish before the pause
         self._reply_question = ""     # the request the turn being answered came from
+        self._reply_private = False   # the turn is private or kept private: a pause keeps no text of it for the log
         self.history = []          # transcript lines this session, kept for the tests; browsers load the store instead
         self.pick = None           # an open "which one?" question: {"action", "rows", "at"} (see _take_pick)
         self.claude_down = False   # True when the last Claude request failed
@@ -563,6 +633,8 @@ class Friday:
         self.last_question = ""      # the most recent request, for "research this"
         self.last_search_text = ""   # the web search text of the last Local reply, for "ask Claude" summaries (memory only)
         self.last_portfolio_at = None   # when the last portfolio turn was answered (monotonic), for follow-ups
+        # the proposed changes waiting for "Which demat account?": (changes, hindi, monotonic), or None (PENDING_ACCOUNT_SECONDS)
+        self.portfolio_pending = None
         self.local_chat = None       # the Local engine's conversation, made on first use
         self.memory_book = kb_commands.Memory(local_chat.request, settings.local_model)   # the memory's spoken commands
         self.task_counter = 0
@@ -3050,6 +3122,8 @@ class Friday:
         open_ask = self.asks.current()
         if open_ask is not None and open_ask["kind"] == "unlock_confirm" and portfolio_chat.unlock_yes(words):
             return True
+        if open_ask is not None and open_ask["kind"] == "portfolio_change" and _save_yes(words):
+            return True
         if open_ask is not None and websearch.answer_kind(words) == "yes":
             return True
         found = kb_commands.match(words, pending=True)
@@ -3194,7 +3268,7 @@ class Friday:
         if private_items.phrase(question) is not None or local_chat._private_facts_present(question):
             return True
         try:
-            return portfolio_chat.match(question, self._portfolio_known(), instruments.cached(), False) is not None
+            return portfolio_chat.match(question, self._portfolio_known(), [], False) is not None
         except Exception:
             return True                                       # when unsure, it stays here
 
@@ -3260,7 +3334,7 @@ class Friday:
 
     def _portfolio_turn(self, text):
         """Routing for one turn, in a worker thread: a Result, or None when this is not a portfolio question (or a
-        weak match the model did not answer with a tool). Never downloads: the securities lists are read from disk.
+        weak match the model did not answer with a tool). Nothing is downloaded here: only confirmed companies are read.
         A near miss of "Sensex" is asked first, before any price is read (v0.2.74)."""
         if not settings.is_personal() or MAIL_WORDS.search(text.lower()):
             return None
@@ -3268,10 +3342,63 @@ class Friday:
             return portfolio_chat.Result(reply=portfolio_chat.SENSEX_ASK[1 if portfolio_chat.hindi_question(text) else 0],
                                          table="", confirm=None, ask="sensex")
         recent = self.last_portfolio_at is not None and time.monotonic() - self.last_portfolio_at < PORTFOLIO_RECENT_SECONDS
-        level = portfolio_chat.match(text, self._portfolio_known(), instruments.cached(), recent)
+        level = portfolio_chat.match(text, self._portfolio_known(), [], recent)
         if level is None:
             return None
+        if level == "strong" and not portfolio_store.FILE.exists() and self._portfolio_backup_found():
+            return portfolio_chat.Result(reply=_pick(RESTORE_ASK, portfolio_chat.hindi_question(text)), table="",
+                                         confirm=None, ask="restore")      # offered before the answer; a Drive error is no offer
         return self._portfolio_run(text, level, _last_answer())
+
+    def _portfolio_backup_found(self):
+        """True when Drive holds a portfolio backup. A Drive error is not an offer: the question is just answered."""
+        try:
+            return portfolio_backup.remote() is not None
+        except google_auth.GoogleError:
+            return False
+
+    def _portfolio_account_take(self, text, open_question):
+        """The pending "Which demat account?" answer, read before any other branch. The slot is cleared whatever the
+        words are. An answer is the four digits (ASCII or Devanagari), a stored account, or a stored broker name, and
+        only while the slot is 60 seconds old at most. Returns the readback Result with the account set, or None (the
+        words are a new request)."""
+        pending, self.portfolio_pending = self.portfolio_pending, None
+        if pending is None or not open_question:
+            return None
+        changes, hindi_flag, started = pending
+        if time.monotonic() - started > PENDING_ACCOUNT_SECONDS or not _short_account_answer(text):
+            return None                              # too old, or a sentence rather than an answer: a new request
+        try:
+            accounts = portfolio_store.accounts()
+        except portfolio_store.StoreError:
+            return None
+        key = portfolio_change.account_from(text or "", accounts)
+        if not key and re.fullmatch(r"\d{4}", (text or "").translate(DEVANAGARI_DIGITS).strip()):
+            key = (text or "").translate(DEVANAGARI_DIGITS).strip()
+        if not key:
+            return None
+        changes = [dataclasses.replace(change, account=key, account_name=accounts.get(key, ""))
+                   if change.kind == "holding" and change.quantity is not None and not change.account else change
+                   for change in changes]
+        return portfolio_chat.Result(reply=portfolio_change.readback(changes, hindi_flag), table="", confirm=None,
+                                     choices=[], changes=changes)
+
+    def _portfolio_command(self, command, text, hindi_flag):
+        """"backup portfolio" or "restore portfolio" (whole sentences). Returns (reply, ask_id). Backup needs the private
+        items unlocked; restore asks a yes first (its yes checks the unlock)."""
+        if command == "restore":
+            # a local file exists: the question says it replaces this PC's portfolio, not that there is no backup here
+            question = REPLACE_ASK if portfolio_store.FILE.exists() else RESTORE_ASK
+            return _pick(question, hindi_flag), self._open_portfolio_restore("", hindi_flag)
+        if not private_items.GATE.unlocked():
+            return _pick(BACKUP_LOCKED, hindi_flag), None
+        status, message = portfolio_backup.backup()
+        return _backup_line(status, message, hindi_flag), None
+
+    def _open_portfolio_restore(self, text, hindi_flag):
+        """The yes or no question "restore from Drive?". Its text is the question it came with ("" for the command)."""
+        return self.asks.open(self._with_print({"text": text, "query": "", "context": "", "pending": None,
+                                                "hindi": hindi_flag, "kind": "portfolio_restore"}))
 
     def _portfolio_run(self, text, level, last_reply, hinglish=None):
         """One portfolio turn on the local model, whatever engine is selected. A Local failure is the reply: no other
@@ -3300,12 +3427,19 @@ class Friday:
         payload = {"text": text, "query": "", "context": "", "pending": None, "hindi": hindi_flag}
         if result is None:
             return None
+        if result.ask == "account" and result.changes:     # "Which demat account?": the pending slot, 60 seconds
+            self.portfolio_pending = (list(result.changes), hindi_flag, time.monotonic())
+            return None
         if result.confirm is not None:             # "Do you mean X?": only yes saves the company
             payload.update(kind="portfolio_confirm", instrument=result.confirm)
         elif result.ask == "unlock":               # the private items: only a yes runs the Hello check
             payload.update(kind="unlock_confirm", origin="portfolio")
         elif result.ask == "sensex":               # "Did you mean Sensex?": only yes reads the SENSEX line
             payload.update(kind="sensex_confirm")
+        elif result.ask == "restore":              # Drive has a backup and this PC none: only yes restores
+            return self._open_portfolio_restore(text, hindi_flag)
+        elif result.changes:                       # the read-back: only a yes saves all of it
+            payload.update(kind="portfolio_change", changes=list(result.changes))
         else:
             return None
         return self.asks.open(self._with_print(payload))
@@ -3315,13 +3449,61 @@ class Friday:
         conversations.append({"role": "assistant", "text": reply, "engine": "local", "model": answered_by or "",
                               "private": True})
 
+    async def _portfolio_save(self, asked, yes, hindi_flag):
+        """The yes to a proposed change: written only while the private items are unlocked, then backed up once. A
+        backup that did not save is one more line. Returns (reply, answered_by, shown, ask_id)."""
+        if not yes or not settings.is_personal():
+            return _pick(NOT_SAVED, hindi_flag), None, None, None
+        if not private_items.GATE.unlocked():           # locked since the question: nothing is written
+            return _pick(LOCKED_NOT_SAVED, hindi_flag), None, None, None
+        try:
+            await asyncio.to_thread(portfolio_change.apply, asked["changes"])
+        except portfolio_store.StoreError as error:
+            return str(error), None, None, None
+        except ValueError:
+            return _pick(SAVE_FAILED, hindi_flag), None, None, None
+        status, message = await asyncio.to_thread(portfolio_backup.backup)
+        reply = _pick(SAVED_ON_PC, hindi_flag)
+        if status != "saved":
+            reply += "\n" + _backup_line(status, message, hindi_flag)
+        return reply, local_chat.route_label("instant"), None, None
+
+    async def _portfolio_restore_answer(self, asked, yes, hindi_flag):
+        """The yes or no to "restore from Drive?". A yes checks the unlock, restores, then answers the question it came
+        with (if any). A no answers that question as it stands. Returns (reply, answered_by, shown, ask_id)."""
+        label = local_chat.route_label("local", settings.local_model())
+        if not yes or not settings.is_personal():
+            if not asked.get("text"):                   # the restore command: nothing else was asked
+                return _pick(OKAY, hindi_flag), None, None, None
+            outcome = await asyncio.to_thread(self._portfolio_run, asked["text"], "strong", _last_answer(), hindi_flag)
+            return (outcome.reply, label, _portfolio_shown(outcome),
+                    self._portfolio_ask(asked["text"], outcome, hindi_flag))
+        if not private_items.GATE.unlocked():
+            result = await asyncio.to_thread(private_items.GATE.unlock, self.PRIVATE_PROMPT)
+            if result != "verified":
+                return private_items.reply("unlock", result, hindi_flag), None, None, None
+        try:
+            count = await asyncio.to_thread(portfolio_backup.restore)
+        except (portfolio_store.StoreError, google_auth.GoogleError) as error:
+            return str(error), None, None, None
+        restored = _pick(RESTORED, hindi_flag).format(count=count)
+        if not asked.get("text"):
+            return restored, local_chat.route_label("instant"), None, None
+        outcome = await asyncio.to_thread(self._portfolio_run, asked["text"], "strong", _last_answer(), hindi_flag)
+        return (restored + "\n" + outcome.reply, label, _portfolio_shown(outcome),
+                self._portfolio_ask(asked["text"], outcome, hindi_flag))
+
     async def _portfolio_answer(self, asked, answer):
-        """The yes or no to a portfolio question: "Do you mean X?", "Unlock private items?" or "Did you mean Sensex?".
-        Returns (reply, answered_by, shown, ask_id). Only a yes runs anything; a verified Hello check is the only way
-        private items are read (v0.2.74)."""
+        """The yes or no to a portfolio question: "Do you mean X?", "Unlock private items?", "Did you mean Sensex?",
+        "Save this change?" or "Restore from Drive?". Returns (reply, answered_by, shown, ask_id). Only a yes runs
+        anything; a verified Hello check is the only way private items are read (v0.2.74)."""
         yes = answer == "yes"
         hindi_flag = bool(asked.get("hindi"))
         kind = asked["kind"]
+        if kind == "portfolio_change":
+            return await self._portfolio_save(asked, yes, hindi_flag)
+        if kind == "portfolio_restore":
+            return await self._portfolio_restore_answer(asked, yes, hindi_flag)
         if kind == "portfolio_confirm":
             if not yes or not settings.is_personal():
                 return "Not added.", None, None, None
@@ -3644,6 +3826,7 @@ class Friday:
         self.reply_open = True                   # a pause word from now until the reply ends cuts it (_cut_reply)
         self._unspoken, self._late = [], []
         self._generation_cut, self._reply_question = False, text or ""
+        self._reply_private = False
         listen_again = False
         reopen = False                           # a voice reply that was spoken to the end opens a follow-up window
         muting = False                           # "mute yourself" (or the picker's mute): the microphone is muted after the line
@@ -3652,6 +3835,7 @@ class Friday:
         unrecorded_turn = contextlib.ExitStack() # the note for a dropped reply is not stored (see conversations.unrecorded)
         stream = None                           # the Local reply spoken while it is written (ReplyStream), if any
         streamed, errored = 0, False             # characters of the reply already spoken; the Local answer failed
+        private = keep_private = False           # set in the branches below; read by the finally (_reply_private)
         try:
             if self.stream is not None:          # a follow-up window is open: close it, so the reply is not heard
                 await self.stop_listening(cancel=True)
@@ -3679,10 +3863,16 @@ class Friday:
                     await self.send({"type": "web_question_end", "id": asked["id"]})
                     if answer is None and asked["kind"] == "unlock_confirm" and portfolio_chat.unlock_yes(wake.strip_name(text)):
                         answer = "yes"                   # "हाँ खोलो", "unlock": a yes to the unlock question (v0.2.74)
+                    if answer is None and asked["kind"] == "portfolio_change" and _save_yes(wake.strip_name(text)):
+                        answer = "yes"                   # "save", "save karo", "सेव करो": a yes to the proposed change
+            # a change request ("I have 50 BEL shares", "sell target 450") is a portfolio change, never a memory or reminder
+            change_here = not yes_only and asked is None and portfolio_chat.change_request(text or "")
             # a memory request ("remember ...", "forget ...", yes or no to a forget question): kb_commands answers it
-            memory_here = not yes_only and asked is None and self.memory_book.matches(text)
+            memory_here = not yes_only and asked is None and not change_here and self.memory_book.matches(text)
             if not memory_here:
                 self.memory_book.drop_pending()  # any other request ends an open forget question
+            portfolio_account = None if yes_only else self._portfolio_account_take(text, asked is None)  # the pending account, first
+            portfolio_command = None if yes_only else portfolio_change.command(text or "")   # "backup portfolio", "restore portfolio"
             chosen = None if yes_only else self._take_pick(text)   # a number that answers an open "which one?"
             explain_chosen = None if yes_only else self._explain_take(text)   # the same, for "which one?" about mail
             conv_cmd = None if yes_only or chosen is not None else conversations.parse_command(text)
@@ -3713,6 +3903,19 @@ class Friday:
                         self._store_private_answer(reply, answered_by)
                 if asked["kind"] == "reminder":
                     tier, store_engine = 1, "instant"
+            elif portfolio_account is not None:  # the answer to "Which demat account?": the readback, before any other branch
+                private, store_engine, tier = True, "instant", 1
+                self.last_portfolio_at = time.monotonic()
+                reply, shown = portfolio_account.reply, _portfolio_shown(portfolio_account)
+                answered_by = local_chat.route_label("local", settings.local_model())
+                ask_id = self._portfolio_ask(text, portfolio_account, portfolio_chat.hindi_question(text))
+                self._store_portfolio(text, reply, answered_by, started)
+            elif portfolio_command is not None:  # "backup portfolio" / "restore portfolio": whole sentences, private
+                private, store_engine, tier = True, "instant", 1
+                answered_by = local_chat.route_label("instant")
+                reply, ask_id = await asyncio.to_thread(self._portfolio_command, portfolio_command, text,
+                                                        portfolio_chat.hindi_question(text))
+                self._store_portfolio(text, reply, answered_by, started)
             elif private_kind is not None:       # "unlock/lock private items": the gate's words; no engine, not stored or logged
                 reply = await self.private_reply(private_kind, in_hindi)
                 tier, private, store_engine = 1, True, "instant"
@@ -3800,7 +4003,8 @@ class Friday:
                         await self.send(view)
                     if question is not None:
                         ask_id = self.asks.open(self._with_print(question))    # Yes and No on the line; 30 seconds, as for a search
-            elif not yes_only and (reminder := reminders.handle(text, hindi=in_hindi)) is not None:
+            elif not yes_only and (not change_here or (reminders.is_request(text) and _states_time(text))) and \
+                    (reminder := reminders.handle(text, hindi=in_hindi)) is not None:   # a change request skips this, unless it is a reminder
                 if isinstance(reminder, reminders.Draft):     # a new reminder: read back, stored only on yes
                     reply, ask_id = self._ask_reminder(reminder, text, in_hindi)
                     reminder_question = True
@@ -4112,6 +4316,7 @@ class Friday:
             if self.reply_stream is not None:        # never left running: the worker is joined on every path
                 await asyncio.to_thread(self.reply_stream.abandon)
             self.reply_open = False
+            self._reply_private = bool(private or keep_private)   # a private turn: its pause keeps nothing for the log
             self._keep_pause()                       # a pause cut this reply: what was not spoken is kept for resume
             self.busy = False
             self.sessions.set_state(sessions.CLAUDE_ID, "idle")
@@ -4220,8 +4425,11 @@ class Friday:
     def _keep_pause(self):
         """At the end of a reply a pause cut: the unspoken part is kept (pause_words.Kept) for the resume."""
         if self.pause_hold:
-            self.kept = pause_words.Kept(self._unspoken + self._late, self._generation_cut, self._reply_question,
-                                         spoken=self._spoken_text())
+            private = self._reply_private     # a private turn's question and spoken text are never kept as ordinary turns
+            # a private turn's model is not asked to continue: its continuation would be appended with no private flag
+            self.kept = pause_words.Kept(self._unspoken + self._late, self._generation_cut and not private,
+                                         "" if private else self._reply_question,
+                                         spoken="" if private else self._spoken_text())
 
     def _spoken_text(self):
         """The sentences of this speech run that were spoken in full, as one text."""

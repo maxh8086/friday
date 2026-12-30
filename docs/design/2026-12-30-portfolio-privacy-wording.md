@@ -42,3 +42,21 @@ Friday does not sell or share your Google data, and sends it nowhere but between
 - The Drive bullet says "Google Sheet named by Friday". Confirm the sheet name before publishing if you want it stated.
 - The spike found the Google Drive API disabled in the user's Cloud project; the sheet works without it. No new scope is added, so the permission list on the page does not change.
 - The "What is kept" section is not changed here. The list of confirmed companies is stored on this computer only and is private.
+
+## Stage 2: holdings backup (approved by the owner 2026-12-31; publish when PR 82 merges, not yet published)
+
+Add this bullet after the published Drive bullet:
+
+```html
+  <li><strong>Drive, portfolio backup:</strong> if you tell Friday your shares, it saves a copy in your Drive, in a file named "Friday portfolio backup.json". The file has your share names, quantities, prices you set and the last four digits of each demat account. It is not encrypted: anyone who can open your Drive can read it. You can delete it at any time.</li>
+```
+
+In "What is kept", add:
+
+```
+Your shares and price levels are also kept on this computer, encrypted for your Windows account.
+```
+
+In the sharing paragraph, delete the published sentences about downloading the securities lists from NSE ("Friday also downloads ... not your name or any of your data."). Friday no longer downloads them. The published sentence "When you ask about a company's price, the company's ticker symbol goes to the Google Sheet" stays true: the symbol of a new company goes there just before you confirm it.
+
+The page's "Last updated" date changes when published.

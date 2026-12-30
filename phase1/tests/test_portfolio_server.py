@@ -1,6 +1,6 @@
 """Portfolio questions in the server (v0.2.64): a strong match never reaches Claude, ChatGPT or a web search; a local
 model failure is said, not handed to another engine; a portfolio turn is private and not logged; "ask Claude" cannot
-send one; the confirm question saves only on yes. The securities list, the sheet, the store and the model are faked:
+send one; the confirm question saves only on yes. The quote sheet, the store and the model are faked:
 nothing here reaches the network, Google or llama-server."""
 
 import asyncio
@@ -15,9 +15,9 @@ import chatgpt         # noqa: E402
 import conversations   # noqa: E402
 import google_auth     # noqa: E402
 import hindi           # noqa: E402
-import instruments     # noqa: E402
 import local_chat      # noqa: E402
 import portfolio_store  # noqa: E402
+import portfolio_backup  # noqa: E402
 import private_items   # noqa: E402
 import portfolio_chat  # noqa: E402
 import quotes          # noqa: E402
@@ -33,10 +33,9 @@ BEL_QUOTE = Quote("NSE:BEL", 2850.4, 1.2, "Bharat Electronics Ltd", None, "fresh
 
 @pytest.fixture
 def portfolio(env, monkeypatch):
-    """Personal computer, unlocked, Local engine with a model that calls stock_status then answers. Companies and the
-    securities list are kept in state; no engine other than the Local one is wanted unless a test says so."""
+    """Personal computer, unlocked, Local engine with a model that calls stock_status then answers. Companies are kept in state; no engine other than the Local one is wanted unless a test says so."""
     from datetime import datetime, timedelta, timezone
-    state = {"known": [], "listed": [], "saved": [], "calls": {"claude": [], "local": [], "chatgpt": []}}
+    state = {"known": [], "saved": [], "calls": {"claude": [], "local": [], "chatgpt": []}}
     state["quote_time"] = datetime(2026, 12, 30, 11, 0, tzinfo=timezone(timedelta(hours=5, minutes=30)))
     monkeypatch.setattr(settings, "is_personal", lambda: True)
     monkeypatch.setattr(settings, "engine", lambda: "local")
@@ -51,8 +50,25 @@ def portfolio(env, monkeypatch):
         state["known"].append(item)
 
     monkeypatch.setattr(portfolio_store, "confirm", confirm)
-    monkeypatch.setattr(instruments, "cached", lambda: list(state["listed"]))
-    monkeypatch.setattr(instruments, "listed", lambda now=None: list(state["listed"]))   # no download in tests
+    state.update(remote=None, remote_error=False, backup_calls=0, backup_status=("saved", portfolio_backup.SAVED_TEXT),
+                 restore_calls=0)
+
+    def remote_file():                       # the Drive backup file: none unless a test puts one there
+        if state["remote_error"]:
+            raise google_auth.GoogleError("Drive is unreachable.")
+        return state["remote"]
+
+    def backup_now():
+        state["backup_calls"] += 1
+        return state["backup_status"]
+
+    def restore_now():
+        state["restore_calls"] += 1
+        return 2
+
+    monkeypatch.setattr(portfolio_backup, "remote", remote_file)
+    monkeypatch.setattr(portfolio_backup, "backup", backup_now)
+    monkeypatch.setattr(portfolio_backup, "restore", restore_now)
 
     def get(symbols, sheet_id, now=None):
         quote = Quote(BEL_QUOTE.symbol, BEL_QUOTE.price, BEL_QUOTE.change_pct, BEL_QUOTE.name,
@@ -127,9 +143,8 @@ def test_ask_claude_about_portfolio_is_refused(env, portfolio, monkeypatch):
 
 
 def test_yes_saves_and_answers_the_stored_text(env, portfolio):
-    portfolio["listed"] = [BEL]
-    ask(env, "BEL")
-    assert "Do you mean Bharat Electronics Limited" in friday_lines(env)[-1]
+    ask(env, "portfolio BEL")
+    assert "Do you mean Bharat Electronics Ltd (BEL)" in friday_lines(env)[-1]
     assert portfolio["saved"] == []
     ask(env, "yes")
     assert [item.symbol for item in portfolio["saved"]] == ["NSE:BEL"]
@@ -137,22 +152,19 @@ def test_yes_saves_and_answers_the_stored_text(env, portfolio):
 
 
 def test_no_drops_the_question_and_saves_nothing(env, portfolio):
-    portfolio["listed"] = [BEL]
-    ask(env, "BEL")
+    ask(env, "portfolio BEL")
     ask(env, "no")
     assert portfolio["saved"] == [] and env.j.asks.current() is None
 
 
 def test_another_request_drops_the_question_and_saves_nothing(env, portfolio):
-    portfolio["listed"] = [BEL]
-    ask(env, "BEL")
+    ask(env, "portfolio BEL")
     ask(env, "what time is it")
     assert portfolio["saved"] == [] and env.j.asks.current() is None
 
 
 def test_weak_without_tool_goes_to_engine(env, portfolio, monkeypatch):
     # local first (the user's decision): with Claude selected, the local model answers and Claude is not called
-    portfolio["listed"] = [BEL]
     monkeypatch.setattr(settings, "engine", lambda: "claude")
     monkeypatch.setattr(portfolio_chat, "run", lambda *args, **kwargs: None)
     import local_chat as lc
@@ -163,14 +175,13 @@ def test_weak_without_tool_goes_to_engine(env, portfolio, monkeypatch):
 
 
 def test_a_store_error_while_routing_is_treated_as_no_companies(env, portfolio, monkeypatch):
-    portfolio["listed"] = [BEL]
 
     def broken():
         raise portfolio_store.StoreError("Friday couldn't read its portfolio file, so it was left as it is.")
 
     monkeypatch.setattr(portfolio_store, "known", broken)
-    ask(env, "BEL")                                   # routing reads no companies; the turn is said plainly
-    assert friday_lines(env)[-1].startswith("Quotes are unavailable right now: Friday couldn't read its portfolio file")
+    ask(env, "mera portfolio")                        # routing reads no companies; the turn is said plainly
+    assert "Friday couldn't read its portfolio file" in friday_lines(env)[-1]
     assert portfolio["saved"] == []
 
 
@@ -248,11 +259,10 @@ def test_cancelled_check_says_so_and_reads_nothing(env, portfolio, locked):
 
 
 def test_unlock_then_unconfirmed_company_opens_the_confirm_question(env, portfolio, locked):
-    portfolio["listed"] = [BEL]
-    ask(env, "BEL ka haal")
+    ask(env, "mera portfolio, BEL ka haal")
     ask(env, "yes")
     assert env.j.asks.current()["kind"] == "portfolio_confirm"
-    assert "Do you mean Bharat Electronics Limited" in friday_lines(env)[-1]
+    assert "क्या आपका मतलब Bharat Electronics Ltd (BEL)" in friday_lines(env)[-1]
 
 
 def test_near_miss_of_sensex_asks_first_and_reads_nothing(env, portfolio, monkeypatch):
@@ -387,3 +397,249 @@ def test_claude_and_chatgpt_are_never_given_the_unlock_tool():
         path = root / name
         if path.exists():
             assert "unlock_private_items" not in path.read_text(encoding="utf-8"), name
+
+
+# ----- Task 8: changes saved only on yes, the pending account, backup and restore ----------------
+
+def change_model(monkeypatch, name, arguments):
+    """The local model calls one change tool, then says nothing: what is read back is the code's words."""
+    def model(path, body=None, timeout=10):
+        if body and body["messages"][-1]["role"] == "tool":
+            message = {"content": "Proposed."}
+        else:
+            message = {"content": "", "tool_calls": [{"id": "c1", "function": {"name": name, "arguments": arguments}}]}
+        return {"choices": [{"message": message}], "usage": {}}
+
+    monkeypatch.setattr(local_chat, "request", model)
+
+
+def held():
+    return [(h.account, h.symbol, str(h.quantity)) for h in portfolio_store.holdings()]
+
+
+def holding_change(env, portfolio, monkeypatch, text="I have 50 BEL shares in account 1234"):
+    portfolio["known"] = [BEL]
+    change_model(monkeypatch, "set_holding", {"name": "BEL", "quantity": 50, "account": "1234"})
+    ask(env, text)
+
+
+def test_yes_saves_the_change_and_backs_up_once(env, portfolio, monkeypatch):
+    stored, logged = [], []
+    monkeypatch.setattr(conversations, "append", lambda turn, **kwargs: stored.append(turn))
+    monkeypatch.setattr(server.Friday, "log", lambda self, *a, **k: logged.append(a))
+    holding_change(env, portfolio, monkeypatch)
+    assert friday_lines(env)[-1].endswith(("Save?", "Save करूँ?"))
+    assert env.j.asks.current()["kind"] == "portfolio_change"
+    assert held() == [] and portfolio["backup_calls"] == 0
+    ask(env, "yes")
+    assert held() == [("1234", "NSE:BEL", "50")]
+    assert portfolio["backup_calls"] == 1
+    assert friday_lines(env)[-1].startswith("Saved on this PC.")
+    assert stored and all(turn.get("private") is True for turn in stored)
+    assert logged == []
+
+
+@pytest.mark.parametrize("words", ["save", "save karo", "सेव करो", "yes"])
+def test_each_yes_word_saves(env, portfolio, monkeypatch, words):
+    holding_change(env, portfolio, monkeypatch)
+    ask(env, words)
+    assert held() == [("1234", "NSE:BEL", "50")]
+
+
+def test_no_saves_nothing(env, portfolio, monkeypatch):
+    holding_change(env, portfolio, monkeypatch)
+    ask(env, "no")
+    assert held() == [] and portfolio["backup_calls"] == 0 and env.j.asks.current() is None
+
+
+def test_another_request_drops_the_change_and_saves_nothing(env, portfolio, monkeypatch):
+    holding_change(env, portfolio, monkeypatch)
+    ask(env, "what time is it")
+    assert held() == [] and portfolio["backup_calls"] == 0 and env.j.asks.current() is None
+
+
+def test_a_yes_after_thirty_seconds_saves_nothing(env, portfolio, monkeypatch):
+    holding_change(env, portfolio, monkeypatch)
+    env.j.asks.expire(env.j.asks.current()["id"])          # the 30 seconds ran out
+    ask(env, "yes")
+    assert held() == [] and portfolio["backup_calls"] == 0
+
+
+def test_a_change_is_not_saved_when_the_items_locked_meanwhile(env, portfolio, monkeypatch):
+    holding_change(env, portfolio, monkeypatch)
+    monkeypatch.setattr(private_items.GATE, "unlocked", lambda: False)
+    ask(env, "yes")
+    assert held() == [] and portfolio["backup_calls"] == 0
+    assert friday_lines(env)[-1] == server.LOCKED_NOT_SAVED[0]
+
+
+def test_a_failed_backup_adds_one_line(env, portfolio, monkeypatch):
+    portfolio["backup_status"] = ("failed", "Drive is unreachable.")
+    holding_change(env, portfolio, monkeypatch)
+    ask(env, "yes")
+    assert held() == [("1234", "NSE:BEL", "50")]
+    assert friday_lines(env)[-1].startswith("Saved on this PC.") and "Drive is unreachable." in friday_lines(env)[-1]
+
+
+def test_a_newer_backup_is_named_and_not_overwritten(env, portfolio, monkeypatch):
+    portfolio["backup_status"] = ("newer", portfolio_backup.NEWER_TEXT)
+    holding_change(env, portfolio, monkeypatch)
+    ask(env, "yes")
+    assert held() == [("1234", "NSE:BEL", "50")]
+    assert portfolio_backup.NEWER_TEXT in friday_lines(env)[-1]
+
+
+def test_a_bare_account_answer_opens_the_readback(env, portfolio, monkeypatch):
+    portfolio["known"] = [BEL]
+    change_model(monkeypatch, "set_holding", {"name": "BEL", "quantity": 50})
+    ask(env, "I have 50 BEL shares")
+    assert friday_lines(env)[-1] == portfolio_chat.ACCOUNT_ASK[0]
+    assert env.j.portfolio_pending is not None and env.j.asks.current() is None
+    ask(env, "1234")
+    assert friday_lines(env)[-1].endswith(("Save?", "Save करूँ?")) and "1234" in friday_lines(env)[-1]
+    assert env.j.asks.current()["kind"] == "portfolio_change" and env.j.portfolio_pending is None
+    ask(env, "yes")
+    assert held() == [("1234", "NSE:BEL", "50")]
+
+
+@pytest.mark.parametrize("answer", ["१२३४", "Zerodha"])
+def test_the_account_answer_takes_devanagari_digits_or_a_stored_broker(env, portfolio, monkeypatch, answer):
+    portfolio["known"] = [BEL]
+    portfolio_store.set_holding(BEL, "1234", 10, "Zerodha")
+    portfolio_store.set_holding(BEL, "5678", 10, "HDFC Securities")   # two accounts: the answer is asked
+    change_model(monkeypatch, "set_holding", {"name": "BEL", "quantity": 50})
+    ask(env, "I have 50 BEL shares")
+    ask(env, answer)
+    assert env.j.asks.current()["kind"] == "portfolio_change"
+    ask(env, "yes")
+    assert ("1234", "NSE:BEL", "50") in held()
+
+
+def test_a_pending_account_answer_older_than_sixty_seconds_saves_nothing(env, portfolio, monkeypatch):
+    import time
+    portfolio["known"] = [BEL]
+    change_model(monkeypatch, "set_holding", {"name": "BEL", "quantity": 50})
+    ask(env, "I have 50 BEL shares")
+    changes, hindi, _ = env.j.portfolio_pending
+    env.j.portfolio_pending = (changes, hindi, time.monotonic() - 61)
+    ask(env, "1234")
+    assert held() == [] and env.j.portfolio_pending is None and env.j.asks.current() is None
+
+
+def test_a_change_request_wins_over_memory(env, portfolio, monkeypatch):
+    remembered = []
+    monkeypatch.setattr(env.j.memory_book, "handle", lambda text: remembered.append(text) or "Remembered.")
+    holding_change(env, portfolio, monkeypatch, text="remember that I have 50 BEL shares in account 1234")
+    assert remembered == []
+    assert env.j.asks.current()["kind"] == "portfolio_change"
+
+
+@pytest.mark.parametrize("text, tool, arguments", [
+    ("account 1234 mere paas 50 BEL hai", "set_holding", {"name": "BEL", "quantity": 50, "account": "1234"}),
+    ("BEL ka sell target 450 rakho", "set_levels", {"name": "BEL", "sell": 450}),
+    ("remember that I have 50 BEL shares in account 1234", "set_holding", {"name": "BEL", "quantity": 50, "account": "1234"}),
+])
+def test_change_phrases_never_reach_claude_or_chatgpt(env, portfolio, monkeypatch, text, tool, arguments):
+    portfolio["known"] = [BEL]
+    monkeypatch.setattr(settings, "engine", lambda: "claude")
+    change_model(monkeypatch, tool, arguments)
+    ask(env, text)
+    assert friday_lines(env)[-1].endswith(("Save?", "Save करूँ?"))
+    assert portfolio["calls"] == {"claude": [], "local": [], "chatgpt": []}
+
+
+def test_ask_claude_cannot_send_a_change(env, portfolio, monkeypatch):
+    portfolio["known"] = [BEL]
+    monkeypatch.setattr(settings, "engine", lambda: "claude")
+    change_model(monkeypatch, "set_holding", {"name": "BEL", "quantity": 50, "account": "1234"})
+    ask(env, "ask Claude: account 1234 mere paas 50 BEL hai")
+    assert portfolio["calls"]["claude"] == [] and portfolio["calls"]["chatgpt"] == []
+    assert not any(m.get("type") == "web_question" for m in env.sent)
+
+
+def test_restore_is_offered_first_and_runs_only_on_yes(env, portfolio, monkeypatch):
+    portfolio["known"] = [BEL]
+    portfolio["remote"] = {"id": "f1", "revision": 3}
+    ask(env, "BEL ka haal")
+    assert env.j.asks.current()["kind"] == "portfolio_restore"
+    assert portfolio["restore_calls"] == 0 and "2,850" not in friday_lines(env)[-1]
+    ask(env, "no")
+    assert portfolio["restore_calls"] == 0 and "2,850.40" in friday_lines(env)[-1]
+
+
+def test_yes_to_restore_restores_then_answers(env, portfolio, monkeypatch):
+    portfolio["known"] = [BEL]
+    portfolio["remote"] = {"id": "f1", "revision": 3}
+    ask(env, "BEL ka haal")
+    ask(env, "yes")
+    assert portfolio["restore_calls"] == 1
+    assert "2,850.40" in friday_lines(env)[-1]
+
+
+def test_drive_failing_while_looking_for_restore_just_answers(env, portfolio, monkeypatch):
+    portfolio["known"] = [BEL]
+    portfolio["remote_error"] = True
+    ask(env, "BEL ka haal")
+    assert env.j.asks.current() is None and portfolio["restore_calls"] == 0
+    assert "2,850.40" in friday_lines(env)[-1]
+
+
+def test_backup_command_backs_up_and_is_private(env, portfolio, monkeypatch):
+    stored, logged = [], []
+    monkeypatch.setattr(conversations, "append", lambda turn, **kwargs: stored.append(turn))
+    monkeypatch.setattr(server.Friday, "log", lambda self, *a, **k: logged.append(a))
+    ask(env, "backup portfolio")
+    assert portfolio["backup_calls"] == 1
+    assert friday_lines(env)[-1] == portfolio_backup.SAVED_TEXT
+    assert stored and all(turn.get("private") is True for turn in stored) and logged == []
+
+
+def test_restore_command_needs_a_yes(env, portfolio, monkeypatch):
+    ask(env, "restore portfolio")
+    assert env.j.asks.current()["kind"] == "portfolio_restore" and portfolio["restore_calls"] == 0
+    ask(env, "yes")
+    assert portfolio["restore_calls"] == 1
+
+
+def test_a_price_level_is_a_change_not_a_reminder(env, portfolio, monkeypatch):
+    portfolio["known"] = [BEL]
+    change_model(monkeypatch, "watch", {"name": "BEL"})
+    ask(env, "BEL 450 pe aaye to yaad dilana")
+    assert env.j.asks.current()["kind"] == "portfolio_change"
+    assert friday_lines(env)[-1].endswith(("Save?", "Save करूँ?"))
+
+
+def test_a_timed_reminder_about_a_sell_target_stays_a_reminder(env, portfolio, monkeypatch):
+    portfolio["known"] = [BEL]
+    change_model(monkeypatch, "set_levels", {"name": "BEL", "sell": 450})
+    ask(env, "remind me tomorrow at 5 pm to check my sell target")   # "tomorrow": never already past
+    assert env.j.asks.current()["kind"] == "reminder"
+    assert portfolio["calls"]["claude"] == []
+
+
+def test_a_long_sentence_is_not_an_account_answer(env, portfolio, monkeypatch):
+    portfolio["known"] = [BEL]
+    change_model(monkeypatch, "set_holding", {"name": "BEL", "quantity": 50})
+    ask(env, "I have 50 BEL shares")
+    assert env.j.portfolio_pending is not None
+    ask(env, "add 100 TCS to account 1234")
+    assert held() == [] and env.j.portfolio_pending is None
+    assert "Bharat" not in friday_lines(env)[-1]
+    assert not friday_lines(env)[-1].endswith(("Save?", "Save करूँ?"))
+
+
+def test_restore_command_offers_replace_when_a_local_file_exists(env, portfolio, monkeypatch):
+    portfolio_store.set_holding(BEL, "1234", 1)
+    ask(env, "restore portfolio")
+    assert friday_lines(env)[-1] == server.REPLACE_ASK[0]
+    assert env.j.asks.current()["kind"] == "portfolio_restore"
+
+
+def test_restore_command_without_a_local_file_says_no_backup_here(env, portfolio, monkeypatch):
+    ask(env, "restore portfolio")
+    assert friday_lines(env)[-1] == server.RESTORE_ASK[0]
+
+
+def test_no_securities_refresh_runs_at_start_up():
+    assert not hasattr(server, "securities_loop") and not hasattr(server, "securities_pass")
+    assert not hasattr(server, "SECURITIES_INTERVAL_SECONDS")

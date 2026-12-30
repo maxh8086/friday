@@ -1,45 +1,124 @@
-"""Friday's portfolio store: the companies the user confirmed and the id of its quote sheet. Standard library only.
+"""Friday's portfolio store: the companies the user confirmed, accounts, holdings, levels, watches and the id of its
+quote sheet. Standard library only.
 
 - The file is data\\portfolio.bin, encrypted with Windows DPAPI for the current user (google_auth.protect).
 - A damaged or unreadable file raises StoreError and is never overwritten.
 - Writes go to a temporary file first, then replace the real one.
+- `revision` counts every change to the exported content. `backup_revision` is the revision last backed up; it is
+  local only and never exported.
 """
 
+import datetime
 import json
 import os
+import shutil
+from dataclasses import dataclass
+from decimal import Decimal, InvalidOperation
 
 import google_auth
 from instruments import Instrument
 
 FILE = google_auth.DATA / "portfolio.bin"   # read at call time; tests point it at a temporary folder
-VERSION = 1
+VERSION = 2
 SHEET_TITLE = "Friday quotes"
+EXPORTED = ("instruments", "accounts", "holdings", "levels", "watches", "revision")
 
 
 class StoreError(Exception):
     """Its message is safe to show: the file could not be read or written. The file is left as it was."""
 
 
+@dataclass(frozen=True)
+class Holding:
+    account: str
+    isin: str
+    symbol: str
+    company: str
+    quantity: Decimal
+    as_of: str
+
+
+@dataclass(frozen=True)
+class Levels:
+    symbol: str
+    buy: float | None
+    sell: float | None
+
+
+@dataclass(frozen=True)
+class Watch:
+    symbol: str
+    reference: float
+    time: str
+    drop_percent: float
+    state: str = "armed"
+
+
 def _empty():
-    return {"version": VERSION, "sheet_id": "", "instruments": {}}
+    return {"version": VERSION, "sheet_id": "", "instruments": {}, "accounts": {}, "holdings": [], "levels": {},
+            "watches": {}, "revision": 0, "backup_revision": 0}
+
+
+def _bad():
+    return StoreError("Friday couldn't read its portfolio file, so it was left as it is.")
+
+
+def _check(data):
+    """Raises StoreError unless the data has the shape the store writes."""
+    if not isinstance(data, dict):
+        raise _bad()
+    for key in ("instruments", "accounts", "levels", "watches"):
+        if not isinstance(data.get(key), dict):
+            raise _bad()
+    if not isinstance(data.get("holdings"), list):
+        raise _bad()
+    if not isinstance(data.get("revision"), int) or isinstance(data["revision"], bool) or data["revision"] < 0:
+        raise _bad()
+    try:
+        for entry in data["holdings"]:
+            Decimal(entry["quantity"])
+            for field in ("account", "isin", "symbol", "company", "as_of"):
+                if not isinstance(entry[field], str):
+                    raise _bad()
+        for fields in data["levels"].values():
+            float_or_none(fields["buy"])
+            float_or_none(fields["sell"])
+        for fields in data["watches"].values():
+            float(fields["reference"])
+            float(fields["drop_percent"])
+            if not isinstance(fields["time"], str) or not isinstance(fields["state"], str):
+                raise _bad()
+    except (KeyError, TypeError, ValueError, InvalidOperation) as error:
+        raise _bad() from error
+
+
+def float_or_none(value):
+    return None if value is None else float(value)
 
 
 def load():
-    """The stored data, or an empty store when there is no file yet."""
+    """The stored data, or an empty store when there is no file yet. A version 1 file gets empty stage 2 parts."""
     if not FILE.exists():
         return _empty()
     try:
         data = json.loads(google_auth.unprotect(FILE.read_bytes()).decode("utf-8"))
     except (OSError, ValueError, google_auth.GoogleError) as error:
-        raise StoreError("Friday couldn't read its portfolio file, so it was left as it is.") from error
+        raise _bad() from error
     if not isinstance(data, dict) or not isinstance(data.get("instruments"), dict):
-        raise StoreError("Friday couldn't read its portfolio file, so it was left as it is.")
+        raise _bad()
+    for key, default in (("accounts", {}), ("holdings", []), ("levels", {}), ("watches", {}),
+                         ("revision", 0), ("backup_revision", 0)):
+        data.setdefault(key, default)
+    if not isinstance(data.get("backup_revision"), int):
+        raise _bad()
     data.setdefault("sheet_id", "")
+    _check(data)
     return data
 
 
 def save(data):
     """Encrypts and writes the whole store: a temporary file first, then replaces the real one."""
+    data["version"] = VERSION
     try:
         payload = google_auth.protect(json.dumps(data).encode("utf-8"))
         FILE.parent.mkdir(parents=True, exist_ok=True)
@@ -48,6 +127,24 @@ def save(data):
         os.replace(temporary, FILE)
     except (OSError, google_auth.GoogleError) as error:
         raise StoreError("Friday couldn't save its portfolio file.") from error
+
+
+def _exported_text(data):
+    return json.dumps({key: data[key] for key in EXPORTED}, sort_keys=True)
+
+
+def _change(mutate):
+    """Loads, applies `mutate`, and saves. Any change to the exported content raises the revision by 1."""
+    data = load()
+    before = _exported_text(data)
+    mutate(data)
+    if _exported_text(data) != before:
+        data["revision"] += 1
+    save(data)
+
+
+def _record(data, item):
+    data["instruments"][item.symbol] = {"isin": item.isin, "name": item.name, "etf": item.etf}
 
 
 def known():
@@ -59,9 +156,7 @@ def known():
 
 def confirm(item):
     """Keeps a company the user confirmed. Confirming the same symbol again replaces its entry."""
-    data = load()
-    data["instruments"][item.symbol] = {"isin": item.isin, "name": item.name, "etf": item.etf}
-    save(data)
+    _change(lambda data: _record(data, item))
 
 
 def sheet_id():
@@ -71,3 +166,115 @@ def sheet_id():
         data["sheet_id"] = google_auth.sheet_create(SHEET_TITLE)
         save(data)
     return data["sheet_id"]
+
+
+def accounts():
+    """Last four digits of each account to its broker name."""
+    return dict(load()["accounts"])
+
+
+def holdings():
+    """Every holding, one per account and company."""
+    return [Holding(account=h["account"], isin=h["isin"], symbol=h["symbol"], company=h["company"],
+                    quantity=Decimal(h["quantity"]), as_of=h["as_of"])
+            for h in load()["holdings"]]
+
+
+def levels():
+    """The buy and sell levels per company, keyed by symbol."""
+    return {symbol: Levels(symbol=symbol, buy=float_or_none(fields["buy"]), sell=float_or_none(fields["sell"]))
+            for symbol, fields in load()["levels"].items()}
+
+
+def watches():
+    """The watch on each company, keyed by symbol."""
+    return {symbol: Watch(symbol=symbol, reference=float(fields["reference"]), time=fields["time"],
+                          drop_percent=float(fields["drop_percent"]), state=fields["state"])
+            for symbol, fields in load()["watches"].items()}
+
+
+def set_holding(item, account, quantity, account_name=""):
+    """Sets the quantity held in one account. Zero removes the holding. Records the company and the account name."""
+    quantity = Decimal(quantity)
+    if quantity < 0:
+        raise ValueError("A holding quantity can't be negative.")
+    key = item.isin or item.symbol
+
+    def mutate(data):
+        _record(data, item)
+        if account_name:
+            data["accounts"][account] = account_name
+        data["holdings"] = [h for h in data["holdings"]
+                            if not (h["account"] == account and (h["isin"] or h["symbol"]) == key)]
+        if quantity:
+            data["holdings"].append({"account": account, "isin": item.isin, "symbol": item.symbol,
+                                     "company": item.name, "quantity": str(quantity),
+                                     "as_of": datetime.date.today().isoformat()})
+    _change(mutate)
+
+
+def set_levels(item, buy, sell):
+    """Sets the buy and/or sell level. None keeps the old value."""
+    def mutate(data):
+        _record(data, item)
+        old = data["levels"].get(item.symbol, {"buy": None, "sell": None})
+        data["levels"][item.symbol] = {"buy": old["buy"] if buy is None else buy,
+                                       "sell": old["sell"] if sell is None else sell}
+    _change(mutate)
+
+
+def set_watch(item, reference, time, drop_percent):
+    """Sets the watch on a company. It starts armed."""
+    def mutate(data):
+        _record(data, item)
+        data["watches"][item.symbol] = {"reference": reference, "time": time,
+                                        "drop_percent": drop_percent, "state": "armed"}
+    _change(mutate)
+
+
+def unwatch(symbol):
+    """Removes the watch on a company. True when there was one."""
+    removed = []
+
+    def mutate(data):
+        removed.append(data["watches"].pop(symbol, None) is not None)
+    _change(mutate)
+    return removed[0]
+
+
+def export():
+    """The content a backup holds: everything except the local sheet id and the backup revision."""
+    data = load()
+    return json.loads(json.dumps({key: data[key] for key in EXPORTED}))
+
+
+def restore(data):
+    """Replaces the store with a backup. Validates first; the old file is copied aside before anything is written.
+    A local sheet id is kept; the backup revision becomes the restored revision."""
+    _check(data)
+    if any(key not in data for key in EXPORTED):
+        raise _bad()
+    current = load() if FILE.exists() else _empty()
+    if FILE.exists():
+        shutil.copyfile(FILE, FILE.with_name(FILE.name + ".before-restore"))
+    restored = {key: data[key] for key in EXPORTED}
+    restored["sheet_id"] = current["sheet_id"]
+    restored["backup_revision"] = data["revision"]
+    save(restored)
+
+
+def revision():
+    """The revision of the exported content."""
+    return load()["revision"]
+
+
+def backup_revision():
+    """The revision last backed up (or restored)."""
+    return load()["backup_revision"]
+
+
+def mark_backed_up(revision):
+    """Records that the backup holds this revision."""
+    data = load()
+    data["backup_revision"] = revision
+    save(data)
