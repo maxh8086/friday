@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.2.81 (branch `fix/big-screens`)
+
+- New page: it now grows to fill large screens, and the chat no longer scrolls sideways.
+
 ## v0.2.78 (branch `docs/v0.2.78-owner-voice-design`)
 
 - Design: the owner's voice is required for mail, calendar, memory and reminders, and before the Windows Hello prompt. Approved; not built.
