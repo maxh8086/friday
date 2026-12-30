@@ -23,10 +23,16 @@ USABLE_QUOTE = ("fresh", "closed")
 DEFAULT_DROP = 10
 DEVANAGARI_DIGITS = str.maketrans("०१२३४५६७८९", "0123456789")
 ACCOUNT_WORD = r"(?:account|a/c|acc|khata|khate|खाते|खाता)"
-# Four digits next to an account word, either side: "1234 account" or "account 1234" or "खाते 1234".
-ACCOUNT = re.compile(
-    rf"(?<!\d)(\d{{4}})(?!\d)\D{{0,10}}?{ACCOUNT_WORD}"
-    rf"|(?:{ACCOUNT_WORD}|ending|last)\D{{0,12}}?(?<!\d)(\d{{4}})(?!\d)",
+# The word first: "account 1234", "account number 1234", "a/c ending 1234", "last four digits 1234", "खाता 1234".
+WORD_FIRST = re.compile(
+    rf"(?:{ACCOUNT_WORD}[ ]*(?:number|no\.?|ending(?:[ ]+in)?)?|last[ ]+(?:four|4)[ ]+digits)[ ]*[:#-]?[ ]*"
+    r"(?<!\d)(\d{4})(?!\d)",
+    re.IGNORECASE)
+# The digits first, only with nothing but spaces and "wale" between, and only when the word is not itself followed by
+# four digits (then the word-first form above wins): "1234 wale account", "1234 account".
+DIGITS_FIRST = re.compile(
+    rf"(?<!\d)(\d{{4}})(?!\d)[ ]*(?:wale|waale|वाले|वाला)?[ ]*{ACCOUNT_WORD}"
+    r"(?![ ]*(?:number|no\.?|ending(?:[ ]+in)?)?[ ]*[:#-]?[ ]*(?<!\d)\d{4}(?!\d))",
     re.IGNORECASE)
 BARE_FOUR = re.compile(r"(?<!\d)\d{4}(?!\d)")
 NUMBER = re.compile(r"\d+(?:\.\d+)?")
@@ -73,12 +79,21 @@ def _plain(value: Decimal) -> str:
     return format(value.normalize(), "f")
 
 
+def _account_spans(text: str) -> list[tuple[int, int]]:
+    """Spans of the account digits in the cleaned text: word-first matches, then digits-first ones."""
+    spans = [match.span(1) for match in WORD_FIRST.finditer(text)]
+    spans += [match.span(1) for match in DIGITS_FIRST.finditer(text)
+              if not any(s <= match.span(1)[0] < e for s, e in spans)]
+    return spans
+
+
 def _account_span(text: str):
-    """The span of the account's four digits, or None. Matched in the cleaned text."""
-    match = ACCOUNT.search(text)
-    if match is None or (match.group(1) is None and match.group(2) is None):
-        return None
-    return match.span(1) if match.group(1) is not None else match.span(2)
+    """The span of the first account's four digits, or None. Word-first wins over digits-first."""
+    word = [match.span(1) for match in WORD_FIRST.finditer(text)]
+    if word:
+        return word[0]
+    digits = [match.span(1) for match in DIGITS_FIRST.finditer(text)]
+    return digits[0] if digits else None
 
 
 def account_from(text: str, accounts: dict[str, str]) -> str:
@@ -99,11 +114,8 @@ def account_from(text: str, accounts: dict[str, str]) -> str:
 def _said_numbers(said: str) -> list[Decimal]:
     """Every number the user said, except the digits of an account they named."""
     cleaned = _clean(said)
-    for match in ACCOUNT.finditer(cleaned):
-        for group in (1, 2):
-            if match.group(group) is not None:
-                start, end = match.span(group)
-                cleaned = cleaned[:start] + " " * (end - start) + cleaned[end:]
+    for start, end in _account_spans(cleaned):
+        cleaned = cleaned[:start] + " " * (end - start) + cleaned[end:]
     return [Decimal(token) for token in NUMBER.findall(cleaned)]
 
 

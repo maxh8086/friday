@@ -198,3 +198,34 @@ def test_command_takes_only_the_whole_sentence():
     assert pc.command("please backup portfolio now") is None
     assert pc.command("don't restore portfolio") is None
     assert pc.command("portfolio backup karo, BEL 10 share") is None
+
+
+def test_account_word_then_digits_wins_over_a_number_before_it():
+    assert pc.account_from("add 2850 shares to account 1234", {}) == "1234"
+    assert pc.account_from("maine 1500 shares account 1234 mein liye", {}) == "1234"
+
+
+def test_the_other_number_still_counts_when_an_account_is_named():
+    change = pc.propose("holding", BEL, {"quantity": 2850, "account": "1234"},
+                        said="add 2850 shares to account 1234")
+    assert (change.quantity, change.account) == (Decimal("2850"), "1234")
+    change = pc.propose("holding", BEL, {"quantity": 1500, "account": "1234"},
+                        said="maine 1500 shares account 1234 mein liye")
+    assert (change.quantity, change.account) == (Decimal("1500"), "1234")
+
+
+def test_bare_last_is_not_an_account_word():
+    assert pc.account_from("last week maine 1500 kharide", {}) == ""
+    change = pc.propose("holding", BEL, {"quantity": 1500}, said="last week maine 1500 kharide")
+    assert (change.quantity, change.account) == (Decimal("1500"), "")
+
+
+def test_digits_then_account_word_only_with_wale_or_nothing_between():
+    assert pc.account_from("1234 wale account mein BEL 50", {}) == "1234"
+    assert pc.account_from("1234 वाले खाते में BEL 50", {}) == "1234"
+    assert pc.account_from("1234 account", {}) == "1234"
+    assert pc.account_from("maine 1500 shares account 1234", {}) == "1234"
+
+
+def test_word_followed_by_digits_wins_over_digits_before_the_word():
+    assert pc.account_from("1111 account 2222 mein BEL 50", {}) == "2222"
