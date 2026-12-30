@@ -34,6 +34,7 @@ HERE = Path(__file__).parent
 PATH = HERE / "data" / "reminders.json"
 LATE_SECONDS = 120            # a reminder more than this late is said as "You missed ..."
 TIMER_TEXT = "timer"
+PASSED = "That time has passed, so I didn't set it."
 
 log = logging.getLogger("friday")
 _lock = threading.RLock()
@@ -269,8 +270,14 @@ def _task_text(text):
 # ---------------------------------------------------------------------------
 @dataclass(frozen=True)
 class Draft:
+    """A new reminder, read but not stored: it is stored only by confirm(), after a yes. hindi: the request was Hindi."""
     text: str
     due: float
+    hindi: bool = False
+
+
+class Unread(str):
+    """The refusal for a new reminder the fixed rules cannot read (the picker may still read it)."""
 
 
 MAX_AHEAD = 365 * 24 * 60                    # minutes; a reminder further ahead is refused
@@ -360,8 +367,7 @@ def _set_english(body, now_ts, now_dt):
     else:
         day = (m.group("day0") or m.group("day1") or "").lower() or None
         due_ts = _resolve_clock(m.group("clock"), day, now_dt).timestamp()
-    task = _task_text(body[:start] + " " + body[end:])
-    return _store(task, due_ts, now_dt)
+    return Draft(_task_text(body[:start] + " " + body[end:]), due_ts)
 
 
 def _set_hindi(text, now_ts, now_dt):
@@ -378,7 +384,7 @@ def _set_hindi(text, now_ts, now_dt):
         raise _Refused
     task = text[:m.start()] + " " + text[m.end():]
     task = HI_FILLER.sub(" ", HI_CMD.sub(" ", task))
-    return _store(_task_text(task), now_ts + minutes * 60, now_dt, hindi=True)
+    return Draft(_task_text(task), now_ts + minutes * 60, hindi=True)
 
 
 def _timer_minutes(text):
@@ -492,6 +498,8 @@ def _handle(text, now, hindi=False):
     now_ts = time.time() if now is None else now
     now_dt = datetime.fromtimestamp(now_ts)
     s = _tidy(text)
+    # a new reminder (not an alarm, a timer, a list or a cancel): its refusal is Unread, so the picker may still read it
+    new_reminder = not OTHER_COMMAND.search(s) and bool(REMIND.match(s) or HINDI_COMMAND.search(s) or HI_TIME.search(s))
     try:
         if LIST.match(s):
             return _list(now_dt, hindi)
@@ -512,9 +520,37 @@ def _handle(text, now, hindi=False):
             return _set_english(s[remind.end():], now_ts, now_dt)
         raise _Refused
     except _Refused:
-        return f"I couldn't set that. {FORMS}"
+        refusal = f"I couldn't set that. {FORMS}"
+        return Unread(refusal) if new_reminder else refusal
     except _Past:
         return f"I couldn't set that, because that time has already passed. {FORMS}"
+
+
+def question(draft, hindi=False, now=None):
+    """The yes or no question for a new reminder, said before anything is stored."""
+    now_dt = datetime.fromtimestamp(time.time() if now is None else now)
+    dt = datetime.fromtimestamp(int(round(draft.due)))
+    day = _day_word(dt, now_dt)
+    text = "" if draft.text == "reminder" else draft.text
+    if hindi:
+        return hindi_replies.reminder_question({"today": "आज", "tomorrow": "कल"}.get(day, day), _clock_full(dt), text)
+    tail = f": {text}" if text else ""
+    return f"Set a reminder at {_clock_full(dt)} {day}{tail}. Yes or no?"
+
+
+def confirm(draft, hindi=False, now=None):
+    """Stores a reminder the user said yes to, and returns the reply. A time that has passed stores nothing."""
+    now_ts = time.time() if now is None else now
+    if draft.due <= now_ts:
+        return hindi_replies.reminder_passed() if hindi else PASSED
+    now_dt = datetime.fromtimestamp(now_ts)
+    if not hindi:
+        return _store(draft.text, draft.due, now_dt, hindi=draft.hindi)
+    dt = datetime.fromtimestamp(int(round(draft.due)))
+    day = _day_word(dt, now_dt)
+    _add(draft.text, draft.due)
+    return hindi_replies.reminder_set({"today": "आज", "tomorrow": "कल"}.get(day, day), _clock_full(dt),
+                                      "" if draft.text == "reminder" else draft.text)
 
 
 def announcement(items, now=None):

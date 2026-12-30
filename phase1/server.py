@@ -2823,6 +2823,12 @@ class Friday:
         """The yes or no to the open search question. Returns (reply, answered_by, shown) where shown is the
         transcript text (with sources) when it differs from what is spoken."""
         yes = answer == "yes"
+        if asked["kind"] == "reminder":            # a new reminder: stored only on yes
+            if not yes:
+                return (hindi_replies.reminder_not_set() if asked["hindi"] else "Not set."), local_chat.route_label("instant"), None
+            reply = reminders.confirm(asked["draft"], hindi=asked["hindi"])
+            self.wake_calendar()                   # the Friday calendar copy is made now, not at the next minute
+            return reply, local_chat.route_label("instant"), None
         if asked["kind"] == "mail_group":          # a spoken action on a mail group: only yes changes mail
             return await self._group_answer(asked, yes)
         if asked["kind"] == "portfolio_confirm":  # "Do you mean X?": only yes saves the company
@@ -2855,6 +2861,14 @@ class Friday:
             reply = websearch.WITHOUT + reply
             shown = None if shown is None else websearch.WITHOUT + shown
         return reply, label, shown
+
+    def _ask_reminder(self, draft, said, hindi):
+        """Opens the yes or no question for a new reminder (only the latest one can be answered). Returns (question,
+        ask id). The request's words are kept as the question's context; nothing is stored until a yes."""
+        question = reminders.question(draft, hindi=hindi)
+        ask_id = self.asks.open(self._with_print({"text": question, "kind": "reminder", "query": "", "context": said,
+                                                  "pending": None, "draft": draft, "hindi": hindi}))
+        return question, ask_id
 
     # ----- portfolio questions (v0.2.64, portfolio_chat.py) ---------------
     def _portfolio_known(self):
@@ -3184,6 +3198,7 @@ class Friday:
             pick_outcome = None                  # what the local picker chose, when it ran (the turn record's tool code)
             shown = None                         # transcript text when it differs from the spoken reply (sources)
             ask_id = None                        # the search question this turn opens, if any
+            reminder_question = False            # this turn asks yes or no to a new reminder: logged as said
             asked, answer = None, None
             if not yes_only and self.asks.current() is not None:
                 asked, answer = self.asks.take(text)     # any reply closes the question; only yes or no answers it
@@ -3214,6 +3229,8 @@ class Friday:
                 if asked["kind"] == "portfolio_confirm":
                     tier, store_engine = 1, "instant"
                     self._store_portfolio(asked["text"], reply, answered_by, started)
+                if asked["kind"] == "reminder":
+                    tier, store_engine = 1, "instant"
             elif private_kind is not None:       # "unlock/lock private items": the gate's words; no engine, not stored or logged
                 reply = await self.private_reply(private_kind, in_hindi)
                 tier, private, store_engine = 1, True, "instant"
@@ -3299,8 +3316,12 @@ class Friday:
                     if question is not None:
                         ask_id = self.asks.open(self._with_print(question))    # Yes and No on the line; 30 seconds, as for a search
             elif not yes_only and (reminder := reminders.handle(text, hindi=in_hindi)) is not None:
-                self.wake_calendar()             # the Friday calendar copy is made now, not at the next minute
-                reply = reminder                 # "remind me ...", "set a timer ...", list and cancel: no model
+                if isinstance(reminder, reminders.Draft):     # a new reminder: read back, stored only on yes
+                    reply, ask_id = self._ask_reminder(reminder, text, in_hindi)
+                    reminder_question = True
+                else:
+                    self.wake_calendar()         # the Friday calendar copy is made now, not at the next minute
+                    reply = reminder             # "set a timer ...", list and cancel: no model
                 answered_by = local_chat.route_label("instant")
                 store_engine = "instant"
                 tier = 1
@@ -3502,7 +3523,7 @@ class Friday:
             await self.say_line("friday", shown or reply, secs, tier, model=answered_by, ask_id=ask_id)   # full text, before speech
             if rcmd is None and not private and not keep_private:     # research topics, results, Google mail and private answers are never logged
                 # the proposed search words are never written to disk: only the count is logged, in the Claude/local usage
-                logged = "Asked before searching the web." if ask_id is not None and ask_question is None else reply
+                logged = "Asked before searching the web." if ask_id is not None and ask_question is None and not reminder_question else reply
                 self.log(label or original, logged, secs, source, tier, answered_by)
             await self.send({"type": "stats", "data": stats()})
             await self.send({"type": "panels", "data": memory.panels()})

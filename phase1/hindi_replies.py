@@ -136,3 +136,25 @@ def reminders_none():
 def reminders_list(count, parts):
     whose = "आपका" if count == 1 else "आपके"
     return f"{whose} {count} reminder या timer {_is(count)}: " + "; ".join(parts) + "।"
+
+
+# ---------------------------------------------------------------------------
+# A new reminder: the yes or no question, then the answer to it
+# ---------------------------------------------------------------------------
+def reminder_question(day, clock, text):
+    """day is आज or कल; clock is 6:00 pm; text is "" when the request named no words."""
+    tail = f": {text}" if text else ""
+    return f"{day} {clock} पर reminder लगाऊँ{tail}. हाँ या नहीं?"
+
+
+def reminder_set(day, clock, text):
+    tail = f": {text}" if text else ""
+    return f"{day} {clock} पर reminder लग गया{tail}।"
+
+
+def reminder_not_set():
+    return "ठीक है, reminder नहीं लगाया।"
+
+
+def reminder_passed():
+    return "वह समय निकल चुका है, इसलिए मैंने reminder नहीं लगाया।"
