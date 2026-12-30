@@ -165,3 +165,18 @@ def test_cached_keeps_an_old_copy_and_never_downloads(cache):
     _age(equity_path, OLD)
     assert len(instruments.cached()) == 3
     assert downloads == []
+
+
+def test_normal_words_join_and_shorten_company_words():
+    assert instruments.normal_words("Mahindra & Mahindra Financial Services Limited") == [
+        "mahindra", "and", "mahindra", "financial", "services"]
+    assert instruments.normal_words("Alpha Company Limited") == ["alpha", "co"]
+    assert instruments.normal_words("Beta Corporation Ltd") == ["beta", "corp"]
+    assert instruments.normal_words("Gamma Corpn") == ["gamma", "corp"]
+    assert instruments.normal_words("Share Price ka Bhav") == []
+
+
+def test_full_name_with_and_picks_the_one_company_alone():
+    csv = CSV + ("M&M,Mahindra & Mahindra Limited,INE000000004\n"
+                 "MMFSL,Mahindra & Mahindra Financial Services Limited,INE000000005\n")
+    assert [i.symbol for i in instruments.match("Mahindra and Mahindra", instruments.parse(csv))] == ["NSE:M&M"]

@@ -421,3 +421,68 @@ def test_locked_model_is_offered_the_unlock_tool(model_says):
     sent = model_says(content="", calls=[])
     portfolio_chat.run("market ka status", "weak", MODEL, True, False)
     assert {t["function"]["name"] for t in sent[0]["tools"]} == {"market_status", "unlock_private_items"}
+
+
+@pytest.mark.parametrize("text", [
+    "Reliance ko daily track karoge? 10% niche aye to bata dena", "mere paas 50 BEL hai",
+    "BEL ka sell target 450 rakho", "add 50 BEL to account 1234", "BEL 450 pe aaye to yaad dilana",
+    "BEL ka buy price kya tha", "average price batao", "meri watchlist dikhao", "10 shares BEL", "50 शेयर BEL",
+    "BEL 5% niche aaye to batana", "BEL 450 पर आए तो बताना"])
+def test_change_requests_are_strong_with_no_company_list(text):
+    assert portfolio_chat.change_request(text)
+    assert portfolio_chat.match(text, [], [], False) == "strong"
+
+
+@pytest.mark.parametrize("text", [
+    "what time is it", "set a timer for 10 minutes", "remind me at 5 pe", "my account balance",
+    "mere paas time nahi hai", "keep track of the time", "Nifty down 2%", "what a lovely day"])
+def test_ordinary_sentences_are_not_change_requests(text):
+    assert not portfolio_chat.change_request(text)
+    assert portfolio_chat.match(text, [], [], False) != "strong"
+
+
+def test_what_time_is_it_is_not_routed():
+    assert portfolio_chat.match("what time is it", [], [], False) is None
+
+
+def test_change_request_is_private_even_when_weak_and_unlisted():
+    assert portfolio_chat.private_question("mere paas 50 BEL hai", "weak", [], [])
+    assert not portfolio_chat.private_question("what time is it", "weak", [], [])
+
+
+def test_check_reply_bound_rejects_a_price_beside_the_wrong_company():
+    facts = {"BEL": "BEL price 450.00 change 1.00 percent as of 11:00",
+             "RELIANCE": "RELIANCE price 2850.40 change 0.50 percent as of 11:00"}
+    assert not portfolio_chat.check_reply_bound("RELIANCE is at 450 today.", facts)
+    assert not portfolio_chat.check_reply_bound("RELIANCE 450.00 and BEL 2850.40.", facts)
+
+
+def test_check_reply_bound_accepts_each_company_with_its_own_number():
+    facts = {"BEL": "BEL price 450.00 change 1.00 percent as of 11:00",
+             "RELIANCE": "RELIANCE price 2850.40 change 0.50 percent as of 11:00"}
+    assert portfolio_chat.check_reply_bound(
+        "BEL is at 450.00 as of 11:00. RELIANCE is at 2850.40 as of 11:00. Here are both.", facts)
+
+
+def test_check_reply_bound_refuses_a_numbered_sentence_naming_no_stock_when_two_are_shown():
+    facts = {"BEL": "BEL price 450.00 change 1.00 percent as of 11:00",
+             "RELIANCE": "RELIANCE price 2850.40 change 0.50 percent as of 11:00"}
+    assert not portfolio_chat.check_reply_bound("The price is 450.00.", facts)
+
+
+def test_check_reply_bound_with_one_fact_needs_no_name():
+    facts = {"BEL": "BEL price 450.00 change 1.00 percent as of 11:00"}
+    assert portfolio_chat.check_reply_bound("It is 450.00 as of 11:00.", facts)
+
+
+def test_result_with_two_shown_drops_a_model_sentence_that_binds_a_number_to_the_wrong_company():
+    def shown(label, price):
+        moment = datetime(2026, 12, 30, 11, 0, tzinfo=IST)
+        return portfolio_chat._Shown(label, Quote(f"NSE:{label}", price, 1.0, label, moment, "fresh"))
+
+    turn = portfolio_chat._Turn()
+    turn._add(shown("BEL", 450.0))
+    turn._add(shown("RELIANCE", 2850.4))
+    result = turn.result("RELIANCE is at 450.00 as of 11:00.", "x")
+    assert "RELIANCE is at 450" not in result.reply
+    assert "BEL:" in result.reply and "RELIANCE:" in result.reply

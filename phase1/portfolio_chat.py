@@ -57,6 +57,18 @@ HINDI_ROMAN = frozenset({"ka", "ki", "ke", "kya", "hai", "kaisa", "kaisi", "mera
                          "kitna"})
 UNLOCK_SENTENCES = {"unlock", "yes unlock", "haan kholo", "हाँ खोलो", "हां खोलो", "खोलो", "kholo", "unlock karo",
                     "unlock करो"}
+CHANGE = re.compile(
+    r"(?<![a-z0-9])(?:sell\s+target|buy\s+price|average\s+(?:price|cost)|watch\s*list)(?![a-z0-9])"
+    r"|(?<![a-z0-9])track\s+kar"
+    r"|\d+(?:\.\d+)?\s*(?:shares?|units?|शेयर)(?![a-z0-9])"
+    r"|(?<![a-z0-9])mere\s+paas\s+\d"
+    r"|(?<![a-z0-9])account\s+\d{4}(?!\d)"
+    r"|(?<![a-z0-9])\d+(?:\.\d+)?\s*(?:pe|par|पर)\s+(?:aa\s*jaaye|aa\s*jaye|aa\s*jay|aa\s*jae|aaye|aye|आए|आ\s*जाए)"
+    r"(?![a-z])")
+PERCENT = re.compile(
+    r"\d+(?:\.\d+)?\s*(?:%|percent|per\s*cent)\s*(?:\S+\s+)?(?:niche|neeche|below|down|गिर|नीचे)"
+    r"|(?:niche|neeche|below|down|गिर|नीचे)\s+(?:\S+\s+)?\d+(?:\.\d+)?\s*(?:%|percent|per\s*cent)")
+SENTENCE_END = re.compile(r"(?<=[.!?])\s+|\n+")
 STATUS_WORD = re.compile(r"\b(?:fresh|stale)\b|\bstatus\s+(?:fresh|stale|closed|unavailable)\b")
 
 STOCK_TOOL = {"type": "function", "function": {
@@ -122,12 +134,23 @@ def hindi_question(text):
     return any(word in HINDI_ROMAN for word in _tokens(text or ""))
 
 
+def change_request(text):
+    """True when the words ask to change holdings or levels (a sell target, a count of shares, an account, a watch, or
+    a percent move with a level). Decided by the words alone, with no company list. A percent move that names the
+    market or the index is not a change request."""
+    lowered = text.lower()
+    if CHANGE.search(lowered):
+        return True
+    return not INDEX_WORDS.search(lowered) and bool(PERCENT.search(lowered))
+
+
 def private_question(text, level, known, listed):
-    """True when answering the question needs private items: a confirmed company, a listed company with a price word
-    (or a strong match), or a strong match that is not about the index. Decided by the words, before any model."""
+    """True when answering the question needs private items: a change request, a confirmed company, a listed company
+    with a price word (or a strong match), or a strong match that is not about the index. Decided by the words, before
+    any model."""
     lowered = text.lower()
     tokens = _tokens(text)
-    if STRONG.search(lowered) or any(_company_hit(tokens, item) for item in known):
+    if change_request(text) or STRONG.search(lowered) or any(_company_hit(tokens, item) for item in known):
         return True
     words = [token for token in tokens if token not in ("nifty", "sensex", "market")]
     if any(_company_hit(words, item) for item in listed) and (PRICE_WORDS.search(lowered) or level == "strong"):
@@ -165,7 +188,7 @@ def match(text, known, listed, recent):
     """strong, weak or None. A portfolio turn under two minutes old (recent) makes any match at least strong."""
     lowered = text.lower()
     tokens = _tokens(text)
-    if STRONG.search(lowered) or any(_company_hit(tokens, item) for item in known):
+    if change_request(text) or STRONG.search(lowered) or any(_company_hit(tokens, item) for item in known):
         level = "strong"
     elif WEAK.search(lowered) or any(_company_hit(tokens, item) for item in listed):
         level = "weak"
@@ -201,6 +224,28 @@ def check_reply(reply, facts, asked):
         decimals = len(number.split(".")[1]) if "." in number else 0
         tolerance = 0.5 * 10 ** -decimals + 1e-9
         if not any(abs(float(number) - value) <= tolerance for value in fact_values):
+            return False
+    return True
+
+
+def _label_pattern(label):
+    return re.compile(rf"(?<![a-z0-9]){re.escape(label.lower())}(?![a-z0-9])")
+
+
+def check_reply_bound(reply, facts):
+    """check_reply for several companies at once. facts maps each shown label to its fact line. The whole reply must
+    pass check_reply against all the facts. Then each sentence with a number must name exactly one label and pass
+    check_reply against that label's fact. With one fact, the name is not needed."""
+    if not check_reply(reply, "\n".join(facts.values()), ""):
+        return False
+    if len(facts) < 2:
+        return True
+    for sentence in SENTENCE_END.split(reply):
+        times, body = _scrubbed(sentence)
+        if not times and not _numbers(body):
+            continue
+        named = [label for label in facts if _label_pattern(label).search(sentence.lower())]
+        if len(named) != 1 or not check_reply(sentence, facts[named[0]], ""):
             return False
     return True
 
@@ -323,7 +368,10 @@ class _Turn:
 
     def result(self, content, asked):
         facts = "\n".join(self.facts)
-        body_ok = check_reply(content, facts, asked)
+        if len(self.shown) >= 2:
+            body_ok = check_reply_bound(content, {shown.label: fact for shown, fact in zip(self.shown, self.facts)})
+        else:
+            body_ok = check_reply(content, facts, asked)
         lines = []
         for shown in self.shown:
             if not shown.usable:
