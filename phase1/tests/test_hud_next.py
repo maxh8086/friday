@@ -212,3 +212,27 @@ def test_phone_clock_is_short_and_light_mode_uses_shadows():
 def test_phone_buttons_are_big_enough_to_tap():
     text = (Path(__file__).parent.parent / "hud" / "next.html").read_text(encoding="utf-8")
     assert "min-height:44px!important;min-width:44px" in text[text.index('<style id="next-shadow">'):]
+
+
+def test_small_screens_get_bigger_words_and_big_screens_slimmer_buttons():
+    text = (Path(__file__).parent.parent / "hud" / "next.html").read_text(encoding="utf-8")
+    block = text[text.index('<style id="next-sizes">'):]
+    block = block[:block.index("</style>")]
+    assert "font-size:15.5px" in block and "min-height:26px" in block
+    assert "innerWidth * 0.84 / k" in text
+
+
+def test_the_newest_messages_of_both_sides_stand_out():
+    text = (Path(__file__).parent.parent / "hud" / "next.html").read_text(encoding="utf-8")
+    block = text[text.index('<style id="next-recent">'):]
+    block = block[:block.index("</style>")]
+    for who in ("me", "fri"):
+        assert f".msg.{who}:not(:has(~ .msg.{who}))" in block and f"body.lt .log .msg.{who}" in block
+
+
+def test_top_frame_edge_in_light_mode_and_ring_round_the_clock():
+    text = (Path(__file__).parent.parent / "hud" / "next.html").read_text(encoding="utf-8")
+    block = text[text.index('<style id="next-edges">'):]
+    block = block[:block.index("</style>")]
+    assert "body.lt .grid .t.hero{border:2px solid #fff" in block
+    assert "body .clock{border:1px solid" in block and "body.lt .clock{border:2px solid" in block
