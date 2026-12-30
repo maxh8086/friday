@@ -106,6 +106,34 @@ with Windows Hello.
 The owner is never asked while the visitor is there. A claimed relation is raised in the owner's morning brief the next
 day, and approved then with Windows Hello (the owner's decision). Until then the guest counts as "everyone else".
 
+**First-meeting questions** (asked for by the owner, 30 December 2026). Used when Friday does not know the voice, one
+at a time, in Hinglish or English. They are open questions, so the answers give more speech and more to go on. Anyone
+can say "skip" or "baad mein". The name question above and these replace the single relation question.
+
+| When | # | Friday asks | She learns |
+|---|---|---|---|
+| First visit | 1 | "May I know, main kis se baat kar rahi hoon?" | Name |
+| First visit | 2 | "Kya main aapki voice yaad rakhun?" (on no, she stops) | Permission |
+| First visit | 3 | "Waise aap karte kya ho? Thoda batao." | Age group, work or study |
+| First visit | 4 | "<owner name> se aapki pehchaan kaise hui?" | Relation |
+| Later, one a visit | 5 | "Aapka normal din kaisa hota hai?" | Routine |
+| Later | 6 | "Free time mein kya karna sabse zyada pasand hai?" | Interests |
+| Later | 7 | "Aajkal kis cheez mein busy ho ya kya seekh rahe ho?" | Current focus |
+| Later | 8 | "Main kis cheez mein help karun toh aapko sabse useful lagegi?" | What they want from her |
+| Later | 9 | "Jawab short chahiye ya detail mein?" | Answer length |
+| Later | 10 | "Baat professional rakhun ya casual?" | Tone |
+
+- **A child** is asked, in place of 4 onwards: "Kaunsi class mein ho?", "Favourite game kaunsa hai?" and "School mein
+  sabse mazedaar kya lagta hai?"
+- **A name that matches the owner's** skips question 4. Friday asks "Kya aap hi <owner name> hain?" and checks with
+  Windows Hello. A pass saves the voice as the owner's and carries on; a fail or cancel leaves a guest of that name,
+  who unlocks nothing and is asked question 4.
+- **Picked up without asking:** Hindi, English or Hinglish, and whether they talk briefly or at length.
+- **Not asked:** address, phone number, school name, or when the house is empty. A routine is kept only in broad words
+  such as school, office or home **(my call)**.
+- The answers shape only how Friday talks to that person. They unlock nothing. They are part of the text record, and the
+  owner can see and delete them.
+
 **What they do, and age group.** One of the further questions is "Waise tum karte kya ho?" ("So what do you do?").
 Friday takes the age group from the answer: **child**, **teen**, **adult** or **elder** (school, college, a job,
 retired). If the answer does not settle it, she asks "bachche, teen, bade ya buzurg?" **(my call)**, and if still
