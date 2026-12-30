@@ -103,6 +103,9 @@ enough speech: each answer needs at least 5 words, and a shorter one is asked ag
 **Relation.** What a guest says their relation is stays unconfirmed, and unlocks nothing, until the owner approves it
 with Windows Hello.
 
+The owner is never asked while the visitor is there. A claimed relation is raised in the owner's morning brief the next
+day, and approved then with Windows Hello (the owner's decision). Until then the guest counts as "everyone else".
+
 **What they do, and age group.** One of the further questions is "Waise tum karte kya ho?" ("So what do you do?").
 Friday takes the age group from the answer: **child**, **teen**, **adult** or **elder** (school, college, a job,
 retired). If the answer does not settle it, she asks "bachche, teen, bade ya buzurg?" **(my call)**, and if still
