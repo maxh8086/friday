@@ -1,8 +1,14 @@
 # Changelog
 
-## v0.2.80 (branch `fix/v0.2.80-big-screens`)
+## v0.2.81 (branch `fix/big-screens`)
 
 - New page: it now grows to fill large screens, and the chat no longer scrolls sideways.
+
+## v0.2.78 (branch `docs/v0.2.78-owner-voice-design`)
+
+- Design: the owner's voice is required for mail, calendar, memory and reminders, and before the Windows Hello prompt. Approved; not built.
+- Portfolio design: "silent" is a third answer to a notification; its text appears in the conversation with no voice.
+- No behaviour change.
 
 ## v0.2.77 (branch `feat/v0.2.77-image-notes`)
 
