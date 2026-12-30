@@ -702,3 +702,110 @@ def test_identical_change_repeated_by_the_model_is_collected_once(model_says, qu
     result = portfolio_chat.run("mere paas 50 BEL hai", "strong", MODEL, False, True)
     assert len(result.changes) == 1
     assert result.reply.count("after this") == 1
+
+
+# ----- BSE fallback for companies not on NSE ------------------------------------------
+
+BSE_BEL = Instrument("INE263A01024", "BOM:500049", "BHARAT ELECTRONICS LTD.")
+BSE_TATA = Instrument("INE634A01010", "BOM:500470", "TATA STEEL LTD.")
+
+
+@pytest.fixture
+def bse_is(monkeypatch):
+    """Replaces instruments.bse_listed with the given items and counts the calls."""
+    calls = []
+
+    def install(items, error=None):
+        def fake(now=None):
+            calls.append(now)
+            if error is not None:
+                raise error
+            return list(items)
+        monkeypatch.setattr(instruments, "bse_listed", fake)
+        return calls
+    return install
+
+
+def test_bse_company_is_priced_through_the_quote_sheet(model_says, quotes_say, bse_is):
+    portfolio_store.confirm(BSE_BEL)
+    bse_is([BSE_BEL])
+    quotes_say("BOM:500049", 2850.0)
+    model_says(calls=[("stock_status", {"name": "Bharat Electronics"})], then="")
+    result = portfolio_chat.run("Bharat Electronics ka haal", "strong", MODEL, True, True)
+    assert "2,850" in result.reply or "2850" in result.reply
+    assert "500049" not in result.reply and "500049" not in result.table
+
+
+def test_bse_company_label_is_its_name_in_the_table(model_says, quotes_say, bse_is):
+    portfolio_store.confirm(BSE_BEL)
+    bse_is([])
+    quotes_say("BOM:500049", 2850.0)
+    model_says(calls=[("stock_status", {"name": "Bharat Electronics"})], then="")
+    result = portfolio_chat.run("Bharat Electronics ka bhav", "strong", MODEL, True, True)
+    assert "BHARAT ELECTRONICS LTD." in result.table and "500049" not in result.table
+
+
+def test_bse_company_do_you_mean_shows_its_name_not_its_code(model_says, bse_is):
+    bse_is([BSE_BEL])
+    model_says(calls=[("set_holding", {"name": "Bharat Electronics", "quantity": 50})], then="")
+    result = portfolio_chat.run("mere paas 50 Bharat Electronics hai", "strong", MODEL, False, True)
+    assert result.confirm.symbol == "BOM:500049"
+    assert result.reply.startswith("Do you mean BHARAT ELECTRONICS LTD.? ")
+    assert "500049" not in result.reply
+
+
+def test_bse_company_do_you_mean_in_hindi_shows_its_name(model_says, bse_is):
+    bse_is([BSE_BEL])
+    model_says(calls=[("set_holding", {"name": "Bharat Electronics", "quantity": 50})], then="")
+    result = portfolio_chat.run("मेरे पास 50 Bharat Electronics है", "strong", MODEL, False, True)
+    assert "BHARAT ELECTRONICS LTD." in result.reply and "500049" not in result.reply
+
+
+def test_nse_exact_match_never_downloads_the_bse_list(model_says, listed_is, bse_is):
+    listed_is([BEL_ITEM])
+    calls = bse_is([BSE_BEL])
+    model_says(calls=[("stock_status", {"name": "BEL"})], then="")
+    portfolio_chat.run("BEL ka bhav", "strong", MODEL, True, True)
+    assert calls == []
+
+
+def test_bse_exact_name_wins_over_a_nse_partial_match(model_says, listed_is, bse_is):
+    listed_is([Instrument("INE900", "NSE:BHARATWIRE", "Bharat Wire Limited")])
+    bse_is([BSE_BEL])
+    model_says(calls=[("stock_status", {"name": "Bharat Electronics"})], then="")
+    result = portfolio_chat.run("Bharat Electronics ka bhav", "strong", MODEL, False, True)
+    assert result.confirm.symbol == "BOM:500049" and not result.choices
+
+
+def test_nse_candidates_win_over_bse_candidates(model_says, listed_is, bse_is):
+    listed_is([Instrument("INE900", "NSE:TATAPOWER", "Tata Power Company Limited"),
+               Instrument("INE901", "NSE:TATACHEM", "Tata Chemicals Limited")])
+    bse_is([BSE_TATA])
+    model_says(calls=[("stock_status", {"name": "Tata"})], then="")
+    result = portfolio_chat.run("Tata ka bhav", "strong", MODEL, False, True)
+    assert [c.symbol for c in result.choices] == ["NSE:TATAPOWER", "NSE:TATACHEM"]
+
+
+def test_bse_candidates_when_nse_has_none_show_names_only(model_says, listed_is, bse_is):
+    listed_is([])
+    bse_is([BSE_BEL, BSE_TATA, Instrument("INE155A01022", "BOM:500570", "TATA MOTORS LTD.")])
+    model_says(calls=[("stock_status", {"name": "Tata"})], then="")
+    result = portfolio_chat.run("Tata ka bhav", "strong", MODEL, False, True)
+    assert [c.symbol for c in result.choices] == ["BOM:500470", "BOM:500570"]
+    assert "TATA STEEL LTD." in result.reply and "500470" not in result.reply and "500570" not in result.reply
+
+
+def test_bse_row_whose_isin_is_on_nse_is_dropped(model_says, listed_is, bse_is):
+    listed_is([Instrument("INE263A01024", "NSE:OTHERNAME", "Other Name Limited")])
+    bse_is([BSE_BEL])
+    model_says(calls=[("stock_status", {"name": "Bharat Electronics"})], then="")
+    result = portfolio_chat.run("Bharat Electronics ka bhav", "strong", MODEL, False, True)
+    assert result.confirm is None and not result.choices and "isn't on the securities list" in result.reply
+
+
+def test_bse_failure_never_breaks_an_nse_answer(model_says, listed_is, bse_is):
+    listed_is([Instrument("INE1", "NSE:RELIANCE", "Reliance Industries Limited")])
+    bse_is([], error=RuntimeError("bse site broke"))
+    model_says(calls=[("stock_status", {"name": "Reliance"})], then="")
+    result = portfolio_chat.run("Reliance ka bhav", "strong", MODEL, False, True)
+    assert result.confirm.symbol == "NSE:RELIANCE"

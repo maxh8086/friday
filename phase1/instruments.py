@@ -3,6 +3,8 @@
 - listed() returns both lists, from data\\instruments.csv and data\\etf_instruments.csv, each downloaded again after 30
   days. When a download fails, that list's old copy is kept, and the other list is not affected. Without a copy it
   contributes nothing.
+- bse_listed() is the BSE equity list (companies not on NSE), downloaded from the day's bhavcopy, trying today and
+  up to seven earlier days. It is used only by the chat's name resolution; listed() and cached() never include it.
 - match() gives at most three candidates: an exact symbol first (also when spoken with spaces, "liquid bees"), then
   names that share a word with what was said. Friday asks which one when there is more than one; it never picks.
 """
@@ -13,7 +15,7 @@ import io
 import re
 import urllib.request
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 import google_auth
 
@@ -21,6 +23,14 @@ LIST_URL = "https://nsearchives.nseindia.com/content/equities/EQUITY_L.csv"
 ETF_LIST_URL = "https://nsearchives.nseindia.com/content/equities/eq_etfseclist.csv"
 CACHE = google_auth.DATA / "instruments.csv"          # read at call time; tests point it at a temporary file
 ETF_CACHE = google_auth.DATA / "etf_instruments.csv"
+BSE_CACHE = google_auth.DATA / "instruments_bse.csv"
+BSE_URL = "https://www.bseindia.com/download/BhavCopy/Equity/BhavCopy_BSE_CM_0_0_0_{day}_F_0000.CSV"
+BSE_DAYS_BACK = 7                                     # today, then up to seven earlier days
+BSE_HEADERS = frozenset({"FININSTRMID", "FININSTRMNM", "ISIN"})
+BSE_EXCLUDED_SERIES = frozenset({"F", "G"})           # debt and government securities
+BSE_CODE = re.compile(r"[0-9]{6}")
+MAX_BYTES = 10 * 1024 * 1024
+INDIA = timezone(timedelta(hours=5, minutes=30))
 MAX_AGE = timedelta(days=30)
 MAX_CANDIDATES = 3
 TIMEOUT_SECONDS = 10
@@ -63,6 +73,33 @@ def parse(csv_text):
         if not symbol or not name:
             continue
         found.append(Instrument(isin, f"NSE:{symbol}", name, etf))
+    return found
+
+
+def parse_bse(csv_text):
+    """The BSE bhavcopy's equities: 6-digit codes with an ISIN and a name, debt and government series left out. Named
+    by the file's own headers; a file without them gives nothing. The code is the symbol: BOM:500049."""
+    reader = csv.reader(io.StringIO(csv_text.lstrip("\ufeff")))
+    header = None
+    found = []
+    for row in reader:
+        cells = [cell.strip() for cell in row]
+        if header is None:
+            header = [cell.upper() for cell in cells]
+            if not BSE_HEADERS <= set(header):
+                return []
+            continue
+        if len(cells) != len(header):
+            continue
+        fields = dict(zip(header, cells))
+        code = fields["FININSTRMID"]
+        name = fields["FININSTRMNM"]
+        isin = fields["ISIN"]
+        if not BSE_CODE.fullmatch(code) or not isin or not name:
+            continue
+        if fields.get("SCTYSRS", "") in BSE_EXCLUDED_SERIES:
+            continue
+        found.append(Instrument(isin, f"BOM:{code}", name))
     return found
 
 
@@ -114,9 +151,13 @@ def match(spoken, items):
 
 
 def _download(url):
+    """The file's text. More than MAX_BYTES is refused (ValueError), so a bad reply cannot fill the disk."""
     request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
     with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS) as reply:
-        return reply.read().decode("utf-8-sig", errors="replace")
+        data = reply.read(MAX_BYTES + 1)
+    if len(data) > MAX_BYTES:
+        raise ValueError("download larger than 10 MB")
+    return data.decode("utf-8-sig", errors="replace")
 
 
 def _load(path, url, now):
@@ -138,6 +179,41 @@ def _load(path, url, now):
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text, encoding="utf-8")
     return found
+
+
+def exact(spoken, items):
+    """The items whose whole name, or whose code (BOM) or symbol (NSE), is exactly what was spoken."""
+    tokens = normal_words(spoken)
+    if not tokens:
+        return []
+    joined = _joined(tokens)
+    return [item for item in items
+            if normal_words(item.name) == tokens or item.symbol.split(":", 1)[1].lower() in joined]
+
+
+def bse_listed(now=None):
+    """The BSE equity list. Cached for 30 days; otherwise the bhavcopy of the latest day that parses (India time,
+    today first, then up to seven earlier days). A failed download keeps the old copy."""
+    now = now or datetime.now()
+    cached = []
+    if BSE_CACHE.exists():
+        cached = parse_bse(BSE_CACHE.read_text(encoding="utf-8", errors="replace"))
+        age = now - datetime.fromtimestamp(BSE_CACHE.stat().st_mtime)
+        if cached and age < MAX_AGE:
+            return cached
+    today = (datetime.now(INDIA) if now is None else now).date()
+    for back in range(BSE_DAYS_BACK + 1):
+        day = today - timedelta(days=back)
+        try:
+            text = _download(BSE_URL.format(day=day.strftime("%Y%m%d")))
+        except (OSError, ValueError):
+            continue
+        found = parse_bse(text)
+        if found:
+            BSE_CACHE.parent.mkdir(parents=True, exist_ok=True)
+            BSE_CACHE.write_text(text, encoding="utf-8")
+            return found
+    return cached
 
 
 def listed(now=None):

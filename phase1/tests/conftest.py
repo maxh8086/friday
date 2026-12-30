@@ -172,6 +172,13 @@ def isolated_portfolio(tmp_path, monkeypatch):
     monkeypatch.setattr(portfolio_store, "FILE", tmp_path / "portfolio" / "portfolio.bin")
     monkeypatch.setattr(instruments, "CACHE", tmp_path / "instruments" / "instruments.csv")
     monkeypatch.setattr(instruments, "ETF_CACHE", tmp_path / "instruments" / "etf_instruments.csv")
+    monkeypatch.setattr(instruments, "BSE_CACHE", tmp_path / "instruments" / "instruments_bse.csv")
+
+    def offline(url):
+        """No test reaches the network through a securities list; a test that needs a download replaces this."""
+        raise OSError("offline in tests")
+
+    monkeypatch.setattr(instruments, "_download", offline)
     yield
 
 

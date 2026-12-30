@@ -186,3 +186,8 @@ def test_held_without_levels_hindi_keeps_the_price_line():
 def test_no_levels_and_no_shares_gives_only_the_price_line():
     text = portfolio_report.level_text("BEL", quote("NSE:BEL", 449.0), None, Decimal("0"), False)
     assert "BEL price ₹449.00, as of 14:05." in text and "shares" not in text
+
+
+def test_bse_symbol_without_a_company_name_is_never_its_numeric_code():
+    assert portfolio_report._base("BOM:500049") == "BSE-listed company"
+    assert portfolio_report._base("NSE:BEL") == "BEL"

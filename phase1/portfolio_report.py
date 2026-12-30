@@ -52,6 +52,10 @@ def _clock(moment):
 
 
 def _base(symbol):
+    """The short name shown for a symbol with no company name: the NSE symbol, or for BSE (a numeric code) a plain
+    phrase, so no code is ever spoken or shown."""
+    if symbol.startswith("BOM:"):
+        return "BSE-listed company"
     return symbol.split(":", 1)[-1]
 
 

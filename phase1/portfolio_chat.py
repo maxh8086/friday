@@ -57,8 +57,8 @@ NOT_READY = ("The local model is not ready, so I can't answer that yet.",
 ASK_NAME = ("I couldn't read a price from that. Say the company name again.",
             "उससे भाव नहीं मिला। कंपनी का नाम फिर से बोलें।")
 WHICH_ONE = ("Which one do you mean: {names}?", "आप कौन सी कंपनी कह रहे हैं: {names}?")
-DO_YOU_MEAN = ("Do you mean {name} ({base})? Say yes to add it to your companies.",
-               "क्या आपका मतलब {name} ({base}) है? अपनी कंपनियों में जोड़ने के लिए हाँ बोलें।")
+DO_YOU_MEAN = ("Do you mean {label}? Say yes to add it to your companies.",
+               "क्या आपका मतलब {label} है? अपनी कंपनियों में जोड़ने के लिए हाँ बोलें।")
 NOT_LISTED = ("{spoken} isn't on the securities list, so its price is unavailable.",
               "{spoken} सिक्यूरिटीज़ सूची में नहीं है, इसलिए इसका भाव उपलब्ध नहीं है।")
 NOT_LISTED_CHANGE = ("{spoken} isn't on the securities list, so it can't be changed.",
@@ -182,6 +182,20 @@ def _tokens(text):
 
 def _base(item):
     return item.symbol.split(":", 1)[1]
+
+
+def _is_bse(item):
+    return item.symbol.startswith("BOM:")
+
+
+def _label(item):
+    """What is said and shown for a company: a BSE company is its name, never its numeric code."""
+    return item.name if _is_bse(item) else _base(item)
+
+
+def _choice(item):
+    """A company as offered in a choice or a do-you-mean: the name, with the NSE symbol in brackets."""
+    return item.name if _is_bse(item) else f"{item.name} ({_base(item)})"
 
 
 def _company_hit(tokens, item):
@@ -417,28 +431,33 @@ class _Turn:
 
     def _resolve(self, spoken, changing=False):
         """(item, None) for a confirmed company. (None, Result) when the user must choose or confirm first, or when the
-        company is not on the list. Known companies are looked up first, then the list."""
+        company is not on the list. Known companies are looked up first, then NSE. When NSE has no exact name or
+        symbol match, an exact BSE match (a BSE row whose ISIN is on NSE is left out) wins, then NSE candidates, then
+        BSE candidates. The BSE list is never downloaded when NSE has an exact match."""
         name = _clean(spoken)
         known = portfolio_store.known()
         hits = instruments.match(name, known) if name else []
         if len(hits) == 1:
             return hits[0], None
         listed = instruments.listed()
-        hits = instruments.match(name, listed) if name else []
-        if len(hits) > 1:
-            exact = [item for item in listed if _name_words(item.name) == name.split()]
-            if len(exact) == 1:
-                hits = exact
+        hits = _nse_hits(name, listed)
+        if name and not instruments.exact(name, listed):
+            bse = _bse_companies(listed)
+            bse_exact = instruments.exact(name, bse)
+            if bse_exact:
+                hits = bse_exact
+            elif not hits:
+                hits = instruments.match(name, bse)
         if not hits:
             template = NOT_LISTED_CHANGE if changing else NOT_LISTED
             return None, _plain(_say(template, self.hindi).format(spoken=spoken))
         if len(hits) > 1:
-            names = "; ".join(f"{item.name} ({_base(item)})" for item in hits)
+            names = "; ".join(_choice(item) for item in hits)
             return None, Result(reply=_say(WHICH_ONE, self.hindi).format(names=names), table="", confirm=None,
                                 choices=hits)
         item = hits[0]
         if item.symbol not in {company.symbol for company in known}:
-            text = _say(DO_YOU_MEAN, self.hindi).format(name=item.name, base=_base(item))
+            text = _say(DO_YOU_MEAN, self.hindi).format(label=_choice(item))
             return None, Result(reply=text, table="", confirm=item, choices=[])
         return item, None
 
@@ -458,7 +477,7 @@ class _Turn:
         self.company = True
         table = quotes.get([item.symbol], portfolio_store.sheet_id())
         quote, mismatch = _checked_quote(item, table.get(item.symbol))
-        label = _base(item)
+        label = _label(item)
         if quote is None:
             shown = _Shown(label, Quote(item.symbol, None, None, "", None, "unavailable"), reason="no quote")
         elif mismatch:
@@ -560,6 +579,26 @@ def _why(error):
     if isinstance(error, (google_auth.GoogleError, portfolio_store.StoreError)):
         return str(error)
     return "Friday couldn't read its quote data."
+
+
+def _nse_hits(name, listed):
+    """NSE candidates for a spoken name: the match, narrowed to one exact full name when there is one."""
+    hits = instruments.match(name, listed) if name else []
+    if len(hits) > 1:
+        exact = [item for item in listed if _name_words(item.name) == name.split()]
+        if len(exact) == 1:
+            hits = exact
+    return hits
+
+
+def _bse_companies(listed):
+    """The BSE list without the companies whose ISIN is on NSE. A BSE failure gives none, so an NSE answer stands."""
+    try:
+        bse = instruments.bse_listed()
+    except Exception:
+        return []
+    nse_isins = {item.isin for item in listed if item.isin}
+    return [item for item in bse if not (item.isin and item.isin in nse_isins)]
 
 
 def _known_or_none():
