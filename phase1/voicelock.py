@@ -9,6 +9,9 @@ voice, except when they say the name. "stop" is always obeyed (the caller checks
 Friday returns to idle or on "close". Voice prints stay in memory and are never written to disk; a rejected
 clip is logged with its score only, never its audio.
 
+Learning the owner's voice (speakers.py) uses the same speaker model. That print is kept apart from the lock's
+in-memory prints: it is saved protected with Windows DPAPI in data\\voice_owner.bin, and only when enrolled.
+
 This is a noise filter, not a security control. The model is the speaker embedding in
 models\\speaker\\wespeaker_en_voxceleb_CAM++.onnx, run through sherpa-onnx.
 """
@@ -59,17 +62,17 @@ def load_embedder(path=MODEL_PATH):
     try:
         import sherpa_onnx
     except Exception as error:
-        _warn_once("package", f"Voice lock off: sherpa-onnx is not available ({error}). Friday works without it.")
+        _warn_once("package", f"Voice lock off (and voice learning): sherpa-onnx is not available ({error}). Friday works without it.")
         return None
     if not Path(path).is_file():
-        _warn_once("model", f"Voice lock off: speaker model not found at {path}. Friday works without it.")
+        _warn_once("model", f"Voice lock off (and voice learning): speaker model not found at {path}. Friday works without it.")
         return None
     try:
         config = sherpa_onnx.SpeakerEmbeddingExtractorConfig(model=str(path), num_threads=1, debug=False,
                                                              provider="cpu")
         extractor = sherpa_onnx.SpeakerEmbeddingExtractor(config)
     except Exception as error:      # a partial or corrupt download: Friday starts without the lock
-        _warn_once("load", f"Voice lock off: the speaker model could not be loaded ({type(error).__name__}). "
+        _warn_once("load", f"Voice lock off (and voice learning): the speaker model could not be loaded ({type(error).__name__}). "
                            "Friday works without it.")
         return None
 
