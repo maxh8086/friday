@@ -5,7 +5,7 @@ Mail pop-up and daily summary in the HUD (hud\\index.html), read as text, since 
 - The message types the server sends and the ones the HUD sends have their names in the script.
 - The Google part of the script writes only text (textContent), never HTML from a message.
 - The server does the filtering: the HUD has no client-side filter over the rows.
-- The mail panes are not modal (v0.2.69): Esc closes the open pane; Space on a button or control in it is left to that
+- The mail panes are not modal (v0.2.72): Esc closes the open pane; Space on a button or control in it is left to that
   control; Space elsewhere and typing in a field never press Talk.
 
 Run them with:   .venv\\Scripts\\python.exe -m pytest tests\\test_hud_mail.py -q -p no:cacheprovider

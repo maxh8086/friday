@@ -1,6 +1,6 @@
-# Portfolio quotes: proposed privacy page wording
+# Portfolio quotes: privacy page wording
 
-Status: **proposed, not published.** The `gh-pages` branch (`privacy.html`) is unchanged. Publishing needs the owner's yes. Source: `git show origin/gh-pages:privacy.html`, fetched 2026-12-30.
+Status: **published** to `gh-pages` on 30 December 2026 (commit `a24dfde`), approved by the owner. The published text differs from the proposal below: the Drive bullet names the sheet "Friday quotes" and says it holds none of the owner's holdings, and three additions were published with it (what is kept on the computer, how to remove the sheet, and one item on the home page). The pages on `gh-pages` are the current text.
 
 Three passages change. Each old text is the exact text in `privacy.html`, with its line breaks as they appear there.
 

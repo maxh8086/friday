@@ -1,5 +1,5 @@
 """
-Mail as a side panel in the HUD (v0.2.69), read as text, since there is no browser in the tests.
+Mail as a side panel in the HUD (v0.2.72), read as text, since there is no browser in the tests.
 
 - The Google and first-look panes sit inside the app grid, not over it, and are not modal.
 - The wide layout puts the pane over the left and core areas only; the narrow layout stacks mail above the transcript.
