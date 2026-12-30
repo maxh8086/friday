@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.2.66 (branch `fix/v0.2.66-speaker-slip`)
+
+- Echo cancellation keeps working after the microphone is opened again. On Windows, opening a microphone can pause Friday's speech stream for up to about 0.6 s without reporting it; everything after that is heard later, the error added up with each turn (measured: 1.3 s after 40 opens), and Friday could hear and answer herself. The speaker's sample count is now checked against the clock, as the microphone's already was, and anchored again when it is more than 0.1 s off (measured on the same speaker: within 0.05 s).
+
 ## v0.2.64 (branch `feat/v0.2.61-portfolio-quotes`)
 
 - Ask "market ka kya status hai?" or "BEL ka kya haal hai?" and Friday reads the price and the time it was quoted. Prices come from a Google Sheet that Friday creates in your Drive; the sheet holds only company symbols and Google's price formulas.
