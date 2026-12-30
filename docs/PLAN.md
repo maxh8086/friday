@@ -132,6 +132,7 @@ today you act by button. M5 removes only senders that your habits or your ticks 
 | Document | State |
 |---|---|
 | [memory, voice, Hindi](design/2026-12-27-memory-voice-hindi.md) | built |
+| [memory panel](design/2026-12-30-memory-panel-design.md) | approved, not built, unreviewed |
 | [speaker profiles](design/2026-12-29-speaker-profiles-design.md) | approved; stage 1 built (v0.2.51), stages 2–4 pending |
 | [timing, sounds, one-breath](design/2026-12-28-timing-sounds-one-breath.md) | built |
 | [reminders](design/2026-12-28-reminders-design.md) | built |

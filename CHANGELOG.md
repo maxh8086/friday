@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.2.69 (branch `docs/v0.2.67-memory-panel-design`)
+
+- Design approved for a Memory panel in the HUD: see what Friday remembers, with private items locked. Not built.
+- No behaviour change.
+
 ## v0.2.68 (branch `fix/v0.2.65-short-yes`)
 
 - A short "yes" from another voice no longer answers Friday's open question. When a question opens during a locked conversation, a copy of the caller's voice print stays with it (in memory only). A spoken "yes" counts only if it matches that voice and has at least 1 s of speech or says "Friday". Otherwise the question stays open and Friday says "Say 'Friday, yes', or tap Yes." once.
