@@ -394,8 +394,8 @@ def test_setup_ps1_missing_claude_code_is_a_warning():
     assert "Stop-Setup 'Can''t find Claude Code" not in text
 
 
-def test_version_is_0_2_60():
-    assert turnlog.VERSION == "0.2.60"
+def test_version_is_0_2_62():
+    assert turnlog.VERSION == "0.2.62"
 
 
 # ---------------------------------------------------------------------------

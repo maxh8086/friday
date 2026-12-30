@@ -778,3 +778,19 @@ def test_the_own_speaker_is_not_used_when_its_stream_cannot_open(env, monkeypatc
     j.speak("One. Two.")
 
     assert len(played) == 2, "sd.play carries the sentences when the speaker cannot open"
+
+
+def test_the_echo_is_expected_only_a_while_after_a_sentence_starts(env, monkeypatch):
+    """A Bluetooth speaker is heard up to 0.8 s late: until then silence at the microphone says nothing about
+    how loud her echo is."""
+    _quiet_sentences(monkeypatch)
+    j = _real_speak(env)
+    seen = []
+    monkeypatch.setattr(server.sd, "play", lambda samples, rate: seen.append(j.echo_arrived()), raising=False)
+
+    j.speak("Hello there.")
+
+    assert seen == [False], "the sentence has only just started"
+    j._sound_started = time.time() - server.ECHO_ARRIVAL_SECONDS - 0.1
+    assert j.echo_arrived() is True
+    assert j.barge.arrived == j.echo_arrived
