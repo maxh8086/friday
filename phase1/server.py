@@ -396,6 +396,9 @@ class ReplyStream:
 
     def _queue(self, text):
         for part in (normalizer.split_sentences(talk.clean_for_speech(text)) if text.strip() else []):
+            if self.friday.pause_hold:
+                self.friday._late.append(part)       # a pause holds: a late sentence is kept, never spoken
+                continue
             self.friday.speaking_text = (self.friday.speaking_text + " " + part).strip()   # what is queued is Friday's own voice
             self.items.put(part)
 
@@ -407,9 +410,20 @@ class ReplyStream:
 
     def _run(self):
         try:
-            self.friday._speak_run(self._take, on_first=self._speaking)
+            self.friday._speak_run(self._take, on_first=self._speaking, rest=self._untaken)
         except Exception as error:               # kept for end(): a thread must not die with it unseen
             self.error = error
+
+    def _untaken(self):
+        """The sentences queued but not taken by the speech run (a pause leaves them unspoken)."""
+        left = []
+        while True:
+            try:
+                item = self.items.get_nowait()
+            except queue.Empty:
+                return left
+            if item is not None:
+                left.append(item)
 
     def _take(self, block):
         """The next sentence: at once when it is written (block False: NOT_YET when none is). Blocks otherwise,
@@ -468,6 +482,14 @@ class Friday:
         self.stop_speaking = False
         self.speaking_text = ""    # what is being spoken now: the wake listener ignores the name when it is in it
         self.reply_stream = None   # the Local reply being spoken while it is written (ReplyStream), or None
+        self.reply_open = False    # a reply is being answered or spoken (handle to its end): a pause can cut it
+        self.pause_epoch = 0       # bumped by each pause cut: a late engine result from before it is discarded
+        self.pause_hold = False    # a pause is open: nothing is spoken until it resumes (pause_words.py)
+        self.kept = None           # pause_words.Kept: the unspoken part of the cut reply
+        self._unspoken = []        # the sentences of the speech run that were not spoken (see _keep_unspoken)
+        self._late = []            # sentences the model wrote after a pause cut (ReplyStream._queue)
+        self._generation_cut = False   # this turn's engine did not finish before the pause
+        self._reply_question = ""     # the request the turn being answered came from
         self.history = []          # transcript lines this session, kept for the tests; browsers load the store instead
         self.pick = None           # an open "which one?" question: {"action", "rows", "at"} (see _take_pick)
         self.claude_down = False   # True when the last Claude request failed
@@ -2325,7 +2347,8 @@ class Friday:
             self.hold.clear()
             return
         if kind == "stop":
-            self._cut_reply(window=is_hold(text) or pause_words.is_pause(text, self._question_open()))   # a pause keeps the window (pause_words.py)
+            pause = pause_words.is_pause(text, self._question_open())
+            self._cut_reply(window=is_hold(text) or pause, pause=pause)   # a pause keeps the window (pause_words.py)
             await self.say_line("you", core)
             ask = self.asks.current()
             if ask is not None and self.asks.expire(ask["id"]) is not None:
@@ -2365,11 +2388,16 @@ class Friday:
         finally:
             self.interrupt_pending = False
 
-    def _cut_reply(self, window=False):
-        """The reply stops now. window: the follow-up window still opens after it (a hold, or a caller's lock that goes on)."""
+    def _cut_reply(self, window=False, pause=False):
+        """The reply stops now. window: the follow-up window still opens after it (a hold, or a caller's lock that goes on).
+        pause: a pause word over a reply being answered or spoken: the unspoken part is kept and nothing is spoken until
+        the pause resumes (pause_words.py). A reply that already ended is only stopped."""
         self.stop_speaking = True
         self.window_wanted = window
         self.hold.clear()
+        if pause and self.reply_open:
+            self.pause_hold = True
+            self.pause_epoch += 1                    # a late result from an engine call begun before now is dropped
         if self.reply_stream is not None:
             self.reply_stream.cancel.set()           # the model request is closed: nothing more is written or spoken
         if self.state == "speaking" and self.turn is not None:   # a talk-over: the reply's record keeps its speech
@@ -2397,7 +2425,8 @@ class Friday:
         spoken = self._spoken_now()
         kind = bargein.classify(text, spoken, self.asks.current() is not None, True, self.pick_open(), in_reply=True)
         if kind == "stop":
-            self._cut_reply(window=is_hold(text) or pause_words.is_pause(text, self._question_open()))
+            pause = pause_words.is_pause(text, self._question_open())
+            self._cut_reply(window=is_hold(text) or pause, pause=pause)
             return False
         if kind not in ("name", "request", "yes_no"):
             return False                                  # ignored: the reply goes on
@@ -3195,10 +3224,10 @@ class Friday:
                             self.busy = False
                         await self.set_state("idle")
                     continue
-                if idle and reminders.due():
+                if idle and reminders.due() and not self.pause_hold:
                     await self._announce_due_reminders()
                     continue
-                if not self.announcements or not idle:
+                if not self.announcements or not idle or self.pause_hold:
                     await asyncio.sleep(0.5)
                     continue
                 name, text, ok, speak, model, conv_id = self.announcements.pop(0)
@@ -3334,9 +3363,15 @@ class Friday:
                 rec.set(repeat_prev=bargein.word_overlap(request_words, self._last_request_words))
             self._last_request_words = request_words
         self.busy = True
+        self.reply_open = True                   # a pause word from now until the reply ends cuts it (_cut_reply)
+        self.pause_hold = False                  # a new request resolves an open pause (step 3 keeps the reply for "resume")
+        self._unspoken, self._late = [], []
+        self._generation_cut, self._reply_question = False, text or ""
         listen_again = False
         reopen = False                           # a voice reply that was spoken to the end opens a follow-up window
         muting = False                           # "mute yourself" (or the picker's mute): the microphone is muted after the line
+        discarded = False                        # a late answer dropped after a pause cut (see the engine block)
+        cut_epoch = self.pause_epoch
         stream = None                           # the Local reply spoken while it is written (ReplyStream), if any
         streamed, errored = 0, False             # characters of the reply already spoken; the Local answer failed
         try:
@@ -3651,6 +3686,7 @@ class Friday:
                     store_engine = "instant"
                 else:                                      # Tier 2: the saved engine answers
                     await self.set_state("working")
+                    cut_epoch = self.pause_epoch           # a pause cut while the engine writes: see the check below
                     if settings.engine() == "local":       # this computer only: no cloud call, no fallback
                         label_local = local_chat.route_label("local", settings.local_model())
                         if settings.stream_replies():      # the first sentence is spoken while the model is still writing
@@ -3722,6 +3758,18 @@ class Friday:
                         answered_by = local_chat.route_label("claude", self.model) + (
                             websearch.SEARCHED_LABEL if searches else "")
                     tier = 2
+                    if self.pause_epoch != cut_epoch:      # a pause cut the answer while the engine wrote it
+                        self._generation_cut = True
+                        if stream is None:                 # no stream: the late result cannot be stopped, so it is dropped
+                            discarded = True
+            if discarded:
+                self._finish_turn("cut", turn=rec)        # never spoken or shown; the pause keeps what was not spoken
+                self.follow_pending = settings.follow_up()
+                self._end_turn_lock(keep=self.follow_pending)
+                await self.set_state("idle")
+                if self.follow_pending:
+                    asyncio.create_task(self._open_follow_up())
+                return
             if store_engine is not None and keep_private and not private:   # a private answer: the question public, the answer private
                 conversations.append({"role": "user", "text": text, "engine": store_engine, "model": ""}, now=started)
                 conversations.append({"role": "assistant", "text": reply, "engine": store_engine,
@@ -3794,6 +3842,9 @@ class Friday:
         finally:
             if self.reply_stream is not None:        # never left running: the worker is joined on every path
                 await asyncio.to_thread(self.reply_stream.abandon)
+            self.reply_open = False
+            if self.pause_hold:                      # a pause cut this reply: what was not spoken is kept for resume (pause_words.Kept)
+                self.kept = pause_words.Kept(self._unspoken + self._late, self._generation_cut, self._reply_question)
             self.busy = False
             self.sessions.set_state(sessions.CLAUDE_ID, "idle")
             self.sessions.set_state(sessions.LOCAL_CONV_ID, "idle")
@@ -3875,15 +3926,22 @@ class Friday:
         self.stop_speaking = False
         self.window_wanted = False
         sentences = normalizer.split_sentences(talk.clean_for_speech(text))
-        self._speak_run(_taker(sentences))
+        self._speak_run(_taker(sentences), rest=lambda: sentences[len(self._reply_taken):])
 
-    def _speak_run(self, take, on_first=None):
+    def _speak_run(self, take, on_first=None, rest=None):
         """The speech of one reply, from a worker thread: the shared shell of speak (a whole reply) and of
         ReplyStream (a reply spoken while it is written). take: see _speak_sentences. on_first: called when the
-        first sentence is taken, before it sounds."""
+        first sentence is taken, before it sounds. rest: the sentences not taken yet, when the run ends early.
+        While a pause holds, nothing is spoken: the sentences are kept (_keep_unspoken)."""
         self.sessions.set_state(sessions.LOCAL_ID, "working")
+        self._reply_taken, self._reply_done, self._reply_rest = [], 0, rest
         try:
-            self._speak_sentences(take, on_first)
+            if self.pause_hold:
+                self._keep_unspoken()
+            else:
+                self._speak_sentences(take, on_first)
+            if self.pause_hold:
+                self._keep_unspoken()                 # a pause that cut this run: what was not spoken is kept
         finally:
             self.hold.clear()
             self._playing = False
@@ -3891,13 +3949,21 @@ class Friday:
             self.sessions.set_state(sessions.LOCAL_ID, "idle")
         self.send_from_thread({"type": "level", "value": 0})
 
+    def _keep_unspoken(self):
+        """The sentences of this speech run that were not completed, in order: those taken but not spoken, then the
+        ones not taken yet. Kept for the pause (pause_words.Kept), and read when the reply is finished."""
+        left = self._reply_taken[self._reply_done:]
+        if self._reply_rest is not None:
+            left = left + list(self._reply_rest())
+        self._unspoken = left
+
     def _speak_sentences(self, take, on_first=None):
         """Speaks the sentences that take() gives, in order. take(block) returns the next sentence text, None when
         the reply has ended (or was stopped), or NOT_YET when block is False and none is written yet. The next
         sentence is made on the speech worker while this one plays, when it is already known. A pause comes
         between two sentences. Each Kokoro sentence is written to the usage log with its audio length."""
         pause = settings.sentence_pause()
-        current = take(True)                              # the first sentence (a streamed reply waits for it)
+        current = self._took(take(True))                  # the first sentence (a streamed reply waits for it)
         if current is not None and on_first is not None:
             on_first()
         speak_started = time.monotonic()
@@ -3906,7 +3972,7 @@ class Friday:
         while pending is not None:
             if self.stop_speaking:
                 break
-            ahead = take(False)                           # the next sentence, if it is already written
+            ahead = self._took(take(False))               # the next sentence, if it is already written
             ahead_pending = self.speech_pool.submit(self._make_sentence, ahead) if _is_text(ahead) else None
             samples, rate = self._wait_for(pending)
             if first and self.turn is not None:
@@ -3920,8 +3986,9 @@ class Friday:
             self.previous_sentence, self.current_sentence = self.current_sentence, current
             if not self._play_sentence(samples, rate):
                 break
+            self._reply_done += 1                         # this sentence was spoken in full
             if ahead is NOT_YET:
-                ahead = take(True)                        # wait for the next sentence, or the end of the reply
+                ahead = self._took(take(True))            # wait for the next sentence, or the end of the reply
                 if _is_text(ahead):
                     ahead_pending = self.speech_pool.submit(self._make_sentence, ahead)
             if not _is_text(ahead):
@@ -3930,6 +3997,12 @@ class Friday:
                 break
             current, pending = ahead, ahead_pending
         self._check_hold()                                # never return while held
+
+    def _took(self, sentence):
+        """Records a sentence handed over by take(), so a pause knows what was left unspoken."""
+        if _is_text(sentence):
+            self._reply_taken.append(sentence)
+        return sentence
 
     def _make_sentence(self, sentence):
         started = time.monotonic()

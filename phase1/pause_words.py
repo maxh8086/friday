@@ -71,3 +71,13 @@ def is_resume(text):
             return True
         tokens = tokens[1:]
     return " ".join(tokens) in RESUME_PHRASES
+
+
+class Kept:
+    """The unspoken part of a reply a pause cut. sentences: what was not spoken, in order. generation_cut: the model
+    had not finished, so its rest must be asked for again. question: the request the reply answers."""
+
+    def __init__(self, sentences=(), generation_cut=False, question=""):
+        self.sentences = list(sentences)
+        self.generation_cut = bool(generation_cut)
+        self.question = question or ""
