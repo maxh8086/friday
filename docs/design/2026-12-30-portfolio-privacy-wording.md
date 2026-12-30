@@ -1,0 +1,44 @@
+# Portfolio quotes: proposed privacy page wording
+
+Status: **proposed, not published.** The `gh-pages` branch (`privacy.html`) is unchanged. Publishing needs the owner's yes. Source: `git show origin/gh-pages:privacy.html`, fetched 2026-12-30.
+
+Three passages change. Each old text is the exact text in `privacy.html`, with its line breaks as they appear there.
+
+## 1. Drive bullet (under "What Friday asks Google for")
+
+Old:
+
+```html
+  <li><strong>Drive, only files Friday creates:</strong> asked for a planned log sheet. Nothing uses it today.</li>
+```
+
+New:
+
+```html
+  <li><strong>Drive, only files Friday creates:</strong> one Google Sheet named by Friday, holding the ticker symbols of the companies you ask about and Google's price formulas. It holds no prices of its own and no holdings.</li>
+```
+
+## 2. Sharing paragraph, first sentence
+
+Old:
+
+```
+Friday does not sell or share your Google data, and sends it nowhere but between your computer and Google. It never
+```
+
+New:
+
+```
+Friday does not sell or share your Google data, and sends it nowhere but between your computer and Google. When you ask about a company's price, the company's ticker symbol goes to the Google Sheet Friday creates in your Drive. Friday also downloads the securities lists (equity and ETF) from NSE, the National Stock Exchange of India; NSE sees the address of this computer, not your name or any of your data. It never
+```
+
+## 3. Sharing paragraph, closing sentence (no change needed)
+
+"It never sends your calendar or mail to an online AI service" stays true: portfolio questions are answered by the local model on this computer only.
+
+## Notes for the owner
+
+- The page's "Last updated" date should change when this is published.
+- The Drive bullet says "Google Sheet named by Friday". Confirm the sheet name before publishing if you want it stated.
+- The spike found the Google Drive API disabled in the user's Cloud project; the sheet works without it. No new scope is added, so the permission list on the page does not change.
+- The "What is kept" section is not changed here. The list of confirmed companies is stored on this computer only and is private.
