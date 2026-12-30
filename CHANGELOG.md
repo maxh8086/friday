@@ -1,6 +1,6 @@
 # Changelog
 
-## v0.2.78 (branch `fix/v0.2.78-big-screens`)
+## v0.2.80 (branch `fix/v0.2.80-big-screens`)
 
 - New page: it now grows to fill large screens, and the chat no longer scrolls sideways.
 
