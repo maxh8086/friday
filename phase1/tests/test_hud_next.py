@@ -154,3 +154,61 @@ def test_large_screens_scale_the_page_and_the_chat_never_scrolls_sideways():
     text = (Path(__file__).parent.parent / "hud" / "next.html").read_text(encoding="utf-8")
     assert 'id="next-big-js"' in text and "e.style.zoom" in text
     assert ".log{overflow-x:hidden;overflow-wrap:anywhere}" in text
+
+
+def test_a_laptop_screen_is_not_zoomed_like_a_big_monitor():
+    text = (Path(__file__).parent.parent / "hud" / "next.html").read_text(encoding="utf-8")
+    assert "(innerHeight - 1100) / 500" in text and "gridTemplateRows" in text
+
+
+def test_one_readable_type_scale():
+    text = (Path(__file__).parent.parent / "hud" / "next.html").read_text(encoding="utf-8")
+    block = text[text.index('<style id="next-type">'):]
+    block = block[:block.index("</style>")]
+    assert "font-size:13px" in block and "font-size:12px" in block
+    assert not any(f"font-size:{n}px" in block for n in range(1, 12))
+
+
+def test_selector_split_pill_clock_and_light_glass():
+    text = (Path(__file__).parent.parent / "hud" / "next.html").read_text(encoding="utf-8")
+    block = text[text.index('<style id="next-polish">'):]
+    block = block[:block.index("</style>")]
+    assert "body>.eng select" in block and '.eb[aria-pressed="false"]' in block
+    assert "body.lt .clock" in block and "body.lt .unread-glow" in block and "border:1px solid #111" not in block
+
+
+def test_panels_are_readable_glass_and_recent_call_times_are_not_tiles():
+    text = (Path(__file__).parent.parent / "hud" / "next.html").read_text(encoding="utf-8")
+    assert '<li><span class="at">' in text and '<li><span class="t">' not in text
+    block = text[text.index('<style id="next-panels-type">'):]
+    block = block[:block.index("</style>")]
+    assert "--panel-k" in block and "body.lt dialog.pnl button" in block
+
+
+def test_the_light_theme_is_softened():
+    text = (Path(__file__).parent.parent / "hud" / "next.html").read_text(encoding="utf-8")
+    block = text[text.index('<style id="next-soft">'):]
+    block = block[:block.index("</style>")]
+    assert "pointer-events:none" in block and "rgba(255,255,255,.95)" not in block
+
+
+def test_ring_follows_the_orb_and_glows_are_visible_but_not_on_zero():
+    text = (Path(__file__).parent.parent / "hud" / "next.html").read_text(encoding="utf-8")
+    assert "ring.style.top=orb.style.top;return" in text
+    block = text[text.index('<style id="next-glow">'):]
+    block = block[:block.index("</style>")]
+    assert "transform-origin:50% 43%" in block and "body.lt .clock" in block
+    assert "body .unread-zero,body.lt .unread-zero{box-shadow:none!important" in block
+
+
+def test_phone_clock_is_short_and_light_mode_uses_shadows():
+    text = (Path(__file__).parent.parent / "hud" / "next.html").read_text(encoding="utf-8")
+    assert "weekday: 'short', day: 'numeric', month: 'short'" in text
+    block = text[text.index('<style id="next-shadow">'):]
+    block = block[:block.index("</style>")]
+    assert "0 4px 10px rgba(28,30,80" in block and "text-shadow:none" in block
+
+
+def test_phone_buttons_are_big_enough_to_tap():
+    text = (Path(__file__).parent.parent / "hud" / "next.html").read_text(encoding="utf-8")
+    assert "min-height:44px!important;min-width:44px" in text[text.index('<style id="next-shadow">'):]

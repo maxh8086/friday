@@ -415,7 +415,7 @@ body.lt .conv textarea,body.lt .conv select,body.lt .setgrid select,body.lt .set
   #view-usage { padding-bottom: 96px; }   
   .recent { list-style: none; margin: 0; padding: 0; font-size: 10.5px; }
   .recent li { display: grid; grid-template-columns: 70px 1fr auto auto; gap: 10px; padding: 5px 0; border-top: 1px dashed var(--line); }
-  .recent li .t { color: var(--faint); }
+  .recent li .at { color: var(--faint); }
   .recent li .err { color: #d9534f; }
   .wake-line { font-size: 10px; color: var(--faint); margin: 0 0 8px; }
   @media (max-width: 700px) { .tiles { grid-template-columns: 1fr 1fr; } }
@@ -982,6 +982,82 @@ body .t.conv .log::-webkit-scrollbar-thumb{background:rgba(190,205,255,.75);bord
 body.lt .t.conv .log::-webkit-scrollbar-track{background:rgba(60,60,120,.12)}
 body.lt .t.conv .log::-webkit-scrollbar-thumb{background:rgba(80,90,170,.65)}
 </style>
+<style id="next-type">
+/* one readable type scale at every size: chat and controls 13px, nothing to read under 12px */
+body .t.conv .log span,body .t.conv .log .empty{font-size:13px!important;line-height:1.55}
+body .t.conv .log .meta span,body .t.conv .log .meta .toolic,body .t.conv .log .secs,body .t.conv .log .when{font-size:12px!important}
+body textarea,body .google-search{font-size:13px!important}
+body button,body select{font-size:13px!important}
+body .t b,body .conv>b{font-size:15px}
+body .t small,body .t .dim,body .hint2,body .hint2 span,body .clock .d,body .mail-counts td{font-size:13px!important}
+body .mail-counts th,body .mode-pill,body #voice-lock,body .t .tiny,body th,body caption,body legend span,body .label b,body .label i,body .counters div{font-size:12px!important}
+body .services span{font-size:12px!important;letter-spacing:.1em}
+/* with Mail open on a wide screen, the chat gets shorter so Mute, Talk and Reset stay on screen */
+@media (min-width:861px){body.mail-open .t.conv{height:calc(100vh - 272px)!important;min-height:300px}body.mail-open .grid{grid-template-rows:auto!important}}
+body .note,body .settings-note,body label,body .empty-note,body .sess-detail,body .m{font-size:13px!important}
+</style>
+<style id="next-polish">
+/* the model selector looks like the buttons beside it; a split button that is not picked is a whole pill again */
+body>.eng select{font:400 13px 'Segoe UI Variable Text','Segoe UI',system-ui,sans-serif!important}
+body>.eng .split .eb[aria-pressed="false"]{border-radius:999px!important}
+/* the clock glows in both themes */
+body .clock,body .clock .d{text-shadow:0 0 8px rgba(190,225,255,.85),0 0 16px rgba(150,170,255,.55)}
+body.lt .clock,body.lt .clock .d{text-shadow:0 0 6px #fff,0 0 12px #fff,0 0 18px rgba(120,130,255,.75)}
+/* light theme: picked items are glass with a glow, not a flat fill with a black edge */
+body.lt .unread-glow,body.lt .eng button[aria-pressed="true"],body.lt .eb[aria-pressed="true"]+.em,body.lt .who .pills button[aria-pressed="true"],body.lt .who #pills span.on,body.lt .tabs button[aria-selected="true"],body.lt .pnl button[aria-pressed="true"],body.lt dialog.pnl .settabs button[aria-selected="true"],body.lt #dock i{color:#111!important;border:1px solid rgba(255,255,255,.95)!important;background:linear-gradient(160deg,rgba(255,255,255,.85),rgba(255,255,255,.28) 50%,rgba(140,120,255,.38))!important;box-shadow:0 0 0 1px rgba(90,90,190,.45),0 0 10px 2px rgba(110,130,255,.5),inset 0 1px 0 #fff,inset 0 -8px 12px -8px rgba(120,100,255,.55)!important;text-shadow:none!important}
+body.lt .unread-zero{border:1px solid rgba(255,255,255,.95);background:linear-gradient(160deg,rgba(255,255,255,.6),rgba(255,255,255,.15) 60%,rgba(175,140,255,.2));box-shadow:0 0 0 1px rgba(110,110,180,.2),inset 0 1px 0 #fff}
+</style>
+<style id="next-panels-type">
+/* Sessions, Usage and Settings: readable, and grown with the screen like the main page */
+body dialog.pnl>*{zoom:var(--panel-k,1)}
+body dialog.pnl td,body dialog.pnl li,body dialog.pnl p,body dialog.pnl label,body dialog.pnl .counters div,body dialog.pnl .sub,body dialog.pnl small,body dialog.pnl span{font-size:14px!important}
+body dialog.pnl th,body dialog.pnl caption,body dialog.pnl .tag,body dialog.pnl legend{font-size:12px!important}
+body dialog.pnl h2,body dialog.pnl h3{font-size:16px!important}
+body dialog.pnl #constellation text{font-size:13px!important}
+body dialog.pnl #u-recent .at{font-size:13px!important;background:none;border:0;box-shadow:none;padding:0;opacity:.85}
+/* their buttons: glass with a glowing edge in both themes; the picked one glows more */
+body dialog.pnl button{border:1px solid rgba(255,255,255,.28)!important;background:linear-gradient(160deg,rgba(255,255,255,.18),rgba(255,255,255,.04) 55%,rgba(150,110,255,.22))!important;box-shadow:0 0 8px rgba(150,170,255,.35),inset 0 1px 0 rgba(255,255,255,.25)!important}
+body dialog.pnl button[aria-pressed="true"],body dialog.pnl button[aria-selected="true"]{border-color:#fff!important;box-shadow:0 0 12px 2px rgba(190,225,255,.75),inset 0 0 10px rgba(255,255,255,.25)!important}
+body.lt dialog.pnl button{color:#111!important;border-color:#fff!important;background:linear-gradient(160deg,rgba(255,255,255,.8),rgba(255,255,255,.25) 55%,rgba(140,120,255,.34))!important;box-shadow:0 0 0 1px rgba(90,90,190,.35),0 0 8px 1px rgba(110,130,255,.35),inset 0 1px 0 #fff!important}
+body.lt dialog.pnl button[aria-pressed="true"],body.lt dialog.pnl button[aria-selected="true"]{box-shadow:0 0 0 1px rgba(80,80,200,.7),0 0 12px 3px rgba(110,130,255,.65),inset 0 1px 0 #fff,inset 0 -8px 12px -8px rgba(120,100,255,.6)!important}
+body dialog.pnl button:focus-visible{outline:2px solid #8ea2ff;outline-offset:2px}
+body:not(.lt) dialog.pnl button[aria-pressed="true"],body:not(.lt) dialog.pnl button[aria-selected="true"]{color:#fff!important;text-shadow:0 0 8px rgba(255,255,255,.9)}
+body.lt dialog.pnl .settabs button[aria-selected="true"]{border:2px solid #5f6cf0!important;font-weight:700}
+body dialog.pnl svg text{font-size:13px!important}
+</style>
+<style id="next-soft">
+/* light theme: nothing glares. Softer white in the glows and glass, and a slightly deeper page */
+body.lt{background-color:#c3c6da!important}
+body.lt::after{content:"";position:fixed;inset:0;pointer-events:none;z-index:9999;background:rgba(40,40,80,.06)}
+body.lt .clock,body.lt .clock .d{text-shadow:0 0 6px rgba(255,255,255,.55),0 0 10px rgba(110,120,230,.4)!important}
+body.lt .unread-glow,body.lt .eng button[aria-pressed="true"],body.lt .eb[aria-pressed="true"]+.em,body.lt .who .pills button[aria-pressed="true"],body.lt .who #pills span.on,body.lt .tabs button[aria-selected="true"],body.lt #dock i,body.lt dialog.pnl button{background:linear-gradient(160deg,rgba(255,255,255,.42),rgba(255,255,255,.12) 55%,rgba(120,100,230,.30))!important;border-color:rgba(255,255,255,.6)!important;box-shadow:0 0 0 1px rgba(80,80,180,.45),0 0 7px 1px rgba(100,115,235,.35),inset 0 1px 0 rgba(255,255,255,.55)!important}
+body.lt dialog.pnl button[aria-pressed="true"],body.lt dialog.pnl button[aria-selected="true"]{box-shadow:0 0 0 1px rgba(70,70,190,.75),0 0 8px 2px rgba(100,115,235,.45),inset 0 1px 0 rgba(255,255,255,.55)!important}
+body.lt .mailpane .google-scroll,body.lt .mailpane .google-bar:not([hidden]),body.lt .mailpane .google-explain,body.lt #mail-expand{background:linear-gradient(155deg,rgba(255,255,255,.38),rgba(255,255,255,.10) 45%,rgba(160,130,240,.20))!important;border-color:rgba(255,255,255,.55)!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.55),0 0 0 1px rgba(90,90,170,.2),0 8px 22px rgba(50,45,110,.18)!important}
+</style>
+<style id="next-glow">
+/* the orb shrinks about the centre of what you see, so it stays inside its ring */
+.grid .orbw{transform-origin:50% 43%}
+/* a glow you can see, on the clock and on every button, in both themes; a zero count stays plain */
+body .clock,body .clock .d{text-shadow:0 0 6px rgba(150,190,255,1),0 0 14px rgba(120,150,255,.95),0 0 24px rgba(150,110,255,.8)!important}
+body.lt .clock,body.lt .clock .d{color:#14163a!important;text-shadow:0 0 4px #fff,0 0 10px rgba(80,105,255,.95),0 0 20px rgba(120,90,255,.85)!important}
+body button:not(.unread-zero),body select{box-shadow:0 0 0 1px rgba(160,185,255,.55),0 0 11px 2px rgba(130,160,255,.6),inset 0 1px 0 rgba(255,255,255,.25)!important}
+body.lt button:not(.unread-zero),body.lt select,body.lt dialog.pnl button:not(.unread-zero){box-shadow:0 0 0 1px rgba(80,90,200,.6),0 0 11px 3px rgba(90,110,255,.55),inset 0 1px 0 rgba(255,255,255,.5)!important}
+body button[aria-pressed="true"]:not(.unread-zero),body button[aria-selected="true"]{box-shadow:0 0 0 1.5px #dbe6ff,0 0 16px 5px rgba(140,175,255,.8),inset 0 0 10px rgba(255,255,255,.3)!important}
+body.lt button[aria-pressed="true"]:not(.unread-zero),body.lt button[aria-selected="true"],body.lt dialog.pnl button[aria-pressed="true"],body.lt dialog.pnl button[aria-selected="true"]{box-shadow:0 0 0 2px rgba(70,80,210,.85),0 0 16px 5px rgba(90,110,255,.7),inset 0 0 10px rgba(255,255,255,.4)!important}
+body .unread-glow:not(.unread-zero){box-shadow:0 0 0 1px rgba(160,185,255,.7),0 0 11px 3px rgba(130,160,255,.75)!important}
+body.lt .unread-glow:not(.unread-zero){box-shadow:0 0 0 1px rgba(80,90,200,.7),0 0 11px 4px rgba(90,110,255,.65)!important}
+body .unread-zero,body.lt .unread-zero{box-shadow:none!important;text-shadow:none!important}
+@media (max-width:460px){body .clock .d{font-size:12px!important;white-space:nowrap}}
+</style>
+<style id="next-shadow">
+/* light theme: depth comes from shadows, not glow (glow washes out on a pale page) */
+body.lt .clock,body.lt .clock .d{color:#14163a!important;text-shadow:none!important}
+body.lt button:not(.unread-zero),body.lt select,body.lt dialog.pnl button:not(.unread-zero),body.lt .unread-glow:not(.unread-zero){border:1px solid rgba(60,64,140,.28)!important;box-shadow:0 1px 2px rgba(28,30,80,.32),0 4px 10px rgba(28,30,80,.2),inset 0 1px 0 rgba(255,255,255,.55)!important}
+body.lt button[aria-pressed="true"]:not(.unread-zero),body.lt button[aria-selected="true"],body.lt dialog.pnl button[aria-pressed="true"],body.lt dialog.pnl button[aria-selected="true"],body.lt .eb[aria-pressed="true"]+.em,body.lt .who #pills span.on{border:2px solid #3d47b8!important;box-shadow:0 2px 3px rgba(28,30,80,.36),0 6px 14px rgba(28,30,80,.3),inset 0 1px 0 rgba(255,255,255,.55)!important}
+body.lt .unread-zero{box-shadow:none!important}
+/* a finger needs 44px */
+@media (max-width:700px){body button:not(.unread-zero),body select{min-height:44px!important;min-width:44px}}
+</style>
 </head>
 <body>
 <nav class="nav" aria-label="Panels"><button type="button" data-open="sessions">Sessions</button><button type="button" data-open="usage">Usage</button></nav>
@@ -1284,10 +1360,10 @@ setInterval(askMailCounts, 300000);
 </script>
 <script>
 (()=>{const ring=document.querySelector('.ring'),orb=document.querySelector('.orbw');
-const place=()=>{if(innerWidth>700){ring.style.left=ring.style.top='';return}
+const place=()=>{if(innerWidth>700){ring.style.left='';ring.style.top=orb.style.top;return}
   const o=orb.getBoundingClientRect(),p=ring.offsetParent||document.body,b=p===document.body?{left:-scrollX,top:-scrollY}:p.getBoundingClientRect();
   ring.style.left=(o.left+o.width/2-b.left)+'px';ring.style.top=(o.top+o.height*.43-b.top)+'px'};
-addEventListener('resize',place);addEventListener('load',place);new ResizeObserver(place).observe(document.body);setTimeout(place,300)})();
+addEventListener('resize',()=>{place();setTimeout(place,400)});addEventListener('load',place);new ResizeObserver(place).observe(document.body);setTimeout(place,300)})();
 </script>
 <script>document.querySelector('.ring').insertAdjacentHTML('beforeend','<span class="halo" aria-hidden="true"><u></u><u></u></span>')</script>
 <script>
@@ -2509,8 +2585,10 @@ $('local-model').onchange = e => send({ type: 'set_local_model', model: e.target
 /* ---------- clock ---------- */
 function tick() {
   const d = new Date();
-  $('time').textContent = d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', second: '2-digit' });
-  $('date').textContent = d.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+  // a phone has no room for seconds or full names
+  const small = matchMedia('(max-width: 460px)').matches;
+  $('time').textContent = d.toLocaleTimeString('en-US', small ? { hour: 'numeric', minute: '2-digit' } : { hour: 'numeric', minute: '2-digit', second: '2-digit' });
+  $('date').textContent = d.toLocaleDateString('en-GB', small ? { weekday: 'short', day: 'numeric', month: 'short' } : { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
 }
 setInterval(tick, 1000); tick();
 
@@ -3043,7 +3121,7 @@ function renderUsage(m, note) {
       ? `${Number(r.tokens_in) || 0} in / ${Number(r.tokens_out) || 0} out`
       : (r.audio_seconds ? Number(r.audio_seconds).toFixed(1) + ' s audio' : '');
     const err = r.ok ? '' : `<span class="err">${esc(r.error || 'error')}</span>`;
-    return `<li><span class="t">${esc(String(r.ts || '').slice(11, 19))}</span>` +
+    return `<li><span class="at">${esc(String(r.ts || '').slice(11, 19))}</span>` +
       `<span>${esc(providerName(r.provider))} · ${esc(r.model)} · ${esc(r.kind)}</span><span>${esc(amount)}</span>${err}</li>`;
   }).join('');
   $('u-wake').textContent = m ? `Wake listener: ${Number(m.wake_calls) || 0} checks in this range (counted apart; the words are never kept).` : '';
@@ -3349,10 +3427,17 @@ body .t.conv .log{overflow-x:hidden;overflow-wrap:anywhere}
   const wrap = parts[0];
   const fit = () => {
     const big = innerWidth > 1150 && innerHeight > 800;
-    const k = big ? Math.min(2.6, Math.max(1, Math.min(innerHeight / 800, innerWidth / 1100))) : 1;
+    // text grows only on a really tall window (a big monitor); a laptop keeps near-normal text and gets taller panels
+    const k = big ? Math.min(2.2, Math.max(1, Math.min(1 + (innerHeight - 1100) / 500, innerHeight / 820, innerWidth / 1100))) : 1;
+    const row = big ? Math.min(58, Math.max(44, Math.floor((innerHeight / k - 265) / 12))) : 44;
+    document.querySelector('.grid').style.gridTemplateRows = row === 44 ? '' : 'repeat(12, ' + row + 'px)';
+    // taller rows: the orb moves down with them, so no gap opens above Mute and Talk
+    document.querySelectorAll('.grid>.ring, .grid>.orbw').forEach(o => { o.style.top = row === 44 ? '' : (290 + (row - 44) * 5) + 'px'; });
     parts.forEach(e => { e.style.zoom = k === 1 ? '' : k.toFixed(3); });
-    wrap.style.maxWidth = big ? Math.round(Math.min(1500, Math.max(1008, innerWidth * 0.94 / k))) + 'px' : '';
+    wrap.style.maxWidth = big ? Math.round(Math.min(1900, Math.max(1008, innerWidth * 0.92 / k))) + 'px' : '';
     if (typeof notch === 'function') requestAnimationFrame(notch);
+    // Sessions, Usage and Settings cover the screen, so their contents get their own factor
+    document.documentElement.style.setProperty('--panel-k', big ? Math.min(1.7, Math.max(1, innerHeight / 950)).toFixed(3) : 1);
   };
   addEventListener('resize', fit);
   fit();
