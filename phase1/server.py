@@ -63,6 +63,7 @@ import hindi_replies  # Hindi replies for the fixed mail, calendar, summary and 
 import reminders       # reminders and timers: "remind me ...", "set a timer ..." (reminders.py)
 import intent          # the local model picks an action when no fixed phrase matches (intent.py)
 import mail_groups     # mail by group: the sorting, "next" and the spoken actions on a group (v0.2.53)
+import mail_followup   # what "read the second one", "tell me more", "archive it" mean for the mail on the screen (v0.2.63)
 import mail_explain    # explain one person's mail with the local model: the search, the text, the call (v0.2.55)
 import calendar_sync  # copies reminders to the Friday calendar in Google Calendar (calendar_sync.py)
 import tray            # the tray icon, its menu and the Talk hotkey (tray.py)
@@ -275,6 +276,7 @@ FIRST_LOOK_MESSAGES = ("first_look_run", "first_look_save", "first_look_dismiss"
 FIRST_LOOK_BUTTONS = ("trash", "archive", "tag")
 FIRST_LOOK_NAME = "first look"     # the announcement name of the spoken line (not stored, no toast)
 GROUP_SECONDS = 600                # a mail group session ("next" and the spoken actions on its group) lasts this long
+MAIL_FOCUS_SECONDS = 180.0         # the mail on the screen can be referred to ("the second one", "archive it") this long
 
 
 def first_look_request(text):
@@ -506,6 +508,7 @@ class Friday:
         self.mail_confirm = None     # the pending "all in this filter" confirm: token, view, action, ids
         self.mail_group = None       # the mail group on screen (v0.2.53): group, view, language, handled ids, time
         self.explain_pick = None     # "which one?" about one person's mail (v0.2.55): the groups, the time
+        self.mail_focus = None       # the mail on the screen for follow-ups (v0.2.63): mails, current, time
         self.mail_stop = threading.Event()   # the HUD's Stop: checked between chunks of an "all" change
         self.mail_job_lock = threading.Lock()   # one mail job at a time
         self.first_look = None       # the held first look: id, screen (with the Gmail ids), replied, tags, capped, missed
@@ -1047,7 +1050,9 @@ class Friday:
                     return self._group_next(hindi)
                 return self._group_open(kind, hindi)
             if module_name == "daily":
-                spoken, view = daily.build(datetime.now(), hindi=hindi)
+                shown = []                          # the mail rows on the screen, for "read the first one" (v0.2.63)
+                spoken, view = daily.build(datetime.now(), hindi=hindi, shown=shown)
+                self._focus_show(shown)
                 daily.mark_shown()                  # asked for: no need to say it again at the greeting
                 return spoken, view
             if module_name == "calendar":
@@ -1371,6 +1376,28 @@ class Friday:
             message["message"] = "Read only. Press Connect Google to allow changing mail."
         return message
 
+    def _focus_show(self, mails, current=None, gone=None):
+        """The mails on the screen, for a follow-up about them (mail_followup.py). Kept MAIL_FOCUS_SECONDS from now.
+        gone holds the ids removed from the screen since (kept when the same list is shown again)."""
+        self.mail_focus = {"mails": list(mails), "current": current, "at": time.monotonic(), "gone": set(gone or ())}
+
+    def _focus_gone(self, ids):
+        """The mails just removed by a change (trash, archive, skip): they leave the list the follow-ups use."""
+        if self.mail_focus is not None:
+            self.mail_focus["gone"].update(ids)
+
+    @staticmethod
+    def _live(focus):
+        """The mails on the screen that are still there (not removed by a change)."""
+        return [row for row in focus["mails"] if row.get("id") not in focus["gone"]]
+
+    def _fresh_focus(self):
+        """The mail on the screen when it is still fresh, else None."""
+        focus = self.mail_focus
+        if focus is None or time.monotonic() - focus["at"] >= MAIL_FOCUS_SECONDS:
+            return None
+        return focus
+
     def _mail_open(self, filter, query="", token=None):
         """One page for the table, kept as the current view (in memory; keys are never Gmail ids).
         Returns (view, mails, more). Runs in a worker thread."""
@@ -1388,6 +1415,7 @@ class Friday:
                          "linkedin": item["linkedin"], "keep": bool(item["starred"] or item["important"])})
         view_id = secrets.token_hex(6)
         self.mail_view = {"id": view_id, "filter": filter, "query": query, "next": result["next"], "rows": keyed}
+        self._focus_show(mails)                  # the mails on the screen, for "read the second one" (v0.2.63)
         more = bool(result["next"])
         view = {"type": "google_view", "kind": "mail", "view": view_id, "title": MAIL_TITLES.get(filter, "Mail"),
                 "filter": filter, "query": query, "rows": rows, "more": more,
@@ -1532,6 +1560,8 @@ class Friday:
 
     def _change_result(self, action, state, mails, done, failed):
         done_ids = set(done)
+        if action in ("trash", "archive", "skip"):
+            self._focus_gone(done_ids)            # gone from the mails the follow-ups use (v0.2.63)
         keys_by_id = {item["id"]: key for key, item in state["rows"].items()}
         removed, changed = [], {}
         for item in mails:
@@ -1604,6 +1634,8 @@ class Friday:
             failed_total += len(failed)
             processed = start + min(CONFIRM_CHUNK, total - start)
             emit({"type": "google_progress", "done": processed, "total": total})
+        if action in ("trash", "archive", "skip"):
+            self._focus_gone(done_all)            # gone from the mails the follow-ups use (v0.2.63)
         self._record_mail_change(private_items.what_for(action), [], len(done_all))
         keys_by_id = {item["id"]: key for key, item in state["rows"].items()}
         removed, changed = [], {}
@@ -1660,6 +1692,7 @@ class Friday:
                          "linkedin": item["linkedin"], "keep": bool(item["starred"] or item["important"])})
         view_id = secrets.token_hex(6)
         self.mail_view = {"id": view_id, "filter": "group", "query": "", "next": None, "rows": keyed, "group": group}
+        self._focus_show(mails)                  # the group's mails are on the screen (v0.2.63)
         return {"type": "google_view", "kind": "mail", "view": view_id, "title": mail_groups.TITLES[group],
                 "filter": "group", "query": "", "rows": rows, "more": False,
                 "can_change": google_auth.can_change_mail(), "can_calendar": google_auth.can_write_calendar()}
@@ -1767,6 +1800,8 @@ class Friday:
             mails = [item for item in asked["mails"] if item["id"] in on_screen]
             done, failed = mail_actions.apply(name, mails, mail_actions.new_batch())
             done_set = set(done)
+            if name in ("trash", "archive", "skip"):
+                self._focus_gone(done_set)        # gone from the mails the follow-ups use (v0.2.63)
             self._record_mail_change(private_items.what_for(name), [item for item in mails if item["id"] in done_set], len(done))
             keys_by_id = {item["id"]: key for key, item in view["rows"].items()}
             removed, changed = [], {}
@@ -1779,7 +1814,8 @@ class Friday:
                 elif key:
                     view["rows"][key]["unread"] = False
                     changed[key] = {"unread": False}
-            if session is not None:
+            same_group = session is not None and session["view"] == view["id"]   # only the group on the screen counts
+            if same_group:
                 session["handled"].update(done)
                 grouped = self._group_sorted(session["handled"])
                 left = {group: len(items) for group, items in grouped.items()}
@@ -1791,21 +1827,98 @@ class Friday:
                 text = mail_groups.no_line(hindi)
                 if failed:
                     text += (f" {len(failed)} नहीं बदले जा सके।" if hindi else f" {len(failed)} could not be changed.")
-            if session is not None:
+            if same_group:
                 text += mail_groups.left_line(left, hindi)
             return text, removed, changed, done
         except Exception as error:
             return self._google_failure(error), [], {}, []
 
+    # ----- the mail on the screen: follow-ups (v0.2.63, mail_followup.py) -------------
+    def _mail_followup_pick(self, text):
+        """What a request about the mail on the screen means: ("explain", item), ("say", "only" | "which" | "no_more",
+        count), ("ask", action, item), or None when the request is not one this can act on (the ordinary routing then).
+        Sync and cheap: it reads no mail and changes nothing."""
+        focus = self._fresh_focus()
+        if focus is None:
+            return None
+        asked = mail_followup.request(text)
+        if asked is None:
+            return None
+        full, current = focus["mails"], focus["current"]
+        mails = self._live(focus)                 # the mails still on the screen (removed ones are left out)
+        if asked[0] == "next":
+            # the mail after the current one in the full list, skipping the removed ones; the first one when none is current
+            after = full if current is None else full[next((i + 1 for i, row in enumerate(full)
+                                                           if row.get("id") == current.get("id")), 0):]
+            candidates = [row for row in after if row.get("id") not in focus["gone"]]
+            if not candidates:
+                return ("say", "no_more", 0)
+            return ("explain", candidates[0])
+        if asked[0] == "it":                      # "it" is the current mail, removed or not
+            if current is not None:
+                return ("explain", current)
+            if len(mails) == 1:
+                return ("explain", mails[0])
+            return ("say", "which", 0) if mails else None
+        if not mails:
+            return None
+        if asked[0] == "nth":
+            index = len(mails) - 1 if asked[1] < 0 else asked[1]
+            if index >= len(mails):
+                return ("say", "only", len(mails))
+            return ("explain", mails[index])
+        if asked[0] == "about":
+            found = mail_followup.find(asked[1], mails)
+            if len(found) == 1:
+                return ("explain", mails[found[0]])
+            return ("say", "which", 0) if found else None
+        # an action: on the current mail (if still there), or on the only mail on the screen
+        if current is not None and current.get("id") not in focus["gone"]:
+            return ("ask", asked[1], current)
+        return ("ask", asked[1], mails[0]) if len(mails) == 1 else None
+
+    def _focus_question(self, item, name, hindi=False):
+        """(sentence, question or None, view or None) for a spoken action on one mail on the screen: the same yes or no
+        as for a group, and the same checks. When the mail is not in the table on the screen, its one-mail view is
+        returned to be sent first. Nothing is changed here. Worker thread."""
+        try:
+            if not settings.is_personal():
+                return settings.off_text("Google"), None, None
+            if name != "skip" and not google_auth.can_change_mail():
+                return google_auth.CHANGE_TEXT, None, None      # skip needs no permission to change mail
+            view, shown = self.mail_view, None
+            if view is None or item["id"] not in {row["id"] for row in view["rows"].values()}:
+                shown = self._explain_show(item, "", "")         # the mail alone, as the screen for it
+                view = self.mail_view
+            if (name == "archive" and not item["inbox"]) or (name == "read" and not item["unread"]):
+                return (mail_groups.NOTHING_TO_CHANGE_HI if hindi else mail_groups.NOTHING_TO_CHANGE), None, shown
+            if name == "trash" and mail.protection(item, mail.replied_threads()):
+                return mail_followup.protected(hindi), None, shown
+            text = mail_followup.ask(name, item["sender"], hindi)
+            return text, {"text": text, "kind": "mail_group", "query": "", "context": "", "pending": None,
+                          "action": name, "view": view["id"], "mails": [item], "hindi": hindi}, shown
+        except Exception as error:
+            return self._google_failure(error), None, None
+
     # ----- one person's mail, explained (v0.2.55, mail_explain.py) -------------------
     def _explain_start(self, sender, hindi=False):
         """The picker's explain_mail. Returns (spoken, screen, view, asks). Worker thread. One sender is explained now;
         several are asked about first (no body is read until one is chosen); none gets its sentence. asks is True for
-        "which one?". Google's sign-in sentences as for the other requests."""
+        "which one?". Google's sign-in sentences as for the other requests. A fresh mail on the screen with exactly one
+        match for the name is explained first (v0.2.63), with no search."""
         try:
             if not settings.is_personal():
                 line = settings.off_text("Google")
                 return line, line, None, False
+            focus = self._fresh_focus()
+            if focus is not None:
+                live = self._live(focus)
+                found = mail_followup.find(sender, live)
+                if len(found) == 1:
+                    item = live[found[0]]
+                    spoken, screen, view = self._explain_group(
+                        {"mails": [item], "sender": item["sender"], "address": item.get("address")}, hindi)
+                    return spoken, screen, view, False
             groups = mail_explain.find(sender)
         except Exception as error:
             line = self._google_failure(error)
@@ -1840,6 +1953,11 @@ class Friday:
         explained by one call to the local model. The view shows the mail; its explanation is "" for a code, a reset or
         a failure. Worker thread. Nothing is stored or logged."""
         item = group["mails"][0]
+        focus = self.mail_focus
+        if focus is not None and any(row.get("id") == item.get("id") for row in focus["mails"]):
+            self._focus_show(focus["mails"], current=item, gone=focus["gone"])   # the list on the screen is kept
+        else:
+            self._focus_show([item], current=item)                                # the mail alone (v0.2.63)
         try:
             try:
                 ready = intent.model_ready()
@@ -2570,6 +2688,7 @@ class Friday:
         self.pick = None
         self.mail_group = None                   # a mail group session belongs to the conversation left too
         self.explain_pick = None                 # so does a "which one?" about mail
+        self.mail_focus = None                   # and the mail on the screen, for follow-ups
         self.last_question = ""                  # "ask Claude" with no words must not offer the request of the conversation left
         self.last_search_text = ""
         self.memory_book.clear()                 # an open forget question and the last fact belong to the one left
@@ -2925,6 +3044,7 @@ class Friday:
             private_kind = None if yes_only else private_items.phrase(wake.strip_name(text or ""))
             reload_view = False                  # the Transcript is replaced by the conversation now current
             explain_window = None                # an explain_mail turn: True when it asks "which one?", False when it explains
+            keep_focus = False                   # a turn about the mail on the screen keeps mail_focus; any other drops it
             # "ask Claude ..." only from the Local engine; with Claude as the engine the words are just a request
             ask_question = None if yes_only or settings.engine() != "local" else askclaude.parse(text)
             if ask_question is None and asked is None:
@@ -2933,6 +3053,7 @@ class Friday:
                 await self.set_state("working")                   # the search and the answer can take minutes
                 reply, answered_by, shown = await self._answer_ask(asked, answer)
                 private = private or asked["kind"] == "mail_group"   # a group action's turns are private too
+                keep_focus = asked["kind"] == "mail_group"           # its yes or no is about the mail on the screen
                 keep_private = asked["kind"] == "local" and bool(getattr(asked.get("pending"), "private", False))
                 tier = 2
             elif private_kind is not None:       # "unlock/lock private items": the gate's words; no engine, not stored or logged
@@ -2941,6 +3062,7 @@ class Friday:
             elif yes_only:                       # only the name: answer, then listen once; no model
                 reply, tier = "Yes?", 1
                 listen_again = True
+                keep_focus = True                    # the name alone: the mail on the screen is still the one meant
             elif not yes_only and first_look_request(text):
                 # "look at my mail again": the first look reads in a thread; no model, and nothing is changed
                 private = True
@@ -2958,6 +3080,7 @@ class Friday:
                     reply = FIRST_LOOK_LINE
             elif explain_chosen is not None:     # the answer to "which one?" about one person's mail: private, as the request
                 private = True
+                keep_focus = True
                 store_engine = "instant"
                 answered_by = local_chat.route_label("instant")
                 tier = 1
@@ -2975,6 +3098,7 @@ class Friday:
                 store_engine = "instant"
                 answered_by = local_chat.route_label("instant")
                 tier = 1
+                keep_focus = google[0] != "calendar"     # a mail or daily-summary request keeps its mails for follow-ups
                 reply = await self._google_turn(google, hindi=in_hindi)
             elif not yes_only and (group := self._group_pick(text)) is not None:
                 # Mail by group (v0.2.53): a group, "next", or a spoken action that opens a yes or no. Private like
@@ -2983,12 +3107,39 @@ class Friday:
                 store_engine = "instant"
                 answered_by = local_chat.route_label("instant")
                 tier = 1
+                keep_focus = True
                 if group[0] == "action":
                     reply, question = await asyncio.to_thread(self._group_question, group[1], in_hindi)
                     if question is not None:
                         ask_id = self.asks.open(question)    # Yes and No on the line; 30 seconds, as for a search
                 else:
                     reply = await self._google_turn(group, hindi=in_hindi)
+            elif not yes_only and (follow := self._mail_followup_pick(text)) is not None:
+                # "read the second one", "tell me more", "archive it": about the mail on the screen (mail_followup.py).
+                # Private like the explanations above: the mail's text is never stored, logged or sent to a model.
+                private = True
+                store_engine = "instant"
+                answered_by = local_chat.route_label("instant")
+                tier = 1
+                keep_focus = True
+                if follow[0] == "say":
+                    reply = (mail_followup.only(follow[2], in_hindi) if follow[1] == "only" else
+                             mail_followup.which(in_hindi) if follow[1] == "which" else
+                             mail_followup.no_more(in_hindi))
+                    explain_window = follow[1] == "which"        # "which one?" opens the window, as the mail picker's does
+                elif follow[0] == "explain":
+                    reply, shown, view = await asyncio.to_thread(
+                        self._explain_group, {"mails": [follow[1]], "sender": follow[1]["sender"],
+                                              "address": follow[1].get("address")}, in_hindi)
+                    if view is not None:
+                        await self.send(view)
+                    explain_window = False
+                else:
+                    reply, question, view = await asyncio.to_thread(self._focus_question, follow[2], follow[1], in_hindi)
+                    if view is not None:
+                        await self.send(view)
+                    if question is not None:
+                        ask_id = self.asks.open(question)    # Yes and No on the line; 30 seconds, as for a search
             elif not yes_only and (reminder := reminders.handle(text, hindi=in_hindi)) is not None:
                 self.wake_calendar()             # the Friday calendar copy is made now, not at the next minute
                 reply = reminder                 # "remind me ...", "set a timer ...", list and cancel: no model
@@ -3072,6 +3223,7 @@ class Friday:
                         store_engine = "instant"
                         tier = 1
                         if tool == "explain_mail":
+                            keep_focus = True
                             reply, shown, view, explain_window = await asyncio.to_thread(
                                 self._explain_start, args["sender"], in_hindi)
                             if view is not None:
@@ -3094,6 +3246,7 @@ class Friday:
                             store_engine = "instant"
                             tier = 1
                             if google is not None:
+                                keep_focus = google[0] != "calendar"
                                 reply = await self._google_turn(google, hindi=in_hindi)
                             else:
                                 reply = reminders.listing(hindi=in_hindi)
@@ -3197,6 +3350,8 @@ class Friday:
                     tool=pick_outcome or "",
                     cut="stop" if self.stop_speaking and not rec.has("cut") else "")
             self._finish_turn("ok", turn=rec)
+            if not keep_focus:                       # any other request ends the context of the mail on the screen
+                self.mail_focus = None
             if self.explain_pick is not None:        # a "which one?" about mail: its 30 s start after it is read
                 self.explain_pick["at"] = time.monotonic()
             if self.pick is not None:                # a numbered question this turn opened: its 30 s start after it is read
