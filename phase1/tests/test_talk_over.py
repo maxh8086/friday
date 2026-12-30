@@ -122,8 +122,15 @@ def test_phase_is_playing_then_tail_then_quiet(env, monkeypatch):
 
     assert seen == ["playing"]
     assert j.phase() == "tail"
-    time.sleep(0.25)
+    j._tail_started = time.time() - 0.5
+    assert j.phase() == "tail", "the speaker is still heard 0.5 s after a sentence"
+    j._tail_started = time.time() - server.TAIL_SECONDS - 0.01
     assert j.phase() == "quiet"
+
+
+def test_the_tail_and_the_follow_up_wait_out_the_speaker_delay():
+    assert server.TAIL_SECONDS >= 0.9, "the speaker is heard up to 0.46 s after a sentence ends"
+    assert server.FOLLOWUP_DELAY_SECONDS >= server.TAIL_SECONDS
 
 
 def test_the_settings_message_has_the_pause_and_the_interrupt(env, monkeypatch):

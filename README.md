@@ -224,7 +224,7 @@ Each step of a voice turn sits where it does for one of three reasons: cheap che
 | 9 | **Tier 2 engine** (`brain.py` for Claude, `local_chat.py` for Local) | One engine answers, chosen in Settings. Local never falls back to Claude, so a Local answer makes no cloud call. Claude gets the memory context. In "Ask first" mode the model may want the web, but the question is spoken first and the search runs only after a yes. |
 | 10 | **Show, then log** (`say_line`, `log`, usage log) | The full text goes to the transcript before speech, so the screen is complete even if the voice is cut off. The log is written before speech for the same reason. |
 | 11 | **Speak** (`normalizer.py`, `hindi.py`, Kokoro, `bargein.py`) | Speech is the slowest step and the only one you can cut, so it comes last. Sentences play as they are ready. Friday's own voice is measured as echo, so it is not taken as you talking over it. |
-| 12 | **Follow-up window** (`server.py`, 0.6 s delay) | Opens only after a voice reply, after a short pause so Friday does not hear the tail of its own voice. A typed reply does not open it. |
+| 12 | **Follow-up window** (`server.py`, chime) | Opens only after a voice reply, once the speaker has finished (it plays a little late) so Friday does not hear the tail of its own voice. With sounds on it chimes first: that is when it can hear you; with sounds off it waits 0.9 s. A typed reply does not open it. |
 | 13 | **Idle, status to the HUD** | Stats and panels are sent just before speech. The idle state is set after the reply has been spoken or cut off, and the follow-up window opens only then. |
 
 Why not other orders:

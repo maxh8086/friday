@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.2.59 (branch `fix/v0.2.59-speaker-tail`)
+
+- Friday waits 0.9 s (was 0.2 s) after a sentence before a sound counts as the user, so the tail of her own voice is not taken as talk-over. The follow-up window opens after 0.9 s (was 0.6 s). Cost: a word said within 0.9 s after a sentence may be missed. The follow-up window now chimes when Friday can hear you: with sounds on, the first opening plays the ready sound after 0.3 s, waits 0.5 s for the speaker, then opens the microphone; a re-opening after noise does not chime.
+
 ## v0.2.57 (branch `feat/v0.2.57-private-hello`)
 
 - Private items behind Windows Hello (stage 2 of the mail explain design): "unlock private items" (or "show private items", "प्राइवेट खोलो") asks Windows Hello once and opens private items for 5 minutes, without sliding; "lock private items" closes them. A Windows lock closes them too, noticed by a check every 2 seconds. Chat turns never pop the Hello prompt.
