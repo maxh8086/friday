@@ -1,0 +1,65 @@
+# Medicines and digital wellbeing
+
+*30 December 2026. Asked for by the owner. A design only: not reviewed, approved or built.*
+
+## Goal
+
+Friday reminds the owner and elders at home about their medicines, checks whether they were taken, keeps track of
+missed ones, and nudges the owner about long screen time and habits. Not too often, not silent, with a weekly summary.
+
+It builds on the existing reminders (`docs/design/2026-12-28-reminders-design.md`), which have no repeat, snooze or
+follow-up today.
+
+## People
+
+Each medicine and each record belongs to one person: the owner or a named elder. The owner adds people and their
+medicines ("Papa ki dawai, BP ki goli, subah 9 baje"). Each medicine has a name, one or more daily times, and the
+person.
+
+- Friday calls the person by name: "Papa, dawai le li?" An elder's answer is accepted by name. Until guest voices are
+  built, Friday cannot tell who answered, so the record says only that someone said yes **(proposed)**.
+- The owner sees everyone's records. An elder is told this once when added **(proposed)**.
+
+## Medicine follow-up
+
+1. At the time: "<name>, dawai le li?"
+2. With no "yes": she asks again after about 1 hour and 2 hours.
+3. At 3 hours with no "yes" it is recorded as **missed**, and the owner is told when next there **(proposed)**.
+
+"Haan" records it as taken, with the time. "Baad mein" waits for the next ask. "Skip" records it as skipped. She asks
+only while someone is at the computer; an ask that falls while nobody is there waits, and the 3-hour limit still
+applies.
+
+## Screen time and habits (owner only)
+
+- Activity is read from how long since the last key or mouse input. No screen contents, window titles or keys are read.
+- After 90 minutes without a 5-minute break, she suggests one: at most 3 times a day, never during a call, and not in
+  quiet hours **(proposed numbers)**.
+- Habit suggestions (late nights, long stretches) come one at a time, at most one a day. "Mat bolo" stops that kind.
+
+## Weekly summary
+
+Sunday evening, and on request: for each person, medicines taken, skipped and missed; for the owner, screen hours,
+longest stretch and late nights, with one suggestion.
+
+## Safety and privacy
+
+- Friday only reminds and records. She never advises on a dose, a missed dose or a medicine.
+- She can remind only while the computer is on and Friday is running. Anything critical also needs a phone alarm, and
+  she says so when a medicine is added.
+- With a guest there she says "your reminder", not the medicine's name.
+- Everything is stored on this computer, protected like the portfolio data. It goes only to the local model, never to
+  Claude, ChatGPT or web search.
+
+## Stages
+
+1. Medicines per person, follow-up and records, by voice and typing.
+2. Weekly summary.
+3. Screen time and break suggestions.
+4. Habit suggestions.
+
+## Open questions
+
+- Is telling the owner about an elder's missed dose enough, or should someone else be told? There is no phone or
+  message sending today.
+- Should an elder's records be shown to that elder when they ask?

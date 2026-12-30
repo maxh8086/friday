@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Design (not reviewed or built): medicines per person and digital wellbeing.
+
 ## v0.2.89 (branch `fix/screen-sizing`)
 
 - New page: the top frame has a visible edge in light mode, and the clock has the Ready button's ring.
