@@ -7,6 +7,13 @@
 - New page on phones: System vitals is hidden, the conversation is three times as tall, and a dock (or a sideways swipe) switches between Chat, Mail and Tasks.
 - Notes and their embeddings are saved in `data\notes.db`; type "search my notes for ..." to find them.
 
+## v0.2.76 (branch `feat/v0.2.73-picked-reminders`)
+
+- Every new reminder now asks yes or no before it is kept. Friday says the words and the time, for example "Set a reminder at 6:00 pm today: paani peena. Yes or no?". Nothing is stored until you say yes.
+- Reminders can be asked in other words. When the fixed wordings cannot read a request, the local model reads the words and a simple time. Hindi clock times such as "shaam 6 baje" work this way too.
+- Reminders take no weekdays or dates: "today" or "tomorrow" with a clock time, or "in" some minutes or hours.
+- Timers and the Remind button on mail are unchanged. They still set at once.
+
 ## v0.2.75 (branch `feat/v0.2.75-hud-next`)
 
 - New page mail: the side panel, a tile with inbox counts (new `mail_counts` message), and separate Social and Promotions filters.

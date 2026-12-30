@@ -32,8 +32,16 @@ def stored():
     return reminders._load()
 
 
-def reply(text, now=NOON):
+def remember(text, now):
+    """The reply to a request, with a new reminder confirmed (a yes): the reply of the stored reminder."""
     out = reminders.handle(text, now=now)
+    if isinstance(out, reminders.Draft):
+        return reminders.confirm(out, now=now)
+    return out
+
+
+def reply(text, now=NOON):
+    out = remember(text, now)
     assert out is not None, f"not treated as a reminder request: {text!r}"
     return out
 
@@ -195,6 +203,7 @@ def test_a_request_never_reaches_a_model(env, monkeypatch):
 
     async def body():
         await asyncio.wait_for(j.handle("remind me to call the bank in 20 minutes", source="typed"), TIMEOUT)
+        await asyncio.wait_for(j.handle("yes", source="typed"), TIMEOUT)
 
     run(env, body)
     assert any("I'll remind you" in line.get("text", "") for line in j.history if line.get("who") == "friday")
@@ -248,7 +257,7 @@ def test_due_reminder_waits_while_busy_then_is_spoken_once(env):
     j = env.j
     spoken = []
     j.speak_reply = lambda text: spoken.append(text)
-    reminders.handle("remind me to call the bank in 1 minute", now=time.time() - 60)
+    remember("remind me to call the bank in 1 minute", time.time() - 60)
 
     async def until(condition):
         while not condition():
@@ -281,7 +290,7 @@ def test_failed_speech_does_not_repeat_the_reminder(env):
         raise RuntimeError("no speaker")
 
     j.speak_reply = broken
-    reminders.handle("remind me to call the bank in 1 minute", now=time.time() - 60)
+    remember("remind me to call the bank in 1 minute", time.time() - 60)
 
     async def body():
         loop_task = asyncio.create_task(j.announce_loop())
@@ -331,7 +340,7 @@ _NOW = datetime(2026, 12, 28, 15, 0).timestamp()
     ("remind me at 5 pm to say thank you", "I'll remind you to say thank you at 5:00 pm today."),
 ])
 def test_polite_and_wordy_forms_are_set(text, expected):
-    assert reminders.handle(text, _NOW) == expected
+    assert remember(text, _NOW) == expected
 
 
 @pytest.mark.parametrize("text", [
@@ -339,7 +348,7 @@ def test_polite_and_wordy_forms_are_set(text, expected):
     "what reminders do I have",
 ])
 def test_other_ways_to_ask_for_the_list(text):
-    reminders.handle("remind me to stretch in 5 minutes", _NOW)
+    remember("remind me to stretch in 5 minutes", _NOW)
     assert reminders.handle(text, _NOW).startswith("You have 1: stretch")
 
 
@@ -355,7 +364,7 @@ def test_other_ways_to_stop_a_timer(text):
     "delete the reminder to stretch", "cancel the stretch reminder", "remove all reminders",
 ])
 def test_other_ways_to_cancel_a_reminder(text):
-    reminders.handle("remind me to stretch in 5 minutes", _NOW)
+    remember("remind me to stretch in 5 minutes", _NOW)
     assert reminders.handle(text, _NOW).startswith("Cancelled")
     assert reminders.due(_NOW + 3600) == []
 
@@ -377,9 +386,9 @@ def test_questions_that_mention_reminders_stay_ordinary_chat(text):
 
 
 def test_a_hindi_confirmation_and_a_nameless_reminder_read_naturally():
-    assert reminders.handle("10 मिनट बाद मुझे chai याद दिलाना", _NOW) == "Reminder set for 3:10 pm today: chai."
+    assert remember("10 मिनट बाद मुझे chai याद दिलाना", _NOW) == "Reminder set for 3:10 pm today: chai."
     reminders._save([])
-    assert reminders.handle("दस मिनट बाद याद दिला देना", _NOW) == "I'll remind you at 3:10 pm today."
+    assert remember("दस मिनट बाद याद दिला देना", _NOW) == "I'll remind you at 3:10 pm today."
     lines, spoken = reminders.announcement(reminders.due(_NOW + 601), _NOW + 601)
     assert lines == ["Reminder: the time you asked for."] and spoken == "This is your reminder."
 
@@ -410,7 +419,7 @@ def test_the_wake_listener_lets_go_of_the_microphone_for_a_due_reminder(env, mon
         try:
             await asyncio.sleep(0.8)
             assert j.wake_recording is True, "with nothing due the listener keeps the microphone"
-            reminders.handle("remind me to call the bank in 1 minute", now=time.time() - 60)
+            remember("remind me to call the bank in 1 minute", time.time() - 60)
             for _ in range(100):
                 if spoken:
                     break
