@@ -32,7 +32,9 @@ from test_google_server import events, inbox, no_model, ask, friday_lines, views
 REAL_PICK = intent.pick          # conftest replaces intent.pick with a "skipped" fake; these tests use the real one
 MODEL = settings.DEFAULT_LOCAL_MODEL
 NOW = datetime(2026, 12, 29, 14, 5)
-TOOL_NAMES = {"show_mail", "show_calendar", "daily_summary", "list_reminders", "explain_mail"}
+TOOL_NAMES = {"show_mail", "show_calendar", "daily_summary", "list_reminders", "explain_mail", "set_reminder"}
+MISSING = ("What should I remind you, and when? Say it in one sentence, with a time today or tomorrow, "
+           "or in minutes or hours.")
 
 
 @pytest.fixture(autouse=True)
@@ -110,6 +112,16 @@ def test_daily_summary_is_picked(fake_llama):
 def test_list_reminders_is_picked(fake_llama):
     fake_llama.reply = chat("list_reminders")
     assert intent.pick("what reminders do i have", NOW) == ("list_reminders", {})
+
+
+def test_set_reminder_is_picked(fake_llama):
+    fake_llama.reply = chat("set_reminder", json.dumps({"what": "chai", "when": "at 6"}))
+    assert intent.pick("mujhe 6 baje chai ka yaad dilana", NOW) == ("set_reminder", {"what": "chai", "when": "at 6"})
+
+
+def test_set_reminder_with_no_usable_strings_gives_empty_strings(fake_llama):
+    fake_llama.reply = chat("set_reminder", json.dumps({"what": 5, "when": None}))
+    assert intent.pick("remind me at some point", NOW) == ("set_reminder", {"what": "", "when": ""})
 
 
 def test_a_bad_tool_name_is_none(fake_llama):
@@ -244,10 +256,12 @@ def test_the_system_text_keeps_its_wording_and_gives_the_time(fake_llama):
     assert system.startswith(
         "You route a voice assistant's requests. If the user asks to see their own mail or calendar, hear their "
         "daily summary, or list their reminders, call the matching tool. If the user asks what a mail from one person "
-        "or company says, call explain_mail with that name in English letters. The user may speak English, Hindi or "
+        "or company says, call explain_mail with that name in English letters. If the user asks to be reminded of "
+        "something, call set_reminder. Copy \"what\" from the user's words in the same script. Write \"when\" in "
+        "simple English as one of: in N minutes, in N hours, at H, today at H, tomorrow at H; add am or pm only when "
+        "the user's words say which. Timers and alarms get no tool. The user may speak English, Hindi or "
         "Hinglish. For anything else, including general questions about email, calendars or reminders, requests "
-        "to write, delete or change something, and requests to set a new reminder, call no tool and reply with the "
-        "word NONE.")
+        "to write, delete or change something, call no tool and reply with the word NONE.")
     assert "29 December 2026" in system and "14:05" in system
 
 
@@ -392,6 +406,77 @@ def test_the_turn_record_says_skipped_when_the_picker_could_not_answer(env, monk
     fake_local_engine(monkeypatch)
     ask(env, "tell me a joke")
     assert turn_records(turnlog.DIR)[-1]["tool"] == "skipped"
+
+
+# ---------------------------------------------------------------------------
+# Picked reminders: the picker's set_reminder is asked, and stored only on yes
+# ---------------------------------------------------------------------------
+def test_a_hinglish_clock_time_is_asked_then_stored(env, no_model, monkeypatch):
+    pick_returns(monkeypatch, "set_reminder", {"what": "paani peene", "when": "at 6"})
+    ask(env, "mujhe 6 baje paani peene ka yaad dilana")
+    assert reminders._load() == [] and "paani peene" in friday_lines(env)[-1]
+    ask(env, "haan")
+    assert [r["text"] for r in reminders._load()] == ["paani peene"]
+
+
+def test_an_unmatched_wording_is_asked_too(env, no_model, monkeypatch):
+    pick_returns(monkeypatch, "set_reminder", {"what": "call the bank", "when": "at 5"})
+    ask(env, "nudge me at 5 to call the bank")
+    assert friday_lines(env)[-1].startswith("Set a reminder at ")
+    assert friday_lines(env)[-1].endswith(": call the bank. Yes or no?")
+    assert reminders._load() == []
+
+
+def test_an_unmatched_wording_keeps_the_last_question(env, no_model, monkeypatch):
+    pick_returns(monkeypatch, "set_reminder", {"what": "call the bank", "when": "in 20 minutes"})
+    env.j.last_question = "earlier question"
+    ask(env, "nudge me in 20 minutes to call the bank")
+    assert env.j.last_question == "earlier question"
+
+
+def test_an_unmatched_wording_question_is_logged_as_said(env, no_model, monkeypatch):
+    pick_returns(monkeypatch, "set_reminder", {"what": "call the bank", "when": "in 20 minutes"})
+    logged = []
+    monkeypatch.setattr(env.j, "log", lambda *args, **kwargs: logged.append(args))
+    ask(env, "nudge me in 20 minutes to call the bank")
+    assert logged and logged[-1][1].endswith("Yes or no?")
+    assert "Asked before searching the web." not in logged[-1][1]
+
+
+def test_an_untrustworthy_reply_gets_the_missing_line(env, no_model, monkeypatch):
+    pick_returns(monkeypatch, "set_reminder", {"what": "call the bank", "when": "now"})
+    ask(env, "remind me to call the bank now")
+    assert friday_lines(env)[-1] == MISSING
+    assert reminders._load() == []
+
+
+@pytest.mark.parametrize("outcome", ["none", "skipped"])
+def test_without_a_pick_the_refusal_is_as_today(env, no_model, monkeypatch, outcome):
+    pick_returns(monkeypatch, outcome)
+    ask(env, "remind me to call")
+    assert friday_lines(env)[-1].startswith("I couldn't set that.")
+    assert reminders._load() == []
+
+
+def test_setting_off_never_calls_the_picker(env, no_model, monkeypatch):
+    calls = pick_returns(monkeypatch, "set_reminder", {"what": "call the bank", "when": "in 20 minutes"})
+    monkeypatch.setattr(settings, "understand_wordings", lambda: False)
+    ask(env, "remind me to call")
+    assert calls == []
+    assert friday_lines(env)[-1].startswith("I couldn't set that.")
+
+
+def test_a_readable_wording_never_calls_the_picker(env, no_model, monkeypatch):
+    calls = pick_returns(monkeypatch, "set_reminder", {"what": "call the bank", "when": "in 20 minutes"})
+    ask(env, "remind me to call the bank in 20 minutes")
+    assert calls == []
+    assert friday_lines(env)[-1].endswith(": call the bank. Yes or no?")
+
+
+def test_the_picked_reminder_turn_records_its_tool_code(env, no_model, monkeypatch):
+    pick_returns(monkeypatch, "set_reminder", {"what": "call the bank", "when": "in 20 minutes"})
+    ask(env, "nudge me in 20 minutes to call the bank")
+    assert turn_records(turnlog.DIR)[-1]["tool"] == "set_reminder"
 
 
 # ---------------------------------------------------------------------------

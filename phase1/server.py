@@ -160,6 +160,9 @@ def hud_url():
     """The private link Friday opens: the key sits in the #fragment, so it is never sent to the server."""
     return f"http://localhost:{PORT}/#key={WS_TOKEN}"
 BUSY_NOTICE = "Still working on the last request."
+# the picker's set_reminder had no usable time or words: said in English, whatever the request's language
+REMINDER_MISSING = ("What should I remind you, and when? Say it in one sentence, with a time today or tomorrow, "
+                    "or in minutes or hours.")
 SILENCE_SECONDS = 2.0        # your turn ends after this much quiet, once you have spoken (setting end_wait)
 
 
@@ -3319,6 +3322,16 @@ class Friday:
                 if isinstance(reminder, reminders.Draft):     # a new reminder: read back, stored only on yes
                     reply, ask_id = self._ask_reminder(reminder, text, in_hindi)
                     reminder_question = True
+                elif isinstance(reminder, reminders.Unread) and settings.understand_wordings():
+                    # a new reminder the fixed rules cannot read: the picker may read it (intent.py)
+                    tool, args = await asyncio.to_thread(intent.pick, text)
+                    pick_outcome = tool
+                    draft = reminders.draft_from(args["what"], args["when"], text) if tool == "set_reminder" else None
+                    if draft is not None:
+                        reply, ask_id = self._ask_reminder(draft, text, in_hindi)
+                        reminder_question = True
+                    else:
+                        reply = REMINDER_MISSING if tool == "set_reminder" else reminder
                 else:
                     self.wake_calendar()         # the Friday calendar copy is made now, not at the next minute
                     reply = reminder             # "set a timer ...", list and cancel: no model
@@ -3425,6 +3438,17 @@ class Friday:
                                 await self.send(view)
                         else:
                             reply, explain_window = mail_explain.line("unavailable", in_hindi), False
+                    elif tool == "set_reminder":
+                        # a reminder the fixed rules could not read: asked, and stored only on yes (intent.py)
+                        self.last_question = previous_question   # a picked request is not "ask Claude"-able either
+                        store_engine = "instant"
+                        tier = 1
+                        draft = reminders.draft_from(args["what"], args["when"], text)
+                        if draft is not None:
+                            reply, ask_id = self._ask_reminder(draft, text, in_hindi)
+                            reminder_question = True
+                        else:
+                            reply = REMINDER_MISSING
                     else:
                         google = None
                         if tool == "show_mail" and args["which"] in mail_groups.PICKED:
