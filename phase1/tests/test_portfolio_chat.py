@@ -162,7 +162,7 @@ def test_several_listed_companies_give_choices_and_no_price(model_says, listed_i
 def test_unknown_name_is_unavailable(model_says, listed_is):
     listed_is([BEL_ITEM])
     model_says(calls=[("stock_status", {"name": "Zzzzq"})], then="")
-    result = portfolio_chat.run("Zzzzq ka bhav", "strong", MODEL, True, True)
+    result = portfolio_chat.run("Zzzzq ka bhav", "strong", MODEL, False, True)
     assert result.confirm is None and not result.choices and "unavailable" in result.reply
 
 
@@ -178,7 +178,7 @@ def test_stale_quote_gives_no_price_but_its_time(model_says, quotes_say):
     portfolio_store.confirm(BEL_ITEM)
     quotes_say("NSE:BEL", 2850.0, at="10:00", status="stale")
     model_says(calls=[("stock_status", {"name": "BEL"})], then="BEL 2850 par hai")
-    result = portfolio_chat.run("BEL ka haal", "strong", MODEL, True, True)
+    result = portfolio_chat.run("BEL ka haal", "strong", MODEL, False, True)
     assert "2850" not in result.reply and "2,850" not in result.reply
     assert "unavailable" in result.reply and "10:00" in result.reply
 
@@ -187,7 +187,7 @@ def test_sheet_name_must_share_the_first_word(model_says, quotes_say):
     portfolio_store.confirm(BEL_ITEM)
     quotes_say("NSE:BEL", 2850.0, name="Some Other Co")
     model_says(calls=[("stock_status", {"name": "BEL"})], then="")
-    result = portfolio_chat.run("BEL ka haal", "strong", MODEL, True, True)
+    result = portfolio_chat.run("BEL ka haal", "strong", MODEL, False, True)
     assert "2,850" not in result.reply and "unavailable" in result.reply
 
 
@@ -218,7 +218,7 @@ def test_list_error_does_not_escape(model_says, monkeypatch):
 
     monkeypatch.setattr(instruments, "listed", broken)
     model_says(calls=[("stock_status", {"name": "BEL"})], then="")
-    result = portfolio_chat.run("BEL ka haal", "strong", MODEL, True, True)
+    result = portfolio_chat.run("BEL ka haal", "strong", MODEL, False, True)
     assert "unavailable" in result.reply
 
 
@@ -238,7 +238,7 @@ def test_locked_market_is_answered_with_the_market_tool_only(model_says, quotes_
 def test_no_web_tool_is_offered(model_says):
     sent = model_says(content="", calls=[])
     portfolio_chat.run("mera portfolio", "strong", MODEL, True, True)
-    assert {t["function"]["name"] for t in sent[0]["tools"]} == {"stock_status", "market_status"}
+    assert {t["function"]["name"] for t in sent[0]["tools"]} == NAMES_UNLOCKED
 
 
 def test_model_is_asked_at_most_three_rounds(model_says, quotes_say):
@@ -252,7 +252,7 @@ def test_model_is_asked_at_most_three_rounds(model_says, quotes_say):
 def test_model_not_ready_for_tools(model_says, monkeypatch):
     model_says(content="", calls=[])
     monkeypatch.setattr(local_chat, "supports_tools", lambda model: False)
-    assert "not ready" in portfolio_chat.run("mera portfolio", "strong", MODEL, True, True).reply
+    assert "not ready" in portfolio_chat.run("mera portfolio", "strong", MODEL, False, True).reply
     assert portfolio_chat.run("share this joke", "weak", MODEL, True, True) is None
 
 
@@ -278,8 +278,8 @@ def test_clock_and_index_label_are_not_prices():
 def test_portfolio_turn_with_only_market_says_holdings_are_not_set_up(model_says, quotes_say):
     quotes_say("NSE:BEL", 2850.0)
     model_says(calls=[("market_status", {})], then="NIFTY 22,500.10 hai")
-    result = portfolio_chat.run("aaj portfolio ka kya haal hai", "strong", MODEL, True, True)
-    assert result.reply.startswith(portfolio_chat.HOLDINGS)
+    result = portfolio_chat.run("aaj portfolio ka kya haal hai", "strong", MODEL, False, True)
+    assert result.reply.startswith(portfolio_chat.NONE_HELD[0])
     assert "22,500.10" in result.reply
 
 @pytest.fixture
@@ -486,3 +486,171 @@ def test_result_with_two_shown_drops_a_model_sentence_that_binds_a_number_to_the
     result = turn.result("RELIANCE is at 450.00 as of 11:00.", "x")
     assert "RELIANCE is at 450" not in result.reply
     assert "BEL:" in result.reply and "RELIANCE:" in result.reply
+
+
+# ----- Task 7: summary and change tools in the local loop --------------------
+
+NAMES_UNLOCKED = {"stock_status", "market_status", "portfolio_summary", "set_holding", "set_levels", "watch", "unwatch"}
+
+
+def _names(sent):
+    return {t["function"]["name"] for t in sent[0]["tools"]}
+
+
+def test_locked_tools_are_only_market_and_unlock(model_says):
+    sent = model_says(content="", calls=[])
+    portfolio_chat.run("market ka status", "weak", MODEL, False, False)
+    assert _names(sent) == {"market_status", "unlock_private_items"}
+
+
+def test_unlocked_offers_the_summary_and_change_tools(model_says):
+    sent = model_says(content="", calls=[])
+    portfolio_chat.run("mera portfolio", "strong", MODEL, False, True)
+    assert _names(sent) == NAMES_UNLOCKED
+
+
+def test_summary_tool_gives_the_computed_total_not_the_models_words(model_says, quotes_say):
+    portfolio_store.confirm(BEL_ITEM)
+    portfolio_store.set_holding(BEL_ITEM, "1234", 50, "Zerodha")
+    quotes_say("NSE:BEL", 2850.4, at="11:00")
+    model_says(calls=[("portfolio_summary", {})], then="Total is 99999, great.")
+    reply = portfolio_chat.run("mera portfolio kaisa hai", "strong", MODEL, False, True).reply
+    assert "Total value ₹1,42,520.00, as of 11:00." in reply
+    assert "99999" not in reply and "great" not in reply
+
+
+def test_summary_without_holdings_says_how_to_add_one(model_says):
+    model_says(calls=[("portfolio_summary", {})], then="You have 3 shares.")
+    reply = portfolio_chat.run("mera portfolio", "strong", MODEL, False, True).reply
+    assert reply == portfolio_chat.NONE_HELD[0]
+
+
+def test_model_sentence_about_a_level_is_never_said(model_says, quotes_say):
+    portfolio_store.confirm(BEL_ITEM)
+    portfolio_store.set_holding(BEL_ITEM, "1234", 50, "Zerodha")
+    portfolio_store.set_levels(BEL_ITEM, None, 3000.0)
+    quotes_say("NSE:BEL", 2850.0, at="11:00")
+    model_says(calls=[("stock_status", {"name": "BEL"})], then="BEL is above your sell price")
+    reply = portfolio_chat.run("BEL ka haal", "strong", MODEL, False, True).reply
+    assert "above" not in reply.lower()
+    assert "Your sell price is ₹3,000.00. The price is below it (-5.00%)." in reply
+    assert "You have 50 shares." in reply
+
+
+def test_two_change_calls_give_one_list_and_write_nothing(model_says, quotes_say):
+    portfolio_store.confirm(BEL_ITEM)
+    portfolio_store.set_holding(BEL_ITEM, "1234", 10, "Zerodha")
+    quotes_say("NSE:BEL", 2850.0)
+    model_says(calls=[("set_holding", {"name": "BEL", "quantity": 50}),
+                      ("set_levels", {"name": "BEL", "sell": 450})], then="")
+    result = portfolio_chat.run("mere paas 50 BEL hai, BEL ka sell target 450 rakho", "strong", MODEL, False, True)
+    assert [c.kind for c in result.changes] == ["holding", "levels"]
+    assert result.ask == "" and "10 now, 50 after this" in result.reply
+    assert [h.quantity for h in portfolio_store.holdings()] == [10]
+    assert portfolio_store.levels() == {}
+
+
+def test_one_change_call_is_collected(model_says, quotes_say):
+    portfolio_store.confirm(BEL_ITEM)
+    portfolio_store.set_holding(BEL_ITEM, "1234", 10, "Zerodha")
+    quotes_say("NSE:BEL", 2850.0)
+    model_says(calls=[("set_holding", {"name": "BEL", "quantity": 50})], then="")
+    result = portfolio_chat.run("mere paas 50 BEL hai", "strong", MODEL, False, True)
+    assert len(result.changes) == 1 and result.changes[0].kind == "holding"
+
+
+def test_locked_change_asks_to_unlock_and_calls_no_model(model_says):
+    sent = model_says(calls=[("set_holding", {"name": "BEL", "quantity": 50})])
+    result = portfolio_chat.run("mere paas 50 BEL hai", "strong", MODEL, False, False)
+    assert result.ask == "unlock" and sent == [] and result.changes == []
+
+
+def test_missing_account_with_two_stored_asks_which_account(model_says, quotes_say):
+    portfolio_store.confirm(BEL_ITEM)
+    portfolio_store.set_holding(BEL_ITEM, "1234", 10, "Zerodha")
+    portfolio_store.set_holding(BEL_ITEM, "5678", 5, "Groww")
+    quotes_say("NSE:BEL", 2850.0)
+    model_says(calls=[("set_holding", {"name": "BEL", "quantity": 50})], then="")
+    result = portfolio_chat.run("mere paas 50 BEL hai", "strong", MODEL, False, True)
+    assert result.ask == "account" and len(result.changes) == 1 and result.changes[0].account == ""
+    assert "last four digits" in result.reply and "Save" not in result.reply
+
+
+def test_missing_account_asks_in_hindi_when_hinglish(model_says, quotes_say):
+    portfolio_store.confirm(BEL_ITEM)
+    portfolio_store.set_holding(BEL_ITEM, "1234", 10, "Zerodha")
+    portfolio_store.set_holding(BEL_ITEM, "5678", 5, "Groww")
+    quotes_say("NSE:BEL", 2850.0)
+    model_says(calls=[("set_holding", {"name": "BEL", "quantity": 50})], then="")
+    result = portfolio_chat.run("मेरे पास 50 BEL शेयर हैं", "strong", MODEL, True, True)
+    assert result.ask == "account" and result.reply == portfolio_chat.ACCOUNT_ASK[1]
+
+
+def test_readback_is_the_code_line_with_save_question(model_says, quotes_say):
+    portfolio_store.confirm(BEL_ITEM)
+    portfolio_store.set_holding(BEL_ITEM, "1234", 10, "Zerodha")
+    quotes_say("NSE:BEL", 2850.0)
+    model_says(calls=[("set_holding", {"name": "BEL", "quantity": 50})], then="I saved 50 shares for you.")
+    result = portfolio_chat.run("mere paas 50 BEL hai", "strong", MODEL, False, True)
+    assert result.ask == "" and result.reply.endswith("Save?") and "saved" not in result.reply.lower()
+    assert result.changes[0].quantity == 50
+
+
+def test_refused_change_ends_the_turn_with_its_sentence_and_no_changes(model_says, quotes_say):
+    portfolio_store.confirm(BEL_ITEM)
+    quotes_say("NSE:BEL", 2850.0)
+    model_says(calls=[("set_holding", {"name": "BEL", "quantity": 75})], then="")
+    result = portfolio_chat.run("mere paas 50 BEL hai", "strong", MODEL, False, True)
+    assert result.changes == [] and result.ask == ""
+    assert result.reply == "I didn't hear 75 in what you said. Say the number again in digits."
+
+
+def test_refused_change_is_said_in_hindi_when_hinglish(model_says, quotes_say):
+    portfolio_store.confirm(BEL_ITEM)
+    quotes_say("NSE:BEL", 2850.0)
+    model_says(calls=[("set_holding", {"name": "BEL", "quantity": 75})], then="")
+    result = portfolio_chat.run("मेरे पास 50 BEL शेयर हैं", "strong", MODEL, True, True)
+    assert result.changes == [] and "75" in result.reply and "मैंने" in result.reply
+
+
+def test_unconfirmed_company_in_a_change_asks_do_you_mean_first(model_says, listed_is):
+    listed_is([BEL_ITEM])
+    model_says(calls=[("set_holding", {"name": "BEL", "quantity": 50})], then="")
+    result = portfolio_chat.run("mere paas 50 BEL hai", "strong", MODEL, False, True)
+    assert result.confirm.symbol == "NSE:BEL" and result.changes == []
+    assert result.reply.startswith("Do you mean Bharat Electronics Limited (BEL)?")
+    assert portfolio_store.holdings() == []
+
+
+def test_unlisted_company_in_a_change_is_not_changed(model_says):
+    model_says(calls=[("set_holding", {"name": "Zzzzq", "quantity": 50})], then="")
+    result = portfolio_chat.run("mere paas 50 Zzzzq hai", "strong", MODEL, False, True)
+    assert result.changes == [] and "can't be changed" in result.reply
+
+
+def test_hindi_stale_quote_gives_a_devanagari_unavailable_line(model_says, quotes_say):
+    portfolio_store.confirm(BEL_ITEM)
+    quotes_say("NSE:BEL", 2850.0, at="10:00", status="stale")
+    model_says(calls=[("stock_status", {"name": "BEL"})], then="")
+    result = portfolio_chat.run("BEL ka haal", "strong", MODEL, True, True)
+    assert "उपलब्ध नहीं" in result.reply and "2,850" not in result.reply
+
+
+def test_hindi_not_ready_line(model_says, monkeypatch):
+    model_says(content="", calls=[])
+    monkeypatch.setattr(local_chat, "supports_tools", lambda model: False)
+    assert portfolio_chat.run("mera portfolio", "strong", MODEL, True, True).reply == portfolio_chat.NOT_READY[1]
+
+
+def test_summary_tool_names_an_unavailable_company_and_leaves_it_out_of_the_total(model_says, quotes_say, monkeypatch):
+    portfolio_store.confirm(BEL_ITEM)
+    portfolio_store.set_holding(BEL_ITEM, "1234", 50, "Zerodha")
+    portfolio_store.set_holding(RELI_ITEM, "1234", 4, "Zerodha")
+    quotes_say("NSE:BEL", 2850.0, at="11:00")
+    model_says(calls=[("portfolio_summary", {})], then="")
+    reply = portfolio_chat.run("mera portfolio", "strong", MODEL, False, True).reply
+    assert "Total value ₹1,42,500.00, as of 11:00." in reply
+    assert "Unavailable: Reliance Industries Limited. They are left out of the total." in reply
+
+
+RELI_ITEM = Instrument("INE000000002", "NSE:RELIANCE", "Reliance Industries Limited")

@@ -1,10 +1,12 @@
-"""Portfolio questions, answered by the local model with two read-only tools, and checked before they are said.
+"""Portfolio questions, answered by the local model with read-only and change tools, and checked before they are said.
 
 - match() routes a turn: strong (portfolio words or a confirmed company), weak (market words or a listed company),
   or None.
-- run() answers one turn. The model sees only the tool results (quote facts). Every price, change and time in the
-  reply is written by this code, except that a model reply is used when each of its numbers is in the facts and it
-  gives no advice. Otherwise the reply is built here.
+- run() answers one turn. The model sees only the tool results. Every price, change, level, total and time in the
+  reply is written by this code (portfolio_report for holdings, portfolio_change for proposals). A model reply is used
+  only for a market or quote turn where each of its numbers is in the facts and it gives no advice.
+- The change tools (set_holding, set_levels, watch, unwatch) write nothing. Each call is proposed through
+  portfolio_change.propose(); all the proposals of one turn are read back together and saved only after a yes.
 - Errors from the sheet, the store or the securities list become a plain "unavailable" line. local_chat.LocalError
   propagates: the server answers it.
 - Nothing here sends data anywhere but the local model (local_chat.request); there is no web search.
@@ -12,6 +14,7 @@
 
 import re
 from dataclasses import dataclass, field
+from decimal import Decimal
 
 import google_auth
 import hearing
@@ -20,6 +23,8 @@ import hindi_replies
 import instruments
 import llama
 import local_chat
+import portfolio_change
+import portfolio_report
 import portfolio_store
 import private_items
 import quotes
@@ -43,12 +48,29 @@ STOP_WORDS = {"limited", "ltd", "india", "indian", "the"}
 DEVANAGARI_DIGITS = str.maketrans("०१२३४५६७८९", "0123456789")
 INDEX_LABELS = {quotes.NIFTY: "NIFTY 50", quotes.SENSEX: "SENSEX"}
 
+# Fixed strings: (English, Devanagari). The Devanagari form is used when the question is Hindi or Hinglish.
 UNLOCK_ASK = ("That needs private items, which are locked. Unlock now?",
               "यह private जानकारी अभी बंद है। Unlock करूँ?")
 SENSEX_ASK = ("Did you mean Sensex?", "क्या आपका मतलब Sensex था?")
-NOT_READY = "The local model is not ready, so I can't answer that yet."
-HOLDINGS = "Holdings aren't set up yet. I can read prices for companies you confirm."
-ASK_NAME = "I couldn't read a price from that. Say the company name again."
+NOT_READY = ("The local model is not ready, so I can't answer that yet.",
+             "लोकल मॉडल तैयार नहीं है, इसलिए अभी जवाब नहीं दे सकता।")
+ASK_NAME = ("I couldn't read a price from that. Say the company name again.",
+            "उससे भाव नहीं मिला। कंपनी का नाम फिर से बोलें।")
+WHICH_ONE = ("Which one do you mean: {names}?", "आप कौन सी कंपनी कह रहे हैं: {names}?")
+DO_YOU_MEAN = ("Do you mean {name} ({base})? Say yes to add it to your companies.",
+               "क्या आपका मतलब {name} ({base}) है? अपनी कंपनियों में जोड़ने के लिए हाँ बोलें।")
+NOT_LISTED = ("{spoken} isn't on the securities list, so its price is unavailable.",
+              "{spoken} सिक्यूरिटीज़ सूची में नहीं है, इसलिए इसका भाव उपलब्ध नहीं है।")
+NOT_LISTED_CHANGE = ("{spoken} isn't on the securities list, so it can't be changed.",
+                     "{spoken} सिक्यूरिटीज़ सूची में नहीं है, इसलिए इसमें बदलाव नहीं हो सकता।")
+UNAVAILABLE_NOW = ("Quotes are unavailable right now: {why}", "अभी भाव उपलब्ध नहीं हैं: {why}")
+UNAVAILABLE = ("{label}: unavailable{reason}.{last}", "{label}: उपलब्ध नहीं{reason}।{last}")
+LAST_QUOTE = (" Last quote {clock}.", " आखिरी भाव {clock}।")
+NONE_HELD = ("No holdings are stored yet. Say a company, how many shares and the account's last four digits to add one.",
+             "अभी कोई होल्डिंग सेव नहीं है। कंपनी, शेयरों की संख्या और खाते के आखिरी चार अंक बोलकर एक जोड़ें।")
+ACCOUNT_ASK = ("Which demat account? Say its last four digits.",
+               "कौन सा डीमैट खाता है? उसके आखिरी चार अंक बोलें।")
+CHANGE_ANSWER = "Proposed. Nothing is saved until the user says yes."
 PRICE_WORDS = re.compile(r"(?<![a-z0-9])(?:price|bhav|shares?|stock|rate|quote|haal|keemat|kimat|level|points)"
                          r"(?![a-z0-9])|भाव|प्राइस|कीमत|शेयर|हाल")
 INDEX_WORDS = re.compile(r"(?<![a-z0-9])(?:nifty|sensex|market)(?![a-z0-9])|बाज़ार")
@@ -70,6 +92,7 @@ PERCENT = re.compile(
     r"|(?:niche|neeche|below|down|गिर|नीचे)\s+(?:\S+\s+)?\d+(?:\.\d+)?\s*(?:%|percent|per\s*cent)")
 SENTENCE_END = re.compile(r"(?<=[.!?])\s+|\n+")
 STATUS_WORD = re.compile(r"\b(?:fresh|stale)\b|\bstatus\s+(?:fresh|stale|closed|unavailable)\b")
+CHANGE_TOOLS = {"set_holding": "holding", "set_levels": "levels", "watch": "watch", "unwatch": "unwatch"}
 
 STOCK_TOOL = {"type": "function", "function": {
     "name": "stock_status",
@@ -81,6 +104,42 @@ MARKET_TOOL = {"type": "function", "function": {
     "name": "market_status",
     "description": "NIFTY 50 and SENSEX levels, changes and quote time.",
     "parameters": {"type": "object", "properties": {}}}}
+SUMMARY_TOOL = {"type": "function", "function": {
+    "name": "portfolio_summary",
+    "description": "Total value, day change and gain of all the companies the user holds, and any company with no "
+                   "price. Use it for a question about the whole portfolio.",
+    "parameters": {"type": "object", "properties": {}}}}
+COMPANY = {"type": "string", "description": "company name or symbol, as the user said it"}
+SET_HOLDING_TOOL = {"type": "function", "function": {
+    "name": "set_holding",
+    "description": "Propose that the user holds this many shares of a company, optionally in one demat account and at "
+                   "an average buy price. Nothing is saved until the user says yes.",
+    "parameters": {"type": "object", "properties": {
+        "name": COMPANY,
+        "account": {"type": "string", "description": "last four digits of the demat account, as the user said them"},
+        "quantity": {"type": "number", "description": "total shares, as the user said them"},
+        "buy_price": {"type": "number", "description": "average buy price, as the user said it"}},
+        "required": ["name", "quantity"]}}}
+SET_LEVELS_TOOL = {"type": "function", "function": {
+    "name": "set_levels",
+    "description": "Propose a buy level and/or a sell target for a company. Nothing is saved until the user says yes.",
+    "parameters": {"type": "object", "properties": {
+        "name": COMPANY,
+        "buy": {"type": "number", "description": "buy level, as the user said it"},
+        "sell": {"type": "number", "description": "sell target, as the user said it"}},
+        "required": ["name"]}}}
+WATCH_TOOL = {"type": "function", "function": {
+    "name": "watch",
+    "description": "Propose a watch on a company that alerts when its price falls by a percent from now.",
+    "parameters": {"type": "object", "properties": {
+        "name": COMPANY,
+        "drop_percent": {"type": "number", "description": "fall in percent, as the user said it (default 10)"}},
+        "required": ["name"]}}}
+UNWATCH_TOOL = {"type": "function", "function": {
+    "name": "unwatch",
+    "description": "Propose stopping the watch on a company.",
+    "parameters": {"type": "object", "properties": {"name": COMPANY}, "required": ["name"]}}}
+TOOLS_UNLOCKED = [STOCK_TOOL, MARKET_TOOL, SUMMARY_TOOL, SET_HOLDING_TOOL, SET_LEVELS_TOOL, WATCH_TOOL, UNWATCH_TOOL]
 
 
 @dataclass
@@ -89,7 +148,9 @@ class Result:
     table: str
     confirm: Instrument | None
     choices: list = field(default_factory=list)
-    ask: str = ""                # "" (none), "unlock" (ask to unlock private items) or "sensex" (did you mean Sensex?)
+    ask: str = ""                # "" (none), "unlock" (ask to unlock private items), "sensex" (did you mean Sensex?)
+                                 # or "account" (which demat account a holding change is for)
+    changes: list = field(default_factory=list)   # the proposed changes of the turn, saved only after a yes
 
 
 @dataclass
@@ -106,6 +167,11 @@ class _Shown:
     @property
     def clock(self):
         return self.quote.time.strftime("%H:%M") if self.quote.time else ""
+
+
+def _say(pair, hindi_text):
+    """The English or Devanagari form of a fixed string pair."""
+    return pair[1] if hindi_text else pair[0]
 
 
 def _tokens(text):
@@ -264,10 +330,10 @@ def _fact(shown):
     return f"{shown.label} unavailable{detail}"
 
 
-def _notice(shown):
+def _notice(shown, hindi_text=False):
     reason = f" ({shown.reason})" if shown.reason else ""
-    last = f" Last quote {shown.clock}." if shown.clock else ""
-    return f"{shown.label}: unavailable{reason}.{last}"
+    last = _say(LAST_QUOTE, hindi_text).format(clock=shown.clock) if shown.clock else ""
+    return _say(UNAVAILABLE, hindi_text).format(label=shown.label, reason=reason, last=last)
 
 
 def _price_line(shown):
@@ -301,6 +367,14 @@ def _same_company(item, quote):
     return bool(words) and words[0] in _tokens(quote.name)
 
 
+def _checked_quote(item, quote):
+    """The quote, or an unavailable quote when the sheet names another company. Returns (quote, reason)."""
+    if quote is not None and not _same_company(item, quote):
+        return Quote(quote.symbol, None, None, quote.name, quote.time, "unavailable"), \
+            "the sheet's name doesn't match this company"
+    return quote, ""
+
+
 def _name_words(text):
     return [word for word in _tokens(text) if word not in STOP_WORDS]
 
@@ -310,24 +384,43 @@ def _clean(spoken):
     return " ".join(word for word in _tokens(spoken) if word not in STOP_WORDS)
 
 
+def _held_total(item):
+    """The quantity held of one company, over all accounts."""
+    return sum((held.quantity for held in portfolio_store.holdings() if held.symbol == item.symbol), Decimal(0))
+
+
+def _holding_item(holdings, symbol):
+    """An instrument for a held company that is not confirmed (its name is the holding's company name)."""
+    held = next(h for h in holdings if h.symbol == symbol)
+    return Instrument(isin=held.isin, symbol=symbol, name=held.company)
+
+
 class _Turn:
-    def __init__(self):
+    def __init__(self, said="", hindi_text=False):
+        self.said = said
+        self.hindi = hindi_text
         self.shown = []
         self.facts = []
+        self.details = []            # per shown: the level_text line of a company with a holding or a level, else None
         self.company = False
+        self.changes = []
+        self.summary_text = None     # the portfolio totals line(s), once the summary ran
+        self.summary_table = ""
 
-    def _add(self, shown):
+    def _add(self, shown, detail=None):
         self.shown.append(shown)
         self.facts.append(_fact(shown))
+        self.details.append(detail)
         return self.facts[-1]
 
-    def stock(self, spoken):
-        """The tool result for one company, or a Result when the user must choose first (before any price is read)."""
+    def _resolve(self, spoken, changing=False):
+        """(item, None) for a confirmed company. (None, Result) when the user must choose or confirm first, or when the
+        company is not on the list. Known companies are looked up first, then the list."""
         name = _clean(spoken)
         known = portfolio_store.known()
         hits = instruments.match(name, known) if name else []
         if len(hits) == 1:
-            return self._read(hits[0])
+            return hits[0], None
         listed = instruments.listed()
         hits = instruments.match(name, listed) if name else []
         if len(hits) > 1:
@@ -335,28 +428,82 @@ class _Turn:
             if len(exact) == 1:
                 hits = exact
         if not hits:
-            return _plain(f"{spoken} isn't on the securities list, so its price is unavailable.")
+            template = NOT_LISTED_CHANGE if changing else NOT_LISTED
+            return None, _plain(_say(template, self.hindi).format(spoken=spoken))
         if len(hits) > 1:
             names = "; ".join(f"{item.name} ({_base(item)})" for item in hits)
-            return Result(reply=f"Which one do you mean: {names}?", table="", confirm=None, choices=hits)
+            return None, Result(reply=_say(WHICH_ONE, self.hindi).format(names=names), table="", confirm=None,
+                                choices=hits)
         item = hits[0]
         if item.symbol not in {company.symbol for company in known}:
-            return Result(reply=f"Do you mean {item.name} ({_base(item)})? Say yes to add it to your companies.",
-                          table="", confirm=item, choices=[])
+            text = _say(DO_YOU_MEAN, self.hindi).format(name=item.name, base=_base(item))
+            return None, Result(reply=text, table="", confirm=item, choices=[])
+        return item, None
+
+    def stock(self, spoken):
+        """The tool result for one company, or a Result when the user must choose first (before any price is read)."""
+        item, outcome = self._resolve(spoken)
+        if outcome is not None:
+            return outcome
         return self._read(item)
+
+    def _quote(self, item):
+        """The checked quote of one company from the sheet (None when the sheet has none)."""
+        table = quotes.get([item.symbol], portfolio_store.sheet_id())
+        return _checked_quote(item, table.get(item.symbol))[0]
 
     def _read(self, item):
         self.company = True
         table = quotes.get([item.symbol], portfolio_store.sheet_id())
-        quote = table.get(item.symbol)
+        quote, mismatch = _checked_quote(item, table.get(item.symbol))
         label = _base(item)
         if quote is None:
-            return self._add(_Shown(label, Quote(item.symbol, None, None, "", None, "unavailable"),
-                                    reason="no quote"))
-        if not _same_company(item, quote):
-            quote = Quote(quote.symbol, None, None, quote.name, quote.time, "unavailable")
-            return self._add(_Shown(label, quote, reason="the sheet's name doesn't match this company"))
-        return self._add(_Shown(label, quote))
+            shown = _Shown(label, Quote(item.symbol, None, None, "", None, "unavailable"), reason="no quote")
+        elif mismatch:
+            shown = _Shown(label, quote, reason=mismatch)
+        else:
+            shown = _Shown(label, quote)
+        levels = portfolio_store.levels().get(item.symbol)
+        quantity = _held_total(item)
+        detail = None
+        if quantity or levels is not None:
+            detail = portfolio_report.level_text(label, quote, levels, quantity, self.hindi)
+        return self._add(shown, detail)
+
+    def change(self, name, args):
+        """One change tool call: proposed and collected, never written. A Result ends the turn (a question, or a
+        refusal in the user's language); otherwise the tool answer is returned to the model."""
+        kind = CHANGE_TOOLS[name]
+        item, outcome = self._resolve(str(args.get("name", "")), changing=True)
+        if outcome is not None:
+            return outcome
+        quote = self._quote(item) if kind == "watch" else None
+        try:
+            proposed = portfolio_change.propose(kind, item, args, said=self.said, quote=quote)
+        except portfolio_change.Refused as refusal:
+            return _plain(refusal.reply_hi if self.hindi else refusal.reply_en)
+        self.changes.append(proposed)
+        return CHANGE_ANSWER
+
+    def total(self):
+        """The portfolio totals, read in one quotes call for every held company. The text is the reply; the model's
+        words are not used. Returns the tool answer."""
+        holdings = portfolio_store.holdings()
+        if not holdings:
+            self.summary_text = _say(NONE_HELD, self.hindi)
+            return self.summary_text
+        symbols = list(dict.fromkeys(held.symbol for held in holdings))
+        table = quotes.get(symbols, portfolio_store.sheet_id())
+        known = {item.symbol: item for item in portfolio_store.known()}
+        checked = {}
+        for symbol in symbols:
+            item = known.get(symbol) or _holding_item(holdings, symbol)
+            checked[symbol] = _checked_quote(item, table.get(symbol))[0]
+        levels = portfolio_store.levels()
+        figures = portfolio_report.summary(holdings, checked, levels)
+        self.summary_text = portfolio_report.summary_text(figures, self.hindi)
+        self.summary_table = portfolio_report.summary_table(holdings, checked, levels)
+        return self.summary_text
 
     def market(self):
         table = quotes.get([quotes.SENSEX], portfolio_store.sheet_id())
@@ -367,6 +514,18 @@ class _Turn:
         return "\n".join(lines)
 
     def result(self, content, asked):
+        if self.summary_text is not None or any(detail is not None for detail in self.details):
+            # A portfolio figure is in the reply: only code-written sentences are said, never the model's words.
+            lines = [self.summary_text] if self.summary_text is not None else []
+            for shown, detail in zip(self.shown, self.details):
+                if detail is not None:
+                    lines.append(detail)
+                elif not shown.usable:
+                    lines.append(_notice(shown, self.hindi))
+                else:
+                    lines.append(_price_line(shown))
+            table = self.summary_table or _table(self.shown)
+            return Result(reply="\n".join(lines), table=table, confirm=None, choices=[])
         facts = "\n".join(self.facts)
         if len(self.shown) >= 2:
             body_ok = check_reply_bound(content, {shown.label: fact for shown, fact in zip(self.shown, self.facts)})
@@ -375,7 +534,7 @@ class _Turn:
         lines = []
         for shown in self.shown:
             if not shown.usable:
-                lines.append(_notice(shown))
+                lines.append(_notice(shown, self.hindi))
             elif not body_ok:
                 lines.append(_price_line(shown))
             elif shown.clock not in content:
@@ -386,10 +545,12 @@ class _Turn:
 
 def _system(hinglish):
     language = "Reply in Hinglish, in Roman script." if hinglish else "Reply in English."
-    return ("You are Friday's read-only quote helper. Answer only from the tool results. Use stock_status for a "
-            "company the user named and market_status for the market. Never give a price, change, time or other "
-            "number that the tool results do not give. Never advise to buy, sell or hold, and never predict. "
-            "Never mention data status labels or how the data was fetched. " + language)
+    return ("You are Friday's portfolio helper. Answer only from the tool results. Use stock_status for a company "
+            "the user named, market_status for the market, portfolio_summary for the whole portfolio. For a change, "
+            "call set_holding, set_levels, watch or unwatch with the numbers the user said; the user confirms. Never "
+            "give a price, change, time, total or other number that the tool results do not give. Never advise to "
+            "buy, sell or hold, and never predict. Never mention data status labels or how the data was fetched. "
+            + language)
 
 
 def _why(error):
@@ -417,6 +578,7 @@ def sensex(_=None):
         turn.market()
         turn.shown = [shown for shown in turn.shown if shown.label == "SENSEX"]
         turn.facts = [_fact(shown) for shown in turn.shown]
+        turn.details = [None for _ in turn.shown]
         return turn.result("", "")
     except Exception as error:      # the same plain line as run()
         return _plain(f"Quotes are unavailable right now: {_why(error)}")
@@ -429,7 +591,7 @@ def run(text, level, model, hinglish, unlocked):
     except local_chat.LocalError:
         raise
     except Exception as error:      # the sheet, the store or the list: said plainly, never raised
-        return _plain(f"Quotes are unavailable right now: {_why(error)}")
+        return _plain(_say(UNAVAILABLE_NOW, hinglish).format(why=_why(error)))
 
 
 def _run(text, level, model, hinglish, unlocked):
@@ -437,10 +599,10 @@ def _run(text, level, model, hinglish, unlocked):
     if not unlocked and private_question(text, level, _known_or_none(), instruments.cached()):
         return _unlock_result(hinglish)
     if not local_chat.supports_tools(model):
-        return _plain(NOT_READY) if level == "strong" else None
-    tools = [STOCK_TOOL, MARKET_TOOL] if unlocked else [MARKET_TOOL, private_items.UNLOCK_TOOL]
+        return _plain(_say(NOT_READY, hinglish)) if level == "strong" else None
+    tools = TOOLS_UNLOCKED if unlocked else [MARKET_TOOL, private_items.UNLOCK_TOOL]
     messages = [{"role": "system", "content": _system(hinglish)}, {"role": "user", "content": text}]
-    turn = _Turn()
+    turn = _Turn(said=text, hindi_text=hinglish)
     content = ""
     for _ in range(MAX_ROUNDS):
         body = {"model": model, "messages": messages, "stream": False, "tools": tools,
@@ -460,6 +622,13 @@ def _run(text, level, model, hinglish, unlocked):
                 if isinstance(outcome, Result):
                     return outcome
                 answer = outcome
+            elif name == "portfolio_summary" and unlocked:
+                answer = turn.total()
+            elif name in CHANGE_TOOLS and unlocked:
+                outcome = turn.change(name, args)
+                if isinstance(outcome, Result):
+                    return outcome
+                answer = outcome
             elif name == "market_status":
                 answer = turn.market()
             else:
@@ -467,11 +636,17 @@ def _run(text, level, model, hinglish, unlocked):
             messages.append(llama.tool_message(call["id"], name, answer))
     else:
         content = ""        # the model still wanted tools after the last round: nothing it wrote is used
-    if not turn.shown:
+    if turn.changes:
+        if any(change.kind == "holding" and change.quantity is not None and not change.account
+               for change in turn.changes):
+            return Result(reply=_say(ACCOUNT_ASK, hinglish), table="", confirm=None, choices=[],
+                          ask="account", changes=turn.changes)
+        return Result(reply=portfolio_change.readback(turn.changes, hinglish), table="", confirm=None, choices=[],
+                      changes=turn.changes)
+    if PORTFOLIO.search(text.lower()) and turn.summary_text is None:
+        turn.total()        # a question about the portfolio always gets the totals, whatever the model called
+    if turn.summary_text is None and not turn.shown:
         if level == "weak":
             return None
-        return _plain(HOLDINGS if PORTFOLIO.search(text.lower()) else ASK_NAME)
-    result = turn.result(content, text)
-    if PORTFOLIO.search(text.lower()) and not turn.company:
-        result.reply = f"{HOLDINGS} {result.reply}".rstrip()
-    return result
+        return _plain(_say(ASK_NAME, hinglish))
+    return turn.result(content, text)

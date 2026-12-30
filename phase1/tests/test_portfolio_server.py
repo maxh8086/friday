@@ -252,7 +252,7 @@ def test_unlock_then_unconfirmed_company_opens_the_confirm_question(env, portfol
     ask(env, "BEL ka haal")
     ask(env, "yes")
     assert env.j.asks.current()["kind"] == "portfolio_confirm"
-    assert "Do you mean Bharat Electronics Limited" in friday_lines(env)[-1]
+    assert "क्या आपका मतलब Bharat Electronics Limited" in friday_lines(env)[-1]
 
 
 def test_near_miss_of_sensex_asks_first_and_reads_nothing(env, portfolio, monkeypatch):
