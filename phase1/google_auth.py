@@ -9,6 +9,8 @@ Google sign-in for reading today's calendar and mail (google_auth.py). Standard 
   modify, trash or untrash) and calendar_write() (the Friday calendar only: create it, add an event, delete an event).
   The calendar scope is calendar.app.created, which lets Friday see and write only the calendars it made itself.
   Sheets: sheet_create, sheet_write (Friday's own quote sheet: tickers and GOOGLEFINANCE formulas only) and sheet_read.
+  Drive: drive_find, drive_create, drive_update (a PATCH) and drive_read, for the one portfolio backup file Friday makes
+  (drive.file: only files Friday created). No other Drive call exists.
   request() is the one place that uses the network; the tests replace it.
 """
 
@@ -56,6 +58,13 @@ SYMBOL = re.compile(r"(NSE|BOM|INDEXNSE|INDEXBOM):[A-Z0-9&_-]{1,20}")
 SHEET_ROWS = 499                   # A2:E500 is the most Friday clears or writes
 SHEET_TIME_ZONE = "Asia/Kolkata"
 SHEET_CHANGE_TEXT = "Google needs your approval before Friday can use its quote sheet. Press Connect Google."
+DRIVE_URL = "https://www.googleapis.com/drive/v3/files"
+DRIVE_UPLOAD_URL = "https://www.googleapis.com/upload/drive/v3/files"
+DRIVE_FILE_ID = re.compile(r"[A-Za-z0-9_-]+")
+DRIVE_CHANGE_TEXT = "Google needs your approval before Friday can back up your portfolio. Press Connect Google."
+DRIVE_OFF_TEXT = ("The Google Drive API is off in your Cloud project. Enable it in Google Cloud Console, "
+                  "then try again.")
+DRIVE_REFUSED_TEXT = "Google refused the request. Check that the Google Drive API is enabled for your project."
 API_HOSTS = ("www.googleapis.com", "gmail.googleapis.com", "sheets.googleapis.com")
 SIGN_IN_SECONDS = 300
 RETRY_WAITS = (1, 2, 4)            # seconds before each retry of a rate limit or server error (tests set zeros)
@@ -744,6 +753,105 @@ def sheet_read(sheet_id, count):
                params={"valueRenderOption": "UNFORMATTED_VALUE", "dateTimeRenderOption": "SERIAL_NUMBER"})
     values = data.get("values", [])
     return values if isinstance(values, list) else []
+
+
+# ---------------------------------------------------------------------------
+# The portfolio backup file in Drive: drive_find, drive_create, drive_update, drive_read (the only Drive calls)
+# ---------------------------------------------------------------------------
+def can_use_drive():
+    """True when the saved sign-in was granted drive.file, which Friday's own Drive files need."""
+    token = _read_token()
+    return bool(token) and DRIVE_FILE_SCOPE in (token.get("scopes") or [])
+
+
+def _drive_ready(file_id=None):
+    """Refuses before any call: a bad file id, work-computer mode, or a sign-in without the file permission."""
+    if file_id is not None and (not isinstance(file_id, str) or DRIVE_FILE_ID.fullmatch(file_id) is None):
+        raise GoogleError("Friday only backs up to its own Drive file.")
+    if not settings.is_personal():
+        raise GoogleError(settings.off_text("Google"))
+    if not can_use_drive():
+        raise NotConnected(DRIVE_CHANGE_TEXT)
+
+
+def _drive_call(method, url, body=None, content_type=None):
+    """GET, POST or PATCH to a Drive address, with the one 401 retry. Returns the reply bytes. A 403 keeps its reason:
+    a Drive API that is switched off says so; any other 403 is the fixed refusal."""
+    for attempt in (1, 2):
+        headers = {"Authorization": f"Bearer {access_token()}", "Accept": "application/json"}
+        if content_type:
+            headers["Content-Type"] = content_type
+        status_code, reply = _send(method, url, headers, body)
+        if status_code == 401 and attempt == 1:
+            with _token_lock:
+                _cache.update(token="", expires=0.0)
+            continue
+        break
+    if status_code == 403 and not _rate_limited(reply):
+        raise GoogleError(DRIVE_OFF_TEXT if b"accessNotConfigured" in reply else DRIVE_REFUSED_TEXT)
+    if status_code not in (200, 204):
+        raise GoogleError(f"Google returned error {status_code}.", status=status_code)
+    return reply
+
+
+def _drive_json(method, url, body=None, content_type=None):
+    data = _json_object(_drive_call(method, url, body, content_type))
+    if data is None:
+        raise GoogleError("Google sent a reply Friday couldn't read.")
+    return data
+
+
+def _multipart(metadata, data):
+    """(body bytes, Content-Type) for an upload: the JSON metadata part, then the JSON data part."""
+    boundary = "friday" + secrets.token_hex(12)
+    body = (f"--{boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n{json.dumps(metadata)}\r\n"
+            f"--{boundary}\r\nContent-Type: application/json\r\n\r\n{json.dumps(data)}\r\n--{boundary}--")
+    return body.encode("utf-8"), f"multipart/related; boundary={boundary}"
+
+
+def _revision_of(file):
+    try:
+        return int((file.get("appProperties") or {}).get("revision", 0))
+    except (TypeError, ValueError):
+        return 0
+
+
+def drive_find(name):
+    """The Friday file with this name that is not in the trash: {"id", "revision"} for the highest revision, or None."""
+    _drive_ready()
+    escaped = str(name).replace("\\", "\\\\").replace("'", "\\'")
+    params = {"q": f"name = '{escaped}' and trashed = false", "spaces": "drive",
+              "fields": "files(id,appProperties)"}
+    files = _drive_json("GET", DRIVE_URL + "?" + urllib.parse.urlencode(params)).get("files")
+    if not isinstance(files, list):
+        raise GoogleError("Google sent a reply Friday couldn't read.")
+    found = [{"id": file["id"], "revision": _revision_of(file)} for file in files
+             if isinstance(file, dict) and isinstance(file.get("id"), str) and DRIVE_FILE_ID.fullmatch(file["id"])]
+    return max(found, key=lambda entry: entry["revision"]) if found else None
+
+
+def drive_create(name, data, revision):
+    """A new Friday file holding data (JSON), with its revision in appProperties; returns its id."""
+    _drive_ready()
+    body, content_type = _multipart({"name": str(name), "mimeType": "application/json",
+                                     "appProperties": {"revision": str(int(revision))}}, data)
+    file_id = _drive_json("POST", DRIVE_UPLOAD_URL + "?uploadType=multipart", body, content_type).get("id")
+    if not isinstance(file_id, str) or DRIVE_FILE_ID.fullmatch(file_id) is None:
+        raise GoogleError("Google sent a file Friday couldn't read.")
+    return file_id
+
+
+def drive_update(file_id, data, revision):
+    """Replaces the content and the revision of one Friday file (a PATCH)."""
+    _drive_ready(file_id)
+    body, content_type = _multipart({"appProperties": {"revision": str(int(revision))}}, data)
+    _drive_call("PATCH", f"{DRIVE_UPLOAD_URL}/{file_id}?uploadType=multipart", body, content_type)
+
+
+def drive_read(file_id):
+    """The JSON object stored in one Friday file."""
+    _drive_ready(file_id)
+    return _drive_json("GET", f"{DRIVE_URL}/{file_id}?alt=media")
 
 
 def reset():
