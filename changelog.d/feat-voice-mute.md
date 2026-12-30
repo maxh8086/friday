@@ -1,4 +1,0 @@
-- Mute by voice: "mute yourself" and its Hindi and Hinglish forms, or a loosely worded mute request the picker understands, mutes Friday after one short line. Only the Mute button unmutes her.
-- Pause and resume: "wait", "ruko", "sorry", "stop", or "no" when no question is open, said over a reply, stops her at once and cancels the reply being written. Nothing is spoken while you talk, and the unspoken part is kept.
-- After 3 seconds of silence following your last words, she carries on from where she stopped, and an unfinished reply is continued. "Continue" resumes at once. Other words are a new request; the paused reply is dropped and the interrupted turn is kept in the conversation.
-- Local first: with Claude or ChatGPT selected, a request is tried on the local model first. Anything sent to the cloud waits for your yes.
