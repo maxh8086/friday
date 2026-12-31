@@ -5,7 +5,7 @@
     .venv\\Scripts\\python.exe spikes\\broker_tools_spike.py both     (Upstox, then Zerodha; a failed one does not stop the other)
 
 Signs in through the browser (brokers._sign_in), then lists every tool with its name, description and input schema
-(all pages of tools/list). It calls only a price tool (a name with "ltp" or "quote", and none of order, place,
+(all pages of tools/list). It calls only Zerodha's market tool in quote mode, or a price tool (a name with "ltp" or "quote", and none of order, place,
 modify, cancel, gtt, alert), once, for the single public company BEL. It never calls a holdings, portfolio, profile,
 funds or order tool, saves nothing, and never prints the token or the client secret. Errors show the step, the status
 and the exception type only.
@@ -59,7 +59,7 @@ def _all_tools(session):
     raise brokers.BrokerError("tools/list")
 
 
-def run(key):
+def run(key, quote_only=False):
     cfg = brokers.BROKERS[key]
     print(f"== {cfg.name}: sign-in in the browser")
     token = brokers._sign_in(cfg, webbrowser.open, brokers.CALLBACK_TIMEOUT, brokers.urllib_transport,
@@ -71,8 +71,15 @@ def run(key):
     print(f"-- {len(tools)} tools")
     for tool in tools:
         print(f"* {tool['name']}")
-        print(f"  description: {tool.get('description', '')}")
-        print(f"  inputSchema: {json.dumps(tool.get('inputSchema', {}), ensure_ascii=False)}")
+        if not quote_only:
+            print(f"  description: {tool.get('description', '')}")
+            print(f"  inputSchema: {json.dumps(tool.get('inputSchema', {}), ensure_ascii=False)}")
+    # Zerodha's price read is one mode of its "market" tool: called for BEL only, with this fixed mode.
+    if key == "zerodha" and any(tool["name"] == "market" for tool in tools):
+        arguments = {"mode": "quote", "instruments": [BEL_INSTRUMENT[key]]}
+        reply = session._rpc("tools/call", "tools/call", {"name": "market", "arguments": arguments})
+        print(f"-- market mode=quote for BEL")
+        print(json.dumps(reply, ensure_ascii=False, indent=2))
     for tool in tools:
         if not _is_price_tool(tool["name"]):
             continue
@@ -86,11 +93,12 @@ def run(key):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("broker", choices=["upstox", "zerodha", "both"])
+    parser.add_argument("--quote-only", action="store_true", help="print tool names only, then the price call")
     args = parser.parse_args()
     keys = ["upstox", "zerodha"] if args.broker == "both" else [args.broker]
     for key in keys:
         try:
-            run(key)
+            run(key, args.quote_only)
         except brokers.BrokerError as error:
             print(f"!! {brokers.BROKERS[key].name}: step={error.step} status={error.status} type={type(error).__name__}"
                   f" kind={error.kind}")
