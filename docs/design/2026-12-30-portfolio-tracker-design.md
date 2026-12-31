@@ -1,7 +1,7 @@
 # Private portfolio tracker: design
 
 * **Date:** 2026-12-30
-* **Status:** Approved by the user on 2026-12-30. Stages 1 and 2 (v0.2.64 to v0.2.99) and broker sync (v0.2.100) are built; stages 3 to 5 are not (plan items P.2 to P.4). Watch levels are stored, but nothing raises an alert yet, and the read-back says so. Checked against the code on 31 December 2026.
+* **Status:** Approved by the user on 2026-12-30. Stages 1 and 2 (v0.2.64 to v0.2.99), broker sync (v0.2.100) and stage 4 (price alerts, plan item P.3) are built; stages 3 and 5 are not (P.2, P.4). Alerts have not yet been seen live.
 * **Background:** [EGM concepts brief](2026-12-30-portfolio-tracker-concepts-brief.md). Where the two differ, this document wins.
 
 ## Intent
@@ -37,7 +37,7 @@ B is chosen for now, C is documented for later. B's risk is handled by the reply
 
 * Only the local model sees portfolio data, whichever engine is selected in settings.
 * Google is reached only through `google_auth.py`, with the existing sign-in. No new scope.
-* Prices come only from `GOOGLEFINANCE`, can be 20 minutes old, and have no history through the Sheets API.
+* Prices come from `GOOGLEFINANCE` (can be 20 minutes old, no history through the Sheets API), or from Zerodha when the user chose it and is signed in (changed 31 December 2026, see Changes made in stage 4).
 * Mail text is read by code, never by a model.
 
 ## Parts
@@ -204,3 +204,11 @@ Function names and signatures, the local file layout, exact Hinglish wording, th
 * A Drive backup newer than this PC's copy is never overwritten; Friday only offers to restore it.
 * Code-written replies are English, or Devanagari Hindi for a Hindi or Hinglish question.
 * A buy-level watch is stored now; its alerts come in stage 4.
+
+## Changes made in stage 4 (approved 31 December 2026)
+
+* The user chooses the price source once: Zerodha or Google Finance. Only the user changes it ("use zerodha", "switch to google"). Upstox's MCP server has no price tool.
+* A Zerodha quote is read with the `market` tool, mode `quote`, for NSE companies, and dated by its last trade time. Stale, missing or failed quotes fall back to the sheet. The same source serves alerts, price questions, portfolio status and watches.
+* The daily Zerodha sign-in page opens only after a yes or the user's "login zerodha". The token stays in memory.
+* Zerodha mixes reading and acting in one tool, so calls are allowed by exact tool and mode. No order, GTT or broker alert is ever made.
+* "price alerts" or "alerts batao" tells what is waiting. The check at start-up also runs outside market hours.

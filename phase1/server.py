@@ -73,6 +73,9 @@ import mail_groups     # mail by group: the sorting, "next" and the spoken actio
 import portfolio_chat  # portfolio questions on the local model, checked before they are said (portfolio_chat.py)
 import portfolio_store  # the companies the user confirmed, and the quote sheet's id (portfolio_store.py)
 import portfolio_change  # proposed holding, level and watch changes: read back, saved only on yes (portfolio_change.py)
+import portfolio_alerts  # price alert rules and the waiting alerts: checked every 300 s, asked first (portfolio_alerts.py)
+import price_source      # where prices come from for alerts and price questions (price_source.py)
+from instruments import Instrument  # a company as the price check needs it (instruments.py)
 import portfolio_backup  # the portfolio's backup in Drive, and restore from it (portfolio_backup.py)
 import quotes            # the quote sheet: one read gives the company names a broker sync lacks (quotes.py)
 import brokers           # Upstox and Zerodha: sign-in and one holdings read, in the background (brokers.py)
@@ -310,7 +313,9 @@ def first_look_request(text):
 
 MAIL_WORDS = re.compile(r"(?<![a-z])(?:mails?|emails?)(?![a-z])|मेल")   # a mail request is never a portfolio question
 PORTFOLIO_ASKS = ("portfolio_confirm", "unlock_confirm", "sensex_confirm", "portfolio_change", "portfolio_restore",
-                  "broker_duplicate", "broker_save", "symbol_confirm")
+                  "broker_duplicate", "broker_save", "symbol_confirm", "price_alert", "price_broker", "price_signin")
+ALERT_TICK_SECONDS = 15          # how often the watcher looks at the clock; a price check runs every 300 s (portfolio_alerts)
+ALERT_NO = ("Okay. I'll keep them until you ask.", "ठीक है। आप पूछेंगे तब बताऊँगी।")
 PORTFOLIO_RECENT_SECONDS = 120   # after a portfolio turn, a follow-up is read as one (portfolio_chat.match)
 PENDING_ACCOUNT_SECONDS = 60     # "Which demat account?" waits this long for its answer; then the words are a new request
 PORTFOLIO_SAVE_WORDS = {"save", "save karo", "सेव करो"}   # a yes to a proposed change, in addition to the yes words
@@ -650,6 +655,7 @@ class Friday:
         self.memory_book = kb_commands.Memory(local_chat.request, settings.local_model)   # the memory's spoken commands
         self.task_counter = 0
         self.announce_task = None
+        self.alert_task = None
         self.logon_start = False     # True when started by the sign-in task (server.py --logon): Chrome and the greeting
         self.greet_task = None       # the logon greeting, once (logon_greeting)
         self.mail_view = None        # the mail table on screen: id, filter, query, next page, key -> mail (in memory)
@@ -3689,6 +3695,15 @@ class Friday:
         yes = answer == "yes"
         hindi_flag = bool(asked.get("hindi"))
         kind = asked["kind"]
+        if kind == "price_alert":                      # "Shall I tell you?": yes, short, silent or no (portfolio_alerts)
+            return await self._alert_answer(answer, hindi_flag)
+        if kind == "price_broker":                     # the choice: only a use command chooses; yes or no changes nothing
+            reply = broker_sync.CHOICE_SAY if yes else broker_sync.CHOICE_NO
+            return _pick(reply, hindi_flag), local_chat.route_label("instant"), None, None
+        if kind == "price_signin":                     # "Shall I open the Zerodha sign-in for today's prices?"
+            if not yes:
+                return _pick(broker_sync.SIGNIN_NO, hindi_flag), local_chat.route_label("instant"), None, None
+            return await self._price_signin_now(hindi_flag), local_chat.route_label("instant"), None, None
         if kind == "portfolio_change":
             return await self._portfolio_save(asked, yes, hindi_flag)
         if kind == "portfolio_restore":
@@ -3905,6 +3920,181 @@ class Friday:
                 await self.set_state("idle")
                 await asyncio.sleep(1)
 
+    # ----- price alerts (portfolio_alerts.py): checked here, asked first, no model -----
+    _alert_last = None           # when the last price check ran; None after a start, so the first check is at once
+    _alert_closing_day = ""      # the day the closing check was tried: one try a day
+    _price_signin_task = None    # the background Zerodha sign-in opened by "login zerodha" or a yes (one at a time)
+
+    async def alert_loop(self):
+        """Watches the portfolio's levels (portfolio_alerts.py): a check every 300 s in market hours, one at start-up,
+        and the closing line once after 15:30. Prices come only from price_source. Nothing here calls a model."""
+        while True:
+            try:
+                await self._alert_tick()
+            except asyncio.CancelledError:
+                raise
+            except Exception as error:               # the type only: the text can name a company
+                log.error("Price alert check stopped: %s", type(error).__name__)
+            await asyncio.sleep(ALERT_TICK_SECONDS)
+
+    async def _alert_tick(self):
+        """One look at the clock: a price check when one is due, the closing check after 15:30, then the question if
+        anything new is waiting. A guest profile watches nothing."""
+        if not settings.is_personal():
+            return
+        moment = portfolio_alerts.now()
+        local = quotes._ist(moment)
+        today = local.date().isoformat()
+        watches, levels = portfolio_store.watches(), portfolio_store.levels()
+        state = portfolio_store.alert_state()
+        first = self._alert_last is None          # the first check after start: outside market hours too, closed quotes too
+        checking = first or portfolio_alerts.due(moment, self._alert_last)
+        window = bool(watches) and self._alert_closing_day != today and portfolio_alerts.closing_due(
+            moment, state.get("closed_on", ""), True)
+        if checking:
+            self._alert_last = moment
+        if window:
+            self._alert_closing_day = today
+        targets = portfolio_alerts.targets(watches, levels)
+        symbols = list(dict.fromkeys([t.symbol for t in targets] + list(watches)))
+        if symbols and (checking or window):
+            table = await self._alert_prices(symbols)
+            if checking:
+                if table is None or not any(q.price is not None for q in table.values()):
+                    if state.get("unavailable_on") != today:          # one line a day, shown only
+                        state["unavailable_on"] = today
+                        await self.say_line("friday", portfolio_alerts.UNAVAILABLE[0])
+                else:
+                    items, fired = portfolio_alerts.evaluate(targets, table, set(state.get("fired", [])), first)
+                    state["fired"] = sorted(fired)
+                    if items:
+                        state["waiting"] = portfolio_alerts.add_waiting(state.get("waiting", []), items)
+                        log.info("%d price alert(s) waiting", len(items))      # the count only: never a company
+            if window and table is not None:
+                nifty = table.get(quotes.NIFTY)
+                traded = (nifty is not None and nifty.time is not None
+                          and quotes._ist(nifty.time).date().isoformat() == today)
+                if portfolio_alerts.closing_due(moment, state.get("closed_on", ""), traded):
+                    found = portfolio_alerts.closing_items(table, list(watches))
+                    if found:
+                        state["waiting"] = portfolio_alerts.add_waiting(state.get("waiting", []), found)
+                    state["closed_on"] = today
+            portfolio_store.save_alert_state(state)
+        await self._price_questions(moment, checking, targets)
+        if self.asks.current() is None and self._can_ask() and portfolio_alerts.question_due(
+                state.get("waiting", []), moment):
+            line = portfolio_alerts.question_line(settings.listen_language())
+            state["waiting"] = portfolio_alerts.mark_asked(state.get("waiting", []), moment)
+            portfolio_store.save_alert_state(state)
+            ask_id = self.asks.open(self._with_print({"text": line, "kind": "price_alert",
+                                                      "query": "", "context": "", "pending": None, "hindi": False}))
+            asyncio.create_task(self._expire_ask(ask_id))
+            await self._say_private(line, False, ask_id)
+
+    def _can_ask(self):
+        """A question is opened only when Friday can be heard or is muted, and no pause is open. Otherwise it waits for
+        a later tick, and nothing is marked as asked."""
+        return (self.is_idle() or self.muted) and not self.pause_hold
+
+    async def _alert_prices(self, symbols):
+        """The prices for the watched symbols, from price_source; None when the sheet cannot be read. A symbol that is not
+        a confirmed company gets no name, so its row is never trusted (price_source.checked_quote)."""
+        known = {item.symbol: item for item in portfolio_store.known()}
+        items = [known.get(symbol, Instrument("", symbol, "")) for symbol in symbols]
+        try:
+            return await asyncio.to_thread(price_source.get, items, portfolio_store.sheet_id())
+        except google_auth.GoogleError:
+            return None
+
+    def _alerts_tell(self, mode, hindi):
+        """The waiting alerts for a yes ("full") or short answer, removed or kept as deliver says. Returns the text."""
+        moment = portfolio_alerts.now()
+        state = portfolio_store.alert_state()
+        told, waiting = portfolio_alerts.deliver(state.get("waiting", []), moment, mode)
+        state["waiting"] = waiting
+        portfolio_store.save_alert_state(state)
+        if not told:
+            return _pick(portfolio_alerts.NOTHING_WAITING, hindi)
+        return portfolio_alerts.short_text(told, hindi) if mode == "short" else portfolio_alerts.full_text(told, hindi)
+
+    async def _alert_answer(self, word, hindi):
+        """The answer to "Shall I tell you?": yes, short or silent tell the waiting alerts after the Hello check; no keeps
+        them waiting. Returns (reply, answered_by, shown, ask_id). No model is called."""
+        if word not in ("yes", "short", "silent"):
+            return _pick(ALERT_NO, hindi), local_chat.route_label("instant"), None, None
+        if not private_items.GATE.unlocked():
+            result = await asyncio.to_thread(private_items.GATE.unlock, self.PRIVATE_PROMPT)
+            if result != "verified":
+                return private_items.reply("unlock", result, hindi), local_chat.route_label("instant"), None, None
+        reply = self._alerts_tell("short" if word == "short" else "full", hindi)
+        return reply, local_chat.route_label("instant"), None, None
+
+    async def _alerts_now(self, hindi):
+        """"price alerts": what waits, told after the Hello check (it names companies). Nothing waiting says so at once."""
+        if not portfolio_store.alert_state().get("waiting"):
+            return _pick(portfolio_alerts.NOTHING_WAITING, hindi)
+        if not private_items.GATE.unlocked():
+            result = await asyncio.to_thread(private_items.GATE.unlock, self.PRIVATE_PROMPT)
+            if result != "verified":
+                return private_items.reply("unlock", result, hindi)
+        return self._alerts_tell("full", hindi)
+
+    async def _price_questions(self, moment, checking, targets):
+        """The two price-source questions, each only when no other question is open: the choice once ever (when a level
+        is watched and no choice is made), and the Zerodha sign-in once a day on a market day (a level watched, the
+        choice Zerodha, no live sign-in). Both name no company. Nothing opens a browser here."""
+        if not checking or not targets or self.asks.current() is not None or not self._can_ask():
+            return
+        today = quotes._ist(moment).date().isoformat()
+        if settings.price_broker() == "" and not settings.price_broker_asked():
+            settings.mark_price_broker_asked()
+            kind, text = "price_broker", broker_sync.PRICE_CHOICE_ASK
+        elif (settings.price_broker() == "zerodha" and not brokers.has_token("zerodha")
+              and settings.price_signin_day() != today):
+            settings.save_price_signin_day(today)
+            kind, text = "price_signin", broker_sync.SIGNIN_ASK
+        else:
+            return
+        ask_id = self.asks.open(self._with_print({"text": text[0], "kind": kind, "query": "", "context": "",
+                                                  "pending": None, "hindi": False}))
+        asyncio.create_task(self._expire_ask(ask_id))
+        await self._say_private(text[0], False, ask_id)
+
+    async def _price_command(self, command, hindi):
+        """"use zerodha", "switch to google" (a choice, kept until the user changes it), "login zerodha" (the user's own
+        command: the sign-in page opens). Upstox gives no live prices, so it changes nothing. Returns the reply."""
+        kind, key = command
+        if kind == "login":
+            if key != "zerodha":
+                return _pick(broker_sync.UPSTOX_NO_LOGIN, hindi)
+            return await self._price_signin_now(hindi)
+        if key == "upstox":
+            return _pick(broker_sync.UPSTOX_NO, hindi)
+        settings.save_price_broker(key)
+        return _pick(broker_sync.PRICE_CHOSEN[key], hindi)
+
+    async def _price_signin_now(self, hindi):
+        """Starts the Zerodha sign-in in the background (one at a time) and returns its line at once."""
+        if brokers.has_token("zerodha"):
+            return _pick(broker_sync.SIGNIN_ALREADY, hindi)
+        if self._price_signin_task is not None and not self._price_signin_task.done():
+            return _pick(broker_sync.SIGNIN_PENDING, hindi)
+        self._price_signin_task = asyncio.create_task(self._price_signin_run(hindi))
+        return _pick(broker_sync.SIGNIN_OPENED, hindi)
+
+    async def _price_signin_run(self, hindi):
+        """The sign-in itself: the browser opens, the token is kept in memory, nothing is read. The result is one line
+        with no company; only the error type is logged."""
+        try:
+            await asyncio.to_thread(brokers.sign_in, "zerodha", webbrowser.open)
+            line = broker_sync.SIGNIN_DONE
+        except brokers.BrokerError:
+            line = broker_sync.SIGNIN_STOPPED
+        except Exception as error:
+            log.error("Zerodha sign-in stopped: %s", type(error).__name__)
+            line = broker_sync.SIGNIN_STOPPED
+        await self._say_private(_pick(line, hindi), hindi)
+
     # ----- brain + voice -------------------------------------------------------
     async def answer_question(self, text, source, label, route):
         """A yes or no to the open search question while a turn is still running (usually still speaking):
@@ -4060,6 +4250,7 @@ class Friday:
             ask_id = None                        # the search question this turn opens, if any
             reminder_question = False            # this turn asks yes or no to a new reminder: logged as said
             asked, answer = None, None
+            silent = False                       # price alerts "silent" (or muted): the reply is shown, never spoken
             if not yes_only and self.asks.current() is not None:
                 asked, answer = self.asks.take(text)     # any reply closes the question; only yes or no answers it
                 if asked is not None:
@@ -4068,6 +4259,9 @@ class Friday:
                         answer = "yes"                   # "हाँ खोलो", "unlock": a yes to the unlock question (v0.2.74)
                     if answer is None and asked["kind"] in ("portfolio_change", "broker_save") and _save_yes(wake.strip_name(text)):
                         answer = "yes"                   # "save", "save karo", "सेव करो": a yes to the proposed change
+                    if asked["kind"] == "price_alert":   # yes, no, short or silent; any other request is None
+                        answer = portfolio_alerts.answer_word(wake.strip_name(text))
+                        silent = answer is not None and (answer == "silent" or self.muted)
             # a change request ("I have 50 BEL shares", "sell target 450") is a portfolio change, never a memory or reminder
             change_here = not yes_only and asked is None and portfolio_chat.change_request(text or "")
             # a memory request ("remember ...", "forget ...", yes or no to a forget question): kb_commands answers it
@@ -4077,6 +4271,8 @@ class Friday:
             portfolio_account = None if yes_only else self._portfolio_account_take(text, asked is None)  # the pending account, first
             portfolio_command = None if yes_only else portfolio_change.command(text or "")   # "backup portfolio", "restore portfolio"
             broker_key = None if yes_only or not settings.is_personal() else broker_sync.sync_command(text or "")   # "sync upstox"
+            alerts_command = not yes_only and asked is None and settings.is_personal() and portfolio_alerts.command(text or "")
+            price_cmd = None if yes_only or not settings.is_personal() else broker_sync.price_command(text or "")   # "use zerodha"
             chosen = None if yes_only else self._take_pick(text)   # a number that answers an open "which one?"
             explain_chosen = None if yes_only else self._explain_take(text)   # the same, for "which one?" about mail
             conv_cmd = None if yes_only or chosen is not None else conversations.parse_command(text)
@@ -4118,6 +4314,15 @@ class Friday:
                 answered_by = local_chat.route_label("local", settings.local_model())
                 ask_id = self._portfolio_ask(text, portfolio_account, portfolio_chat.hindi_question(text))
                 self._store_portfolio(text, reply, answered_by, started)
+            elif alerts_command:                 # "price alerts": what waits, after the Hello check; private, no model
+                private, store_engine, tier = True, "instant", 1
+                answered_by = local_chat.route_label("instant")
+                reply = await self._alerts_now(in_hindi)
+                self._store_portfolio(text, reply, answered_by, started)
+            elif price_cmd is not None:          # "use zerodha", "login zerodha": the price source; no company named, no model
+                tier, store_engine = 1, "instant"
+                answered_by = local_chat.route_label("instant")
+                reply = await self._price_command(price_cmd, in_hindi)
             elif broker_key is not None:         # "sync upstox": private; the reply is at once, the sign-in runs in the background
                 private, store_engine, tier = True, "instant", 1
                 answered_by = local_chat.route_label("instant")
@@ -4511,7 +4716,10 @@ class Friday:
             await self.send({"type": "stats", "data": stats()})
             await self.send({"type": "panels", "data": memory.panels()})
             speak_started = time.monotonic()
-            if stream is not None:                   # a Local reply: the rest is queued after what was spoken, then awaited
+            if silent:                               # price alerts "silent" or muted: the text is shown, never spoken
+                if stream is not None:
+                    await asyncio.to_thread(stream.abandon)
+            elif stream is not None:                 # a Local reply: the rest is queued after what was spoken, then awaited
                 if errored and stream.first_at is not None:
                     await asyncio.to_thread(stream.abandon)     # an error after speech began: nothing more is spoken
                 else:
@@ -5311,6 +5519,7 @@ async def lifespan(app):
     private_items.GATE.start_watch()        # a Windows lock closes private items within 2 seconds (winhello.py)
     friday.wake_task = asyncio.create_task(friday.wake_loop())
     friday.announce_task = asyncio.create_task(friday.announce_loop())
+    friday.alert_task = asyncio.create_task(friday.alert_loop())      # price alerts: every 300 s in market hours (portfolio_alerts.py)
     friday.ollama_task = asyncio.create_task(friday.ollama_loop())
     friday.sessions_task = asyncio.create_task(friday.sessions_loop())
     friday.sweep_task = asyncio.create_task(friday.sweep_loop())

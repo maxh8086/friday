@@ -1,6 +1,8 @@
 """Quotes from the sheet: their status, the NIFTY trade time, and when the sheet is written."""
 
 import dataclasses
+import threading
+import time
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -152,3 +154,44 @@ def test_sheet_read_error_propagates(sheet):
     sheet["fail_read"] = google_auth.GoogleError("read failed")
     with pytest.raises(google_auth.GoogleError):
         quotes.get([BEL], "abc_1", now=dt(2026, 12, 30, 12, 0))
+
+
+def test_a_row_holding_another_symbol_is_unavailable(sheet):
+    # the sheet answers in the wrong order: each row must carry its own symbol in the first cell
+    fake_sheet(sheet, [[NIFTY, 26000.0, 0.5, "Nifty 50", 46386.5], [BEL, 400.0, 1.0, "BEL", 46386.5]])
+    result = quotes.get([BEL], "abc_1", now=dt(2026, 12, 30, 12, 0))
+    assert result[BEL].price is None and result[BEL].status == "unavailable"
+    assert result[NIFTY].price is None
+
+
+def test_two_threads_do_not_interleave_write_and_read(monkeypatch):
+    # one shared sheet: a write sets its symbols, a read answers with the symbols now on it, each priced by symbol
+    book = {"NSE:BEL": 400.0, "NSE:TCS": 3500.0, NIFTY: 26000.0}
+    cells = []
+
+    def write(sheet_id, rows):
+        cells[:] = [row[0] for row in rows]
+        time.sleep(0.005)   # give the other thread a chance to write in between
+
+    def read(sheet_id, count):
+        time.sleep(0.005)
+        rows = [[symbol, book[symbol], 0.0, symbol, 46386.5] for symbol in cells]
+        return rows
+
+    monkeypatch.setattr(google_auth, "sheet_write", write)
+    monkeypatch.setattr(google_auth, "sheet_read", read)
+    failures = []
+
+    def worker(symbol, price):
+        for _ in range(30):
+            result = quotes.get([symbol], "abc_1", now=dt(2026, 12, 30, 12, 0))
+            if result[symbol].price != price:
+                failures.append((symbol, result[symbol].price))
+
+    threads = [threading.Thread(target=worker, args=("NSE:BEL", 400.0)),
+               threading.Thread(target=worker, args=("NSE:TCS", 3500.0))]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert failures == []
