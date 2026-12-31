@@ -502,3 +502,32 @@ def test_an_unknown_name_in_a_records_request_gets_the_advice_line():
     reply = medicines.handle("sar dard ki dawai", at(8))
     assert reply.text.startswith(ADVICE) and "add medicine" in reply.text
     assert medicines.handle("Papa ki dawaiyan", at(8)).text == "Nothing is recorded for Papa."
+
+
+@pytest.mark.parametrize("text", [
+    "should I take paracetamol?",
+    "Papa, can I take crocin?",
+    "should I take dolo 650",
+    "I want to take ibuprofen",
+    "kya main aspirin khana khaun?",
+    "should I take combiflam",
+    "insulin lun?",
+    "should I take metformin",
+    "पैरासिटामोल lena chahiye?",
+    "क्रोसिन khaun?",
+])
+def test_a_common_medicine_with_a_take_word_gets_the_fixed_advice(text):
+    reply = medicines.handle(text, at(8))
+    assert reply is not None and reply.text.startswith(ADVICE)
+    assert reply.confirm is None
+    assert medicines.is_request(text) is True
+
+
+@pytest.mark.parametrize("text", [
+    "what is paracetamol made of",
+    "who invented insulin",
+    "is aspirin safe in history class",
+])
+def test_a_common_medicine_without_a_take_word_is_ordinary_chat(text):
+    assert medicines.handle(text, at(8)) is None
+    assert medicines.is_request(text) is False

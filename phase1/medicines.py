@@ -177,6 +177,11 @@ REMIND = re.compile(r"\bremind me\b|\bset (?:an? )?reminder\b|\badd (?:an? )?rem
 MED_WORD = re.compile(r"\b(?:dawai|dawaiyan|dawa|dawaai|medicines?|goli|goliyan|pills?|dose|dosage)\b"
                       r"|दवा|गोली", re.I)
 TABLET = re.compile(r"\btablets?\b", re.I)
+# common medicine names: they count only with a take word ("should I take paracetamol?"), so "what is
+# paracetamol made of" stays ordinary chat
+COMMON_MED = re.compile(r"\b(?:paracetamol|crocin|dolo|ibuprofen|aspirin|combiflam|antibiotics?|insulin|"
+                        r"metformin)\b|पैरासिटामोल|क्रोसिन", re.I)
+COMMON_TAKE = re.compile(r"\b(?:take|lena|lun|khana|khaun)\b", re.I)
 TAKE_WORD = re.compile(r"\b(?:take|lena|khana|le|lun)\b", re.I)
 QUESTION_WORD = re.compile(r"\?|^(?:can|should|is|kya|how|kab|kitni|kitne|kitna|do|does|will)\b"
                            r"|\b(?:bhool|bhul|missed|double)\b", re.I)
@@ -391,10 +396,18 @@ def _stored_names():
         return []
 
 
+def is_answer(text):
+    """True for a bare or named answer phrase (taken, yes, no, later, skip), not a reminder. Reads no file."""
+    raw = text or ""
+    return not REMIND.search(raw) and _answer_parts(raw) is not None
+
+
 def _is_medicine_talk(text):
     """True for a sentence about a medicine: a medicine word; a tablet with a take word; or a stored medicine's name
     with a question or take word. Other questions are ordinary chat."""
     if MED_WORD.search(text) or (TABLET.search(text) and TAKE_WORD.search(text)):
+        return True
+    if COMMON_MED.search(text) and COMMON_TAKE.search(text):
         return True
     if not (TAKE_WORD.search(text) or QUESTION_WORD.search(text)):
         return False

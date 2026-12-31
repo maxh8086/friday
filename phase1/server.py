@@ -66,6 +66,8 @@ import askclaude     # "ask Claude ..." from the Local engine: shown first, sent
 import commandapproval  # a background task's shell command: the owner's Yes or No on the HUD (commandapproval.py)
 import hindi_replies  # Hindi replies for the fixed mail, calendar, summary and reminder answers (hindi_replies.py)
 import reminders       # reminders and timers: "remind me ...", "set a timer ..." (reminders.py)
+import medicines       # medicines: each person's doses, asked and recorded; private, no model (medicines.py)
+import presence        # whether someone is at the computer: keyboard or mouse input (presence.py)
 import intent          # the local model picks an action when no fixed phrase matches (intent.py)
 import mute_command    # "mute yourself" and its Hindi forms mute Friday with one line, no model (mute_command.py)
 import pause_words     # "wait", "ruko", "sorry" pause Friday over a reply or in the window (pause_words.py)
@@ -191,6 +193,7 @@ FOLLOWUP_SECONDS = 20.0      # after a voice reply, the follow-up window lasts t
 FOLLOWUP_DELAY_SECONDS = 0.9 # the window opens this long after the reply ends, so Friday does not hear the tail of its own voice (the speaker is heard up to 0.46 s after a sentence)
 FOLLOWUP_CHIME_DELAY_SECONDS = 0.3 # with sounds on, the first window chimes this long after the reply ends (the chime is then heard before the wait)
 SPEAKER_LAG_SECONDS = 0.5    # the speaker plays this long after a sound is sent, so the chime is not recorded as the user
+MEDICINE_EVERY = 15           # seconds between medicine passes: the file is decrypted at each, so not every 0.5 s
 FOLLOWUP_MIN_WORDS = 2       # in a follow-up, a shorter transcript that is not a command is noise
 BARGE_ECHO_SECONDS = 0.8     # a talk-over capture that began while Friday played starts with about this much of its own echo
 CLOSING_PHRASES = ("stop", "thanks", "thank you", "that's all", "thats all", "never mind", "nevermind",
@@ -594,6 +597,9 @@ class Friday:
         self.keep_lock = False         # an interrupt (talk-over request or name) will be followed by a request or a listen
         self._listen_task = None       # the listening round in progress (start_listening), if any
         self.follow_pending = False    # a follow-up window is due (the 0.4 s before it opens)
+        self._medicine_at = 0.0        # when the medicine pass last ran (at most every MEDICINE_EVERY seconds)
+        self._medicine_error_said = False   # the medicines file could not be read: said once, until it reads again
+        self.last_request_at = 0.0     # the last time someone asked Friday something (typed or spoken)
         self.interrupt_pending = False # a yes, no or request that talked over the reply is being answered
         self.window_started = None     # time.monotonic() when the current follow-up window opened (its 20 s budget)
         self.window_wanted = False     # Stop, Esc or a spoken hold cut the reply: the window opens after it anyway
@@ -2578,6 +2584,10 @@ class Friday:
         if self.barge.aborts != gen:
             self.hold.clear()                             # cancelled while it was heard: dropped
             return
+        if await asyncio.to_thread(self._medicine_barge, text):
+            self.barge.reject()                           # a medicine answer heard over Friday (her own question too): nothing recorded, no model
+            self.hold.clear()
+            return
         spoken, echo = self._spoken_now(), self.barge.trigger_phase == "playing"
         # Every barge-in capture was begun while the reply was in progress (pauses included), so only a stop
         # phrase or the name acts; an unnamed request, a yes or no and a list number are ignored.
@@ -3306,6 +3316,8 @@ class Friday:
 
     def _stays_here(self, question):
         """True when the question is about private items or the portfolio: it is never sent to Claude, approved or not."""
+        if medicines.is_request(question) or medicines.names_medicine(question):
+            return True                                       # a medicine sentence is never sent to Claude
         if private_items.phrase(question) is not None or local_chat._private_facts_present(question):
             return True
         try:
@@ -3323,6 +3335,15 @@ class Friday:
                 return speakers.prompt("offer_no", "hi" if hindi else "en"), local_chat.route_label("instant"), None
             asyncio.create_task(self._enrol_after_reply(hindi))    # after her reply has been spoken
             return speakers.prompt("offer_yes", "hi" if hindi else "en"), local_chat.route_label("instant"), None
+        if asked["kind"] == "medicine":            # a medicine change read back: stored only on yes (medicines.py)
+            change = asked["pending"]
+            if not yes:
+                return ("Not changed." if change.kind == "stop" else "Not added."), local_chat.route_label("instant"), None
+            try:
+                reply = await asyncio.to_thread(medicines.confirm, change, time.time())
+            except medicines.StoreError as error:
+                reply = str(error)
+            return reply, local_chat.route_label("instant"), None
         if asked["kind"] == "reminder":            # a new reminder: stored only on yes
             if not yes:
                 return (hindi_replies.reminder_not_set() if asked["hindi"] else "Not set."), local_chat.route_label("instant"), None
@@ -3832,6 +3853,69 @@ class Friday:
             self.busy = False
         await self.set_state("idle")
 
+    async def _medicine_turn(self, text, in_hindi):
+        """The medicine Reply for a turn, or None when the text is not a medicine sentence. Everyone's records need
+        Windows Hello, as private items do; a damaged medicines file gives its message as the reply."""
+        try:
+            reply = await asyncio.to_thread(medicines.handle, text, time.time())
+            if reply is not None and reply.needs_unlock:
+                if not private_items.GATE.unlocked():
+                    result = await asyncio.to_thread(private_items.GATE.unlock, self.PRIVATE_PROMPT)
+                    if result != "verified":
+                        return medicines.Reply(private_items.reply("unlock", result, in_hindi))
+                return medicines.Reply(await asyncio.to_thread(medicines.records, None, time.time()))
+            return reply
+        except medicines.StoreError as error:
+            return medicines.Reply(str(error))
+
+    def _medicine_barge(self, text):
+        """A voice turn heard while Friday speaks that is a medicine answer ("haan", "Papa, dawai le li?", her own
+        question heard back): medicines.handle with spoken_over=True records nothing and no model is called. True
+        when the turn was one of these (it is dropped)."""
+        if not medicines.is_answer(text):
+            return False
+        try:
+            medicines.handle(text, time.time(), spoken_over=True)
+        except medicines.StoreError:
+            pass
+        return True
+
+    def _someone_here(self, now):
+        """Someone is at the computer: keyboard or mouse input in the last PRESENT_SECONDS, or a request to Friday."""
+        return presence.idle_seconds() < presence.PRESENT_SECONDS or now - self.last_request_at < presence.PRESENT_SECONDS
+
+    async def _medicine_step(self, now=None):
+        """The medicine pass, at most every MEDICINE_EVERY seconds. The doses are brought up to date even when nobody is
+        here. When someone is here and Friday is idle and not paused: the missed news is said first (each once), else the
+        next question, which marks it asked and opens the follow-up window. Lines are shown and not stored, and spoken
+        unless muted. A StoreError is said once and does not stop anything else."""
+        now = time.time() if now is None else now
+        if now - self._medicine_at < MEDICINE_EVERY:
+            return
+        self._medicine_at = now
+        try:
+            await asyncio.to_thread(medicines.tick, now)
+            self._medicine_error_said = False
+            if not (self.is_idle() and not self.pause_hold and self._someone_here(now)):
+                return
+            news = await asyncio.to_thread(medicines.owner_news, now)
+            if news:
+                for message, dose_ids in news:
+                    await self._say_private(message, False)
+                    await asyncio.to_thread(medicines.news_told, dose_ids)
+                return
+            ask = await asyncio.to_thread(medicines.next_ask, now)
+            if ask is not None:
+                await self._say_private(ask.text, False)
+                await asyncio.to_thread(medicines.asked, ask.dose_ids, now)
+                if settings.follow_up() and not self.muted:
+                    self.follow_pending = True            # as after a spoken reply: "haan" needs no wake name
+                    asyncio.create_task(self._open_follow_up())
+        except medicines.StoreError as error:
+            if not self._medicine_error_said:
+                self._medicine_error_said = True
+                await self._say_private(str(error), False)
+
     async def announce_loop(self):
         """Say out loud when a background task finishes, or a reminder is due. Waits until Friday is idle, so it
         never talks over you."""
@@ -3853,6 +3937,7 @@ class Friday:
                 if idle and reminders.due() and not self.pause_hold:
                     await self._announce_due_reminders()
                     continue
+                await self._medicine_step()                      # medicines: the news, then the next question (every 15 s)
                 await self._pause_check()                        # the user is finished: the kept part is said
                 if not self.announcements or not idle or self.pause_hold:
                     await asyncio.sleep(0.5)
@@ -3973,6 +4058,7 @@ class Friday:
 
     async def handle(self, text, source="typed", label=None):
         self.user_spoke = True                   # the user is talking or typing: the logon greeting is skipped
+        self.last_request_at = time.time()       # someone is here: medicine questions may be asked for 5 minutes
         if self.voice_session is not None:
             if source == "voice":               # a talk-over or wake round while the voice is learned: not a sentence, not a request
                 return
@@ -4074,7 +4160,7 @@ class Friday:
                     reply, answered_by, shown, ask_id = await self._portfolio_answer(asked, answer)
                 else:
                     reply, answered_by, shown = await self._answer_ask(asked, answer)
-                private = private or asked["kind"] in ("mail_group",) + PORTFOLIO_ASKS   # group and portfolio turns are private
+                private = private or asked["kind"] in ("mail_group", "medicine") + PORTFOLIO_ASKS   # group, medicine and portfolio turns are private
                 keep_focus = asked["kind"] == "mail_group"           # its yes or no is about the mail on the screen
                 keep_private = asked["kind"] == "local" and bool(getattr(asked.get("pending"), "private", False))
                 tier = 2
@@ -4085,6 +4171,8 @@ class Friday:
                     elif reply and asked.get("origin") != "chat":   # a general answer is stored by the local turn
                         self._store_private_answer(reply, answered_by)
                 if asked["kind"] == "reminder":
+                    tier, store_engine = 1, "instant"
+                if asked["kind"] == "medicine":
                     tier, store_engine = 1, "instant"
             elif portfolio_account is not None:  # the answer to "Which demat account?": the readback, before any other branch
                 private, store_engine, tier = True, "instant", 1
@@ -4191,6 +4279,18 @@ class Friday:
                         await self.send(view)
                     if question is not None:
                         ask_id = self.asks.open(self._with_print(question))    # Yes and No on the line; 30 seconds, as for a search
+            elif not yes_only and (medicine := await self._medicine_turn(text, in_hindi)) is not None:
+                # Medicines (medicines.py): a dose answer, a change to read back (Yes or No), the records or one fixed
+                # line. Private like the Google requests: nothing is stored, logged or sent to a model. It comes before
+                # the reminders, so "haan" for a medicine is not a reminder; an open yes or no question came first.
+                private = True
+                store_engine = "instant"
+                answered_by = local_chat.route_label("instant")
+                tier = 1
+                reply = medicine.text
+                if medicine.confirm is not None:
+                    ask_id = self.asks.open(self._with_print({"text": reply, "kind": "medicine", "query": "",
+                                                              "context": "", "pending": medicine.confirm}))
             elif not yes_only and (not change_here or (reminders.is_request(text) and _states_time(text))) and \
                     (reminder := reminders.handle(text, hindi=in_hindi)) is not None:   # a change request skips this, unless it is a reminder
                 if isinstance(reminder, reminders.Draft):     # a new reminder: read back, stored only on yes
