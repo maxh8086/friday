@@ -329,3 +329,26 @@ def test_has_facts_and_meta_set(real_sqlite_vec):
     kb_store.meta_set("llama_server_path", "C:/llama/llama-server.exe")
     kb_store.meta_set("llama_server_path", "D:/llama/llama-server.exe")
     assert kb_store.meta_get("llama_server_path") == "D:/llama/llama-server.exe"
+
+
+# ---------------------------------------------------------------------------
+# Calendar support (M6): open-only lookups, forget keeps unrelated people
+# ---------------------------------------------------------------------------
+def test_find_things_open_only_skips_private_things_and_aliases():
+    kb_store.remember(parsed("Ravi", "note", "invoice", o_type="Topic"), "Ravi sent an invoice.",
+                      source_kind="mail", now=T0)
+    assert kb_store.find_things("Ravi") != []
+    assert kb_store.find_things("Ravi", open_only=True) == []
+
+
+def test_forget_keeps_unrelated_unused_people():
+    f = kb_store.remember(parsed("Ravi", "helps_with", "SVM project"), "Ravi helps with SVM.", now=T0)
+    conn = sqlite3.connect(kb_store.PATH)
+    try:
+        conn.execute("INSERT INTO thing (type, name, status, private, source_kind, source_ref, created_at) "
+                     "VALUES ('Person', 'Mei Lin', 'confirmed', 0, 'said', '', ?)", (T0,))
+        conn.commit()
+    finally:
+        conn.close()
+    kb_store.forget([f.id])
+    assert kb_store.find_things("Mei Lin") != []

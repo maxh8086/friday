@@ -94,6 +94,7 @@ import daily           # the daily summary: today's events and mail as counts (d
 import kb_commands     # "remember ...", "forget ...", "what do you know about ..." (kb_commands.py)
 import image_notes     # lecture notes from a picture, local model only (image_notes.py)
 import kb_search       # the Known facts text put into the Local and Claude prompts (kb_search.py)
+import kb_calendar     # the calendar's events kept as local memory facts, linked to people and projects (kb_calendar.py)
 import kb_embed        # the embedding server for meaning search, stopped when Friday quits (kb_embed.py)
 import kb_store        # the saved choices of the mail first look, and the habit counts (kb_store.py)
 import mail_first_look  # the mail first look: the last 30 days read once, the screen, the choices (mail_first_look.py)
@@ -1416,6 +1417,8 @@ class Friday:
         reply, view = await asyncio.to_thread(self._google_reply, *google, hindi=hindi)
         if google[0] == "mail":
             mail_habits.start_background()   # counts what you do with mail, in the background
+        if google[0] == "calendar":
+            kb_calendar.start_background()   # keeps the calendar's events as local memory, in the background
         if view is not None:
             await self.send(view)
         if google[1] in UNDO_LINES and view is not None:   # the Undo button on the table does the undo
@@ -3013,6 +3016,8 @@ class Friday:
         while True:
             if await asyncio.to_thread(mail_habits.due):
                 await asyncio.to_thread(mail_habits.sync)
+            if await asyncio.to_thread(kb_calendar.due):
+                await asyncio.to_thread(kb_calendar.sync)
             await asyncio.sleep(3600)
 
     def _queue_announcement(self, name, text, ok, speak=None, model=None, conv_id=None):

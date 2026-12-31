@@ -612,6 +612,10 @@ class Memory:
             if refs:
                 return f"I saved it from a web search on {when}: {', '.join(refs)}"
             return f"I saved it from a web search on {when}. I don't have the page address."
+        if fact.source_kind == "calendar":   # a calendar fact: say where it came from, not when it was saved
+            if hi:
+                return f"यह आपके कैलेंडर से है: {_sentence(fact.note)}"
+            return f"It comes from your calendar: {_sentence(fact.note)}"
         when = datetime.fromtimestamp(fact.created_at)
         if hi:
             return f"तुमने मुझे {when.day}/{when.month} को बताया था: {_sentence(fact.note)}"
