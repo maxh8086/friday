@@ -1,6 +1,6 @@
 # Medicines and digital wellbeing
 
-*30 December 2026. Asked for by the owner. A design only: not reviewed, approved or built (plan item 6.4).*
+*30 December 2026. Asked for by the owner. Not reviewed or built. Stage 1 approved by the owner on 31 December 2026; stages 2 to 4 not approved (plan item 6.4).*
 
 ## Goal
 
