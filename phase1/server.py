@@ -1776,6 +1776,42 @@ class Friday:
     async def _send_mail_counts(self, ws):
         await ws.send_json(await self.mail_counts_message())
 
+    @staticmethod
+    def _memory_read():
+        """The panel's rows, read in a worker thread. While the gate is closed no private row is returned, only the
+        count. If the gate closes during the read, the private rows read while it was open are dropped here."""
+        include = private_items.GATE.unlocked()
+        facts, hidden = kb_store.panel_facts(include_private=include)
+        if include and not private_items.GATE.unlocked():
+            kept = [f for f in facts if not f.private]
+            facts, hidden = kept, len(facts) - len(kept)
+        items = []
+        for fact in facts:
+            if fact.source_kind == "said":
+                source = "You said"
+            elif fact.source_kind == "web":
+                names = kb_store.site_names(kb_store.source_ref(fact.id).split("\n"))
+                source = f"Web: {names}" if names else "Web"
+            else:
+                source = str(fact.source_kind or "Unknown").capitalize()
+            items.append({"text": fact.note, "source": source,
+                          "date": datetime.fromtimestamp(fact.created_at).strftime("%Y-%m-%d")})
+        return items, hidden
+
+    async def memory_message(self):
+        """The memory panel's list: current facts, newest first. Only the text, the source and the date leave this
+        method, and nothing is logged. A database that cannot be read gives state "error", not an exception."""
+        try:
+            items, hidden = await asyncio.to_thread(self._memory_read)
+        except Exception as error:
+            log.warning("Memory list failed: %s", type(error).__name__)     # the type only
+            return {"type": "memory", "state": "error", "items": [], "locked": 0}
+        return {"type": "memory", "state": "ok", "items": items, "locked": hidden}
+
+    async def _send_memory(self, ws):
+        """Answers one page's memory_list. Only that page gets the list."""
+        await ws.send_json(await self.memory_message())
+
     async def image_notes_message(self, ws, msg):
         """A picture from the new HUD: notes by the local model, sent back to that page only. Not logged, not kept."""
         if not settings.is_personal():
@@ -4117,7 +4153,10 @@ class Friday:
 
     def _private_changed(self, state):
         """The gate opened or closed (from any thread): the transcript is resent so private lines appear or hide.
-        During a turn the resend waits (_resend_for_private), so the turn's own lines are not wiped."""
+        During a turn the resend waits (_resend_for_private), so the turn's own lines are not wiped.
+        The pages are told at once (private_state), even during a turn, so an open Memory view drops its private rows."""
+        if self.loop is not None:
+            self.send_from_thread({"type": "private_state", "open": bool(state)})
         if getattr(self, "busy", False):
             self._private_pending = True
             if self.loop is not None:                  # a flush after the turn, if its reply line did not do it
@@ -5655,6 +5694,8 @@ async def websocket_endpoint(ws: WebSocket):
                 await ws.send_json(await asyncio.to_thread(friday.chatgpt_sign_out))
             elif kind == "mail_counts":                                # the new page's mail tile: numbers only
                 asyncio.create_task(friday._send_mail_counts(ws))
+            elif kind == "memory_list":                                # the Memory panel: current facts, to this page only
+                asyncio.create_task(friday._send_memory(ws))
             elif kind == "image_notes":                                # a picture for lecture notes: local model only
                 asyncio.create_task(friday.image_notes_message(ws, msg))
             elif kind == "notes_search":
