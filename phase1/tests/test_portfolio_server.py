@@ -681,6 +681,7 @@ def watching(env, portfolio, monkeypatch):
     monkeypatch.setattr(price_source, "get", feed)
     state["spoken"] = spoken
     env.j.state = "idle"                  # Friday is free to speak, as after start-up
+    settings.mark_price_broker_asked()    # the price choice question is tested in test_price_choice.py
     return state
 
 

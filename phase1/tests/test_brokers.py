@@ -533,3 +533,23 @@ def test_unknown_broker_is_refused():
     with pytest.raises(brokers.BrokerError) as info:
         brokers.fetch_holdings("groww", lambda url: None, transport=FakeServer(), make_callback=FakeCallback)
     assert info.value.step == "unknown broker"
+
+
+# ---- sign-in only (Task 5b): signs in, keeps the token in memory, reads nothing -----------------------------
+
+@pytest.mark.parametrize("key, host", [("upstox", UPSTOX_HOST), ("zerodha", brokers.BROKERS["zerodha"].host)])
+def test_sign_in_keeps_a_token_and_reads_nothing(key, host):
+    server = FakeServer(host=host)
+    opened = []
+    brokers.sign_in(key, opened.append, transport=server, make_callback=FakeCallback)
+    assert brokers.has_token(key)
+    assert len(opened) == 1 and opened[0].startswith(f"https://{host}/")    # one browser open, for the sign-in
+    assert server.mcp_posts() == []                                           # no holdings, no quote, no tool
+    assert server.tool_calls() == []
+
+
+def test_sign_in_for_an_unknown_broker_is_refused_before_any_call():
+    server = FakeServer()
+    with pytest.raises(brokers.BrokerError):
+        brokers.sign_in("groww", lambda url: None, transport=server, make_callback=FakeCallback)
+    assert server.calls == []

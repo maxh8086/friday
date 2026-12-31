@@ -312,7 +312,7 @@ def first_look_request(text):
 
 MAIL_WORDS = re.compile(r"(?<![a-z])(?:mails?|emails?)(?![a-z])|मेल")   # a mail request is never a portfolio question
 PORTFOLIO_ASKS = ("portfolio_confirm", "unlock_confirm", "sensex_confirm", "portfolio_change", "portfolio_restore",
-                  "broker_duplicate", "broker_save", "symbol_confirm", "price_alert")
+                  "broker_duplicate", "broker_save", "symbol_confirm", "price_alert", "price_broker", "price_signin")
 ALERT_TICK_SECONDS = 15          # how often the watcher looks at the clock; a price check runs every 300 s (portfolio_alerts)
 ALERT_NO = ("Okay. I'll keep them until you ask.", "ठीक है। आप पूछेंगे तब बताऊँगी।")
 PORTFOLIO_RECENT_SECONDS = 120   # after a portfolio turn, a follow-up is read as one (portfolio_chat.match)
@@ -3679,6 +3679,13 @@ class Friday:
         kind = asked["kind"]
         if kind == "price_alert":                      # "Shall I tell you?": yes, short, silent or no (portfolio_alerts)
             return await self._alert_answer(answer, hindi_flag)
+        if kind == "price_broker":                     # the choice: only a use command chooses; yes or no changes nothing
+            reply = broker_sync.CHOICE_SAY if yes else broker_sync.CHOICE_NO
+            return _pick(reply, hindi_flag), local_chat.route_label("instant"), None, None
+        if kind == "price_signin":                     # "Shall I open the Zerodha sign-in for today's prices?"
+            if not yes:
+                return _pick(broker_sync.SIGNIN_NO, hindi_flag), local_chat.route_label("instant"), None, None
+            return await self._price_signin_now(hindi_flag), local_chat.route_label("instant"), None, None
         if kind == "portfolio_change":
             return await self._portfolio_save(asked, yes, hindi_flag)
         if kind == "portfolio_restore":
@@ -3898,6 +3905,7 @@ class Friday:
     # ----- price alerts (portfolio_alerts.py): checked here, asked first, no model -----
     _alert_last = None           # when the last price check ran; None after a start, so the first check is at once
     _alert_closing_day = ""      # the day the closing check was tried: one try a day
+    _price_signin_task = None    # the background Zerodha sign-in opened by "login zerodha" or a yes (one at a time)
 
     async def alert_loop(self):
         """Watches the portfolio's levels (portfolio_alerts.py): a check every 300 s in market hours, one at start-up,
@@ -3953,6 +3961,7 @@ class Friday:
                         state["waiting"] = portfolio_alerts.add_waiting(state.get("waiting", []), found)
                     state["closed_on"] = today
             portfolio_store.save_alert_state(state)
+        await self._price_questions(moment, checking, targets)
         if self.asks.current() is None and portfolio_alerts.question_due(state.get("waiting", []), moment):
             state["waiting"] = portfolio_alerts.mark_asked(state.get("waiting", []), moment)
             portfolio_store.save_alert_state(state)
@@ -4003,6 +4012,62 @@ class Friday:
             if result != "verified":
                 return private_items.reply("unlock", result, hindi)
         return self._alerts_tell("full", hindi)
+
+    async def _price_questions(self, moment, checking, targets):
+        """The two price-source questions, each only when no other question is open: the choice once ever (when a level
+        is watched and no choice is made), and the Zerodha sign-in once a day on a market day (a level watched, the
+        choice Zerodha, no live sign-in). Both name no company. Nothing opens a browser here."""
+        if not checking or not targets or self.asks.current() is not None:
+            return
+        today = quotes._ist(moment).date().isoformat()
+        if settings.price_broker() == "" and not settings.price_broker_asked():
+            settings.mark_price_broker_asked()
+            kind, text = "price_broker", broker_sync.PRICE_CHOICE_ASK
+        elif (settings.price_broker() == "zerodha" and not brokers.has_token("zerodha")
+              and settings.price_signin_day() != today):
+            settings.save_price_signin_day(today)
+            kind, text = "price_signin", broker_sync.SIGNIN_ASK
+        else:
+            return
+        ask_id = self.asks.open(self._with_print({"text": text[0], "kind": kind, "query": "", "context": "",
+                                                  "pending": None, "hindi": False}))
+        asyncio.create_task(self._expire_ask(ask_id))
+        await self._say_private(text[0], False, ask_id)
+
+    async def _price_command(self, command, hindi):
+        """"use zerodha", "switch to google" (a choice, kept until the user changes it), "login zerodha" (the user's own
+        command: the sign-in page opens). Upstox gives no live prices, so it changes nothing. Returns the reply."""
+        kind, key = command
+        if kind == "login":
+            if key != "zerodha":
+                return _pick(broker_sync.UPSTOX_NO_LOGIN, hindi)
+            return await self._price_signin_now(hindi)
+        if key == "upstox":
+            return _pick(broker_sync.UPSTOX_NO, hindi)
+        settings.save_price_broker(key)
+        return _pick(broker_sync.PRICE_CHOSEN[key], hindi)
+
+    async def _price_signin_now(self, hindi):
+        """Starts the Zerodha sign-in in the background (one at a time) and returns its line at once."""
+        if brokers.has_token("zerodha"):
+            return _pick(broker_sync.SIGNIN_ALREADY, hindi)
+        if self._price_signin_task is not None and not self._price_signin_task.done():
+            return _pick(broker_sync.SIGNIN_PENDING, hindi)
+        self._price_signin_task = asyncio.create_task(self._price_signin_run(hindi))
+        return _pick(broker_sync.SIGNIN_OPENED, hindi)
+
+    async def _price_signin_run(self, hindi):
+        """The sign-in itself: the browser opens, the token is kept in memory, nothing is read. The result is one line
+        with no company; only the error type is logged."""
+        try:
+            await asyncio.to_thread(brokers.sign_in, "zerodha", webbrowser.open)
+            line = broker_sync.SIGNIN_DONE
+        except brokers.BrokerError:
+            line = broker_sync.SIGNIN_STOPPED
+        except Exception as error:
+            log.error("Zerodha sign-in stopped: %s", type(error).__name__)
+            line = broker_sync.SIGNIN_STOPPED
+        await self._say_private(_pick(line, hindi), hindi)
 
     # ----- brain + voice -------------------------------------------------------
     async def answer_question(self, text, source, label, route):
@@ -4178,6 +4243,7 @@ class Friday:
             portfolio_command = None if yes_only else portfolio_change.command(text or "")   # "backup portfolio", "restore portfolio"
             broker_key = None if yes_only or not settings.is_personal() else broker_sync.sync_command(text or "")   # "sync upstox"
             alerts_command = not yes_only and asked is None and settings.is_personal() and portfolio_alerts.command(text or "")
+            price_cmd = None if yes_only or not settings.is_personal() else broker_sync.price_command(text or "")   # "use zerodha"
             chosen = None if yes_only else self._take_pick(text)   # a number that answers an open "which one?"
             explain_chosen = None if yes_only else self._explain_take(text)   # the same, for "which one?" about mail
             conv_cmd = None if yes_only or chosen is not None else conversations.parse_command(text)
@@ -4220,6 +4286,10 @@ class Friday:
                 answered_by = local_chat.route_label("instant")
                 reply = await self._alerts_now(in_hindi)
                 self._store_portfolio(text, reply, answered_by, started)
+            elif price_cmd is not None:          # "use zerodha", "login zerodha": the price source; no company named, no model
+                tier, store_engine = 1, "instant"
+                answered_by = local_chat.route_label("instant")
+                reply = await self._price_command(price_cmd, in_hindi)
             elif broker_key is not None:         # "sync upstox": private; the reply is at once, the sign-in runs in the background
                 private, store_engine, tier = True, "instant", 1
                 answered_by = local_chat.route_label("instant")

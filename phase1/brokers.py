@@ -573,6 +573,14 @@ def _read(broker, token, transport):
     raise BrokerError("pagination")
 
 
+def sign_in(broker, open_browser, timeout=CALLBACK_TIMEOUT, transport=urllib_transport, make_callback=None):
+    """Signs in to one broker and keeps the token in memory. Reads nothing: no holdings, no quote, no tool call.
+    open_browser gets the sign-in URL. Raises BrokerError; the error names a step, never a token."""
+    if broker not in BROKERS:
+        raise BrokerError("unknown broker")
+    _sign_in(BROKERS[broker], open_browser, timeout, transport, make_callback or CallbackServer)
+
+
 def fetch_holdings(broker, open_browser, timeout=CALLBACK_TIMEOUT, transport=urllib_transport, make_callback=None):
     """The holdings of one broker, as Rows. Signs in when there is no live token; a 401 signs in once more.
     open_browser gets the sign-in URL. Raises BrokerError."""

@@ -57,6 +57,58 @@ def sync_command(text: str) -> str | None:
     return None
 
 
+# ---- the price source choice (Task 5b). Whole sentences only; no company is named in any of these texts. ----------
+
+PRICE_NAMES = {"zerodha": ("zerodha", "ज़ेरोधा", "जेरोधा"), "upstox": ("upstox", "अपस्टॉक्स", "अपस्टोक्स"),
+               "google": ("google", "गूगल")}
+USE_FORMS = ("use {n}", "use {n} karo", "use {n} for prices", "switch to {n}", "switch to {n} karo",
+             "switch to {n} for prices", "{n} prices use karo", "{n} use karo", "{n} use करो", "{n} prices use करो")
+LOGIN_FORMS = ("login {n}", "login {n} karo", "sign in {n}", "{n} login", "{n} login karo", "{n} sign in karo",
+               "{n} लॉगिन", "{n} लॉगिन करो")
+# The choice question: Friday asks once ever, and the answer is one of the "use" commands.
+PRICE_CHOICE_ASK = ("For price alerts, a broker gives more current and accurate prices than Google Finance, which can be "
+                    "up to 20 minutes late, but needs a sign-in each day. Say use Zerodha or use Google.",
+                    "प्राइस अलर्ट के लिए ब्रोकर की कीमतें Google Finance से ताज़ा और सटीक होती हैं, जो 20 मिनट तक पुरानी हो "
+                    "सकती है। पर ब्रोकर में हर दिन साइन-इन करना होता है। कहें use Zerodha या use Google।")
+CHOICE_SAY = ("Say use Zerodha or use Google.", "कहें use Zerodha या use Google।")
+CHOICE_NO = ("Okay, nothing changed. Say use Zerodha or use Google when you choose.",
+             "ठीक है, कुछ नहीं बदला। चुनने के लिए कहें use Zerodha या use Google।")
+PRICE_CHOSEN = {
+    "google": ("Prices for alerts come from Google Finance, which can be up to 20 minutes late, with no daily sign-in.",
+               "अलर्ट की कीमतें Google Finance से आएँगी, जो 20 मिनट तक पुरानी हो सकती हैं; हर दिन साइन-इन नहीं करना होगा।"),
+    "zerodha": ("Zerodha is now the price choice from the next check. Until its price read is live, prices still come "
+                "from Google Finance. Zerodha needs a sign-in each day, and I will ask once a day to open it.",
+                "Zerodha अब कीमतों का चुनाव है। उसकी कीमत पढ़ने की सुविधा चालू होने तक कीमतें Google Finance से ही आएँगी। "
+                "Zerodha में हर दिन साइन-इन होता है, और मैं रोज़ एक बार उसे खोलने के लिए पूछूँगी।"),
+}
+UPSTOX_NO = ("Upstox gives Friday no live prices, so it can't be the price choice. Nothing changed. Say use Zerodha or "
+             "use Google.",
+             "Upstox से Friday को लाइव कीमतें नहीं मिलतीं, इसलिए उसे कीमतों के लिए नहीं चुना जा सकता। कुछ नहीं बदला। "
+             "कहें use Zerodha या use Google।")
+UPSTOX_NO_LOGIN = ("Upstox has no price sign-in here. Say login Zerodha for Zerodha.",
+                   "Upstox का यहाँ प्राइस साइन-इन नहीं है। Zerodha के लिए कहें login Zerodha।")
+SIGNIN_ASK = ("Shall I open the Zerodha sign-in for today's prices?", "क्या मैं आज की कीमतों के लिए Zerodha साइन-इन खोलूँ?")
+SIGNIN_NO = ("Okay. Google Finance is used for prices today.", "ठीक है। आज कीमतों के लिए Google Finance इस्तेमाल होगा।")
+SIGNIN_OPENED = ("Sign in on the Zerodha page I opened.", "Zerodha के पेज पर साइन इन करें, जो मैंने खोल दिया है।")
+SIGNIN_PENDING = ("Zerodha sign-in is still waiting for the browser.", "Zerodha साइन-इन अभी ब्राउज़र का इंतज़ार कर रहा है।")
+SIGNIN_ALREADY = ("Zerodha is already signed in for today.", "Zerodha आज के लिए साइन-इन है।")
+SIGNIN_DONE = ("Zerodha is signed in for today's prices.", "आज की कीमतों के लिए Zerodha साइन-इन है।")
+SIGNIN_STOPPED = ("Zerodha sign-in stopped. Nothing changed.", "Zerodha साइन-इन रुका। कुछ नहीं बदला।")
+
+
+def price_command(text: str):
+    """("use", "zerodha" | "google" | "upstox") for "use zerodha", "switch to google" and the like; ("login", key) for
+    "login zerodha" and the like; None for any other sentence (a near sentence is an ordinary request)."""
+    sentence = " ".join(str(text or "").strip().lower().rstrip(".!?।").split())
+    for key, names in PRICE_NAMES.items():
+        for name in names:
+            if sentence in {form.format(n=name) for form in USE_FORMS}:
+                return ("use", key)
+            if sentence in {form.format(n=name) for form in LOGIN_FORMS}:
+                return ("login", key)
+    return None
+
+
 def _is_typed(account: str) -> bool:
     return account.isdigit()
 
