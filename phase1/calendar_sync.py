@@ -19,6 +19,7 @@ from datetime import datetime, timedelta
 
 import calendar_state
 import google_auth
+import medicines
 import reminders
 
 MARKER = "friday-reminders-v1"
@@ -141,7 +142,8 @@ def _send_deletes(cal):
 def _push(cal):
     with reminders._lock:
         waiting = [dict(item) for item in reminders._load()
-                   if not item.get("synced") and item["text"] != reminders.TIMER_TEXT]
+                   if not item.get("synced") and item["text"] != reminders.TIMER_TEXT
+                   and not medicines.names_medicine(item["text"])]   # a medicine reminder stays off the calendar
     for item in waiting:
         try:
             google_auth.calendar_write("POST", _events_url(cal), _event(item))

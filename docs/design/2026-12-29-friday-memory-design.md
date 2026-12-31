@@ -1,8 +1,8 @@
 # Friday's memory: design and definitions
 
-Date: 2026-12-29. Status: **approved**, with "yes" to D1 to D5 (all steps, in the order of section 9). M1 (v0.2.33), M2 (v0.2.35), M3 (v0.2.37), M4 and M6b (v0.2.101) are built; M5, M5b, M6 and M7 are not. Six reviewers checked it and it was revised before approval.
+Date: 2026-12-29. Status: **approved**, with "yes" to D1 to D5 (all steps, in the order of section 9). M1 (v0.2.33), M2 (v0.2.35), M3 (v0.2.37), M4, M6b (v0.2.101) and M6 (built, not yet released) are built; M5, M5b and M7 are not. Six reviewers checked it and it was revised before approval.
 
-**Built:** M0 to M4 (v0.2.29 to v0.2.37) and M6b (v0.2.101). **Open:** M5, M5b, M6, M7. M8 is replaced by the device-sync design. Checked against the code on 31 December 2026. State and order: [the master plan](../PLAN.md).
+**Built:** M0 to M4 (v0.2.29 to v0.2.37), M6b (v0.2.101) and M6 (calendar linked to people and projects; built, not yet released). **Open:** M5, M5b, M7. M8 is replaced by the device-sync design. Checked against the code on 31 December 2026. State and order: [the master plan](../PLAN.md).
 
 ## 1. What this is for
 
@@ -329,7 +329,7 @@ One pull request per step, tested and merged before the next. Versions are taken
 | M4 | Archive, Trash with preview, undo, daily summary (T11) | `mail.py`, new `daily.py`, `google_auth.py` | nothing permanently deleted | v0.2.32 |
 | M5 | Habits become rules | `mail_habits.py`, HUD | the kept list in 4.6 | open (plan 3.1) |
 | M5b | Habit summaries for 7, 30, 90, 180 and 365 days (4.10) | new `kb_summaries.py`; `kb_store.py`, `server.py` | numbers come from your actions only | open (plan 3.2); daily counts are already written |
-| M6 | Calendar linked to people and projects | `calendar_read.py`, `kb_store.py` | Friday's replies are not a source | open (plan 3.3) |
+| M6 | Calendar linked to people and projects | `calendar_read.py`, `kb_calendar.py`, `kb_store.py` | Friday's replies are not a source | built, not yet released (plan 3.3) |
 | M6b | "Remember that" after a web search (4.11) | `kb_commands.py`, `server.py` | nothing saved without your yes | v0.2.101 |
 | M7 | Suggested types and links; Claude commands | `kb_ontology.py`, new `kb_mcp.py`, `brain.py` | core ontology | open (plan 5.1) |
 | M8 | Drive backup and restore (**replaced by the device-sync design**) | new `kb_backup.py`; HUD, `requirements.txt` | live file never uploaded | replaced (plan 2.2) |

@@ -477,3 +477,43 @@ def test_a_bare_remember_that_with_older_items_and_no_private_turn_still_reads_b
     older = [Item(kind="said", text="the GQ-7 ships in May")]
     reply = book.save_request("remember that", older, (), private_last=False, hindi=False)
     assert "GQ-7 ships in May" in reply
+
+
+# ---------------------------------------------------------------------------
+# why for a calendar fact
+# ---------------------------------------------------------------------------
+class OpenGate:
+    """A private items gate: open (unlocked) or closed (a check that is cancelled)."""
+
+    def __init__(self, open_=True):
+        self.open_ = open_
+
+    def unlocked(self):
+        return self.open_
+
+    def unlock(self, prompt):
+        return "verified" if self.open_ else "cancelled"
+
+
+def calendar_memory(open_=True):
+    clock = Clock()
+    book = Memory(FakeAsk(RAVI), lambda: "test-model", now=clock, gate=OpenGate(open_))
+    kb_store.remember(parsed("Ravi", "attends", "Design review"), "Ravi attends the Design review.", now=START,
+                      source_kind="calendar")
+    book._mention(kb_store.search("Design review", limit=5)[0].id)
+    return book
+
+
+def test_why_for_a_calendar_fact_says_it_comes_from_the_calendar():
+    book = calendar_memory()
+    assert book.handle("how do you know that") == "It comes from your calendar: Ravi attends the Design review."
+
+
+def test_why_for_a_calendar_fact_in_hindi():
+    book = calendar_memory()
+    assert book.handle("यह तुम्हें कैसे पता") == "यह आपके कैलेंडर से है: Ravi attends the Design review."
+
+
+def test_why_for_a_calendar_fact_stays_locked_without_the_gate():
+    book = calendar_memory(open_=False)
+    assert book.handle("how do you know that").startswith("Private items are locked, so I can't say.")

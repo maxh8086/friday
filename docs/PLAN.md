@@ -102,13 +102,13 @@ The automated tests fake Google, the brokers, the microphone and the models, so 
 | 2.2 | Sync memory to a second PC (Google Drive or OneDrive, passphrase). Replaces memory step M8 | device sync §3 to §10 | approved, not built, unreviewed | 2.1 | a second PC | L |
 | 3.1 | M5: habits become cleanup rules, with a 7-day preview; uses the first look's saved choices. Until then your own rule (remove promotions and social mail, keep LinkedIn comments and requests) runs only by button | [memory](design/2026-12-29-friday-memory-design.md) §4.6 | approved, not built | 0.2 | turn it on after the previews | M |
 | 3.2 | M5b: summaries for 7, 30, 90, 180 and 365 days. Daily counts are already written | memory §4.10 | approved, not built | 3.1 | | M |
-| 3.3 | M6: calendar linked to people and projects | memory §4.7 | approved, not built | | | M |
+| 3.3 | M6: calendar linked to people and projects | memory §4.7 | built, not yet released | | | M |
 | 5.1 | M7: suggested types and links; Claude commands for memory | memory §4.2, §4.8 | approved, not built | | | M |
 | 1.3 | Check first: "I last checked your mail 40 minutes ago. Shall I check now?" | [check first](design/2026-12-29-check-first-offer-design.md) | **approved** 31 December, not built; the draft is unreviewed | | | M |
 | 4.2 | Learn from Chrome searches | [browsing](design/2026-12-29-friday-browsing-learning-design.md) | approved, not built, unreviewed | a design review | a yes to run the review | M |
 | 6.1 | Memory panel: see on screen what Friday remembers | [memory panel](design/2026-12-30-memory-panel-design.md) | approved, not built, unreviewed | best after 6.2 | | S |
 | 6.3 | Encrypt private items (only if chosen); save facts from a mail that was read | [explain one mail](design/2026-12-29-mail-explain-design.md) stages 3 and 4 | **not now** (the owner, 31 December) | | | M |
-| 6.4 | Medicine reminders, weekly summary, screen-time and habit nudges | [wellbeing](design/2026-12-30-wellbeing-design.md) | stage 1 (medicines per person, follow-up and records) **approved** 31 December, not built, unreviewed; stages 2 to 4 not approved | | the open question in it; approval of stages 2 to 4 | L |
+| 6.4 | Medicine reminders, weekly summary, screen-time and habit nudges | [wellbeing](design/2026-12-30-wellbeing-design.md) | stage 1 (medicines per person, follow-up and records) built 31 December, unreviewed, not tried by voice; stages 2 to 4 not approved | | try stage 1; approval of stages 2 to 4 | L |
 | 5.2 | Meeting recording, transcript and notes to OneNote | next improvements, stage 2; [later-phase notes](notes/2026-12-30-later-phase-discussion.md) | outline, not reviewed | 4.1 planning | a design approval | L |
 | 5.3 | A length cap on local chat replies | [low-level notes](../LLD.md) | not to be built: Friday has no length limit on answers, by a rule with its own test (`tests/test_reply_length.py`) | | nothing, unless you want to change that rule | S |
 | 5.4 | Better end-of-turn detection than a fixed quiet | low-level notes | proposed | | | M |
@@ -148,7 +148,7 @@ None open. G.1 to G.3 are fixed.
 | [browsing learning](design/2026-12-29-friday-browsing-learning-design.md) | approved, not built (4.2) |
 | [ChatGPT engine](design/2026-12-29-friday-chatgpt-engine-design.md) | built v0.2.38, unreviewed |
 | [device sync and profiles](design/2026-12-29-friday-device-sync-design.md) | profiles and calendar reminders built; open 2.1, 2.2, 4.1 |
-| [memory](design/2026-12-29-friday-memory-design.md) | M0 to M4 and M6b built; open 3.1 to 3.3, 5.1 |
+| [memory](design/2026-12-29-friday-memory-design.md) | M0 to M4, M6 and M6b built; open 3.1 and 3.2, 5.1 |
 | [local model actions](design/2026-12-29-local-model-actions-design.md) | built v0.2.50, v0.2.76 |
 | [explain one mail](design/2026-12-29-mail-explain-design.md) | stages 1, 1b, 2 built (v0.2.53 to v0.2.57); 3 and 4 put off (6.3) |
 | [mail first look](design/2026-12-29-mail-first-look-design.md) | built v0.2.40 |
@@ -165,7 +165,7 @@ None open. G.1 to G.3 are fixed.
 | [portfolio stage 1 plan](design/2026-12-30-portfolio-tracker-stage1-plan.md) | built v0.2.64 |
 | [self-hearing](design/2026-12-30-self-hearing-design.md) | steps 1 and 2 built; open V.5 |
 | [short yes](design/2026-12-30-short-yes-design.md) | built v0.2.68 |
-| [wellbeing](design/2026-12-30-wellbeing-design.md) | stage 1 approved, not built (6.4) |
+| [wellbeing](design/2026-12-30-wellbeing-design.md) | stage 1 built (6.4) |
 | [broker holdings](design/2026-12-31-broker-holdings-design.md) | built v0.2.100; open 0.7 |
 | [sheet lookup](design/2026-12-31-portfolio-sheet-lookup-design.md) | built v0.2.99 |
 | [portfolio stage 2 plan](design/2026-12-31-portfolio-tracker-stage2-plan.md) | built v0.2.99 (BSE list dropped); open 0.8 |
