@@ -60,15 +60,15 @@ def _sync(now):
     try:
         _queue_task_deletes(today)       # a line ticked or removed since the last sync: its event goes
         _send_deletes(cal)
-        _pull_tasks(cal, now)            # before the push, so a line typed here adopts a phone event with its words
+        _push(cal)                       # the reminders go first: a failure in the task step below cannot stop them
+        _send_deletes(cal)               # a cancel made while its insert was in flight is deleted here
+        _pull(cal, now)
+        _send_deletes(cal)               # a cancel made during the read is deleted in this same sync
+        _pull_tasks(cal, now)            # before the task push, so a line typed here adopts a phone event with its words
         _queue_task_deletes(today)       # a tick made during the read is deleted in this same sync
         _send_deletes(cal)
         _push_tasks(cal)
         _send_deletes(cal)               # a line ticked while its insert was in flight is deleted here
-        _push(cal)
-        _send_deletes(cal)               # a cancel made while its insert was in flight is deleted here
-        _pull(cal, now)
-        _send_deletes(cal)               # a cancel made during the read is deleted in this same sync
     except google_auth.GoogleError as error:
         if error.status == 404:          # the calendar itself is gone: the next sync makes a new one
             _forget_calendar()
@@ -320,8 +320,7 @@ def _apply(timed, now):
 
 
 def _title(summary):
-    text = re.sub(r"\s+", " ", CONTROL.sub(" ", str(summary or ""))).strip()[:TITLE_CHARS].strip()
-    return text or "reminder"
+    return tasks.title(summary)      # the same words for reminders and tasks: see tasks.title
 
 
 def _iso(ts):

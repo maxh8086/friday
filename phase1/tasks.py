@@ -15,6 +15,7 @@ to this file is made under memory.directives_lock, so a voice command, a HUD box
 
 import json
 import os
+import re
 import threading
 import uuid
 from datetime import date
@@ -26,6 +27,15 @@ import memory
 HERE = Path(__file__).parent
 STATE = HERE / "data" / "tasks_sync.json"    # read at call time; the tests point it at a temporary folder
 _lock = threading.RLock()
+CONTROL = re.compile(r"[\x00-\x1f\x7f]")
+TITLE_CHARS = 200                            # the longest title Google is sent
+
+
+def title(summary):
+    """The words as Google holds them: control characters and extra spaces made single, cut to TITLE_CHARS. Used on
+    both sides of every comparison, so a long or double-spaced line is not taken for a change."""
+    text = re.sub(r"\s+", " ", CONTROL.sub(" ", str(summary or ""))).strip()[:TITLE_CHARS].strip()
+    return text or "reminder"
 
 
 def _empty():
@@ -70,8 +80,13 @@ def save(state):
 # ---------------------------------------------------------------------------
 # The open lines
 # ---------------------------------------------------------------------------
+def _eligible(text):
+    """A line that can be a task: not a starter example, not a medicine (those never go to the calendar)."""
+    return bool(text) and text not in memory.STARTER_TASKS + memory.OLD_STARTER_TASKS and not medicines.names_medicine(text)
+
+
 def _open_lines():
-    """The words of each open line that can be a task, in file order. None when the list cannot be read."""
+    """The words of each open line, in file order (eligible or not). None when the list cannot be read."""
     try:
         text = memory.DIRECTIVES.read_text(encoding="utf-8")
     except OSError:
@@ -79,24 +94,26 @@ def _open_lines():
     words = []
     for line in text.splitlines():
         m = memory.CHECK_LINE.match(line)
-        if not m or m.group(2).lower() == "x":
-            continue
-        t = m.group(3).strip()
-        if t and t not in memory.STARTER_TASKS + memory.OLD_STARTER_TASKS and not medicines.names_medicine(t):
-            words.append(t)
+        if m and m.group(2).lower() != "x":
+            words.append(m.group(3).strip())
     return words
 
 
 def _match(items, words, today):
-    """Pairs each open line with an item of the same words (one item per line). Returns (new items, event ids gone)."""
+    """Pairs each open line with an item of the same words (one item per line). An item already on the calendar is kept
+    while its line is open, whatever its words; a line that is not eligible gets no new item and is never pushed.
+    Returns (new items, event ids gone)."""
     pool = list(items)
     kept = []
     for word in words:
         index = next((i for i, item in enumerate(pool) if item["text"] == word), None)
         if index is None:
-            kept.append({"id": uuid.uuid4().hex, "text": word, "date": today.isoformat(), "synced": False})
+            if _eligible(word):
+                kept.append({"id": uuid.uuid4().hex, "text": word, "date": today.isoformat(), "synced": False})
         else:
-            kept.append(pool.pop(index))
+            item = pool.pop(index)
+            if item["synced"] or _eligible(word):
+                kept.append(item)
     gone = [item["id"] for item in pool if item["synced"]]
     return kept, gone
 
@@ -120,7 +137,7 @@ def set_date(text, day):
         waiting = [item for item in state["items"] if item["text"] == text and not item["synced"]]
         if waiting:
             waiting[-1]["date"] = day.isoformat()
-        else:
+        elif _eligible(text):
             state["items"].append({"id": uuid.uuid4().hex, "text": text, "date": day.isoformat(), "synced": False})
         save(state)
 
@@ -174,25 +191,27 @@ def apply_google(events, low, high, queued=()):
             if day is None:
                 continue
             item["date"] = day[0].isoformat()
-            if item["text"] != day[1]:
+            if title(item["text"]) != day[1]:      # only a title that really changed on Google
                 index = _open_index(words, item["text"])
                 if index is not None:
                     memory.rename_directive(index, day[1])
                     words[index] = (False, day[1])
                 item["text"] = day[1]
+                if day[1] not in foreign:          # the new words came from Google: kept out of the model context
+                    foreign.append(day[1])
         known = {item["id"] for item in items}
-        for event_id, (day, title) in events.items():
+        for event_id, (day, title_) in events.items():
             if event_id in known or event_id in queued:
                 continue                  # known here, or deleted here and not yet sent
-            waiting = next((item for item in items if not item["synced"] and item["text"] == title), None)
+            waiting = next((item for item in items if not item["synced"] and title(item["text"]) == title_), None)
             if waiting is not None:       # a line typed here with the same words: it adopts the event
                 waiting.update(id=event_id, date=day.isoformat(), synced=True)
             else:
-                memory._append(memory.DIRECTIVES, f"- [ ] {title}")   # the event's words, as Google has them
-                words.append((False, title))
-                items.append({"id": event_id, "text": title, "date": day.isoformat(), "synced": True})
-                if title not in foreign:
-                    foreign.append(title)
+                memory._append(memory.DIRECTIVES, f"- [ ] {title_}")   # the event's words, as Google has them
+                words.append((False, title_))
+                items.append({"id": event_id, "text": title_, "date": day.isoformat(), "synced": True})
+                if title_ not in foreign:
+                    foreign.append(title_)
         for item in list(items):
             if item["synced"] and item["id"] not in events and low <= date.fromisoformat(item["date"]) <= high:
                 index = _open_index(words, item["text"])   # its event was deleted on the phone: the line is ticked

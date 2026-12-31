@@ -18,6 +18,7 @@ import calendar_state   # noqa: E402
 import calendar_sync    # noqa: E402
 import google_auth      # noqa: E402
 import memory           # noqa: E402
+import reminders        # noqa: E402
 import server           # noqa: E402
 import tasks            # noqa: E402
 from google_fakes import connect, install   # noqa: E402
@@ -322,3 +323,63 @@ def test_a_sync_that_changed_nothing_sends_no_panels(monkeypatch):
     monkeypatch.setattr(calendar_sync, "sync", lambda now=None: "ok")
     asyncio.run(_one_wake(friday))
     assert friday.sent == []
+
+
+# ---------------------------------------------------------------------------
+# Review fixes
+# ---------------------------------------------------------------------------
+def test_a_phone_event_naming_a_medicine_is_kept_across_syncs(cal):
+    write_list("Call the bank")           # the list must exist: a missing list changes nothing
+    cal.add_event("phone5", summary="take BP medicine")
+    sync()
+    sync()
+    assert "phone5" in cal.store()
+    assert cal.deleted == []
+    assert open_texts() == ["Call the bank", "take BP medicine"]
+
+
+def test_a_phone_event_equal_to_a_starter_example_is_kept_across_syncs(cal):
+    write_list("Call the bank")
+    cal.add_event("phone6", summary=memory.STARTER_TASKS[0])
+    sync()
+    sync()
+    assert "phone6" in cal.store()
+    assert cal.deleted == []
+    assert open_texts() == ["Call the bank", memory.STARTER_TASKS[0]]
+
+
+def test_a_long_or_double_spaced_line_is_not_rewritten_by_the_pull(cal):
+    raw = "Call  the   bank " + "x" * 250
+    write_list(raw)
+    sync()
+    sync()
+    assert open_texts() == [raw.strip()]
+    [body] = task_events(cal).values()
+    assert body["summary"] == calendar_sync._title(raw)
+
+
+def test_a_title_renamed_on_google_is_added_to_foreign(cal):
+    write_list("Call the bank")
+    sync()
+    [event_id] = task_events(cal)
+    cal.store()[event_id]["summary"] = "Call the bank now"
+    sync()
+    assert open_texts() == ["Call the bank now"]
+    assert "Call the bank now" in tasks.foreign_texts()
+
+
+def test_a_failing_task_insert_still_syncs_the_reminders(cal, monkeypatch):
+    write_list("Call the bank")
+    reminders.add("call mum", NOW + 3600)
+    real_write = google_auth.calendar_write
+
+    def refuse_task_inserts(method, url, payload=None):
+        if method == "POST" and payload and "date" in payload.get("start", {}):
+            raise google_auth.GoogleError("refused", status=400)
+        return real_write(method, url, payload)
+
+    monkeypatch.setattr(google_auth, "calendar_write", refuse_task_inserts)
+    assert sync() == "error"
+    reminder_events = [b for b in cal.store().values() if "dateTime" in b["start"]]
+    assert len(reminder_events) == 1
+    assert [item["synced"] for item in reminders._load()] == [True]

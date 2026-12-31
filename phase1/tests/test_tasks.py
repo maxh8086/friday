@@ -144,3 +144,11 @@ def test_context_still_lists_ordinary_tasks_and_the_lock_is_an_rlock():
     with memory.directives_lock:          # re-entrant: the list functions take it again inside
         memory.add_directive("Buy milk")
     assert [d["text"] for d in memory.directives()] == ["Call the bank", "Buy milk"]
+
+
+def test_set_date_never_makes_an_ineligible_line_pushable():
+    write_list("take BP medicine at 9")
+    tasks.set_date("take BP medicine at 9", TODAY + timedelta(days=1))
+    tasks.reconcile(TODAY)
+    assert tasks.pending() == []
+    assert tasks.load()["items"] == []
