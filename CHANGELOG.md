@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.2.101 (branch `feat/remember-web-answer`)
+
+- Ask Friday to save something from the recent chat and she reads it back with its source, and keeps it only if you say yes. Passwords and ID numbers are refused; confidential things can be marked private. Before, "remember that" saved the word "that".
+
 ## v0.2.100 (branch `feat/portfolio-cdsl-import`)
 
 - Say "sync Upstox" or "sync Zerodha" to read your holdings from the broker after signing in on its page. Friday reads the changes back and saves only after your yes; she never places orders.
