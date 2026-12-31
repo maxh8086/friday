@@ -66,6 +66,8 @@ import askclaude     # "ask Claude ..." from the Local engine: shown first, sent
 import commandapproval  # a background task's shell command: the owner's Yes or No on the HUD (commandapproval.py)
 import hindi_replies  # Hindi replies for the fixed mail, calendar, summary and reminder answers (hindi_replies.py)
 import reminders       # reminders and timers: "remind me ...", "set a timer ..." (reminders.py)
+import medicines       # medicines: each person's doses, asked and recorded; private, no model (medicines.py)
+import presence        # whether someone is at the computer: keyboard or mouse input (presence.py)
 import intent          # the local model picks an action when no fixed phrase matches (intent.py)
 import mute_command    # "mute yourself" and its Hindi forms mute Friday with one line, no model (mute_command.py)
 import pause_words     # "wait", "ruko", "sorry" pause Friday over a reply or in the window (pause_words.py)
@@ -87,6 +89,7 @@ import calendar_sync  # copies reminders to the Friday calendar in Google Calend
 import tray            # the tray icon, its menu and the Talk hotkey (tray.py)
 import greeting         # the logon greeting: good morning, afternoon or evening, then the Hindi question (greeting.py)
 import google_auth     # Google sign-in for the calendar and mail reads (google_auth.py)
+import google_offer    # the check-first offer: an unclear mail or calendar question asks first (google_offer.py)
 import calendar_read   # today's calendar from Google, spoken as counts and times (calendar_read.py)
 import mail            # mail from Google: the HUD table, LinkedIn, reviews, counts (mail.py)
 import mail_actions    # what Friday changed in the mail, encrypted, and the undo (mail_actions.py)
@@ -95,6 +98,7 @@ import daily           # the daily summary: today's events and mail as counts (d
 import kb_commands     # "remember ...", "forget ...", "what do you know about ..." (kb_commands.py)
 import image_notes     # lecture notes from a picture, local model only (image_notes.py)
 import kb_search       # the Known facts text put into the Local and Claude prompts (kb_search.py)
+import kb_calendar     # the calendar's events kept as local memory facts, linked to people and projects (kb_calendar.py)
 import kb_embed        # the embedding server for meaning search, stopped when Friday quits (kb_embed.py)
 import kb_store        # the saved choices of the mail first look, and the habit counts (kb_store.py)
 import mail_first_look  # the mail first look: the last 30 days read once, the screen, the choices (mail_first_look.py)
@@ -195,6 +199,7 @@ FOLLOWUP_SECONDS = 20.0      # after a voice reply, the follow-up window lasts t
 FOLLOWUP_DELAY_SECONDS = 0.9 # the window opens this long after the reply ends, so Friday does not hear the tail of its own voice (the speaker is heard up to 0.46 s after a sentence)
 FOLLOWUP_CHIME_DELAY_SECONDS = 0.3 # with sounds on, the first window chimes this long after the reply ends (the chime is then heard before the wait)
 SPEAKER_LAG_SECONDS = 0.5    # the speaker plays this long after a sound is sent, so the chime is not recorded as the user
+MEDICINE_EVERY = 15           # seconds between medicine passes: the file is decrypted at each, so not every 0.5 s
 FOLLOWUP_MIN_WORDS = 2       # in a follow-up, a shorter transcript that is not a command is noise
 BARGE_ECHO_SECONDS = 0.8     # a talk-over capture that began while Friday played starts with about this much of its own echo
 CLOSING_PHRASES = ("stop", "thanks", "thank you", "that's all", "thats all", "never mind", "nevermind",
@@ -415,6 +420,34 @@ def google_request(text):
     return None
 
 
+def mark_checked(service):
+    """The time of the last read of this service, for the check-first offer (google_offer.py). Set only after a read
+    that worked. Only the time is kept: no mail, sender or subject. A store that cannot be written is logged by type."""
+    try:
+        kb_store.meta_set("checked_" + service, str(time.time()))
+    except Exception as error:   # the type only: a store error can hold a path
+        log.warning("Could not keep the last check time: %s", type(error).__name__)
+
+
+def last_checked(service):
+    """The time of the last read of this service, or None (never read, or the store cannot be read)."""
+    try:
+        value = kb_store.meta_get("checked_" + service)
+        return float(value) if value else None
+    except Exception as error:
+        log.warning("Could not read the last check time: %s", type(error).__name__)
+        return None
+
+
+def forget_checked():
+    """A new Google account is connected: the times for the old one are cleared."""
+    for service in ("mail", "calendar"):
+        try:
+            kb_store.meta_delete("checked_" + service)
+        except Exception as error:
+            log.warning("Could not clear the last check time: %s", type(error).__name__)
+
+
 def reminder_due(when, now=None):
     """The time a mail reminder is due: "1h" in one hour, "evening" 18:00 (tomorrow if past), "tomorrow" 09:00."""
     now = now or datetime.now()
@@ -608,6 +641,13 @@ class Friday:
         self.keep_lock = False         # an interrupt (talk-over request or name) will be followed by a request or a listen
         self._listen_task = None       # the listening round in progress (start_listening), if any
         self.follow_pending = False    # a follow-up window is due (the 0.4 s before it opens)
+        self._medicine_at = 0.0        # when the medicine pass last ran (at most every MEDICINE_EVERY seconds)
+        self._medicine_error_said = False   # the medicines file could not be read: said once, until it reads again
+        self._medicine_asked_at = -1e9      # when Friday last began a medicine question (a talk-over of it is dropped)
+        self._medicine_speaking = False     # the medicine question is being spoken now
+        self._medicine_wait = None          # (Intake, when): a registration question waits for the next sentence (60 s)
+        self._medicine_spoken = ""          # the last medicine question said (a talk-over of it is dropped)
+        self.last_request_at = 0.0     # the last time someone asked Friday something (typed or spoken)
         self.interrupt_pending = False # a yes, no or request that talked over the reply is being answered
         self.window_started = None     # time.monotonic() when the current follow-up window opened (its 20 s budget)
         self.window_wanted = False     # Stop, Esc or a spoken hold cut the reply: the window opens after it anyway
@@ -1428,11 +1468,49 @@ class Friday:
         reply, view = await asyncio.to_thread(self._google_reply, *google, hindi=hindi)
         if google[0] == "mail":
             mail_habits.start_background()   # counts what you do with mail, in the background
+        if google[0] == "calendar":
+            kb_calendar.start_background()   # keeps the calendar's events as local memory, in the background
         if view is not None:
             await self.send(view)
         if google[1] in UNDO_LINES and view is not None:   # the Undo button on the table does the undo
             await self.send(self._mail_result(reply, undo=google[1] == "undo_last"))
         return reply
+
+    def _check_offer(self, text, hindi):
+        """The check-first offer (google_offer.py): (line, question) for an unclear mail or calendar question, else None.
+        The question is None when nothing is asked: the "today only" line, or Google is not connected or expired.
+        Reads and calls nothing; a work computer gets no offer."""
+        if not settings.is_personal():
+            return None
+        found = google_offer.match(text)
+        if found is None:
+            return None
+        if found.other_day:                  # calendar on another day (match() never offers mail on another day)
+            return (google_offer.CALENDAR_DAY_HI if hindi else google_offer.CALENDAR_DAY), None
+        status = google_auth.status()
+        if status != "connected":
+            line = ("Your Google sign-in has expired. Open Settings and connect Google again." if status == "expired"
+                    else "Google isn't connected. Open Settings and press Connect Google.")
+            return line, None
+        line = google_offer.question(found.service, last_checked(found.service), time.time(), hindi)
+        return line, {"kind": "check_google", "service": found.service, "word": found.word, "hindi": hindi,
+                      "text": "", "query": "", "context": "", "pending": None}
+
+    async def _check_google_now(self, asked):
+        """The yes to the offer: the inbox searched for one sender or word, or the same as "check my mail" or
+        "what's on my calendar". Returns the reply; the table goes to the screen."""
+        hindi = bool(asked.get("hindi"))
+        if asked["service"] == "calendar":
+            return await self._google_turn(("calendar", "today"), hindi=hindi)
+        if not asked["word"]:
+            return await self._google_turn(("mail", "today"), hindi=hindi)
+        mail_habits.start_background()
+        try:
+            view, mails, more = await asyncio.to_thread(self._mail_open, "search", asked["word"])
+        except Exception as error:
+            return self._google_failure(error)
+        await self.send(view)
+        return google_offer.found_line(asked["word"], len(mails), more, hindi)
 
     def _google_reply(self, module_name, kind, hindi=False):
         """The reply and the HUD view for a calendar or mail request. Runs in a worker thread; no model is called.
@@ -1444,14 +1522,17 @@ class Friday:
             return f"I can only read today's {what} for now.", None
         try:
             if module_name == "group":           # mail by group (v0.2.53): "next", or the group's name
-                if kind == "next":
-                    return self._group_next(hindi)
-                return self._group_open(kind, hindi)
+                result = self._group_next(hindi) if kind == "next" else self._group_open(kind, hindi)
+                if kind != "next":           # "next" shows mail already held: nothing is read
+                    mark_checked("mail")
+                return result
             if module_name == "daily":
                 shown = []                          # the mail rows on the screen, for "read the first one" (v0.2.63)
                 spoken, view = daily.build(datetime.now(), hindi=hindi, shown=shown)
                 self._focus_show(shown)
                 daily.mark_shown()                  # asked for: no need to say it again at the greeting
+                mark_checked("mail")
+                mark_checked("calendar")
                 return spoken, view
             if module_name == "calendar":
                 result = calendar_read.today()
@@ -1460,6 +1541,7 @@ class Friday:
                          "unread": False, "linkedin": False} for e in result["events"]]
                 view = {"type": "google_view", "kind": "calendar", "title": "Calendar today", "rows": rows,
                         "more": bool(result["more"])}
+                mark_checked("calendar")
                 return reply, view
             if kind in UNDO_LINES:
                 view, _, _ = self._mail_open("all")    # the Undo button is on the table
@@ -1532,6 +1614,8 @@ class Friday:
             return
 
         def done(ok, message):
+            if ok:      # a new account: the times kept for the old one are cleared (google_offer.py)
+                forget_checked()
             self.send_from_thread({"type": "google", "state": google_auth.status(), "message": message})
             if ok:      # a first look waiting for this account starts in its own thread
                 threading.Thread(target=self._after_connect, name="first-look-connect", daemon=True).start()
@@ -1587,6 +1671,7 @@ class Friday:
         try:
             data = mail_first_look.read(lambda: self.quitting.is_set())   # only a server quit stops the read
             screen = mail_first_look.analyse(data["rows"], data["replied"], data["tags"], kb_store.choices())
+            mark_checked("mail")
         except mail_first_look.Stopped:
             self.send_from_thread({"type": "first_look", "state": "failed", "message": "Stopped reading your mail."})
             return
@@ -1788,6 +1873,42 @@ class Friday:
     async def _send_mail_counts(self, ws):
         await ws.send_json(await self.mail_counts_message())
 
+    @staticmethod
+    def _memory_read():
+        """The panel's rows, read in a worker thread. While the gate is closed no private row is returned, only the
+        count. If the gate closes during the read, the private rows read while it was open are dropped here."""
+        include = private_items.GATE.unlocked()
+        facts, hidden = kb_store.panel_facts(include_private=include)
+        if include and not private_items.GATE.unlocked():
+            kept = [f for f in facts if not f.private]
+            facts, hidden = kept, len(facts) - len(kept)
+        items = []
+        for fact in facts:
+            if fact.source_kind == "said":
+                source = "You said"
+            elif fact.source_kind == "web":
+                names = kb_store.site_names(kb_store.source_ref(fact.id).split("\n"))
+                source = f"Web: {names}" if names else "Web"
+            else:
+                source = str(fact.source_kind or "Unknown").capitalize()
+            items.append({"text": fact.note, "source": source,
+                          "date": datetime.fromtimestamp(fact.created_at).strftime("%Y-%m-%d")})
+        return items, hidden
+
+    async def memory_message(self):
+        """The memory panel's list: current facts, newest first. Only the text, the source and the date leave this
+        method, and nothing is logged. A database that cannot be read gives state "error", not an exception."""
+        try:
+            items, hidden = await asyncio.to_thread(self._memory_read)
+        except Exception as error:
+            log.warning("Memory list failed: %s", type(error).__name__)     # the type only
+            return {"type": "memory", "state": "error", "items": [], "locked": 0}
+        return {"type": "memory", "state": "ok", "items": items, "locked": hidden}
+
+    async def _send_memory(self, ws):
+        """Answers one page's memory_list. Only that page gets the list."""
+        await ws.send_json(await self.memory_message())
+
     async def image_notes_message(self, ws, msg):
         """A picture from the new HUD: notes by the local model, sent back to that page only. Not logged, not kept."""
         if not settings.is_personal():
@@ -1856,6 +1977,7 @@ class Friday:
         view = {"type": "google_view", "kind": "mail", "view": view_id, "title": MAIL_TITLES.get(filter, "Mail"),
                 "filter": filter, "query": query, "rows": rows, "more": more,
                 "can_change": google_auth.can_change_mail(), "can_calendar": google_auth.can_write_calendar()}
+        mark_checked("mail")
         return view, mails, more
 
     @staticmethod
@@ -1931,6 +2053,8 @@ class Friday:
         elif kind == "google_summary":
             _, view = daily.build(datetime.now())
             daily.mark_shown()
+            mark_checked("mail")
+            mark_checked("calendar")
             emit(view)
 
     def _job_list(self, msg, emit):
@@ -2104,6 +2228,8 @@ class Friday:
             await self.say_line("friday", spoken)
             await asyncio.to_thread(self.speak_reply, spoken)
             daily.mark_shown()
+            mark_checked("mail")
+            mark_checked("calendar")
         except asyncio.CancelledError:
             raise
         except Exception as error:
@@ -2357,6 +2483,7 @@ class Friday:
                         {"mails": [item], "sender": item["sender"], "address": item.get("address")}, hindi)
                     return spoken, screen, view, False
             groups = mail_explain.find(sender)
+            mark_checked("mail")
         except Exception as error:
             line = self._google_failure(error)
             return line, line, None, False
@@ -2601,6 +2728,10 @@ class Friday:
         text = await asyncio.to_thread(talk.transcribe, self.whisper, utterance, "wake")
         if self.barge.aborts != gen:
             self.hold.clear()                             # cancelled while it was heard: dropped
+            return
+        if await asyncio.to_thread(self._medicine_barge, text):
+            self.barge.reject()                           # a medicine answer heard over Friday (her own question too): nothing recorded, no model
+            self.hold.clear()
             return
         spoken, echo = self._spoken_now(), self.barge.trigger_phase == "playing"
         # Every barge-in capture was begun while the reply was in progress (pauses included), so only a stop
@@ -3025,6 +3156,8 @@ class Friday:
         while True:
             if await asyncio.to_thread(mail_habits.due):
                 await asyncio.to_thread(mail_habits.sync)
+            if await asyncio.to_thread(kb_calendar.due):
+                await asyncio.to_thread(kb_calendar.sync)
             if self is not None:              # None only when a test runs the loop alone (test_mail_habits)
                 await self._cdsl_tick()
             notice = self is not None and self.cdsl_notice
@@ -3370,6 +3503,8 @@ class Friday:
 
     def _stays_here(self, question):
         """True when the question is about private items or the portfolio: it is never sent to Claude, approved or not."""
+        if medicines.is_request(question) or medicines.names_medicine(question):
+            return True                                       # a medicine sentence is never sent to Claude
         if private_items.phrase(question) is not None or local_chat._private_facts_present(question):
             return True
         try:
@@ -3387,12 +3522,25 @@ class Friday:
                 return speakers.prompt("offer_no", "hi" if hindi else "en"), local_chat.route_label("instant"), None
             asyncio.create_task(self._start_voice_after_reply("enrol", hindi))    # after her reply has been spoken
             return speakers.prompt("offer_yes", "hi" if hindi else "en"), local_chat.route_label("instant"), None
+        if asked["kind"] == "medicine":            # a medicine change read back: stored only on yes (medicines.py)
+            change = asked["pending"]
+            if not yes:
+                return ("Not changed." if change.kind == "stop" else "Not added."), local_chat.route_label("instant"), None
+            try:
+                reply = await asyncio.to_thread(medicines.confirm, change, time.time())
+            except medicines.StoreError as error:
+                reply = str(error)
+            return reply, local_chat.route_label("instant"), None
         if asked["kind"] == "reminder":            # a new reminder: stored only on yes
             if not yes:
                 return (hindi_replies.reminder_not_set() if asked["hindi"] else "Not set."), local_chat.route_label("instant"), None
             reply = reminders.confirm(asked["draft"], hindi=asked["hindi"])
             self.wake_calendar()                   # the Friday calendar copy is made now, not at the next minute
             return reply, local_chat.route_label("instant"), None
+        if asked["kind"] == "check_google":        # "Shall I check now?": only yes reads (google_offer.py)
+            if not yes:
+                return google_offer.declined(bool(asked.get("hindi"))), local_chat.route_label("instant"), None
+            return await self._check_google_now(asked), local_chat.route_label("instant"), None
         if asked["kind"] == "mail_group":          # a spoken action on a mail group: only yes changes mail
             return await self._group_answer(asked, yes)
         if asked["kind"] in ("send_claude", "claude") and not settings.is_personal():
@@ -4077,6 +4225,97 @@ class Friday:
             self.busy = False
         await self.set_state("idle")
 
+    def _medicine_asked(self, reply):
+        """Keeps the registration question a reply asks, so the next sentence (within 60 s) is its answer."""
+        if reply is not None and reply.wait is not None:
+            self._medicine_wait = (reply.wait, time.time())
+            self._medicine_spoken = reply.text
+            self._medicine_asked_at = time.time()
+        return reply
+
+    async def _medicine_turn(self, text, in_hindi):
+        """The medicine Reply for a turn, or None when the text is not a medicine sentence. An open registration question
+        takes the next sentence unless that sentence is a command or a question (medicines.ends_wait). Everyone's
+        records need Windows Hello, as private items do; a damaged medicines file gives its message as the reply."""
+        wait, self._medicine_wait = self._medicine_wait, None
+        if wait is not None and time.time() - wait[1] <= 60 and not await asyncio.to_thread(medicines.ends_wait, text, wait[0].step):
+            return self._medicine_asked(await asyncio.to_thread(medicines.answer, wait[0], text, time.time()))
+        try:
+            reply = self._medicine_asked(await asyncio.to_thread(medicines.handle, text, time.time()))
+            if reply is not None and reply.needs_unlock:
+                if not private_items.GATE.unlocked():
+                    result = await asyncio.to_thread(private_items.GATE.unlock, self.PRIVATE_PROMPT)
+                    if result != "verified":
+                        return medicines.Reply(private_items.reply("unlock", result, in_hindi))
+                return medicines.Reply(await asyncio.to_thread(medicines.records, reply.scope, time.time(),
+                                                               medicines.lang_of(text)))
+            return reply
+        except medicines.StoreError:
+            return medicines.Reply(medicines.unreadable(medicines.lang_of(text)))
+
+    def _medicine_barge(self, text):
+        """A voice turn heard while Friday speaks that is a medicine answer ("haan", "Papa, dawai le li?", her own
+        question heard back): medicines.handle with spoken_over=True records nothing and no model is called. True
+        when the turn was one of these (it is dropped)."""
+        if not (self._medicine_speaking or time.time() - self._medicine_asked_at <= 10):
+            return False                              # not over Friday's own medicine question: an old barge-in path
+        if medicines.is_answer(text):
+            try:
+                medicines.handle(text, time.time(), spoken_over=True)
+            except medicines.StoreError:
+                pass
+            return True
+        return medicines.is_echo(text, self._medicine_spoken)   # her own question heard back: nothing recorded
+
+    def _someone_here(self, now):
+        """Someone is at the computer: keyboard or mouse input in the last PRESENT_SECONDS, or a request to Friday."""
+        return presence.idle_seconds() < presence.PRESENT_SECONDS or now - self.last_request_at < presence.PRESENT_SECONDS
+
+    async def _medicine_step(self, now=None):
+        """The medicine pass, at most every MEDICINE_EVERY seconds. The doses are brought up to date even when nobody is
+        here. When someone is here and Friday is idle and not paused: the missed news is said first (each once), else the
+        next question, which marks it asked and opens the follow-up window. Lines are shown and not stored, and spoken
+        unless muted. A StoreError is said once and does not stop anything else."""
+        now = time.time() if now is None else now
+        if now - self._medicine_at < MEDICINE_EVERY:
+            return
+        self._medicine_at = now
+        try:
+            await asyncio.to_thread(medicines.tick, now)
+            self._medicine_error_said = False
+            if not (self.is_idle() and not self.pause_hold and self._someone_here(now)):
+                return
+            if self._question_open() or self.follow_pending:
+                return                                # another question is open, or a follow-up is due: "haan" is theirs
+            news = await asyncio.to_thread(medicines.owner_news, now)
+            if news:
+                for message, dose_ids in news:
+                    await self._say_private(message, False)
+                    await asyncio.to_thread(medicines.news_told, dose_ids)
+                return
+            ask = await asyncio.to_thread(medicines.next_ask, now)
+            if ask is not None:
+                self._medicine_asked_at, self._medicine_speaking = now, True
+                self._medicine_spoken = ask.text
+                try:
+                    await self._say_private(ask.text, False)
+                finally:
+                    self._medicine_speaking = False
+                if ask.kind == "remind":                  # a line only: no answer is waited for
+                    await asyncio.to_thread(medicines.reminded, ask.dose_ids, now)
+                    return
+                if ask.kind == "when":                    # "dawai kitne baje li?": a time for two minutes
+                    await asyncio.to_thread(medicines.when_asked, ask.dose_ids, now)
+                else:
+                    await asyncio.to_thread(medicines.asked, ask.dose_ids, now)
+                if settings.follow_up() and not self.muted:
+                    self.follow_pending = True            # as after a spoken reply: "haan" needs no wake name
+                    asyncio.create_task(self._open_follow_up())
+        except medicines.StoreError as error:
+            if not self._medicine_error_said:
+                self._medicine_error_said = True
+                await self._say_private(str(error), False)
+
     async def announce_loop(self):
         """Say out loud when a background task finishes, or a reminder is due. Waits until Friday is idle, so it
         never talks over you."""
@@ -4098,6 +4337,7 @@ class Friday:
                 if idle and reminders.due() and not self.pause_hold:
                     await self._announce_due_reminders()
                     continue
+                await self._medicine_step()                      # medicines: the news, then the next question (every 15 s)
                 await self._pause_check()                        # the user is finished: the kept part is said
                 if not self.announcements or not idle or self.pause_hold:
                     await asyncio.sleep(0.5)
@@ -4329,7 +4569,10 @@ class Friday:
 
     def _private_changed(self, state):
         """The gate opened or closed (from any thread): the transcript is resent so private lines appear or hide.
-        During a turn the resend waits (_resend_for_private), so the turn's own lines are not wiped."""
+        During a turn the resend waits (_resend_for_private), so the turn's own lines are not wiped.
+        The pages are told at once (private_state), even during a turn, so an open Memory view drops its private rows."""
+        if self.loop is not None:
+            self.send_from_thread({"type": "private_state", "open": bool(state)})
         if getattr(self, "busy", False):
             self._private_pending = True
             if self.loop is not None:                  # a flush after the turn, if its reply line did not do it
@@ -4393,6 +4636,7 @@ class Friday:
 
     async def handle(self, text, source="typed", label=None):
         self.user_spoke = True                   # the user is talking or typing: the logon greeting is skipped
+        self.last_request_at = time.time()       # someone is here: medicine questions may be asked for 5 minutes
         if self.voice_session is not None:
             if source == "voice":               # a talk-over or wake round while the voice is learned: not a sentence, not a request
                 return
@@ -4511,8 +4755,9 @@ class Friday:
                     reply, answered_by, shown, ask_id = await self._portfolio_answer(asked, answer)
                 else:
                     reply, answered_by, shown = await self._answer_ask(asked, answer)
-                private = private or asked["kind"] in ("mail_group",) + PORTFOLIO_ASKS   # group and portfolio turns are private
-                keep_focus = asked["kind"] in ("mail_group", "local", "send_claude")   # a mail action, or a chat's yes or no
+                private = private or asked["kind"] in ("mail_group", "medicine", "check_google") + PORTFOLIO_ASKS   # group, medicine, offer and portfolio turns are private
+                keep_focus = asked["kind"] in ("mail_group", "local", "send_claude") or (
+                    asked["kind"] == "check_google" and asked["service"] == "mail")   # a mail action, a chat's yes or no, the mail offer
                 keep_private = asked["kind"] == "local" and bool(getattr(asked.get("pending"), "private", False))
                 tier = 2
                 if asked["kind"] in PORTFOLIO_ASKS:
@@ -4524,6 +4769,8 @@ class Friday:
                     elif reply and asked.get("origin") != "chat":   # a general answer is stored by the local turn
                         self._store_private_answer(reply, answered_by)
                 if asked["kind"] == "reminder":
+                    tier, store_engine = 1, "instant"
+                if asked["kind"] in ("medicine", "check_google"):
                     tier, store_engine = 1, "instant"
             elif portfolio_account is not None:  # the answer to "Which demat account?": the readback, before any other branch
                 private, store_engine, tier = True, "instant", 1
@@ -4663,6 +4910,18 @@ class Friday:
                         await self.send(view)
                     if question is not None:
                         ask_id = self.asks.open(self._with_print(question))    # Yes and No on the line; 30 seconds, as for a search
+            elif not yes_only and (medicine := await self._medicine_turn(text, in_hindi)) is not None:
+                # Medicines (medicines.py): a dose answer, a change to read back (Yes or No), the records or one fixed
+                # line. Private like the Google requests: nothing is stored, logged or sent to a model. It comes before
+                # the reminders, so "haan" for a medicine is not a reminder; an open yes or no question came first.
+                private = True
+                store_engine = "instant"
+                answered_by = local_chat.route_label("instant")
+                tier = 1
+                reply = medicine.text
+                if medicine.confirm is not None:
+                    ask_id = self.asks.open(self._with_print({"text": reply, "kind": "medicine", "query": "",
+                                                              "context": "", "pending": medicine.confirm}))
             elif not yes_only and (not change_here or (reminders.is_request(text) and _states_time(text))) and \
                     (reminder := reminders.handle(text, hindi=in_hindi)) is not None:   # a change request skips this, unless it is a reminder
                 if isinstance(reminder, reminders.Draft):     # a new reminder: read back, stored only on yes
@@ -4769,7 +5028,15 @@ class Friday:
                 previous_question = self.last_question
                 self.last_question = text            # only a request the router or a model answers can be "ask Claude"ed
                 reply, tier = router.route(text), 1      # Tier 1: answer from the vault, instantly
-                if reply is None and not yes_only:
+                offer = self._check_offer(text, in_hindi) if reply is None and not yes_only else None
+                if offer is not None:
+                    # an unclear mail or calendar question: asked first, before the picker or any model (google_offer.py)
+                    self.last_question = previous_question
+                    private, store_engine, tier = True, "instant", 1
+                    reply, question = offer
+                    if question is not None:
+                        ask_id = self.asks.open(self._with_print(question))    # Yes and No on the line; 30 seconds
+                elif reply is None and not yes_only:
                     # no fixed phrase and no vault answer: the local model may pick one of the actions (intent.py)
                     tool, args = "skipped", {}
                     if settings.understand_wordings():
@@ -5898,6 +6165,8 @@ async def websocket_endpoint(ws: WebSocket):
                 await ws.send_json(await asyncio.to_thread(friday.chatgpt_sign_out))
             elif kind == "mail_counts":                                # the new page's mail tile: numbers only
                 asyncio.create_task(friday._send_mail_counts(ws))
+            elif kind == "memory_list":                                # the Memory panel: current facts, to this page only
+                asyncio.create_task(friday._send_memory(ws))
             elif kind == "image_notes":                                # a picture for lecture notes: local model only
                 asyncio.create_task(friday.image_notes_message(ws, msg))
             elif kind == "notes_search":
