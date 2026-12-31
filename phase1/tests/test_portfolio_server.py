@@ -4,6 +4,8 @@ send one; the confirm question saves only on yes. The quote sheet, the store and
 nothing here reaches the network, Google or llama-server."""
 
 import asyncio
+import json
+from datetime import datetime, timedelta, timezone
 import sys
 from pathlib import Path
 
@@ -20,6 +22,8 @@ import portfolio_store  # noqa: E402
 import portfolio_backup  # noqa: E402
 import private_items   # noqa: E402
 import portfolio_chat  # noqa: E402
+import portfolio_alerts  # noqa: E402
+import price_source    # noqa: E402
 import quotes          # noqa: E402
 import settings        # noqa: E402
 from quotes import Quote  # noqa: E402
@@ -643,3 +647,160 @@ def test_restore_command_without_a_local_file_says_no_backup_here(env, portfolio
 def test_no_securities_refresh_runs_at_start_up():
     assert not hasattr(server, "securities_loop") and not hasattr(server, "securities_pass")
     assert not hasattr(server, "SECURITIES_INTERVAL_SECONDS")
+
+
+# --- price alerts (Task 5): the watcher asks first, answers come from the question, nothing is logged or sent to a model
+
+ALERT_DAY = datetime(2026, 12, 31, 10, 0, tzinfo=timezone(timedelta(hours=5, minutes=30)))
+
+
+@pytest.fixture
+def watching(env, portfolio, monkeypatch):
+    """A drop watch on BEL (reference 2850, 10 percent: level 2565) and a sell level of 2400, the alert state kept in
+    memory, and a price feed the test sets: a quote at 2500 crosses both levels. No model, no sheet, no file."""
+    state = {"price": 2500.0, "now": ALERT_DAY, "nifty": ALERT_DAY, "closed": False, "fail": False, "calls": 0,
+             "alerts": {"fired": [], "waiting": [], "closed_on": "", "unavailable_on": ""}}
+    monkeypatch.setattr(portfolio_store, "watches", lambda: {"NSE:BEL": portfolio_store.Watch(
+        "NSE:BEL", 2850.0, "09:20", 10.0)})
+    monkeypatch.setattr(portfolio_store, "levels", lambda: {"NSE:BEL": portfolio_store.Levels("NSE:BEL", None, 2400.0)})
+    monkeypatch.setattr(portfolio_store, "alert_state", lambda: json.loads(json.dumps(state["alerts"])))
+    monkeypatch.setattr(portfolio_store, "save_alert_state", lambda new: state.update(alerts=json.loads(json.dumps(new))))
+    monkeypatch.setattr(portfolio_alerts, "now", lambda: state["now"])
+    monkeypatch.setattr(settings, "is_personal", lambda: True)
+    spoken = []
+    env.j.speak_reply = spoken.append                # the instance speaks into the list (the fixture stubs it too)
+
+    def feed(items, sheet_id, now=None):
+        state["calls"] += 1
+        if state["fail"]:
+            raise google_auth.GoogleError("Sheets is unreachable.")
+        status = "closed" if state["closed"] else "fresh"
+        return {"NSE:BEL": Quote("NSE:BEL", state["price"], None, "Bharat Electronics Ltd", state["now"], status),
+                quotes.NIFTY: Quote(quotes.NIFTY, 24000.0, None, "Nifty 50", state["nifty"], status)}
+
+    monkeypatch.setattr(price_source, "get", feed)
+    state["spoken"] = spoken
+    env.j.state = "idle"                  # Friday is free to speak, as after start-up
+    return state
+
+
+def tick(env):
+    run(env, lambda: env.j._alert_tick())
+
+
+def alert_lines(env):
+    return [line for line in friday_lines(env) if line == hindi.plain_stops(portfolio_alerts.ASK[0])]
+
+
+def test_a_crossed_level_asks_first_and_says_nothing_about_the_company(env, portfolio, watching):
+    tick(env)
+    assert friday_lines(env) == [hindi.plain_stops(portfolio_alerts.ASK[0])]
+    assert watching["spoken"] == [portfolio_alerts.ASK[0]]
+    assert env.j.asks.current()["kind"] == "price_alert"
+    assert watching["calls"] == 1 and portfolio["calls"] == {"claude": [], "local": [], "chatgpt": []}
+
+
+def test_two_crossed_levels_share_one_question(env, portfolio, watching):
+    tick(env)
+    tick(env)
+    assert len(alert_lines(env)) == 1
+    assert len(watching["alerts"]["waiting"]) == 2
+
+
+def test_yes_while_locked_asks_hello_first_then_gives_the_full_text_privately(env, portfolio, watching, locked,
+                                                                               monkeypatch):
+    stored, logged = [], []
+    monkeypatch.setattr(conversations, "append", lambda turn, **kwargs: stored.append(turn))
+    monkeypatch.setattr(server.Friday, "log", lambda self, *a, **k: logged.append(a))
+    tick(env)
+    ask(env, "yes")
+    assert len(locked["calls"]) == 1
+    assert "Bharat Electronics Ltd: price 2500.00 is at or below your drop level of 2565.00." in friday_lines(env)[-1]
+    assert watching["alerts"]["waiting"] == []
+    assert all(turn.get("private") is True for turn in stored) and stored
+    assert logged == []
+
+
+def test_a_no_keeps_the_alert_waiting_and_it_is_not_asked_again(env, portfolio, watching):
+    tick(env)
+    ask(env, "no")
+    assert env.j.asks.current() is None
+    tick(env)                                              # a later check: the same level, not asked again
+    assert env.j.asks.current() is None and len(alert_lines(env)) == 1
+    assert len(watching["alerts"]["waiting"]) == 2 and all(i["asked"] for i in watching["alerts"]["waiting"])
+
+
+def test_price_alerts_tells_what_waits_after_a_hello_check(env, portfolio, watching, locked):
+    tick(env)
+    ask(env, "no")
+    ask(env, "price alerts")
+    assert len(locked["calls"]) == 1
+    assert "2500.00" in friday_lines(env)[-1]
+    assert watching["alerts"]["waiting"] == []
+
+
+def test_short_names_the_company_and_gives_the_full_text_after_the_close(env, portfolio, watching):
+    tick(env)
+    ask(env, "short")
+    assert "Bharat Electronics Ltd has reached one of your price levels." in friday_lines(env)[-1]
+    assert "2500" not in friday_lines(env)[-1]
+    assert env.j.asks.current() is None and watching["alerts"]["waiting"][0]["full_after"]
+    watching["now"] = ALERT_DAY.replace(hour=15, minute=30)
+    watching["nifty"] = watching["now"]
+    tick(env)
+    assert env.j.asks.current()["kind"] == "price_alert"
+    ask(env, "yes")
+    assert "2500.00" in friday_lines(env)[-1]
+
+
+def test_silent_shows_the_full_text_and_does_not_speak_it(env, portfolio, watching):
+    tick(env)
+    watching["spoken"].clear()
+    ask(env, "silent")
+    assert "2500.00" in friday_lines(env)[-1]
+    assert watching["spoken"] == []
+
+
+def test_muted_shows_the_full_text_without_speaking(env, portfolio, watching):
+    tick(env)
+    watching["spoken"].clear()
+    env.j.muted = True
+    ask(env, "yes")
+    assert "2500.00" in friday_lines(env)[-1]
+    assert watching["spoken"] == []
+
+
+def test_a_fired_level_does_not_repeat_after_a_restart(env, portfolio, watching):
+    tick(env)
+    ask(env, "no")
+    env.j._alert_last = None                               # Friday restarts: the state is kept, the check starts again
+    tick(env)
+    assert env.j.asks.current() is None and len(watching["alerts"]["waiting"]) == 2
+
+
+def test_guest_mode_watches_nothing(env, portfolio, watching, monkeypatch):
+    monkeypatch.setattr(settings, "is_personal", lambda: False)
+    tick(env)
+    assert watching["calls"] == 0 and friday_lines(env) == []
+
+
+def test_a_failed_read_in_market_hours_says_unavailable_once_a_day(env, portfolio, watching):
+    watching["fail"] = True
+    tick(env)
+    watching["now"] = ALERT_DAY.replace(minute=6)
+    env.j._alert_last = None
+    tick(env)
+    lines = [line for line in friday_lines(env) if line == portfolio_alerts.UNAVAILABLE[0]]
+    assert len(lines) == 1 and watching["alerts"]["fired"] == []
+
+
+def test_the_closing_line_is_asked_once_after_the_close(env, portfolio, watching, locked):
+    watching["now"] = ALERT_DAY.replace(hour=16, minute=0)
+    watching["nifty"] = ALERT_DAY.replace(hour=15, minute=29)
+    watching["closed"] = True
+    tick(env)
+    ask(env, "yes")
+    assert friday_lines(env)[-1] == "Bharat Electronics Ltd: closing price 2500.00."
+    watching["now"] = ALERT_DAY.replace(hour=16, minute=5)
+    tick(env)
+    assert env.j.asks.current() is None

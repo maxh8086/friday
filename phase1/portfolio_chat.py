@@ -136,7 +136,7 @@ SET_LEVELS_TOOL = {"type": "function", "function": {
         "required": ["name"]}}}
 WATCH_TOOL = {"type": "function", "function": {
     "name": "watch",
-    "description": "Propose a watch level a percent below a company's price now. It is only stored: Friday does not send alerts.",
+    "description": "Propose a watch level a percent below a company's price now. It is stored, and Friday tells the user when it is crossed, while Friday and this PC are running.",
     "parameters": {"type": "object", "properties": {
         "name": COMPANY,
         "drop_percent": {"type": "number", "description": "fall in percent, as the user said it (default 10)"},
@@ -419,7 +419,7 @@ def _same_company(item, quote):
     return bool(words) and words[0] in _tokens(quote.name)
 
 
-def _checked_quote(item, quote):
+def checked_quote(item, quote):
     """The quote, or an unavailable quote when the sheet names another company. Returns (quote, reason)."""
     if quote is not None and not _same_company(item, quote):
         return Quote(quote.symbol, None, None, quote.name, quote.time, "unavailable"), \
@@ -523,12 +523,12 @@ class _Turn:
     def _quote(self, item):
         """The checked quote of one company from the sheet (None when the sheet has none)."""
         table = quotes.get([item.symbol], portfolio_store.sheet_id())
-        return _checked_quote(item, table.get(item.symbol))[0]
+        return checked_quote(item, table.get(item.symbol))[0]
 
     def _read(self, item):
         self.company = True
         table = quotes.get([item.symbol], portfolio_store.sheet_id())
-        quote, mismatch = _checked_quote(item, table.get(item.symbol))
+        quote, mismatch = checked_quote(item, table.get(item.symbol))
         label = _label(item)
         if quote is None:
             shown = _Shown(label, Quote(item.symbol, None, None, "", None, "unavailable"), reason="no quote")
@@ -572,7 +572,7 @@ class _Turn:
         checked = {}
         for symbol in symbols:
             item = known.get(symbol) or _holding_item(holdings, symbol)
-            checked[symbol] = _checked_quote(item, table.get(symbol))[0]
+            checked[symbol] = checked_quote(item, table.get(symbol))[0]
         levels = portfolio_store.levels()
         figures = portfolio_report.summary(holdings, checked, levels, synced=portfolio_store.synced_times())
         self.summary_text = portfolio_report.summary_text(figures, self.hindi)

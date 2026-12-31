@@ -149,3 +149,99 @@ def test_hindi_wording_is_devanagari():
     assert any("\u0900" <= ch <= "\u097f" for ch in alerts.short_text(items, True))
     assert any("\u0900" <= ch <= "\u097f" for ch in alerts.ASK[1])
     assert any("\u0900" <= ch <= "\u097f" for ch in alerts.UNAVAILABLE[1])
+
+
+# --- waiting items: one question, answers, the full text after the close (Task 5) ---
+
+def item(symbol=BEL, kind="drop", price=2500.0, name="Bharat Electronics Limited"):
+    return {"kind": kind, "symbol": symbol, "name": name, "price": price, "level": 2565.0,
+            "time": "2026-12-31T10:00:00+05:30"}
+
+
+def test_new_items_wait_unasked_and_one_question_covers_them():
+    waiting = alerts.add_waiting([], [item(), item(symbol="NSE:RELIANCE", name="Reliance")])
+    now = dt(2026, 12, 31, 10, 0)
+    assert [w["asked"] for w in waiting] == [False, False]
+    assert alerts.question_due(waiting, now)
+    asked = alerts.mark_asked(waiting, now)
+    assert all(w["asked"] for w in asked)
+    assert not alerts.question_due(asked, dt(2026, 12, 31, 12, 0))     # an unanswered question is not asked again
+
+
+def test_a_yes_delivers_the_full_text_and_clears_the_waiting_items():
+    now = dt(2026, 12, 31, 10, 0)
+    waiting = alerts.mark_asked(alerts.add_waiting([], [item()]), now)
+    items, left = alerts.deliver(waiting, now, "full")
+    assert [i["symbol"] for i in items] == [BEL] and left == []
+
+
+def test_items_not_yet_asked_are_not_delivered():
+    now = dt(2026, 12, 31, 10, 0)
+    waiting = alerts.add_waiting([], [item()])
+    items, left = alerts.deliver(waiting, now, "full")
+    assert items == [] and left == waiting
+
+
+def test_a_no_leaves_the_items_waiting_for_a_later_ask():
+    now = dt(2026, 12, 31, 10, 0)
+    waiting = alerts.mark_asked(alerts.add_waiting([], [item()]), now)
+    assert [i["symbol"] for i in alerts.pending(waiting)] == [BEL]     # the no changes nothing; "price alerts" finds it
+
+
+def test_a_short_keeps_the_items_until_after_the_close_that_day():
+    now = dt(2026, 12, 31, 11, 0)
+    waiting = alerts.mark_asked(alerts.add_waiting([], [item()]), now)
+    items, left = alerts.deliver(waiting, now, "short")
+    assert items and left[0]["full_after"] == dt(2026, 12, 31, 15, 30).isoformat()
+    assert not alerts.question_due(left, dt(2026, 12, 31, 15, 29))
+    assert alerts.question_due(left, dt(2026, 12, 31, 15, 30))
+
+
+@pytest.mark.parametrize("now, full_day", [(dt(2026, 12, 31, 16, 0), (2027, 1, 1)),    # Thursday after the close: Friday
+                                           (dt(2027, 1, 1, 16, 0), (2027, 1, 4)),     # Friday after: Monday
+                                           (dt(2027, 1, 2, 10, 0), (2027, 1, 4))])    # Saturday: Monday
+def test_after_the_close_the_full_text_comes_the_next_trading_day(now, full_day):
+    waiting = alerts.mark_asked(alerts.add_waiting([], [item()]), now)
+    _, left = alerts.deliver(waiting, now, "short")
+    assert left[0]["full_after"] == dt(*full_day, 15, 30).isoformat()
+
+
+def test_a_full_question_after_a_short_is_asked_once_and_a_no_stops_it():
+    now = dt(2026, 12, 31, 11, 0)
+    waiting = alerts.mark_asked(alerts.add_waiting([], [item()]), now)
+    _, waiting = alerts.deliver(waiting, now, "short")
+    later = dt(2026, 12, 31, 15, 30)
+    assert alerts.question_due(waiting, later)
+    waiting = alerts.mark_asked(waiting, later)
+    assert not alerts.question_due(waiting, dt(2026, 12, 31, 16, 0))
+    assert [i["symbol"] for i in alerts.pending(waiting)] == [BEL]
+
+
+def test_the_closing_items_name_only_usable_closed_or_fresh_prices():
+    table = {BEL: quote(2850.4, status="closed"), "NSE:X": quote(None, status="unavailable", symbol="NSE:X")}
+    found = alerts.closing_items(table, [BEL, "NSE:X"])
+    assert [(i["kind"], i["symbol"], i["price"]) for i in found] == [("close", BEL, 2850.4)]
+
+
+def test_the_close_wording_gives_the_closing_price_in_full_and_no_price_in_short():
+    found = [{"kind": "close", "symbol": BEL, "name": "Bharat Electronics Limited", "price": 2850.4, "level": None,
+              "time": ""}]
+    assert "2850.40" in alerts.full_text(found, hindi=False)
+    assert "2850" not in alerts.short_text(found, hindi=False)
+    assert "Bharat Electronics Limited" in alerts.short_text(found, hindi=False)
+
+
+@pytest.mark.parametrize("text, word", [("yes", "yes"), ("haan", "yes"), ("हाँ", "yes"), ("Yes.", "yes"),
+                                         ("short", "short"), ("short mein batao", "short"),
+                                         ("short में बताओ", "short"), ("silent", "silent"), ("chup", "silent"),
+                                         ("no", "no"), ("nahi", "no"), ("नहीं", "no"),
+                                         ("what time is it", None), ("yes and tell me about BEL", None)])
+def test_the_answer_words_to_the_alert_question(text, word):
+    assert alerts.answer_word(text) == word
+
+
+@pytest.mark.parametrize("text, found", [("price alerts", True), ("alerts batao", True),
+                                         ("price alerts बताओ", True), ("अलर्ट बताओ", True),
+                                         ("what are the alerts for BEL", False), ("price alerts set karo", False)])
+def test_the_price_alerts_command_is_a_whole_sentence(text, found):
+    assert alerts.command(text) is found

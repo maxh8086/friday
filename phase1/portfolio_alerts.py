@@ -6,6 +6,8 @@ A stale, closed (unless allowed) or missing quote never fires and never changes 
 """
 
 import dataclasses
+import re
+from datetime import datetime, time, timedelta
 
 import quotes
 
@@ -13,6 +15,18 @@ CHECK_SECONDS = 300
 ASK = ("I have a private notification about the portfolio. Shall I tell you?",
        "पोर्टफोलियो के बारे में मेरी एक निजी सूचना है। क्या मैं आपको बताऊँ?")
 UNAVAILABLE = ("Price watching is unavailable right now.", "अभी कीमत की निगरानी उपलब्ध नहीं है।")
+NOTHING_WAITING = ("No price alerts are waiting.", "कोई प्राइस अलर्ट बाकी नहीं है।")
+FULL_TIME = time(15, 30)     # the full text of a short-form alert comes after this, IST, on a trading day
+YES_WORDS = {"yes", "y", "yeah", "yep", "ok", "okay", "yes please", "tell me", "yes tell me", "batao", "bata do",
+             "haan", "han", "ha", "ji", "हाँ", "हां", "हा", "हाँ बताओ", "हां बताओ", "बताओ"}
+NO_WORDS = {"no", "n", "nope", "nahi", "nahin", "na", "not now", "नहीं", "नही", "रहने दो", "बाद में"}
+SHORT_WORDS = {"short", "short batao", "short mein batao", "short me batao", "short में बताओ", "short में", "short me",
+               "छोटा बताओ", "छोटे में बताओ"}
+SILENT_WORDS = {"silent", "silently", "chup", "chup raho", "text only", "text mein", "चुप", "चुप रहो",
+                "बिना आवाज़", "बिना आवाज"}
+COMMAND_WORDS = {"price alerts", "price alert", "alerts", "alerts batao", "price alerts batao", "alerts bata do",
+                 "price alerts bata do", "price alerts बताओ", "alerts बताओ", "अलर्ट बताओ", "price alerts दिखाओ",
+                 "अलर्ट दिखाओ"}
 
 
 @dataclasses.dataclass(frozen=True)
@@ -87,10 +101,13 @@ def closing_due(now, closed_on, market_traded_today):
 
 
 def full_text(items, hindi):
-    """The full wording for crossed levels. Only call this after a yes, with private items unlocked."""
+    """The full wording for crossed levels and closing prices. Only call this after a yes, with private items unlocked."""
     lines = []
     for item in items:
-        if hindi:
+        if item["kind"] == "close":
+            lines.append(f"{item['name']}: बंद होने पर कीमत {item['price']:.2f} है।" if hindi
+                         else f"{item['name']}: closing price {item['price']:.2f}.")
+        elif hindi:
             side = "नीचे" if item["kind"] == "drop" else "ऊपर"
             lines.append(f"{item['name']}: कीमत {item['price']:.2f} है, जो आपके {item['level']:.2f} स्तर पर या उससे {side} है।")
         else:
@@ -103,5 +120,107 @@ def full_text(items, hindi):
 def short_text(items, hindi):
     """Name and one line only, no price."""
     if hindi:
-        return " ".join(f"{item['name']} आपके स्तर तक पहुँच गई है।" for item in items)
-    return " ".join(f"{item['name']} has reached one of your price levels." for item in items)
+        return " ".join(f"{item['name']} की आज की अपडेट है।" if item["kind"] == "close"
+                        else f"{item['name']} आपके स्तर तक पहुँच गई है।" for item in items)
+    return " ".join(f"{item['name']} has today's closing update." if item["kind"] == "close"
+                    else f"{item['name']} has reached one of your price levels." for item in items)
+
+
+# ---- what waits, and the answers to the question (Task 5) -----------------------------------------------------------
+# A waiting item is an alert dict plus two fields: asked (its question was opened) and full_after (ISO time, or "" when
+# the full text is due now). A short answer sets full_after to the next close; a no leaves the item waiting, not asked.
+
+def now():
+    """The clock the watcher reads. Tests replace it."""
+    return datetime.now(quotes.IST)
+
+
+def _words(text):
+    return " ".join(re.sub(r"[^\w\u0900-\u097f\s]", "", str(text or "").lower()).split())
+
+
+def answer_word(text):
+    """"yes", "no", "short" or "silent" when the whole reply is one of those words (English or Hindi), else None."""
+    words = _words(text)
+    for word, forms in (("yes", YES_WORDS), ("no", NO_WORDS), ("short", SHORT_WORDS), ("silent", SILENT_WORDS)):
+        if words in forms:
+            return word
+    return None
+
+
+def command(text):
+    """True when the whole sentence asks what price alerts are waiting ("price alerts", "alerts batao")."""
+    return _words(text) in COMMAND_WORDS
+
+
+def add_waiting(waiting, items):
+    """The waiting items with the new ones added, each not yet asked."""
+    return [dict(w) for w in waiting] + [dict(item, asked=False, full_after="") for item in items]
+
+
+def _due(waiting_item, moment):
+    if waiting_item.get("full_after"):
+        return datetime.fromisoformat(waiting_item["full_after"]) <= moment
+    return not waiting_item.get("asked", False)
+
+
+def _pending(waiting_item):
+    """Asked, and waiting for a yes, no or short answer; the full text is not due yet."""
+    return bool(waiting_item.get("asked")) and not waiting_item.get("full_after")
+
+
+def question_due(waiting, moment):
+    """True when a question should be opened now: a new item, or a short item whose full text is due."""
+    return any(_due(w, moment) for w in waiting)
+
+
+def mark_asked(waiting, moment):
+    """Marks the items due for a question as asked (their full text is due now, so the full_after time is cleared)."""
+    out = []
+    for w in waiting:
+        w = dict(w)
+        if _due(w, moment):
+            w["asked"], w["full_after"] = True, ""
+        out.append(w)
+    return out
+
+
+def pending(waiting):
+    """The waiting items a yes would tell."""
+    return [dict(w) for w in waiting if _pending(w)]
+
+
+def next_full(moment):
+    """When the full text of a short alert is due: 15:30 IST today if it is a weekday before the close, else 15:30 on the
+    next weekday."""
+    local = quotes._ist(moment)
+    day = local.date()
+    if local.weekday() >= 5 or local.hour * 60 + local.minute >= quotes.CLOSE_MINUTE:
+        day += timedelta(days=1)
+        while day.weekday() >= 5:
+            day += timedelta(days=1)
+    return datetime.combine(day, FULL_TIME, tzinfo=quotes.IST).isoformat()
+
+
+def deliver(waiting, moment, mode):
+    """What a yes, short or silent answer tells, and the waiting list after it. mode "short" keeps the items until their
+    full text is due; "full" removes them. Items not yet asked are never told."""
+    told = pending(waiting)
+    if mode == "short":
+        due_at = next_full(moment)
+        left = [dict(w, full_after=due_at) if _pending(w) else dict(w) for w in waiting]
+    else:
+        left = [dict(w) for w in waiting if not _pending(w)]
+    return told, left
+
+
+def closing_items(table, symbols):
+    """One closing item for each watched company whose sheet quote is usable (fresh or closed) after the close."""
+    found = []
+    for symbol in symbols:
+        quote = table.get(symbol)
+        if quote is None or quote.price is None or quote.status not in ("fresh", "closed"):
+            continue
+        found.append({"kind": "close", "symbol": symbol, "name": quote.name, "price": quote.price, "level": None,
+                      "time": quote.time.isoformat() if quote.time else ""})
+    return found
