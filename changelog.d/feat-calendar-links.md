@@ -1,0 +1,3 @@
+- Friday now links your calendar events to people and projects, on this computer only.
+- Calendar facts are never sent to Claude or ChatGPT, and are shown only after "unlock private items".
+- Claude can no longer read Friday's data folder.
