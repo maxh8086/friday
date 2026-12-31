@@ -254,3 +254,115 @@ def test_facts_go_ninety_days_after_the_event():
     assert sql("SELECT COUNT(*) FROM calendar_item")[0][0] == 0
     assert sql("SELECT COUNT(*) FROM thing WHERE type = 'Event'")[0][0] == 0
     assert person(RAVI) is not None           # people stay; their meeting counts are kept 13 months
+
+
+# ---------------------------------------------------------------------------
+# The sync (kb_calendar): one read a day, never raises, never logs a title or a name
+# ---------------------------------------------------------------------------
+import logging  # noqa: E402
+
+import pytest  # noqa: E402
+
+import calendar_read  # noqa: E402
+import google_auth  # noqa: E402
+import kb_calendar  # noqa: E402
+import settings  # noqa: E402
+from datetime import datetime, timedelta  # noqa: E402
+
+SECRET_TITLE = "Confidential Lantern review"
+SECRET_GUEST = "Quill Harbour"
+
+
+def connected(monkeypatch, events=None, error=None):
+    """Google is connected and between() answers the given events (or raises error). Returns the calls it got."""
+    calls = []
+    monkeypatch.setattr(google_auth, "status", lambda: "connected")
+
+    def between(start, end, now=None):
+        calls.append((start, end))
+        if error is not None:
+            raise error
+        return list(events or [])
+    monkeypatch.setattr(calendar_read, "between", between)
+    return calls
+
+
+def calendar_events_count():
+    return sql("SELECT COUNT(*) FROM thing WHERE type = 'Event' AND source_kind = 'calendar'")[0][0]
+
+
+def test_sync_stores_the_read_and_records_the_time(monkeypatch):
+    connected(monkeypatch, [ev("k1", "Ravi review", MAR4, MAR4_END, [g(RAVI, "Ravi")])])
+    assert kb_calendar.sync(now=NOW) is True
+    assert calendar_events_count() == 1
+    assert kb_store.meta_get("calendar_synced_at") is not None
+
+
+def test_the_read_covers_7_days_back_and_30_ahead(monkeypatch):
+    calls = connected(monkeypatch, [])
+    kb_calendar.sync(now=NOW)
+    start, end = calls[0]
+    assert end - start == timedelta(days=37)
+    assert datetime.fromtimestamp(NOW) - start == timedelta(days=7)
+
+
+def test_failed_read_changes_nothing(monkeypatch):
+    connected(monkeypatch, [ev("k1", "Ravi review", MAR4, MAR4_END, [g(RAVI, "Ravi")])])
+    assert kb_calendar.sync(now=NOW) is True
+    before_items = sql("SELECT key, starts, ends FROM calendar_item ORDER BY key")
+    before_links = cal_links()
+    connected(monkeypatch, error=google_auth.GoogleError("Google said no."))
+    assert kb_calendar.sync(now=NOW + 60) is False
+    assert sql("SELECT key, starts, ends FROM calendar_item ORDER BY key") == before_items
+    assert cal_links() == before_links
+    assert calendar_events_count() == 1
+
+
+def test_sync_logs_no_title_or_name(monkeypatch, caplog):
+    connected(monkeypatch, error=ValueError(f"{SECRET_TITLE} with {SECRET_GUEST}"))
+    caplog.set_level(logging.DEBUG)
+    assert kb_calendar.sync(now=NOW) is False
+    assert "ValueError" in caplog.text
+    assert SECRET_TITLE not in caplog.text and SECRET_GUEST not in caplog.text
+
+
+def test_work_computer_reads_nothing(monkeypatch):
+    monkeypatch.setattr(settings, "is_personal", lambda: False)
+    calls = connected(monkeypatch, [ev("k1", "Ravi review", MAR4, MAR4_END, [g(RAVI, "Ravi")])])
+    assert kb_calendar.sync(now=NOW) is None
+    assert calls == []
+    assert kb_store.meta_get("calendar_synced_at") is None
+
+
+def test_not_connected_gives_none_and_reads_nothing(monkeypatch):
+    calls = connected(monkeypatch, [])
+    monkeypatch.setattr(google_auth, "status", lambda: "signed_out")
+    assert kb_calendar.sync(now=NOW) is None
+    assert calls == []
+
+
+def test_a_sync_already_running_is_skipped(monkeypatch):
+    calls = connected(monkeypatch, [])
+    assert kb_calendar.LOCK.acquire(blocking=False)
+    try:
+        assert kb_calendar.sync(now=NOW) is None
+    finally:
+        kb_calendar.LOCK.release()
+    assert calls == []
+
+
+def test_due_after_23_hours(monkeypatch):
+    assert kb_calendar.due(now=NOW) is True
+    kb_store.meta_set("calendar_synced_at", repr(NOW))
+    assert kb_calendar.due(now=NOW + 3600) is False
+    assert kb_calendar.due(now=NOW + 24 * 3600) is True
+
+
+def test_start_background_starts_at_most_once_in_five_minutes(monkeypatch):
+    started = []
+    monkeypatch.setattr(kb_calendar, "_spawn", lambda target: started.append(target))
+    monkeypatch.setitem(kb_calendar.BACKGROUND, "at", None)
+    assert kb_calendar.start_background(now=NOW) is True
+    assert kb_calendar.start_background(now=NOW + 100) is False
+    assert kb_calendar.start_background(now=NOW + 301) is True
+    assert started == [kb_calendar.sync, kb_calendar.sync]

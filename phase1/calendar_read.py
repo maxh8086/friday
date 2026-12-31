@@ -1,6 +1,7 @@
 """
 Today's calendar from Google (calendar_read.py): recognises a calendar request, reads today's events and says the
-counts and times aloud. Titles and places go to the HUD only, never to a model, the request log or the store.
+counts and times aloud. Titles and places go to the HUD only, never to a model or the request log. The range read
+for memory (between) is stored locally by kb_calendar.py, and never sent to a model.
 """
 
 import re

@@ -276,3 +276,13 @@ def test_a_service_being_down_is_said_in_words():
 
 def test_a_narrow_window_uses_the_short_clock_so_it_clears_the_model_buttons():
     assert "const small = matchMedia('(max-width: 1000px)').matches;" in _next()
+
+
+CALENDAR_NOTE = ("Friday also keeps the titles, dates and guests of your calendar events on this computer, to link "
+                 "them to people and projects. They are never sent to Claude or ChatGPT.")
+
+
+
+def test_the_google_settings_notes_say_calendar_events_stay_on_this_computer():
+    for page in (INDEX, NEXT):
+        assert CALENDAR_NOTE in page.read_text(encoding="utf-8"), page.name

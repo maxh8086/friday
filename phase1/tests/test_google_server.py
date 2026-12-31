@@ -273,3 +273,11 @@ def test_the_google_helpers_are_not_between_the_page_path_and_data():
     assert source.index("def google_request") < source.index("class ReplyStream")
     assert source.index("GOOGLE_SETUP_TEXT = ") < source.index("class ReplyStream")
     assert not (source.index("HUD_PAGE = HERE") < source.index("def google_request") < source.index('DATA = HERE / "data"'))
+
+
+def test_a_calendar_request_starts_the_calendar_memory_sync(env, events, no_model, monkeypatch):
+    import kb_calendar
+    started = []
+    monkeypatch.setattr(kb_calendar, "start_background", lambda now=None: started.append(1) or True)
+    ask(env, "what's on my calendar")
+    assert started == [1]
