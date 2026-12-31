@@ -109,7 +109,9 @@ def _ensure_schema(conn):
         for statement in SCHEMA:
             conn.execute(statement)
         # the day this memory database first counted anything: summaries are complete only from here on (M5b)
-        conn.execute("INSERT OR IGNORE INTO meta (key, value) VALUES ('counting_since', ?)", (_day(time.time()),))
+        conn.execute("INSERT INTO meta (key, value) SELECT 'counting_since', COALESCE((SELECT MIN(day) FROM daily_count "
+                     "WHERE what IN ('received', 'read', 'trash', 'archive')), ?) WHERE NOT EXISTS "
+                     "(SELECT 1 FROM meta WHERE key = 'counting_since')", (_day(time.time()),))
         row = conn.execute("SELECT value FROM meta WHERE key = 'schema_version'").fetchone()
         if row is None:
             conn.execute("INSERT INTO meta (key, value) VALUES ('schema_version', ?)", (str(SCHEMA_VERSION),))
@@ -709,11 +711,17 @@ def counting_since():
 
 def period_figures(start, end):
     """What was counted from start to end (days as YYYY-MM-DD, both included), read from daily_count only."""
-    actions = "('read', 'trash', 'archive')"
+    actions = "('received', 'read', 'trash', 'archive')"
     with _db() as conn:
         mail = {w: n for w, n in conn.execute(
             f"SELECT what, SUM(count) FROM daily_count WHERE day >= ? AND day <= ? AND what IN {actions} "
             "GROUP BY what", (start, end))}
+        by_category = {}
+        for category, what, n in conn.execute(
+                f"SELECT category, what, SUM(count) FROM daily_count WHERE day >= ? AND day <= ? "
+                f"AND what IN {actions} AND category IS NOT NULL GROUP BY category, what", (start, end)):
+            row = by_category.setdefault(category, {"received": 0, "read": 0, "trash": 0, "archive": 0})
+            row[what] = n
         top = [{"name": name, "count": n} for name, n in conn.execute(
             "SELECT COALESCE(NULLIF(m.name, ''), m.address), SUM(d.count) FROM daily_count d "
             "JOIN mail_sender m ON m.id = d.sender_id WHERE d.day >= ? AND d.day <= ? AND d.what IN " + actions +
@@ -730,8 +738,9 @@ def period_figures(start, end):
             "ORDER BY SUM(d.count) DESC, 1 LIMIT 3", (start, end)).fetchall()
         asked_total = conn.execute("SELECT COALESCE(SUM(count), 0) FROM daily_count WHERE what = 'asked' "
                                    "AND day >= ? AND day <= ?", (start, end)).fetchone()[0]
-    return {"mail": {"read": mail.get("read", 0), "trash": mail.get("trash", 0), "archive": mail.get("archive", 0),
-                     "top": top},
+    return {"mail": {"received": mail.get("received", 0), "read": mail.get("read", 0),
+                     "trash": mail.get("trash", 0), "archive": mail.get("archive", 0), "top": top,
+                     "by_category": by_category},
             "meetings": {"count": meetings, "with": with_},
             "asked": [name for name, _n in asked_rows], "asked_total": asked_total}
 

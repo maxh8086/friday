@@ -116,8 +116,8 @@ def build(days, now):
     mail = current["mail"]
     return {"days": days, "complete": complete, "state": "full" if complete else "since", "since": counting,
             "from": start, "to": end,
-            "mail": {"read": mail["read"], "trash": mail["trash"], "archive": mail["archive"],
-                     "top": mail["top"][:TOP]},
+            "mail": {"received": mail["received"], "read": mail["read"], "trash": mail["trash"],
+                     "archive": mail["archive"], "top": mail["top"][:TOP], "by_category": mail["by_category"]},
             "meetings": {"count": current["meetings"]["count"], "with": current["meetings"]["with"][:TOP]},
             "asked": current["asked"][:TOP], "asked_total": current["asked_total"], "before": before}
 
@@ -126,35 +126,52 @@ def _names(names):
     return ", ".join(names)
 
 
+def _plural(count, one, many):
+    return f"{count} {one if count == 1 else many}"
+
+
+def _top_category(by_category):
+    """The category with the most mail that came in (ties: the name that sorts first), or None."""
+    best = None
+    for name, row in sorted(by_category.items()):
+        if row["received"] and (best is None or row["received"] > by_category[best]["received"]):
+            best = name
+    return best
+
+
 def text(data, hindi=False):
     """A few sentences, written by code from the figures. English or Hindi; names are kept as they are saved."""
     d, mail, meetings = data["days"], data["mail"], data["meetings"]
     top = [item["name"] for item in mail["top"]]
+    category = _top_category(mail["by_category"])
+    before = data["before"]
+    parts = []
     if not hindi:
-        parts = []
         if data["since"] is None:
             parts.append("Friday has not counted anything yet.")
-        parts.append(f"Last {d} days: you read {mail['read']} mails, moved {mail['trash']} to Trash and archived "
-                     f"{mail['archive']}.")
+        parts.append(f"Last {d} days: {_plural(mail['received'], 'mail', 'mails')} came in. You read "
+                     f"{mail['read']}, moved {mail['trash']} to Trash and archived {mail['archive']}.")
+        if category is not None:
+            parts.append(f"Most of it was in {category} ({_plural(mail['by_category'][category]['received'], 'mail', 'mails')}).")
         if top:
             parts.append(f"Most of that mail came from {_names(top)}.")
         if meetings["count"]:
             with_ = f", most with {_names(meetings['with'])}" if meetings["with"] else ""
-            parts.append(f"You had {meetings['count']} meetings{with_}.")
+            parts.append(f"You had {_plural(meetings['count'], 'meeting', 'meetings')}{with_}.")
         if data["asked"]:
             parts.append(f"You asked about {_names(data['asked'])} most.")
-        before = data["before"]
         if before is not None:
             parts.append(f"Before that, the {d} days earlier: Trash {before['trash']}, archive {before['archive']}, "
                          f"meetings {before['meetings']}.")
         if not data["complete"] and data["since"] is not None:
             parts.append(f"Counting started on {data['since']}, so this is not the full {d} days yet.")
         return " ".join(parts)
-    parts = []
     if data["since"] is None:
         parts.append("अभी तक कोई गिनती नहीं हुई है।")
-    parts.append(f"पिछले {d} दिन: आपने {mail['read']} मेल पढ़े, {mail['trash']} ट्रैश में डाले और "
+    parts.append(f"पिछले {d} दिन: {mail['received']} मेल आए। आपने {mail['read']} पढ़े, {mail['trash']} ट्रैश में डाले और "
                  f"{mail['archive']} आर्काइव किए।")
+    if category is not None:
+        parts.append(f"सबसे ज़्यादा मेल {category} में आया ({mail['by_category'][category]['received']})।")
     if top:
         parts.append(f"ज़्यादातर मेल {_names(top)} से आए।")
     if meetings["count"]:
@@ -162,7 +179,6 @@ def text(data, hindi=False):
         parts.append(f"{meetings['count']} मीटिंग{with_}।")
     if data["asked"]:
         parts.append(f"आपने सबसे ज़्यादा {_names(data['asked'])} के बारे में पूछा।")
-    before = data["before"]
     if before is not None:
         parts.append(f"उससे पहले के {d} दिन: ट्रैश {before['trash']}, आर्काइव {before['archive']}, "
                      f"मीटिंग {before['meetings']}।")

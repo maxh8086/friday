@@ -4858,8 +4858,8 @@ class Friday:
             elif not yes_only and asked is None and (summary_days := kb_summaries.request_days(text or "")) is not None:
                 # "what did I do this week?", "my habits for the last 30 days" (M5b): code writes it from the counts. Private:
                 # behind the same Windows Hello gate as private facts, stored private, never sent to a model.
-                private = keep_private = True
-                reply = await asyncio.to_thread(self._summary_reply, summary_days, kb_summaries.is_hindi(text))
+                secret = True                        # both sides stored private, as a confidential turn is (never logged)
+                reply = await asyncio.to_thread(self._summary_reply, summary_days, in_hindi or kb_summaries.is_hindi(text))
                 answered_by = local_chat.route_label("instant")
                 store_engine = "instant"
                 tier = 1
@@ -5203,8 +5203,6 @@ class Friday:
             if self.reply_stream is not None:        # never left running: the worker is joined on every path
                 await asyncio.to_thread(self.reply_stream.abandon)
             self.reply_open = False
-            if kb_summaries.should_count(text, secret, portfolio_turn, medicine_turn):
-                await asyncio.to_thread(kb_store.count_asked, text, time.time())   # M5b: once per request; never raises
             self._reply_private = bool(private or keep_private or secret)   # a private turn: its pause keeps nothing for the log
             if held is not None and not dropped:     # no branch above used the paused reply: shortened, nothing appended
                 self._drop_held(held)
@@ -5214,6 +5212,8 @@ class Friday:
             self.sessions.set_state(sessions.LOCAL_CONV_ID, "idle")
             await self.send(self.status_message())
             await self.send(conversations_message())   # the Conversations list: last used times move with each request
+            if kb_summaries.should_count(text, secret, portfolio_turn, medicine_turn):
+                await asyncio.to_thread(kb_store.count_asked, text, time.time())   # M5b: last, once per request; never raises
         if listen_again:
             await self._start_listening_soon()   # "Yes?" was answered: listen once for the request
         elif reopen:

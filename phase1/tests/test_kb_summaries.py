@@ -1,6 +1,8 @@
 """Counting what you ask about (M5b, Task 4). The database is in a temporary folder (conftest). Made-up names only:
 no model, no Google, no Claude."""
 
+import time
+
 import kb_store
 import kb_summaries
 
@@ -78,10 +80,10 @@ def _day_ago(days):
     return kb_store._day(NOW - days * DAY)
 
 
-def _count(day, what, n, thing=None, sender=None):
+def _count(day, what, n, thing=None, sender=None, category=None):
     with kb_store._db() as conn:
         conn.execute("INSERT INTO daily_count (day, what, category, sender_id, thing_id, count) "
-                     "VALUES (?, ?, NULL, ?, ?, ?)", (day, what, sender, thing, n))
+                     "VALUES (?, ?, ?, ?, ?, ?)", (day, what, category, sender, thing, n))
 
 
 def _sender(address, name):
@@ -224,3 +226,56 @@ def test_spoken_text_is_short_english_and_hindi():
     assert "Acme Deals" in english and "Acme Deals" in hindi
     assert 1 <= english.count(".") <= 6 and 1 <= hindi.count("।") + hindi.count(".") <= 6
     assert kb_summaries.text(kb_summaries.build(7, NOW), hindi=True) != english
+
+
+# ---------------------------------------------------------------------------
+# Review fixes: received and categories, plurals, the counting start of old databases
+# ---------------------------------------------------------------------------
+def test_received_and_categories_are_counted():
+    sender = _sender("deals@acme.example", "Acme Deals")
+    _count(_day_ago(2), "received", 4, sender=sender, category="promotions")
+    _count(_day_ago(2), "read", 1, sender=sender, category="promotions")
+    _count(_day_ago(3), "received", 2, sender=sender, category="updates")
+    data = kb_summaries.build(7, NOW)
+    assert data["mail"]["received"] == 6 and data["mail"]["read"] == 1
+    assert data["mail"]["by_category"]["promotions"] == {"received": 4, "read": 1, "trash": 0, "archive": 0}
+    assert data["mail"]["by_category"]["updates"] == {"received": 2, "read": 0, "trash": 0, "archive": 0}
+
+
+def test_text_mentions_received_and_the_top_category():
+    _since(400)
+    sender = _sender("deals@acme.example", "Acme Deals")
+    _count(_day_ago(2), "received", 4, sender=sender, category="promotions")
+    _count(_day_ago(3), "received", 2, sender=sender, category="updates")
+    data = kb_summaries.build(7, NOW)
+    english = kb_summaries.text(data, hindi=False)
+    hindi = kb_summaries.text(data, hindi=True)
+    assert "6 mails" in english and "promotions" in english
+    assert "promotions" in hindi and "6" in hindi
+
+
+def test_one_mail_and_one_meeting_are_singular():
+    _since(400)
+    sender = _sender("deals@acme.example", "Acme Deals")
+    _count(_day_ago(2), "received", 1, sender=sender, category="promotions")
+    _count(_day_ago(2), "meeting", 1, thing=_thing("Asha"))
+    english = kb_summaries.text(kb_summaries.build(7, NOW), hindi=False)
+    assert "1 mail " in english and "1 meeting" in english
+    assert "1 mails" not in english and "1 meetings" not in english
+
+
+def test_counting_since_is_set_from_old_counts_only_when_missing():
+    sender = _sender("deals@acme.example", "Acme Deals")
+    _count(_day_ago(30), "received", 2, sender=sender, category="promotions")
+    kb_store.meta_delete("counting_since")
+    kb_store._open().close()
+    assert kb_store.counting_since() == _day_ago(30)
+    _count(_day_ago(60), "trash", 1, sender=sender, category="promotions")   # older, but the start is already set
+    kb_store._open().close()
+    assert kb_store.counting_since() == _day_ago(30)
+
+
+def test_counting_since_is_today_when_there_are_no_counts():
+    kb_store.meta_delete("counting_since")
+    kb_store._open().close()
+    assert kb_store.counting_since() == kb_store._day(time.time())
