@@ -2,7 +2,7 @@
 
 * **Date:** 2026-12-30
 * **Status:** Approved by the user on 2026-12-30. Stages 1 and 2 (v0.2.64 to v0.2.99), broker sync (v0.2.100) and stage 4 (price alerts, plan item P.3) are built; stages 3 and 5 are not (P.2, P.4). Alerts have not yet been seen live.
-* **Background:** [EGM concepts brief](2026-12-30-portfolio-tracker-concepts-brief.md). Where the two differ, this document wins.
+* **Background:** [EGM concepts brief](archive/2026-12-30-portfolio-tracker-concepts-brief.md). Where the two differ, this document wins.
 
 ## Intent
 

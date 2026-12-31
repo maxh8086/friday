@@ -12,7 +12,7 @@ per request for Local and refreshed for Claude and ChatGPT when the name is save
 
 **Tech Stack:** Python, pytest. No new dependency.
 
-**Spec:** [2026-12-29-speaker-profiles-design.md](2026-12-29-speaker-profiles-design.md), stage 1 only.
+**Spec:** [2026-12-29-speaker-profiles-design.md](../2026-12-29-speaker-profiles-design.md), stage 1 only.
 
 ## Global Constraints
 

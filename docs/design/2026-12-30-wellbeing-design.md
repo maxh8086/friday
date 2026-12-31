@@ -7,7 +7,7 @@
 Friday reminds the owner and elders at home about their medicines, checks whether they were taken, keeps track of
 missed ones, and nudges the owner about long screen time and habits. Not too often, not silent, with a weekly summary.
 
-It builds on the existing reminders (`docs/design/2026-12-28-reminders-design.md`), which have no repeat, snooze or
+It builds on the existing reminders (`docs/design/archive/2026-12-28-reminders-design.md`), which have no repeat, snooze or
 follow-up today.
 
 ## People

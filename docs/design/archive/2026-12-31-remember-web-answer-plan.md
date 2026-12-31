@@ -8,7 +8,7 @@
 
 **Tech stack:** Python, SQLite (`kb_store`), llama-server tool calls, pytest.
 
-**Spec:** [memory design §4.11](2026-12-29-friday-memory-design.md) (approved), extended by the owner's decisions below.
+**Spec:** [memory design §4.11](../2026-12-29-friday-memory-design.md) (approved), extended by the owner's decisions below.
 
 **State:** approved by the owner on 31 December 2026; **built in v0.2.101.** Checked against the code on 31 December 2026. Ticked boxes mean the deliverable is in the merged code; on 31 December 2026 the new test file was run against the code from just before its feature, and failed there (whether it was seen to fail at the time is not recorded).
 
