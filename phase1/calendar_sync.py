@@ -1,6 +1,7 @@
 """
 Copies reminders (not timers) to a secondary calendar named "Friday" in the user's Google Calendar, so every PC signed
-in to the same account says them, and the phone's calendar app can notify too.
+in to the same account says them, and the phone's calendar app can notify too. The to-do list (tasks.py) is copied
+the same way: each open line is an all-day event on its day, and the all-day events are read back into the list.
 
 data\\reminders.json stays the working list: reminders still ring offline, and changes made offline are sent later.
 sync() is called by server.py every minute and after a reminder request. It never raises: it returns "off" (not
@@ -15,16 +16,18 @@ import re
 import threading
 import time
 import urllib.parse
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 
 import calendar_state
 import google_auth
 import medicines
 import reminders
+import tasks
 
 MARKER = "friday-reminders-v1"
 PAST_SECONDS = 12 * 3600          # events from this far back are read (so announced ones are not re-added)
 AHEAD_SECONDS = 60 * 86400        # events up to this far ahead are read
+TASK_PAST_SECONDS = 365 * 86400   # all-day task events within this far either side of now are read
 CALENDAR_NAME = "Friday"
 CALENDAR_DESCRIPTION = "Reminders from Friday. " + MARKER
 EVENT_MINUTES = 5
@@ -53,8 +56,15 @@ def _sync(now):
     if google_auth.status() != "connected" or not google_auth.can_write_calendar():
         return "off"
     cal = _ensure_calendar()
+    today = date.fromtimestamp(now)
     try:
+        _queue_task_deletes(today)       # a line ticked or removed since the last sync: its event goes
         _send_deletes(cal)
+        _pull_tasks(cal, now)            # before the push, so a line typed here adopts a phone event with its words
+        _queue_task_deletes(today)       # a tick made during the read is deleted in this same sync
+        _send_deletes(cal)
+        _push_tasks(cal)
+        _send_deletes(cal)               # a line ticked while its insert was in flight is deleted here
         _push(cal)
         _send_deletes(cal)               # a cancel made while its insert was in flight is deleted here
         _pull(cal, now)
@@ -114,6 +124,7 @@ def _clear_synced():
         for item in items:
             item.pop("synced", None)
         reminders._save(items)
+    tasks.clear_synced()
 
 
 def _calendars_url():
@@ -151,6 +162,73 @@ def _push(cal):
             if error.status != 409:      # 409: the event is already there (an earlier push got through)
                 raise
         _mark_synced(item["id"])
+
+
+def _queue_task_deletes(today):
+    """The events of lines ticked or removed since the last sync go on the delete list (calendar_state)."""
+    gone = tasks.reconcile(today)
+    if gone:
+        calendar_state.update(lambda state: state["delete"].extend(i for i in gone if i not in state["delete"]))
+
+
+def _push_tasks(cal):
+    """Each open line not yet on the calendar becomes an all-day event on its day."""
+    for item in tasks.pending():
+        try:
+            google_auth.calendar_write("POST", _events_url(cal), _task_event(item))
+        except google_auth.GoogleError as error:
+            if error.status != 409:      # 409: the event is already there (an earlier push got through)
+                raise
+        if not tasks.mark_synced(item["id"]):   # ticked while its insert was in flight: the event must go too
+            calendar_state.update(lambda state, gone=item["id"]: state["delete"].append(gone)
+                                  if gone not in state["delete"] else None)
+
+
+def _task_event(item):
+    day = date.fromisoformat(item["date"])
+    return {
+        "id": item["id"],                                   # the id links the event to its line
+        "summary": _title(item["text"]),
+        "start": {"date": day.isoformat()},
+        "end": {"date": (day + timedelta(days=1)).isoformat()},
+        "reminders": {"useDefault": False, "overrides": []},
+        "extendedProperties": {"private": {"friday": "task"}},
+    }
+
+
+def _pull_tasks(cal, now):
+    """Reads the all-day events of the window and applies them to the list. Every page is read before anything changes:
+    a failing page raises here, and nothing below runs."""
+    low, high = now - TASK_PAST_SECONDS, now + TASK_PAST_SECONDS
+    events, token = {}, None
+    while True:
+        params = {"timeMin": _iso(low), "timeMax": _iso(high), "singleEvents": "true", "maxResults": "250"}
+        if token:
+            params["pageToken"] = token
+        reply = google_auth.api(_events_url(cal), params)
+        for event in reply.get("items") or []:
+            parsed = _task_of(event)
+            if parsed:
+                events[parsed[0]] = parsed[1]
+        token = reply.get("nextPageToken")
+        if not token:
+            break
+    queued = set(calendar_state.load()["delete"])
+    tasks.apply_google(events, date.fromtimestamp(low), date.fromtimestamp(high), queued)
+
+
+def _task_of(event):
+    """(event id, (day, title)) for an all-day event; None for a timed, recurring or cancelled one."""
+    if not isinstance(event, dict) or event.get("status") == "cancelled" or event.get("recurringEventId"):
+        return None
+    event_id = event.get("id")
+    day = (event.get("start") or {}).get("date")         # timed events have a dateTime and no date
+    if not isinstance(event_id, str) or not isinstance(day, str):
+        return None
+    try:
+        return event_id, (date.fromisoformat(day), _title(event.get("summary")))
+    except ValueError:
+        return None
 
 
 def _event(item):

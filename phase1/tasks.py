@@ -129,3 +129,90 @@ def foreign_texts():
     """The words of the tasks that came from Google. Those lines stay out of the model's context."""
     with _lock:
         return set(load()["foreign"])
+
+
+def pending():
+    """Copies of the items not yet on the calendar, for the push."""
+    with _lock:
+        return [dict(item) for item in load()["items"] if not item["synced"]]
+
+
+def mark_synced(event_id):
+    """Marks an item's event as on the calendar. False when the item has gone meanwhile (the line was ticked)."""
+    with memory.directives_lock, _lock:
+        state = load()
+        present = False
+        for item in state["items"]:
+            if item["id"] == event_id:
+                item["synced"] = present = True
+        if present:
+            save(state)
+        return present
+
+
+def clear_synced():
+    """Every item is unsynced again: used when the calendar is forgotten or changed, so the lines go to the new one."""
+    with memory.directives_lock, _lock:
+        state = load()
+        for item in state["items"]:
+            item["synced"] = False
+        save(state)
+
+
+def apply_google(events, low, high, queued=()):
+    """Applies what the calendar holds. events: {event id: (day, title)} for the all-day events read from Google;
+    low and high: the dates the read covered; queued: event ids already due for deletion here.
+    The whole change is made under the list lock, after every page of the read arrived."""
+    with memory.directives_lock, _lock:
+        words = _checklist()
+        if words is None:                 # the list is missing or unreadable: nothing changes
+            return
+        state = load()
+        items, foreign = state["items"], state["foreign"]
+        for item in items:                # a known event: a new title rewrites the line, a new day moves the item
+            day = events.get(item["id"])
+            if day is None:
+                continue
+            item["date"] = day[0].isoformat()
+            if item["text"] != day[1]:
+                index = _open_index(words, item["text"])
+                if index is not None:
+                    memory.rename_directive(index, day[1])
+                    words[index] = (False, day[1])
+                item["text"] = day[1]
+        known = {item["id"] for item in items}
+        for event_id, (day, title) in events.items():
+            if event_id in known or event_id in queued:
+                continue                  # known here, or deleted here and not yet sent
+            waiting = next((item for item in items if not item["synced"] and item["text"] == title), None)
+            if waiting is not None:       # a line typed here with the same words: it adopts the event
+                waiting.update(id=event_id, date=day.isoformat(), synced=True)
+            else:
+                memory._append(memory.DIRECTIVES, f"- [ ] {title}")   # the event's words, as Google has them
+                words.append((False, title))
+                items.append({"id": event_id, "text": title, "date": day.isoformat(), "synced": True})
+                if title not in foreign:
+                    foreign.append(title)
+        for item in list(items):
+            if item["synced"] and item["id"] not in events and low <= date.fromisoformat(item["date"]) <= high:
+                index = _open_index(words, item["text"])   # its event was deleted on the phone: the line is ticked
+                if index is not None:
+                    memory._set_done(memory.DIRECTIVES, index, True)
+                    words[index] = (True, words[index][1])
+                items.remove(item)
+        save(state)
+
+
+def _checklist():
+    """(done, text) for each checklist line, in file order (the index memory's tick functions use). None if unreadable."""
+    try:
+        text = memory.DIRECTIVES.read_text(encoding="utf-8")
+    except OSError:
+        return None
+    return [(m.group(2).lower() == "x", m.group(3).strip())
+            for m in (memory.CHECK_LINE.match(line) for line in text.splitlines()) if m]
+
+
+def _open_index(words, text):
+    """The checklist index of the first open line with these words, or None."""
+    return next((i for i, (done, line) in enumerate(words) if not done and line == text), None)
