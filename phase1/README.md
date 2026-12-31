@@ -241,6 +241,8 @@ Friday keeps facts you tell it in `data\memory.db`. A fact is your own sentence,
 
 "Remember to ..." is a task or a reminder, not a memory. Forgetting removes the fact; the chat transcript still shows the words.
 
+**Price alerts.** Say "watch Reliance" or set a sell target. While Friday and the PC run, she checks every 5 minutes in market hours, says only that there is a private notification, and tells you after a yes ("short" and "silent" also work; "price alerts" tells what is waiting). Prices come from Google Finance, or from Zerodha after "use zerodha" and a daily "login zerodha". She never places an order or creates an alert in a broker account.
+
 **Save from the recent talk.** Say "save what we found" or just "remember that" after a web answer or something you said. The local model picks the item by its number, Friday reads the exact words back with the source, and saves only after you say yes. "Friday private" saves it as private; "no" saves nothing. Passwords, PINs and ID numbers are refused and never sent to a model or written to a log. Mail, calendar and portfolio turns are never offered. Confidential things (health, money, phone, address, date of birth) ask for private or not confidential first.
 
 ## End-to-end voice tests (tests/e2e)

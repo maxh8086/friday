@@ -77,11 +77,13 @@ class Kept:
     """The unspoken part of a reply a pause cut. sentences: what was not spoken, in order. generation_cut: the model
     had not finished, so its rest must be asked for again. question: the request the reply answers."""
 
-    def __init__(self, sentences=(), generation_cut=False, question="", spoken=""):
+    def __init__(self, sentences=(), generation_cut=False, question="", spoken="", stored=None, heard=""):
         self.sentences = list(sentences)
         self.generation_cut = bool(generation_cut)
         self.question = question or ""
         self.spoken = spoken or ""      # what was spoken in full before the cut: the model continues after it
+        self.stored = stored            # (conversation id, turn index) of the reply as stored, or None (conversations.py)
+        self.heard = heard or ""        # what was spoken of that reply: all of it, also for a private reply
 
 
 def silence_passed(last_words_at, now, seconds=PAUSE_SILENCE_SECONDS):

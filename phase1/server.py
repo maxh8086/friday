@@ -73,6 +73,9 @@ import mail_groups     # mail by group: the sorting, "next" and the spoken actio
 import portfolio_chat  # portfolio questions on the local model, checked before they are said (portfolio_chat.py)
 import portfolio_store  # the companies the user confirmed, and the quote sheet's id (portfolio_store.py)
 import portfolio_change  # proposed holding, level and watch changes: read back, saved only on yes (portfolio_change.py)
+import portfolio_alerts  # price alert rules and the waiting alerts: checked every 300 s, asked first (portfolio_alerts.py)
+import price_source      # where prices come from for alerts and price questions (price_source.py)
+from instruments import Instrument  # a company as the price check needs it (instruments.py)
 import portfolio_backup  # the portfolio's backup in Drive, and restore from it (portfolio_backup.py)
 import quotes            # the quote sheet: one read gives the company names a broker sync lacks (quotes.py)
 import brokers           # Upstox and Zerodha: sign-in and one holdings read, in the background (brokers.py)
@@ -298,6 +301,7 @@ FIRST_LOOK_MESSAGES = ("first_look_run", "first_look_save", "first_look_dismiss"
 FIRST_LOOK_BUTTONS = ("trash", "archive", "tag")
 FIRST_LOOK_NAME = "first look"     # the announcement name of the spoken line (not stored, no toast)
 GROUP_SECONDS = 600                # a mail group session ("next" and the spoken actions on its group) lasts this long
+VOICE_PICKS = {"learn_voice": "enrol", "test_my_voice": "test_owner", "test_other_voice": "test_other"}   # the picker's voice tools
 MAIL_FOCUS_SECONDS = 180.0         # the mail on the screen can be referred to ("the second one", "archive it") this long
 
 
@@ -310,7 +314,9 @@ def first_look_request(text):
 
 MAIL_WORDS = re.compile(r"(?<![a-z])(?:mails?|emails?)(?![a-z])|मेल")   # a mail request is never a portfolio question
 PORTFOLIO_ASKS = ("portfolio_confirm", "unlock_confirm", "sensex_confirm", "portfolio_change", "portfolio_restore",
-                  "broker_duplicate", "broker_save", "symbol_confirm")
+                  "broker_duplicate", "broker_save", "symbol_confirm", "price_alert", "price_broker", "price_signin")
+ALERT_TICK_SECONDS = 15          # how often the watcher looks at the clock; a price check runs every 300 s (portfolio_alerts)
+ALERT_NO = ("Okay. I'll keep them until you ask.", "ठीक है। आप पूछेंगे तब बताऊँगी।")
 PORTFOLIO_RECENT_SECONDS = 120   # after a portfolio turn, a follow-up is read as one (portfolio_chat.match)
 PENDING_ACCOUNT_SECONDS = 60     # "Which demat account?" waits this long for its answer; then the words are a new request
 PORTFOLIO_SAVE_WORDS = {"save", "save karo", "सेव करो"}   # a yes to a proposed change, in addition to the yes words
@@ -564,6 +570,9 @@ class Friday:
         self.pause_epoch = 0       # bumped by each pause cut: a late engine result from before it is discarded
         self.pause_hold = False    # a pause is open: nothing is spoken until it resumes (pause_words.py)
         self.kept = None           # pause_words.Kept: the unspoken part of the cut reply
+        self._reply_mark = None    # conversations.mark() at the start of the request whose reply may be paused
+        self._reply_stored = None  # the reply's stored turn (conversations.reply_since), when a continuation made one
+        self._reply_heard = ""     # what was spoken of the reply before this speech run (a resumed part)
         self._unspoken = []        # the sentences of the speech run that were not spoken (see _keep_unspoken)
         self._late = []            # sentences the model wrote after a pause cut (ReplyStream._queue)
         self._reply_taken, self._reply_done, self._reply_rest = [], 0, None   # this speech run's sentences (_took)
@@ -647,6 +656,7 @@ class Friday:
         self.memory_book = kb_commands.Memory(local_chat.request, settings.local_model)   # the memory's spoken commands
         self.task_counter = 0
         self.announce_task = None
+        self.alert_task = None
         self.logon_start = False     # True when started by the sign-in task (server.py --logon): Chrome and the greeting
         self.greet_task = None       # the logon greeting, once (logon_greeting)
         self.mail_view = None        # the mail table on screen: id, filter, query, next page, key -> mail (in memory)
@@ -1240,7 +1250,9 @@ class Friday:
             await self._listen_again_in_window("pause")
             return
         if is_closing(text):
-            self.pause_hold, self.kept = False, None     # "bas", "chup", "bye" end the conversation: the paused reply is dropped
+            if self.pause_hold and self.kept is not None:
+                self._drop_held(self.kept)               # "bas", "chup", "bye" end the conversation: the paused reply is shortened
+            self.pause_hold, self.kept = False, None
             await self.say_line("you", text)
             self.voice_lock.end()
             self._finish_turn("ok")
@@ -3247,9 +3259,21 @@ class Friday:
         await asyncio.to_thread(self.speak_reply, line)
         asyncio.create_task(self._expire_ask(ask_id))
 
-    async def _enrol_after_reply(self, hindi=False):
-        await self._wait_until_idle(timeout=15.0)     # her yes is spoken first; the sentences come after
-        await self.start_voice_session("enrol", hindi=hindi)
+    async def _start_voice_after_reply(self, kind, hindi=False):
+        """A voice session (enrol, test_owner, test_other) started after the turn that asked for it is over: her reply
+        is spoken first, then the session's own prompts."""
+        await self._wait_until_idle(timeout=15.0)
+        await self.start_voice_session(kind, hindi=hindi)
+
+    def _new_conversation(self):
+        """One new conversation, for the exact phrase and the picker: both engines start fresh, an open forget question
+        and the last fact end, and the caller's voice lock ends. Returns the reply line."""
+        # One new conversation: the brain's end_conversation creates it, and both engines share the store.
+        self.brain.end_conversation()
+        self.chatgpt.end_conversation()
+        self.memory_book.clear()         # an open forget question and the last fact belong to the old one
+        self.voice_lock.end()            # "close the conversation" ends the caller's lock
+        return "Conversation closed. Next time we talk, it starts fresh."
 
     async def delete_voice(self):
         """Settings: Delete my voice. Windows Hello first; nothing is deleted without it."""
@@ -3326,7 +3350,7 @@ class Friday:
             hindi = bool(asked.get("hindi"))
             if not yes:
                 return speakers.prompt("offer_no", "hi" if hindi else "en"), local_chat.route_label("instant"), None
-            asyncio.create_task(self._enrol_after_reply(hindi))    # after her reply has been spoken
+            asyncio.create_task(self._start_voice_after_reply("enrol", hindi))    # after her reply has been spoken
             return speakers.prompt("offer_yes", "hi" if hindi else "en"), local_chat.route_label("instant"), None
         if asked["kind"] == "reminder":            # a new reminder: stored only on yes
             if not yes:
@@ -3676,6 +3700,15 @@ class Friday:
         yes = answer == "yes"
         hindi_flag = bool(asked.get("hindi"))
         kind = asked["kind"]
+        if kind == "price_alert":                      # "Shall I tell you?": yes, short, silent or no (portfolio_alerts)
+            return await self._alert_answer(answer, hindi_flag)
+        if kind == "price_broker":                     # the choice: only a use command chooses; yes or no changes nothing
+            reply = broker_sync.CHOICE_SAY if yes else broker_sync.CHOICE_NO
+            return _pick(reply, hindi_flag), local_chat.route_label("instant"), None, None
+        if kind == "price_signin":                     # "Shall I open the Zerodha sign-in for today's prices?"
+            if not yes:
+                return _pick(broker_sync.SIGNIN_NO, hindi_flag), local_chat.route_label("instant"), None, None
+            return await self._price_signin_now(hindi_flag), local_chat.route_label("instant"), None, None
         if kind == "portfolio_change":
             return await self._portfolio_save(asked, yes, hindi_flag)
         if kind == "portfolio_restore":
@@ -3892,6 +3925,181 @@ class Friday:
                 await self.set_state("idle")
                 await asyncio.sleep(1)
 
+    # ----- price alerts (portfolio_alerts.py): checked here, asked first, no model -----
+    _alert_last = None           # when the last price check ran; None after a start, so the first check is at once
+    _alert_closing_day = ""      # the day the closing check was tried: one try a day
+    _price_signin_task = None    # the background Zerodha sign-in opened by "login zerodha" or a yes (one at a time)
+
+    async def alert_loop(self):
+        """Watches the portfolio's levels (portfolio_alerts.py): a check every 300 s in market hours, one at start-up,
+        and the closing line once after 15:30. Prices come only from price_source. Nothing here calls a model."""
+        while True:
+            try:
+                await self._alert_tick()
+            except asyncio.CancelledError:
+                raise
+            except Exception as error:               # the type only: the text can name a company
+                log.error("Price alert check stopped: %s", type(error).__name__)
+            await asyncio.sleep(ALERT_TICK_SECONDS)
+
+    async def _alert_tick(self):
+        """One look at the clock: a price check when one is due, the closing check after 15:30, then the question if
+        anything new is waiting. A guest profile watches nothing."""
+        if not settings.is_personal():
+            return
+        moment = portfolio_alerts.now()
+        local = quotes._ist(moment)
+        today = local.date().isoformat()
+        watches, levels = portfolio_store.watches(), portfolio_store.levels()
+        state = portfolio_store.alert_state()
+        first = self._alert_last is None          # the first check after start: outside market hours too, closed quotes too
+        checking = first or portfolio_alerts.due(moment, self._alert_last)
+        window = bool(watches) and self._alert_closing_day != today and portfolio_alerts.closing_due(
+            moment, state.get("closed_on", ""), True)
+        if checking:
+            self._alert_last = moment
+        if window:
+            self._alert_closing_day = today
+        targets = portfolio_alerts.targets(watches, levels)
+        symbols = list(dict.fromkeys([t.symbol for t in targets] + list(watches)))
+        if symbols and (checking or window):
+            table = await self._alert_prices(symbols)
+            if checking:
+                if table is None or not any(q.price is not None for q in table.values()):
+                    if state.get("unavailable_on") != today:          # one line a day, shown only
+                        state["unavailable_on"] = today
+                        await self.say_line("friday", portfolio_alerts.UNAVAILABLE[0])
+                else:
+                    items, fired = portfolio_alerts.evaluate(targets, table, set(state.get("fired", [])), first)
+                    state["fired"] = sorted(fired)
+                    if items:
+                        state["waiting"] = portfolio_alerts.add_waiting(state.get("waiting", []), items)
+                        log.info("%d price alert(s) waiting", len(items))      # the count only: never a company
+            if window and table is not None:
+                nifty = table.get(quotes.NIFTY)
+                traded = (nifty is not None and nifty.time is not None
+                          and quotes._ist(nifty.time).date().isoformat() == today)
+                if portfolio_alerts.closing_due(moment, state.get("closed_on", ""), traded):
+                    found = portfolio_alerts.closing_items(table, list(watches))
+                    if found:
+                        state["waiting"] = portfolio_alerts.add_waiting(state.get("waiting", []), found)
+                    state["closed_on"] = today
+            portfolio_store.save_alert_state(state)
+        await self._price_questions(moment, checking, targets)
+        if self.asks.current() is None and self._can_ask() and portfolio_alerts.question_due(
+                state.get("waiting", []), moment):
+            line = portfolio_alerts.question_line(settings.listen_language())
+            state["waiting"] = portfolio_alerts.mark_asked(state.get("waiting", []), moment)
+            portfolio_store.save_alert_state(state)
+            ask_id = self.asks.open(self._with_print({"text": line, "kind": "price_alert",
+                                                      "query": "", "context": "", "pending": None, "hindi": False}))
+            asyncio.create_task(self._expire_ask(ask_id))
+            await self._say_private(line, False, ask_id)
+
+    def _can_ask(self):
+        """A question is opened only when Friday can be heard or is muted, and no pause is open. Otherwise it waits for
+        a later tick, and nothing is marked as asked."""
+        return (self.is_idle() or self.muted) and not self.pause_hold
+
+    async def _alert_prices(self, symbols):
+        """The prices for the watched symbols, from price_source; None when the sheet cannot be read. A symbol that is not
+        a confirmed company gets no name, so its row is never trusted (price_source.checked_quote)."""
+        known = {item.symbol: item for item in portfolio_store.known()}
+        items = [known.get(symbol, Instrument("", symbol, "")) for symbol in symbols]
+        try:
+            return await asyncio.to_thread(price_source.get, items, portfolio_store.sheet_id())
+        except google_auth.GoogleError:
+            return None
+
+    def _alerts_tell(self, mode, hindi):
+        """The waiting alerts for a yes ("full") or short answer, removed or kept as deliver says. Returns the text."""
+        moment = portfolio_alerts.now()
+        state = portfolio_store.alert_state()
+        told, waiting = portfolio_alerts.deliver(state.get("waiting", []), moment, mode)
+        state["waiting"] = waiting
+        portfolio_store.save_alert_state(state)
+        if not told:
+            return _pick(portfolio_alerts.NOTHING_WAITING, hindi)
+        return portfolio_alerts.short_text(told, hindi) if mode == "short" else portfolio_alerts.full_text(told, hindi)
+
+    async def _alert_answer(self, word, hindi):
+        """The answer to "Shall I tell you?": yes, short or silent tell the waiting alerts after the Hello check; no keeps
+        them waiting. Returns (reply, answered_by, shown, ask_id). No model is called."""
+        if word not in ("yes", "short", "silent"):
+            return _pick(ALERT_NO, hindi), local_chat.route_label("instant"), None, None
+        if not private_items.GATE.unlocked():
+            result = await asyncio.to_thread(private_items.GATE.unlock, self.PRIVATE_PROMPT)
+            if result != "verified":
+                return private_items.reply("unlock", result, hindi), local_chat.route_label("instant"), None, None
+        reply = self._alerts_tell("short" if word == "short" else "full", hindi)
+        return reply, local_chat.route_label("instant"), None, None
+
+    async def _alerts_now(self, hindi):
+        """"price alerts": what waits, told after the Hello check (it names companies). Nothing waiting says so at once."""
+        if not portfolio_store.alert_state().get("waiting"):
+            return _pick(portfolio_alerts.NOTHING_WAITING, hindi)
+        if not private_items.GATE.unlocked():
+            result = await asyncio.to_thread(private_items.GATE.unlock, self.PRIVATE_PROMPT)
+            if result != "verified":
+                return private_items.reply("unlock", result, hindi)
+        return self._alerts_tell("full", hindi)
+
+    async def _price_questions(self, moment, checking, targets):
+        """The two price-source questions, each only when no other question is open: the choice once ever (when a level
+        is watched and no choice is made), and the Zerodha sign-in once a day on a market day (a level watched, the
+        choice Zerodha, no live sign-in). Both name no company. Nothing opens a browser here."""
+        if not checking or not targets or self.asks.current() is not None or not self._can_ask():
+            return
+        today = quotes._ist(moment).date().isoformat()
+        if settings.price_broker() == "" and not settings.price_broker_asked():
+            settings.mark_price_broker_asked()
+            kind, text = "price_broker", broker_sync.PRICE_CHOICE_ASK
+        elif (settings.price_broker() == "zerodha" and not brokers.has_token("zerodha")
+              and settings.price_signin_day() != today):
+            settings.save_price_signin_day(today)
+            kind, text = "price_signin", broker_sync.SIGNIN_ASK
+        else:
+            return
+        ask_id = self.asks.open(self._with_print({"text": text[0], "kind": kind, "query": "", "context": "",
+                                                  "pending": None, "hindi": False}))
+        asyncio.create_task(self._expire_ask(ask_id))
+        await self._say_private(text[0], False, ask_id)
+
+    async def _price_command(self, command, hindi):
+        """"use zerodha", "switch to google" (a choice, kept until the user changes it), "login zerodha" (the user's own
+        command: the sign-in page opens). Upstox gives no live prices, so it changes nothing. Returns the reply."""
+        kind, key = command
+        if kind == "login":
+            if key != "zerodha":
+                return _pick(broker_sync.UPSTOX_NO_LOGIN, hindi)
+            return await self._price_signin_now(hindi)
+        if key == "upstox":
+            return _pick(broker_sync.UPSTOX_NO, hindi)
+        settings.save_price_broker(key)
+        return _pick(broker_sync.PRICE_CHOSEN[key], hindi)
+
+    async def _price_signin_now(self, hindi):
+        """Starts the Zerodha sign-in in the background (one at a time) and returns its line at once."""
+        if brokers.has_token("zerodha"):
+            return _pick(broker_sync.SIGNIN_ALREADY, hindi)
+        if self._price_signin_task is not None and not self._price_signin_task.done():
+            return _pick(broker_sync.SIGNIN_PENDING, hindi)
+        self._price_signin_task = asyncio.create_task(self._price_signin_run(hindi))
+        return _pick(broker_sync.SIGNIN_OPENED, hindi)
+
+    async def _price_signin_run(self, hindi):
+        """The sign-in itself: the browser opens, the token is kept in memory, nothing is read. The result is one line
+        with no company; only the error type is logged."""
+        try:
+            await asyncio.to_thread(brokers.sign_in, "zerodha", webbrowser.open)
+            line = broker_sync.SIGNIN_DONE
+        except brokers.BrokerError:
+            line = broker_sync.SIGNIN_STOPPED
+        except Exception as error:
+            log.error("Zerodha sign-in stopped: %s", type(error).__name__)
+            line = broker_sync.SIGNIN_STOPPED
+        await self._say_private(_pick(line, hindi), hindi)
+
     # ----- brain + voice -------------------------------------------------------
     async def answer_question(self, text, source, label, route):
         """A yes or no to the open search question while a turn is still running (usually still speaking):
@@ -4003,12 +4211,15 @@ class Friday:
                 rec.set(repeat_prev=bargein.word_overlap(request_words, self._last_request_words))
             self._last_request_words = request_words
         held = self.kept if self.pause_hold else None      # a pause is open: its kept reply (pause_words.Kept)
-        self.pause_hold, self.kept = False, None           # a new request drops the paused reply (see _keep_interrupted)
+        self.pause_hold, self.kept = False, None           # a new request drops the paused reply (see _drop_held)
         if held is not None and not self.busy and pause_words.is_resume(text or ""):
             await self._resume_after_pause(held)                    # "continue": at once; an unfinished reply continues
             return
         self.busy = True
         self.reply_open = True                   # a pause word from now until the reply ends cuts it (_cut_reply)
+        self._reply_mark = conversations.mark()  # the turns before this request: the reply it stores is found after it
+        self._reply_stored, self._reply_heard = None, ""
+        dropped = False                          # the paused reply is dropped (shortened) once: see _drop_held
         self._unspoken, self._late = [], []
         self._generation_cut, self._reply_question = False, text or ""
         self._reply_private = False
@@ -4044,6 +4255,7 @@ class Friday:
             ask_id = None                        # the search question this turn opens, if any
             reminder_question = False            # this turn asks yes or no to a new reminder: logged as said
             asked, answer = None, None
+            silent = False                       # price alerts "silent" (or muted): the reply is shown, never spoken
             if not yes_only and self.asks.current() is not None:
                 asked, answer = self.asks.take(text)     # any reply closes the question; only yes or no answers it
                 if asked is not None:
@@ -4052,6 +4264,9 @@ class Friday:
                         answer = "yes"                   # "हाँ खोलो", "unlock": a yes to the unlock question (v0.2.74)
                     if answer is None and asked["kind"] in ("portfolio_change", "broker_save") and _save_yes(wake.strip_name(text)):
                         answer = "yes"                   # "save", "save karo", "सेव करो": a yes to the proposed change
+                    if asked["kind"] == "price_alert":   # yes, no, short or silent; any other request is None
+                        answer = portfolio_alerts.answer_word(wake.strip_name(text))
+                        silent = answer is not None and (answer == "silent" or self.muted)
             # a change request ("I have 50 BEL shares", "sell target 450") is a portfolio change, never a memory or reminder
             change_here = not yes_only and asked is None and portfolio_chat.change_request(text or "")
             # a memory request ("remember ...", "forget ...", yes or no to a forget question): kb_commands answers it
@@ -4061,6 +4276,8 @@ class Friday:
             portfolio_account = None if yes_only else self._portfolio_account_take(text, asked is None)  # the pending account, first
             portfolio_command = None if yes_only else portfolio_change.command(text or "")   # "backup portfolio", "restore portfolio"
             broker_key = None if yes_only or not settings.is_personal() else broker_sync.sync_command(text or "")   # "sync upstox"
+            alerts_command = not yes_only and asked is None and settings.is_personal() and portfolio_alerts.command(text or "")
+            price_cmd = None if yes_only or not settings.is_personal() else broker_sync.price_command(text or "")   # "use zerodha"
             chosen = None if yes_only else self._take_pick(text)   # a number that answers an open "which one?"
             explain_chosen = None if yes_only else self._explain_take(text)   # the same, for "which one?" about mail
             conv_cmd = None if yes_only or chosen is not None else conversations.parse_command(text)
@@ -4073,6 +4290,10 @@ class Friday:
             ask_question = None if yes_only else askclaude.parse(text)     # any engine: shown first, sent only after a yes
             if ask_question is None and asked is None:
                 self.last_search_text = ""       # "ask Claude" only takes the search of the reply just before it
+            # these two read the conversation before the router does, so the dropped reply is shortened first
+            if held is not None and (ask_question is not None or (asked is not None and answer is not None)):
+                self._drop_held(held)
+                dropped = True
             if asked is not None and answer is not None:          # the answer to "Should I search the web?"
                 await self.set_state("working")                   # the search and the answer can take minutes
                 if asked["kind"] in PORTFOLIO_ASKS:              # "Do you mean X?", the unlock and Sensex questions
@@ -4080,7 +4301,7 @@ class Friday:
                 else:
                     reply, answered_by, shown = await self._answer_ask(asked, answer)
                 private = private or asked["kind"] in ("mail_group",) + PORTFOLIO_ASKS   # group and portfolio turns are private
-                keep_focus = asked["kind"] == "mail_group"           # its yes or no is about the mail on the screen
+                keep_focus = asked["kind"] in ("mail_group", "local", "send_claude")   # a mail action, or a chat's yes or no
                 keep_private = asked["kind"] == "local" and bool(getattr(asked.get("pending"), "private", False))
                 tier = 2
                 if asked["kind"] in PORTFOLIO_ASKS:
@@ -4098,6 +4319,15 @@ class Friday:
                 answered_by = local_chat.route_label("local", settings.local_model())
                 ask_id = self._portfolio_ask(text, portfolio_account, portfolio_chat.hindi_question(text))
                 self._store_portfolio(text, reply, answered_by, started)
+            elif alerts_command:                 # "price alerts": what waits, after the Hello check; private, no model
+                private, store_engine, tier = True, "instant", 1
+                answered_by = local_chat.route_label("instant")
+                reply = await self._alerts_now(in_hindi)
+                self._store_portfolio(text, reply, answered_by, started)
+            elif price_cmd is not None:          # "use zerodha", "login zerodha": the price source; no company named, no model
+                tier, store_engine = 1, "instant"
+                answered_by = local_chat.route_label("instant")
+                reply = await self._price_command(price_cmd, in_hindi)
             elif broker_key is not None:         # "sync upstox": private; the reply is at once, the sign-in runs in the background
                 private, store_engine, tier = True, "instant", 1
                 answered_by = local_chat.route_label("instant")
@@ -4277,6 +4507,7 @@ class Friday:
             elif ask_question is not None:       # "ask Claude ...": shown first, sent only after a yes
                 reply, ask_id, shown = await asyncio.to_thread(self._prepare_claude_send, ask_question)
                 tier = 1
+                keep_focus = True                    # "ask Claude" is chat too
             elif bg and not settings.is_personal():   # Claude is off here: no task is started
                 reply, tier = settings.off_text("Claude"), 1
             elif bg:
@@ -4295,13 +4526,8 @@ class Friday:
                 store_engine = "task"
                 tier = 1
             elif brain.is_close_command(text):               # "close the conversation": next question starts fresh
-                # One new conversation: the brain's end_conversation creates it, and both engines share the store.
-                self.brain.end_conversation()
-                self.chatgpt.end_conversation()
-                self.memory_book.clear()         # an open forget question and the last fact belong to the old one
-                reply, tier = "Conversation closed. Next time we talk, it starts fresh.", 1
+                reply, tier = self._new_conversation(), 1
                 reload_view = True                   # the Transcript now shows the new, empty conversation
-                self.voice_lock.end()                # "close the conversation" ends the caller's lock
             else:
                 previous_question = self.last_question
                 self.last_question = text            # only a request the router or a model answers can be "ask Claude"ed
@@ -4314,6 +4540,7 @@ class Friday:
                         tool, args = await asyncio.to_thread(intent.pick, *picked)
                         pick_outcome = tool
                         if tool == "resume_reply" and held is not None:      # "carry on": the kept part, no model call
+                            dropped = True                                  # resumed, not dropped
                             await self._resume_after_pause(held)
                             return
                     if tool == "explain_mail" or (tool == "skipped" and mail_explain.person_mail_request(text)):
@@ -4352,6 +4579,27 @@ class Friday:
                         self.last_question = previous_question
                         private, store_engine, tier = True, "instant", 1
                         reply = await self.private_reply("lock", in_hindi)
+                    elif tool == "new_conversation":
+                        # "start a fresh conversation" the fixed rules missed. A paused reply is kept in the old
+                        # conversation first, so nothing lands in the new one.
+                        self.last_question = previous_question
+                        if held is not None and not dropped:
+                            self._drop_held(held, append=True)     # into the old conversation, before it is closed
+                            dropped = True
+                        reply, tier = self._new_conversation(), 1
+                        reload_view = True
+                    elif tool in VOICE_PICKS and settings.is_personal():
+                        # a voice session the picker chose: started after this turn, as the exact phrase starts it.
+                        # On a work computer the voice tools fall through to the chat, as "none".
+                        self.last_question = previous_question
+                        if VOICE_PICKS[tool] == "enrol":
+                            self.enrol_offer_done = True          # "Shall I learn your voice?" is not asked on top of it
+                        rec.set(tool=tool)
+                        self._finish_turn("ok", turn=rec)
+                        self._end_turn_lock(keep=False)
+                        await self.set_state("idle")
+                        asyncio.create_task(self._start_voice_after_reply(VOICE_PICKS[tool], in_hindi))
+                        return
                     else:
                         google = None
                         if tool == "show_mail" and args["which"] in mail_groups.PICKED:
@@ -4372,11 +4620,12 @@ class Friday:
                                 reply = await self._google_turn(google, hindi=in_hindi)
                             else:
                                 reply = reminders.listing(hindi=in_hindi)
-                if held is not None:
-                    self._keep_interrupted(held)         # the new request drops the paused reply; the turn is kept
+                if held is not None and not dropped:
+                    self._drop_held(held, append=True)   # the new request drops the paused reply, before any engine reads it
+                    dropped = True
                 if reply is not None:
                     answered_by = local_chat.route_label("instant")
-                    store_engine = "instant"
+                    store_engine = None if reload_view else "instant"     # a new conversation stores nothing
                 else:                                      # Tier 2: the saved engine answers
                     await self.set_state("working")
                     if held is not None:
@@ -4429,6 +4678,7 @@ class Friday:
                         answered_by = label_local + (websearch.SEARCHED_LABEL if turn.searches else "")
                         shown = research.transcript_text(reply, turn.sources) if turn.sources else None
                     tier = 2
+                    keep_focus = True                  # a chat answer keeps the mail on the screen (3 minutes, not extended)
                     if self.pause_epoch != cut_epoch:      # a pause cut the answer while the engine wrote it
                         self._generation_cut = True
                         if stream is None:                 # no stream: the late result cannot be stopped, so it is dropped
@@ -4471,7 +4721,10 @@ class Friday:
             await self.send({"type": "stats", "data": stats()})
             await self.send({"type": "panels", "data": memory.panels()})
             speak_started = time.monotonic()
-            if stream is not None:                   # a Local reply: the rest is queued after what was spoken, then awaited
+            if silent:                               # price alerts "silent" or muted: the text is shown, never spoken
+                if stream is not None:
+                    await asyncio.to_thread(stream.abandon)
+            elif stream is not None:                 # a Local reply: the rest is queued after what was spoken, then awaited
                 if errored and stream.first_at is not None:
                     await asyncio.to_thread(stream.abandon)     # an error after speech began: nothing more is spoken
                 else:
@@ -4526,6 +4779,8 @@ class Friday:
                 await asyncio.to_thread(self.reply_stream.abandon)
             self.reply_open = False
             self._reply_private = bool(private or keep_private or secret)   # a private turn: its pause keeps nothing for the log
+            if held is not None and not dropped:     # no branch above used the paused reply: shortened, nothing appended
+                self._drop_held(held)
             self._keep_pause()                       # a pause cut this reply: what was not spoken is kept for resume
             self.busy = False
             self.sessions.set_state(sessions.CLAUDE_ID, "idle")
@@ -4635,14 +4890,28 @@ class Friday:
         """At the end of a reply a pause cut: the unspoken part is kept (pause_words.Kept) for the resume."""
         if self.pause_hold:
             private = self._reply_private     # a private turn's question and spoken text are never kept as ordinary turns
+            # the reply's stored turn: the continuation's, or the one this request stored (conversations.reply_since)
+            stored = self._reply_stored
+            if stored is None and self._reply_mark is not None:
+                stored = conversations.reply_since(self._reply_mark)
+            heard = " ".join(part for part in (self._reply_heard, self._spoken_text()) if part)
             # a private turn's model is not asked to continue: its continuation would be appended with no private flag
             self.kept = pause_words.Kept(self._unspoken + self._late, self._generation_cut and not private,
                                          "" if private else self._reply_question,
-                                         spoken="" if private else self._spoken_text())
+                                         spoken="" if private else self._spoken_text(),
+                                         stored=stored, heard=heard)
 
     def _spoken_text(self):
         """The sentences of this speech run that were spoken in full, as one text."""
         return " ".join(self._reply_taken[:self._reply_done])
+
+    def _drop_held(self, held, append=False):
+        """A new request drops a paused reply. Its stored turn is shortened to what was spoken, nothing is appended. With
+        no stored turn, the router and the picker (append) keep the spoken part as the earlier exchange, as before."""
+        if held.stored is not None:
+            conversations.trim_reply(held.stored, held.heard)
+        elif append:
+            self._keep_interrupted(held)
 
     def _keep_interrupted(self, held):
         """A new request drops a paused reply: the interrupted turn is saved to the conversation, the request and what
@@ -4665,6 +4934,7 @@ class Friday:
         if kept is None:
             kept, self.kept = self.kept, None
         self.pause_hold = False
+        self._reply_mark, self._reply_stored, self._reply_heard = None, kept.stored if kept else None, kept.heard if kept else ""
         if kept is None or not (kept.sentences or kept.generation_cut):
             log.info("pause: silence, nothing kept to say")
             return
@@ -4679,6 +4949,9 @@ class Friday:
             if kept.sentences:
                 await self.set_state("speaking")
                 await asyncio.to_thread(self.speak_reply, " ".join(kept.sentences))
+                if not self.pause_hold:                  # the kept part was spoken: it joins what was heard of the reply
+                    self._reply_heard = " ".join(part for part in (self._reply_heard, self._spoken_text()) if part)
+                    self._reply_taken, self._reply_done = [], 0
             if kept.generation_cut and not self.pause_hold:
                 await self._continue_cut_reply(kept)
         finally:
@@ -4704,7 +4977,9 @@ class Friday:
             await asyncio.to_thread(self.speak_reply, error)
             return
         if text and not self.pause_hold:
+            before = conversations.mark()
             conversations.append({"role": "assistant", "text": text, "engine": settings.engine(), "model": ""})
+            self._reply_stored, self._reply_heard = conversations.reply_since(before), ""   # the continuation is the reply now
             await self.say_line("friday", text)
             await self.set_state("speaking")
             await asyncio.to_thread(self.speak_reply, text)
@@ -5249,6 +5524,7 @@ async def lifespan(app):
     private_items.GATE.start_watch()        # a Windows lock closes private items within 2 seconds (winhello.py)
     friday.wake_task = asyncio.create_task(friday.wake_loop())
     friday.announce_task = asyncio.create_task(friday.announce_loop())
+    friday.alert_task = asyncio.create_task(friday.alert_loop())      # price alerts: every 300 s in market hours (portfolio_alerts.py)
     friday.ollama_task = asyncio.create_task(friday.ollama_loop())
     friday.sessions_task = asyncio.create_task(friday.sessions_loop())
     friday.sweep_task = asyncio.create_task(friday.sweep_loop())
