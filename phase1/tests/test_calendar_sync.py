@@ -345,3 +345,26 @@ def test_list_changes_are_saved_while_the_list_lock_is_held(monkeypatch):
     monkeypatch.setattr(reminders, "_save", checked_save)
     reminders.handle("cancel all reminders", now=NOW)
     assert held and all(held)
+
+
+@pytest.mark.parametrize("text", ["take BP medicine", "take my dawai", "tablet at night", "goli lena",
+                                  "दवा लेनी है"])
+def test_a_plain_reminder_that_names_a_medicine_is_not_copied_to_the_calendar(cal, text):
+    reminders.add(text, NOW + 600)
+    assert calendar_sync.sync(NOW) == "ok"
+    assert cal.store() == {}
+    assert "synced" not in items()[0]
+
+
+def test_a_reminder_that_names_a_stored_medicine_is_not_copied(cal):
+    import medicines
+    medicines.confirm(medicines.Change("add", "", "vitamin D", ("09:00",)), NOW)
+    reminders.add("take vitamin D before lunch", NOW + 600)
+    assert calendar_sync.sync(NOW) == "ok"
+    assert cal.store() == {}
+
+
+def test_a_reminder_that_names_no_medicine_is_still_copied(cal):
+    reminders.add("call the bank", NOW + 600)
+    assert calendar_sync.sync(NOW) == "ok"
+    assert len(cal.store()) == 1

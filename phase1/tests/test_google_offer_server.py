@@ -74,6 +74,12 @@ def test_a_store_that_cannot_be_written_still_gives_the_mail_reply(env, inbox, m
     assert friday_lines(env) and "disk" not in friday_lines(env)[-1]
 
 
+def test_next_group_shows_held_mail_and_marks_nothing(env, events, monkeypatch, no_model):
+    monkeypatch.setattr(env.j, "_group_next", lambda hindi=False: ("Next group.", None))
+    env.j._google_reply("group", "next")
+    assert checked("mail") is None
+
+
 def test_a_successful_connect_clears_both_times(env, monkeypatch):
     kb_store.meta_set("checked_mail", "1000.0")
     kb_store.meta_set("checked_calendar", "1000.0")

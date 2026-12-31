@@ -1,5 +1,26 @@
 # Changelog
 
+## v0.2.110 (branch `feat/memory-suggestions-claude`)
+
+- Friday may suggest a new type or link for your memory when a fact needs one; you approve it later. Nothing is added without your yes, and calendar and mail facts never make suggestions.
+- Say "what did you want to ask me" to hear one question at a time: a new type or link, or whether a calendar guest is someone you already know.
+- Claude can look up what you told Friday (never mail, calendar or private facts). ChatGPT cannot.
+
+## v0.2.109 (branch `feat/medicines`)
+
+- Friday can keep medicines for you and for elders at home: add, stop and list them by voice or typing. She asks by the label you chose (the time of day by default) at each time, again after one and two hours, records it as missed after three, and tells you.
+- Say "Papa ki dawai ka record" for one person's records; everyone's need Windows Hello. She never advises on a dose.
+- Medicine data is encrypted on this PC and is not logged or sent to any model or cloud service. A reminder that names a medicine is no longer copied to Google Calendar.
+- Medicines registration (branch feat/medicines, PR 91): "add medicine", "set a medicine reminder", "meri dawai yaad rakho" and "remind me to take <medicine> at <time>" start a dialog for the name, the reason, the time (approximate parts with meals, confirmed before the read-back), and a follow-up choice: each (as before) or only if you miss it (a reminder at the time, one question at two hours). A missed dose is asked once for the time it was taken, and the owner is told only as the README describes.
+- Medicine records are the owner's only and need Windows Hello, and each medicine has a chosen spoken label: the name, the reason, your own words, or the time of day by default (branch feat/medicines, PR 91).
+- Medicine replies follow the language of the sentence (English, Hinglish or Hindi); a question or line for a dose follows the language its medicine was added in.
+
+## v0.2.108 (branch `feat/calendar-links`)
+
+- Friday now links your calendar events to people and projects, on this computer only.
+- Calendar facts are never sent to Claude or ChatGPT, and are shown only after "unlock private items".
+- Claude can no longer read Friday's data folder.
+
 ## v0.2.107 (branch `fix/chat-focus-picker-history`)
 
 - After a mail list, asking something else no longer loses the list: "explain it" still works for 3 minutes.

@@ -12,6 +12,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 import brain   # noqa: E402
+import kb_mcp   # noqa: E402
 from brain import Brain   # noqa: E402
 
 
@@ -56,7 +57,7 @@ def test_web_off_changes_nothing(tmp_path):
     log = []
     make_brain(tmp_path, log).ask("hi")
     options = connects(log)[0]
-    assert options.allowed_tools == []
+    assert options.allowed_tools == [kb_mcp.TOOL]
     assert options.can_use_tool is None
     assert options.system_prompt["prompt"] == "SYS"
 
@@ -65,7 +66,7 @@ def test_auto_allows_websearch_only_and_adds_the_note(tmp_path):
     log = []
     make_brain(tmp_path, log, web_mode="auto").ask("news")
     options = connects(log)[0]
-    assert options.allowed_tools == ["WebSearch"]
+    assert options.allowed_tools == [kb_mcp.TOOL, "WebSearch"]
     assert "WebFetch" not in options.allowed_tools
     assert "untrusted" in options.system_prompt["prompt"]
     assert options.system_prompt["prompt"].startswith("SYS")
@@ -78,7 +79,7 @@ def test_ask_keeps_websearch_out_and_reports_the_wanted_query(tmp_path):
     b = make_brain(tmp_path, log, web_mode="ask")
     b.ask("news", search="ask")
     options = connects(log)[0]
-    assert options.allowed_tools == []
+    assert options.allowed_tools == [kb_mcp.TOOL]
     assert options.can_use_tool is not None
     result = asyncio.run(options.can_use_tool("WebSearch", {"query": "latest news"}, None))
     assert result.behavior == "deny"
@@ -99,8 +100,8 @@ def test_allow_is_for_one_turn_only(tmp_path):
     b.ask("news", search="allow")
     b.ask("next question", search="ask")
     first, second = connects(log)
-    assert first.allowed_tools == ["WebSearch"]
-    assert second.allowed_tools == []                 # reconnected without it
+    assert first.allowed_tools == [kb_mcp.TOOL, "WebSearch"]
+    assert second.allowed_tools == [kb_mcp.TOOL]                 # reconnected without it
 
 
 def test_deny_never_asks_and_never_allows(tmp_path):
@@ -108,7 +109,7 @@ def test_deny_never_asks_and_never_allows(tmp_path):
     b = make_brain(tmp_path, log, web_mode="ask")
     b.ask("news", search="deny")
     options = connects(log)[0]
-    assert options.allowed_tools == []
+    assert options.allowed_tools == [kb_mcp.TOOL]
     result = asyncio.run(options.can_use_tool("WebSearch", {"query": "x"}, None))
     assert result.behavior == "deny"
     assert b.wanted_search is None
@@ -121,7 +122,7 @@ def test_changing_the_web_mode_reconnects_the_same_conversation(tmp_path):
     b.set_web_mode("auto")
     b.ask("two")
     assert ("disconnect",) in log
-    assert connects(log)[1].allowed_tools == ["WebSearch"]
+    assert connects(log)[1].allowed_tools == [kb_mcp.TOOL, "WebSearch"]
     assert connects(log)[1].resume == "sid-1"
 
 

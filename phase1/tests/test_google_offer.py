@@ -38,6 +38,7 @@ def test_mail_questions_with_a_sender_or_word_are_offered_with_that_word():
     assert offer("did Sam write") == ("mail", "Sam", False)
     assert offer("did Sam send anything") == ("mail", "Sam", False)
     assert offer("heard from Sam") == ("mail", "Sam", False)
+    assert offer("anything from linkedin in my inbox") == ("mail", "linkedin", False)
 
 
 def test_calendar_questions_about_your_day_are_offered():
@@ -63,6 +64,12 @@ def test_ordinary_requests_with_a_trigger_word_are_not_offered():
 def test_a_pronoun_or_a_day_in_a_mail_question_is_not_offered():
     for text in ["did you reply", "did he send anything", "anything from yesterday's match",
                  "did Sam send anything yesterday"]:
+        assert offer(text) is None, text
+
+
+def test_general_questions_about_mail_or_writing_are_not_offered():
+    for text in ["is there a way to set up email on my phone", "any tips for writing emails",
+                 "is there a good email app", "did Shakespeare write Hamlet", "did India send a probe to the moon"]:
         assert offer(text) is None, text
 
 

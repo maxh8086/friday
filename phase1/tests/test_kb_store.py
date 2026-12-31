@@ -329,3 +329,82 @@ def test_has_facts_and_meta_set(real_sqlite_vec):
     kb_store.meta_set("llama_server_path", "C:/llama/llama-server.exe")
     kb_store.meta_set("llama_server_path", "D:/llama/llama-server.exe")
     assert kb_store.meta_get("llama_server_path") == "D:/llama/llama-server.exe"
+
+
+# ---------------------------------------------------------------------------
+# Calendar support (M6): open-only lookups, forget keeps unrelated people
+# ---------------------------------------------------------------------------
+def test_find_things_open_only_skips_private_things_and_aliases():
+    kb_store.remember(parsed("Ravi", "note", "invoice", o_type="Topic"), "Ravi sent an invoice.",
+                      source_kind="mail", now=T0)
+    assert kb_store.find_things("Ravi") != []
+    assert kb_store.find_things("Ravi", open_only=True) == []
+
+
+def test_forget_keeps_unrelated_unused_people():
+    f = kb_store.remember(parsed("Ravi", "helps_with", "SVM project"), "Ravi helps with SVM.", now=T0)
+    conn = sqlite3.connect(kb_store.PATH)
+    try:
+        conn.execute("INSERT INTO thing (type, name, status, private, source_kind, source_ref, created_at) "
+                     "VALUES ('Person', 'Mei Lin', 'confirmed', 0, 'said', '', ?)", (T0,))
+        conn.commit()
+    finally:
+        conn.close()
+    kb_store.forget([f.id])
+    assert kb_store.find_things("Mei Lin") != []
+
+
+# ---------------------------------------------------------------------------
+# Grown ontology (M7): suggested, confirmed and refused types and links
+# ---------------------------------------------------------------------------
+def _set_status(name, status):
+    with kb_store._db() as conn:
+        conn.execute("UPDATE type_def SET status = ? WHERE name = ?", (status, name))
+
+
+def test_type_def_table_is_in_the_schema():
+    kb_store.defined_names("type")
+    import sqlite3
+    conn = sqlite3.connect(kb_store.PATH)
+    try:
+        columns = [row[1] for row in conn.execute("PRAGMA table_info(type_def)")]
+    finally:
+        conn.close()
+    assert columns == ["name", "kind", "from_types", "to_types", "description", "status", "created_at"]
+
+
+def test_suggest_stores_a_type_once_as_suggested():
+    suggestion = {"kind": "type", "name": "Hobby", "description": "A regular activity done for fun."}
+    assert kb_store.suggest(suggestion) is True
+    assert kb_store.suggest(suggestion) is False
+    assert kb_store.defined_names("type") == ["Hobby"]
+    assert kb_store.grown() == {"types": [], "links": {}}
+
+
+def test_suggested_link_stores_its_types_as_comma_text():
+    suggestion = {"kind": "link", "name": "practises", "description": "Does the activity regularly."}
+    assert kb_store.suggest(suggestion, ("Person",), ("Hobby", "Topic")) is True
+    with kb_store._db() as conn:
+        row = conn.execute("SELECT from_types, to_types FROM type_def WHERE name = 'practises'").fetchone()
+    assert row == ("Person", "Hobby,Topic")
+    assert kb_store.defined_names("link") == ["practises"]
+
+
+def test_grown_lists_only_confirmed_types_and_links():
+    kb_store.suggest({"kind": "type", "name": "Hobby", "description": "A regular activity."})
+    kb_store.suggest({"kind": "link", "name": "practises", "description": "Does it regularly."}, ("Person",), ("Hobby",))
+    assert kb_store.grown() == {"types": [], "links": {}}
+    _set_status("Hobby", "confirmed")
+    _set_status("practises", "confirmed")
+    assert kb_store.grown() == {"types": ["Hobby"], "links": {"practises": (("Person",), ("Hobby",))}}
+
+
+def test_refused_suggestion_stays_refused_and_is_not_added_again():
+    suggestion = {"kind": "type", "name": "Hobby", "description": "A regular activity."}
+    kb_store.suggest(suggestion)
+    _set_status("Hobby", "refused")
+    assert kb_store.suggest(suggestion) is False
+    with kb_store._db() as conn:
+        rows = conn.execute("SELECT status FROM type_def WHERE name = 'Hobby'").fetchall()
+    assert rows == [("refused",)]
+    assert kb_store.grown() == {"types": [], "links": {}}

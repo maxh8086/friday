@@ -1,6 +1,6 @@
 """
 The check-first offer: an unclear mail or calendar question gets "I last checked your mail 40 minutes ago. Shall I check
-now?" with Yes and No, instead of a model that cannot see the mail (v0.2.108, see docs/design/2026-12-29-check-first-offer-design.md).
+now?" with Yes and No, instead of a model that cannot see the mail (see docs/design/2026-12-29-check-first-offer-design.md).
 
 Fixed patterns and fixed sentences only. This module reads and calls nothing, and no model decides: the server asks
 match() after the fixed commands and before the intent picker (server.py, Friday._check_offer). When unsure, match()
@@ -19,7 +19,7 @@ MAX_CHARS = 120        # a longer request is a sentence of its own: never offere
 NEVER = re.compile(
     r"^(?:write|draft|compose|send|schedule|remind|book|set|cancel|delete|archive|trash|mark|forward|create|add|move|"
     r"make|explain|read|show|open|how|why|what is|what's a|what's an|what are|can you|could you|should i)\b"
-    r"|\b(?:explain|says?|said|tell me|summari[sz]e|draft|reply to)\b")
+    r"|\b(?:explain|says?|said|tell me|summari[sz]e|draft|reply to|way to|a way|tips?|how to|writing|app)\b")
 
 # A day other than today: a mail question naming one gets no offer; a calendar one gets the "today only" line.
 OTHER_DAY = re.compile(
@@ -46,8 +46,10 @@ MAIL_KOI = re.compile(r"^(?:(?P<who>[a-z]+) se )?koi\b.*\b(?:mails?|emails?)\b")
 # Mail with a sender or a word: "anything from the bank", "did Sam reply", "heard from Sam".
 NAME = r"(?P<who>[a-z][a-z'\-]*(?: [a-z][a-z'\-]*)?)"     # one or two ASCII words; Devanagari names have no search word
 MAIL_FROM = re.compile(r"^(?:anything|any mail|any mails|any emails?|any reply|anything new|any news) from "
-                       r"(?:the |my |a |an )?" + NAME + r"$")
-MAIL_DID = re.compile(r"^did " + NAME + r" (?:reply|write|send|mail|email|respond|message|call)\b.*$")
+                       r"(?:the |my |a |an )?" + NAME + r"(?: in (?:my |the )?(?:mail|mails|email|emails|inbox))?$")
+# only "did Sam reply / write / send anything": words after it make it a question about something else
+MAIL_DID = re.compile(r"^did " + NAME + r" (?:reply|write|send|mail|email|respond|message)"
+                      r"(?: (?:back|me|to me|anything|yet|today|at all|a (?:mail|reply|message)|any (?:mails?|replies|reply)))*$")
 MAIL_HEARD = re.compile(r"^heard from (?:the |my |a |an )?" + NAME + r"$")
 PRONOUNS = frozenset({"you", "he", "she", "they", "it", "i", "we", "someone", "anyone", "everyone", "nobody",
                       "anybody", "somebody", "this", "that", "my", "me", "him", "her", "them", "who", "there", "one"})
