@@ -371,21 +371,32 @@ def search(query, limit=10, open_only=False):
 
 
 def forget(fact_ids):
-    """Delete these facts, their search text and vectors, and any things and aliases no fact uses any more.
-    Returns how many facts were removed."""
+    """Delete these facts, their search text and vectors, and the things and aliases that only they used. A calendar
+    fact also takes its ended wording (same source_ref) with it, and its source_ref is remembered as forgotten.
+    Returns how many of the given facts were removed."""
     ids = [int(i) for i in fact_ids]
     if not ids:
         return 0
     marks = ",".join("?" * len(ids))
     with _db() as conn:
-        rows = conn.execute(f"SELECT src, dst, source_kind, source_ref FROM link WHERE id IN ({marks})", ids).fetchall()
-        touched = sorted({r[0] for r in rows} | {r[1] for r in rows if r[1] is not None})
-        for _src, _dst, kind, ref in rows:
-            if kind == "calendar":
-                _mark_forgotten(conn, ref)
+        rows = conn.execute(f"SELECT id, src, dst, source_kind, source_ref FROM link WHERE id IN ({marks})",
+                            ids).fetchall()
+        refs = sorted({r[4] for r in rows if r[3] == "calendar"})
+        extra = []
+        for ref in refs:
+            _mark_forgotten(conn, ref)
+        if refs:
+            rmarks = ",".join("?" * len(refs))
+            extra = conn.execute(f"SELECT id, src, dst FROM link WHERE source_kind = 'calendar' "
+                                 f"AND source_ref IN ({rmarks}) AND id NOT IN ({marks})", [*refs, *ids]).fetchall()
         removed = conn.execute(f"DELETE FROM link WHERE id IN ({marks})", ids).rowcount
-        conn.execute(f"DELETE FROM search_text WHERE link_id IN ({marks})", ids)
-        conn.execute(f"DELETE FROM search_vec WHERE link_id IN ({marks})", ids)
+        every = [r[0] for r in rows] + [r[0] for r in extra]
+        if extra:
+            conn.execute(f"DELETE FROM link WHERE id IN ({','.join('?' * len(extra))})", [r[0] for r in extra])
+        emarks = ",".join("?" * len(every))
+        conn.execute(f"DELETE FROM search_text WHERE link_id IN ({emarks})", every)
+        conn.execute(f"DELETE FROM search_vec WHERE link_id IN ({emarks})", every)
+        touched = sorted({r[1] for r in rows + extra} | {r[2] for r in rows + extra if r[2] is not None})
         if touched:
             # only the things these facts used, and only when no fact uses them any more
             tmarks = ",".join("?" * len(touched))
@@ -902,10 +913,10 @@ def _count_meetings(conn, now):
 
 
 def _end_absent(conn, event_keys, links, start, end, now):
-    """A stored future item in the window that is not in this read is over: its links end and it is dropped.
-    Stored past items stay."""
-    rows = conn.execute("SELECT key, starts FROM calendar_item WHERE starts >= ? AND starts >= ? AND starts <= ?",
-                        (now, start, end)).fetchall()
+    """The read covers every event that overlaps start..end, so a stored item that overlaps it and is not in the read
+    was cancelled (or declined): its links end and it is dropped, past or future. Items that ended before start stay."""
+    rows = conn.execute("SELECT key, starts FROM calendar_item WHERE ends > ? AND starts <= ?",
+                        (start, end)).fetchall()
     for key, _starts in rows:
         if key in event_keys:
             continue
@@ -925,6 +936,11 @@ def _prune_calendar(conn, now):
                  "(SELECT src FROM link UNION SELECT dst FROM link WHERE dst IS NOT NULL)")
     conn.execute("DELETE FROM daily_count WHERE what = 'meeting' AND day < ?",
                  (_day(now - MEETING_KEEP_DAYS * DAY),))
+    orphan = ("SELECT id FROM thing WHERE type = 'Person' AND source_kind = 'calendar' AND private = 1 "
+              "AND id NOT IN (SELECT src FROM link UNION SELECT dst FROM link WHERE dst IS NOT NULL) "
+              "AND id NOT IN (SELECT thing_id FROM daily_count WHERE thing_id IS NOT NULL)")
+    conn.execute(f"DELETE FROM alias WHERE thing_id IN ({orphan})")
+    conn.execute(f"DELETE FROM thing WHERE id IN ({orphan})")
 
 
 def apply_calendar(events, start, end, now):
@@ -932,15 +948,16 @@ def apply_calendar(events, start, end, now):
     transaction. Meetings that ended are counted before and after the write. Nothing is written if one part fails."""
     now = float(now)
     with _db() as conn:
-        _count_meetings(conn, now)
         links = _cal_links_by_key(conn)
-        keys = set()
+        keys = {_clean(event.get("key")) for event in events}
+        _end_absent(conn, keys, links, start, end, now)    # first: a cancelled meeting is never counted
+        _count_meetings(conn, now)
+        done = set()
         for event in events:
             key = _clean(event.get("key"))
-            if key in keys:
+            if key in done:
                 continue
-            keys.add(key)
+            done.add(key)
             _apply_event(conn, event, links.get(key, []), now)
-        _end_absent(conn, keys, links, start, end, now)
         _count_meetings(conn, now)
         _prune_calendar(conn, now)

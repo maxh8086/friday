@@ -193,10 +193,39 @@ def test_project_named_in_the_title_links_the_event_to_it():
 def test_future_item_missing_from_the_window_is_ended_and_past_stays():
     sync([ev("k-future", "Offsite", at(2027, 3, 20), at(2027, 3, 20, 17), [g(RAVI, "Ravi")]),
           ev("k-past", "Standup", at(2027, 3, 2), at(2027, 3, 2, 10, 30), [g(PRIYA, "Priya")])], now=at(2027, 3, 1))
-    sync([], now=at(2027, 3, 3))
+    sync([], now=at(2027, 3, 3), start=at(2027, 3, 3))      # the window starts after the standup ended
     assert [r for r in cal_links() if "Offsite" in r[4]] == []
     assert [r[4] for r in cal_links("attends")] == ["Priya attends Standup on 2 March 2027."]
     assert sql("SELECT key FROM calendar_item") == [("k-past",)]
+
+
+def test_meeting_cancelled_after_it_started_is_ended_and_not_counted():
+    sync([ev("k-cx", "Standup", at(2027, 3, 2), at(2027, 3, 2, 10, 30), [g(PRIYA, "Priya")])], now=at(2027, 3, 1))
+    sync([], now=at(2027, 3, 3))
+    assert cal_links() == []
+    assert sql("SELECT COUNT(*) FROM calendar_item")[0][0] == 0
+    assert meetings(person(PRIYA)) == 0
+
+
+def test_forgetting_a_moved_meeting_removes_its_old_wording_too():
+    sync([ev("k-mv", "Planning", MAR4, MAR4_END, [g(RAVI, "Ravi")])], now=NOW)
+    sync([ev("k-mv", "Planning", at(2027, 3, 11), at(2027, 3, 11, 11), [g(RAVI, "Ravi")])], now=NOW + DAY)
+    kb_store.forget([cal_links("attends")[0][0]])
+    assert sql("SELECT COUNT(*) FROM link WHERE note LIKE '%Ravi%'")[0][0] == 0
+    assert sql("SELECT COUNT(*) FROM search_text WHERE body LIKE '%Ravi%'")[0][0] == 0
+    assert person(RAVI) is None
+
+
+def test_guest_without_a_counted_meeting_is_pruned_after_ninety_days():
+    window = {"start": at(2026, 5, 1), "end": at(2026, 7, 1)}
+    both = [g(RAVI, "Ravi"), g(PRIYA, "Priya")]
+    sync([ev("k-orph", "Retro", at(2026, 6, 1, 10), at(2026, 6, 1, 11), both)], now=at(2026, 5, 30), **window)
+    sync([ev("k-orph", "Retro", at(2026, 6, 1, 10), at(2026, 6, 1, 11), [g(PRIYA, "Priya")])],
+         now=at(2026, 5, 31), **window)
+    sync([], now=at(2026, 12, 1), start=at(2026, 11, 1), end=at(2026, 12, 31))
+    assert person(RAVI) is None
+    assert person(PRIYA) is not None
+    assert meetings(person(PRIYA)) == 1
 
 
 def test_removed_guest_ends_only_that_guest_and_same_fact_keeps_its_link():
