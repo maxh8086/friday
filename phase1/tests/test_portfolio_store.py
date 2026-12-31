@@ -221,3 +221,39 @@ def test_restore_rejects_numbers_that_are_not_finite_and_positive(place, value):
     with pytest.raises(portfolio_store.StoreError):
         portfolio_store.restore(data)
     assert portfolio_store.FILE.read_bytes() == before
+
+
+# --- alert state: local only, never exported, no revision change, kept by restore ---
+
+def test_alert_state_is_saved_and_reloaded_without_a_revision_change():
+    portfolio_store.confirm(BEL)
+    before = portfolio_store.revision()
+    state = {"fired": ["NSE:BEL|drop|2565.0000"], "waiting": [{"kind": "drop", "symbol": "NSE:BEL"}],
+             "closed_on": "2026-12-30"}
+    portfolio_store.save_alert_state(state)
+    assert portfolio_store.alert_state() == state
+    assert portfolio_store.revision() == before
+
+
+def test_alert_state_is_not_exported_and_survives_restore():
+    portfolio_store.confirm(BEL)
+    state = {"fired": ["k"], "waiting": [], "closed_on": ""}
+    portfolio_store.save_alert_state(state)
+    exported = portfolio_store.export()
+    assert "alerts" not in exported
+    portfolio_store.restore(exported)
+    assert portfolio_store.alert_state() == state
+
+
+def test_alert_state_defaults_to_nothing_fired_or_waiting():
+    assert portfolio_store.alert_state() == {"fired": [], "waiting": [], "closed_on": ""}
+
+
+def test_damaged_alert_state_is_an_error_and_is_not_overwritten():
+    data = portfolio_store.load()
+    data["alerts"] = {"fired": "NSE:BEL", "waiting": [], "closed_on": ""}
+    _write_file(data)
+    before = portfolio_store.FILE.read_bytes()
+    with pytest.raises(portfolio_store.StoreError):
+        portfolio_store.load()
+    assert portfolio_store.FILE.read_bytes() == before

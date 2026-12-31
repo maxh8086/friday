@@ -114,6 +114,16 @@ def _check(data):
             _positive(fields["drop_percent"])
             if not isinstance(fields["time"], str) or not isinstance(fields["state"], str):
                 raise _bad()
+        if "alerts" in data:
+            alerts = data["alerts"]
+            if not isinstance(alerts, dict) or not isinstance(alerts.get("closed_on"), str):
+                raise _bad()
+            if not isinstance(alerts.get("fired"), list) or not isinstance(alerts.get("waiting"), list):
+                raise _bad()
+            if not all(isinstance(key, str) for key in alerts["fired"]):
+                raise _bad()
+            if not all(isinstance(item, dict) for item in alerts["waiting"]):
+                raise _bad()
     except (KeyError, TypeError, ValueError, OverflowError, InvalidOperation) as error:
         raise _bad() from error
 
@@ -324,8 +334,23 @@ def restore(data):
     restored = {key: data[key] for key in EXPORTED}
     restored["sheet_id"] = current["sheet_id"]
     restored["synced_at"] = current.get("synced_at", {})      # this PC's own sync times; never in a backup
+    if "alerts" in current:
+        restored["alerts"] = current["alerts"]                 # this PC's own alert state; never in a backup
     restored["backup_revision"] = data["revision"]
     save(restored)
+
+
+def alert_state():
+    """The price alert state: keys already fired, alerts waiting to be told, and the day the closing line was said.
+    Local to this PC: never exported, and it does not change the revision."""
+    return json.loads(json.dumps(load().get("alerts", {"fired": [], "waiting": [], "closed_on": ""})))
+
+
+def save_alert_state(state):
+    """Saves the price alert state. See alert_state."""
+    data = load()
+    data["alerts"] = json.loads(json.dumps(state))
+    save(data)
 
 
 def revision():
