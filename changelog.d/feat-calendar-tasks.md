@@ -1,0 +1,2 @@
+- Your to-do list is copied to the Friday calendar as all-day events, so your phone and other PCs see it. An all-day event added there joins the list, and deleting one ticks the task off.
+- "Add ... to my list" reads "today", "tomorrow", "day after tomorrow" or "on <weekday>" at the end of the task.

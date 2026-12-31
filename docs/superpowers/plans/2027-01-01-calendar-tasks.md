@@ -3,7 +3,7 @@
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task.
 > Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Status:** waiting for the owner's approval. No code written.
+**Status:** approved by the owner 2027-01-01 and built; not tried on a real Google account or phone.
 
 **Goal:** Friday's to-do list is copied to the Friday calendar as all-day events, so the phone and other PCs see it,
 add to it and finish from it.

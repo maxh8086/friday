@@ -49,6 +49,7 @@ Test command, from `phase1\`: `.venv\Scripts\python.exe -m pytest tests -q -p no
 | Memory | remember, forget, correct (M1); mail counting (M2); meaning search (M3); mail actions (M4) | v0.2.32 to v0.2.37 |
 | Memory | "remember that": read back with its source, kept only after a yes (M6b) | v0.2.101 |
 | Calendar | reminders copied to a Google calendar named Friday | v0.2.41 |
+| Calendar | the to-do list copied to that calendar as all-day events, and read back | pending release |
 | Profiles | Work or Personal computer: a work PC has Claude, ChatGPT and Google off | v0.2.42 |
 | Answers | models told to say they do not know; Friday knows your name | v0.2.43, v0.2.45, v0.2.51 |
 | Notes | lecture notes from a picture, on the local model, searchable later | v0.2.77 |
@@ -99,7 +100,7 @@ The automated tests fake Google, the brokers, the microphone and the models, so 
 | V.7 | A personality for each person, including guest | needs design | discussion | V.4 | discuss | M |
 | 1.6 | The `/` screen loads Google Fonts on a personal PC. Ship the fonts, or do 6.2 | [next improvements](design/2026-12-28-next-improvements-plan.md) T4 | open | | choose | S |
 | 6.2 | Make the new screen the default: parity check, then `/` serves it and `/classic` the old | [HUD redesign](design/2026-12-30-hud-redesign-design.md) step 6 | `/next` exists; `/` unchanged, there is no `/classic` | | a look at `/next`; yes to swap | M |
-| 2.1 | Tasks as all-day events in the Friday calendar | device sync §7 | approved, not built, unreviewed | 0.3 | | M |
+| 2.1 | Tasks as all-day events in the Friday calendar | device sync §7; [plan](superpowers/plans/2027-01-01-calendar-tasks.md) | built, not yet released; not tried on a real Google account or phone (0.3 open). Before release the `gh-pages` privacy page needs a line on tasks | 0.3 | 0.3, then add a task and see it on the phone; a yes to the privacy page wording | M |
 | 2.2 | Sync memory to a second PC (Google Drive or OneDrive, passphrase). Replaces memory step M8 | device sync §3 to §10 | approved, not built, unreviewed | 2.1 | a second PC | L |
 | 3.1 | M5: habits become cleanup rules, with a 7-day preview; uses the first look's saved choices. Until then your own rule (remove promotions and social mail, keep LinkedIn comments and requests) runs only by button | [memory](design/2026-12-29-friday-memory-design.md) §4.6 | approved, not built | 0.2 | turn it on after the previews | M |
 | 3.2 | M5b: summaries for 7, 30, 90, 180 and 365 days. Daily counts are already written | memory §4.10 | approved, not built | 3.1 | | M |
@@ -148,7 +149,7 @@ None open. G.1 to G.3 are fixed.
 | [check first plan](design/2026-12-31-check-first-offer-plan.md) | built |
 | [browsing learning](design/2026-12-29-friday-browsing-learning-design.md) | approved, not built (4.2) |
 | [ChatGPT engine](design/2026-12-29-friday-chatgpt-engine-design.md) | built v0.2.38, unreviewed |
-| [device sync and profiles](design/2026-12-29-friday-device-sync-design.md) | profiles and calendar reminders built; open 2.1, 2.2, 4.1 |
+| [device sync and profiles](design/2026-12-29-friday-device-sync-design.md) | profiles, calendar reminders and tasks built; open 2.2, 4.1 |
 | [memory](design/2026-12-29-friday-memory-design.md) | M0 to M4, M6, M6b and M7 built; open 3.1 and 3.2 |
 | [local model actions](design/2026-12-29-local-model-actions-design.md) | built v0.2.50, v0.2.76 |
 | [explain one mail](design/2026-12-29-mail-explain-design.md) | stages 1, 1b, 2 built (v0.2.53 to v0.2.57); 3 and 4 put off (6.3) |

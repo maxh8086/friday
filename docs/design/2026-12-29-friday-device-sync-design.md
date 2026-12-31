@@ -3,7 +3,8 @@
 Status: **approved 2026-12-29 for the Personal profile, unreviewed** (the EGM review has not been run). The Work
 profile's Microsoft side (section 11) goes through classic Outlook and was approved for building on 2026-12-29.
 
-Built: reminders in Google Calendar (v0.2.41) and the Work or Personal choice (v0.2.42). Not built: tasks, sync,
+Built: reminders in Google Calendar (v0.2.41), the Work or Personal choice (v0.2.42) and tasks in Google Calendar
+(pending release; [plan](../superpowers/plans/2027-01-01-calendar-tasks.md)). Not built: sync,
 the classic Outlook connection. State and order: [the master plan](../PLAN.md).
 
 ## 1. What this is for
@@ -117,6 +118,8 @@ Reminders and tasks are not in the copy: they live in Google Calendar (section 7
 
 - Friday makes its own calendar, "Friday", and writes only there. It reads it, with the user's other events, to read
   them out and remind.
+- As built: the tasks are Friday's existing to-do list, and a task that came from Google is left out of what a model
+  is told.
 - A reminder is an event at its time. A task is an all-day event on its day (today if none is given); Friday lists it
   as pending until it is done, then deletes it.
 - Every PC that is on says a reminder. The phone's calendar app can notify too, with no Friday on the phone.
