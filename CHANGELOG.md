@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.2.102 (branch `docs/align-documents`)
+
+- Master plan and design documents: every status line and completion mark matches what is built, open items are listed once in order with what each needs from the owner, and every document is linked. No behaviour change.
+
 ## v0.2.101 (branch `feat/remember-web-answer`)
 
 - Ask Friday to save something from the recent chat and she reads it back with its source, and keeps it only if you say yes. Passwords and ID numbers are refused; confidential things can be marked private. Before, "remember that" saved the word "that".

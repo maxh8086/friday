@@ -1,1 +1,0 @@
-- Master plan and design documents: every status line and completion mark matches what is built, open items are listed once in order with what each needs from the owner, and every document is linked. No behaviour change.
