@@ -17,6 +17,7 @@ import asyncio
 import json
 import os
 import re
+import sys
 import threading
 import time
 from pathlib import Path
@@ -96,7 +97,7 @@ def _under_data(file_path):
         return True
 
 
-GLOB_CHARS = set("*?[")
+GLOB_CHARS = set("*?[{")
 
 
 def _is_within(child, parent):
@@ -112,6 +113,14 @@ def _touches_data(folder):
     return _is_within(folder, data) or _is_within(data, folder)
 
 
+def _plain_path(text):
+    """A path as the search will see it: '~' expanded, and on Windows a Git Bash drive form (/c/...) made into c:/...."""
+    text = os.path.expanduser(str(text))
+    if sys.platform == "win32" and re.match(r"^/[A-Za-z]/", text):
+        text = text[1] + ":" + text[2:]
+    return text
+
+
 def _reaches_data(tool, tool_input, cwd):
     """True when a Read, Grep or Glob call could reach Friday's data folder. Relative paths resolve from cwd
     (the process folder when cwd is None). Grep and Glob search from path, or from cwd when path is absent.
@@ -123,19 +132,19 @@ def _reaches_data(tool, tool_input, cwd):
             file_path = data.get("file_path")
             if not file_path:
                 return False                          # no path named: nothing to read, nothing reached
-            return _touches_data(base / Path(str(file_path)))
+            return _touches_data(base / Path(_plain_path(file_path)))
         if tool == "Grep":
             path = data.get("path")
-            return _touches_data(base / Path(str(path)) if path else base)
+            return _touches_data(base / Path(_plain_path(path)) if path else base)
         if tool == "Glob":
             pattern = data.get("pattern")
             if not pattern:
                 return False                          # no pattern: the search matches nothing
-            pattern = str(pattern)
+            pattern = _plain_path(pattern)
             if ".." in re.split(r"[\\/]", pattern):
                 return True
             path = data.get("path")
-            root = base / Path(str(path)) if path else base
+            root = base / Path(_plain_path(path)) if path else base
             parts = (root / Path(pattern)).parts     # an absolute pattern replaces the root, as the search does
             fixed = []
             for part in parts:

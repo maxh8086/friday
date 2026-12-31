@@ -105,6 +105,8 @@ def test_no_turn_may_read_the_data_folder(tmp_path, monkeypatch):
     root = tmp_path / "phase1"
     data = root / "data"
     monkeypatch.setattr(brain, "DATA_DIR", data)
+    monkeypatch.setenv("HOME", str(root))            # "~" is the phase1 folder here, so "~/data" is the data folder
+    monkeypatch.setenv("USERPROFILE", str(root))
 
     def decide(background, tool, tool_input):
         b = brain.Brain(model="haiku", web_mode="auto", session_file=tmp_path / "s.json", cwd=root,
@@ -131,6 +133,12 @@ def test_no_turn_may_read_the_data_folder(tmp_path, monkeypatch):
         ("Glob", {"pattern": "*.py"}),
         ("Glob", {"pattern": "../phase1/data/*"}),
         ("Glob", {"pattern": "*/../../phase1/data/*", "path": str(root / "tests")}),
+        ("Glob", {"pattern": "{data,x}/*"}),
+        ("Glob", {"pattern": "{data,x}/*", "path": str(root)}),
+        ("Read", {"file_path": "~/data/memory.db"}),
+        ("Grep", {"pattern": "Friday", "path": "~"}),
+        ("Glob", {"pattern": "~/data/*"}),
+        ("Glob", {"pattern": "*.db", "path": "~/data"}),
     ]
     for background in (False, True):
         for tool, tool_input in denied:
@@ -143,6 +151,8 @@ def test_no_turn_may_read_the_data_folder(tmp_path, monkeypatch):
         ("Grep", {"pattern": "def", "path": "tests"}),
         ("Glob", {"pattern": "tests/*.py"}),
         ("Glob", {"pattern": "*.py", "path": str(root / "tests")}),
+        ("Read", {"file_path": "~/brain.py"}),
+        ("Glob", {"pattern": "tests/{unit,e2e}/*.py"}),
     ]
     for background in (False, True):
         for tool, tool_input in allowed:
@@ -155,3 +165,15 @@ def test_data_folder_check_ignores_case_on_windows(tmp_path, monkeypatch):
     monkeypatch.setattr(brain, "DATA_DIR", root / "data")
     assert brain._reaches_data("Grep", {"pattern": "x", "path": str(root / "DATA")}, root) is True
     assert brain._reaches_data("Read", {"file_path": str(root / "Data" / "memory.db")}, root) is True
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Git Bash style drive paths are a Windows form")
+def test_git_bash_drive_paths_reach_the_data_folder_on_windows(tmp_path, monkeypatch):
+    root = tmp_path / "phase1"
+    monkeypatch.setattr(brain, "DATA_DIR", root / "data")
+    posix = root.as_posix()                                   # e.g. C:/Users/x/.../phase1
+    git_bash = "/" + posix[0].lower() + posix[2:]              # e.g. /c/Users/x/.../phase1
+    assert brain._reaches_data("Read", {"file_path": git_bash + "/data/memory.db"}, root) is True
+    assert brain._reaches_data("Grep", {"pattern": "x", "path": git_bash}, root) is True
+    assert brain._reaches_data("Glob", {"pattern": "*.db", "path": git_bash + "/data"}, root) is True
+    assert brain._reaches_data("Read", {"file_path": git_bash + "/tests/test_brain.py"}, root) is False
