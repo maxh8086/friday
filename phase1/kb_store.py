@@ -9,6 +9,7 @@ A fact is the sentence the user said, stored as it was said. Subject, link and o
 Only current facts are returned: confirmed, and not ended by a replace.
 """
 
+import hashlib
 import logging
 import sqlite3
 import time
@@ -70,6 +71,10 @@ SCHEMA = [
     "seen INTEGER, matched INTEGER, status TEXT, UNIQUE (sender_id, category, action))",
     "CREATE TABLE IF NOT EXISTS daily_count (day TEXT, what TEXT, category TEXT, sender_id INTEGER, "
     "thing_id INTEGER, count INTEGER)",
+    # Calendar (M6): one row per event series kept (its last instance), counted = the ends last counted as a meeting.
+    "CREATE TABLE IF NOT EXISTS calendar_item (key TEXT PRIMARY KEY, starts REAL, ends REAL, counted REAL)",
+    # SHA-256 of the source_ref of a calendar link you forgot or corrected: the same link is never written again.
+    "CREATE TABLE IF NOT EXISTS calendar_forgotten (key TEXT PRIMARY KEY)",
 ]
 DAY = 86400
 SUBJECT_DAYS = 90            # subjects of older mail are blanked
@@ -164,18 +169,23 @@ def _is_you(name):
 # Things and facts
 # ---------------------------------------------------------------------------
 def _thing_map(conn):
-    """Every name and alias, casefolded, mapped to its thing id. The first one written wins."""
+    """Every name and confirmed alias, casefolded, mapped to its thing id. Open things win over private ones, then
+    the first one written wins. A private Event is never matched here (calendar events are found by their source)."""
     known = {}
-    for tid, name in conn.execute("SELECT id, name FROM thing ORDER BY id"):
+    for tid, name in conn.execute("SELECT id, name FROM thing WHERE NOT (private = 1 AND type = 'Event') "
+                                  "ORDER BY private, id"):
         known.setdefault(_key(name), tid)
-    for tid, text in conn.execute("SELECT thing_id, text FROM alias ORDER BY id"):
+    for tid, text in conn.execute("SELECT a.thing_id, a.text FROM alias a JOIN thing t ON t.id = a.thing_id "
+                                  "WHERE a.status = 'confirmed' AND NOT (t.private = 1 AND t.type = 'Event') "
+                                  "ORDER BY t.private, a.id"):
         known.setdefault(_key(text), tid)
     return known
 
 
 def _names(conn, tid):
     names = [r[0] for r in conn.execute("SELECT name FROM thing WHERE id = ?", (tid,))]
-    names += [r[0] for r in conn.execute("SELECT text FROM alias WHERE thing_id = ? ORDER BY id", (tid,))]
+    names += [r[0] for r in conn.execute("SELECT text FROM alias WHERE thing_id = ? AND status = 'confirmed' "
+                                         "ORDER BY id", (tid,))]
     return names
 
 
@@ -223,6 +233,10 @@ def _add(conn, parsed, said, source_kind, source_ref, now, private=None):
         obj["other_names"] = []
     src = _thing(conn, subject, known, private, source_kind, source_ref, now)
     dst = _thing(conn, obj, known, private, source_kind, source_ref, now)
+    if source_kind == "said" and not private:
+        # Saying it yourself makes a matched private Person or Project open
+        conn.execute("UPDATE thing SET private = 0 WHERE id IN (?, ?) AND type IN ('Person', 'Project') "
+                     "AND private = 1", (src, dst))
     cur = conn.execute(
         "INSERT INTO link (src, rel, dst, note, status, private, source_kind, source_ref, created_at, ended_at) "
         "VALUES (?, ?, ?, ?, 'confirmed', ?, ?, ?, ?, NULL)",
@@ -250,8 +264,9 @@ def remember(parsed, said, source_kind="said", source_ref="", now=None, private=
     now = time.time() if now is None else now
     refs = _refs(source_ref)
     with _db() as conn:
-        row = conn.execute(f"SELECT l.id FROM link l WHERE l.note = ? AND {CURRENT} ORDER BY l.id LIMIT 1",
-                           (said,)).fetchone()
+        row = conn.execute(f"SELECT l.id FROM link l WHERE l.note = ? AND {CURRENT} "
+                           "AND (l.source_kind != 'calendar' OR ?) ORDER BY l.id LIMIT 1",
+                           (said, int(source_kind == "calendar"))).fetchone()
         if row is None:
             lid = _add(conn, parsed, said, source_kind, refs, now, private)
         else:
@@ -295,22 +310,29 @@ def get(fact_id):
     return rows[0] if rows else None
 
 
-def find_things(text):
-    """Ids of the things whose name or alias appears in text as whole words, ignoring case. "You" never matches."""
+def _match_ids(conn, tokens, open_only=False, types=None):
+    """Ids of things whose name or confirmed alias has the words as whole words. Private Events never match.
+    open_only leaves out private things and private aliases; types limits the kinds of thing."""
+    phrases = {}
+    for tid, name, private, kind in conn.execute("SELECT id, name, private, type FROM thing"):
+        if (private and kind == "Event") or (open_only and private) or (types and kind not in types):
+            continue
+        if not _is_you(name):
+            phrases.setdefault(tid, []).append(_words(name))
+    for tid, text_, private in conn.execute("SELECT thing_id, text, private FROM alias WHERE status = 'confirmed'"):
+        if tid in phrases and not (open_only and private):
+            phrases[tid].append(_words(text_))
+    return sorted(tid for tid, options in phrases.items() if any(_contains(tokens, p) for p in options))
+
+
+def find_things(text, open_only=False):
+    """Ids of the things whose name or alias appears in text as whole words, ignoring case. "You" never matches.
+    open_only skips private things and private aliases."""
     tokens = _words(text)
     if not tokens:
         return []
     with _db() as conn:
-        names = conn.execute("SELECT id, name FROM thing").fetchall()
-        aliases = conn.execute("SELECT thing_id, text FROM alias").fetchall()
-    phrases = {}
-    for tid, name in names:
-        if not _is_you(name):
-            phrases.setdefault(tid, []).append(_words(name))
-    for tid, text_ in aliases:
-        if tid in phrases:
-            phrases[tid].append(_words(text_))
-    return sorted(tid for tid, options in phrases.items() if any(_contains(tokens, p) for p in options))
+        return _match_ids(conn, tokens, open_only=open_only)
 
 
 def facts_about(thing_id, open_only=False):
@@ -355,16 +377,26 @@ def forget(fact_ids):
     if not ids:
         return 0
     marks = ",".join("?" * len(ids))
-    used = "SELECT src FROM link UNION SELECT dst FROM link WHERE dst IS NOT NULL"
     with _db() as conn:
+        rows = conn.execute(f"SELECT src, dst, source_kind, source_ref FROM link WHERE id IN ({marks})", ids).fetchall()
+        touched = sorted({r[0] for r in rows} | {r[1] for r in rows if r[1] is not None})
+        for _src, _dst, kind, ref in rows:
+            if kind == "calendar":
+                _mark_forgotten(conn, ref)
         removed = conn.execute(f"DELETE FROM link WHERE id IN ({marks})", ids).rowcount
         conn.execute(f"DELETE FROM search_text WHERE link_id IN ({marks})", ids)
         conn.execute(f"DELETE FROM search_vec WHERE link_id IN ({marks})", ids)
-        gone = [r[0] for r in conn.execute(f"SELECT id FROM thing WHERE id NOT IN ({used})")]
-        conn.execute(f"DELETE FROM alias WHERE thing_id NOT IN ({used})")
-        conn.execute(f"DELETE FROM thing WHERE id NOT IN ({used})")
-        if gone:
-            conn.execute(f"DELETE FROM daily_count WHERE thing_id IN ({','.join('?' * len(gone))})", gone)
+        if touched:
+            # only the things these facts used, and only when no fact uses them any more
+            tmarks = ",".join("?" * len(touched))
+            used = "SELECT src FROM link UNION SELECT dst FROM link WHERE dst IS NOT NULL"
+            gone = [r[0] for r in conn.execute(f"SELECT id FROM thing WHERE id IN ({tmarks}) AND id NOT IN ({used})",
+                                               touched)]
+            if gone:
+                gmarks = ",".join("?" * len(gone))
+                conn.execute(f"DELETE FROM alias WHERE thing_id IN ({gmarks})", gone)
+                conn.execute(f"DELETE FROM thing WHERE id IN ({gmarks})", gone)
+                conn.execute(f"DELETE FROM daily_count WHERE thing_id IN ({gmarks})", gone)
     return removed
 
 
@@ -373,9 +405,12 @@ def replace(fact_id, parsed, said, private=None):
     The new one keeps the old one's privacy; private=True makes it private too."""
     now = time.time()
     with _db() as conn:
-        row = conn.execute(f"SELECT l.id, l.private FROM link l WHERE l.id = ? AND {CURRENT}", (fact_id,)).fetchone()
+        row = conn.execute(f"SELECT l.id, l.private, l.source_kind, l.source_ref FROM link l "
+                           f"WHERE l.id = ? AND {CURRENT}", (fact_id,)).fetchone()
         if row is None:
             raise KBError("there is no current fact with that id")
+        if row[2] == "calendar":
+            _mark_forgotten(conn, row[3])
         conn.execute("UPDATE link SET ended_at = ? WHERE id = ?", (now, fact_id))
         conn.execute("DELETE FROM search_text WHERE link_id = ?", (fact_id,))
         conn.execute("DELETE FROM search_vec WHERE link_id = ?", (fact_id,))
@@ -658,3 +693,254 @@ def choices():
                             "JOIN mail_sender s ON s.id = h.sender_id "
                             "WHERE h.category = 'any' AND h.status IN ('confirmed', 'refused')").fetchall()
     return {(address, action): status for address, action, status in rows}
+
+
+# ---------------------------------------------------------------------------
+# Calendar (M6). apply_calendar is the only writer of source_kind 'calendar' rows. Each event series is one
+# Event thing (found by source_ref "cal:<key>"); each guest is a private Person found by a confirmed address alias.
+# Link refs: "cal:<key>|<address>" (attends) and "cal:<key>|about|<project thing id>" (about).
+# ---------------------------------------------------------------------------
+CAL_MAX_GUESTS = 20
+CAL_KEEP_DAYS = 90
+MEETING_KEEP_DAYS = 396      # meeting counts are kept 13 months
+MONTHS = ("January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
+          "November", "December")
+
+
+def _cal_key(ref):
+    text = str(ref or "")
+    return text[4:].split("|", 1)[0] if text.startswith("cal:") else None
+
+
+def _digest(ref):
+    return hashlib.sha256(str(ref).encode("utf-8")).hexdigest()
+
+
+def _mark_forgotten(conn, ref):
+    conn.execute("INSERT OR IGNORE INTO calendar_forgotten (key) VALUES (?)", (_digest(ref),))
+
+
+def _forgotten(conn, ref):
+    return conn.execute("SELECT 1 FROM calendar_forgotten WHERE key = ?", (_digest(ref),)).fetchone() is not None
+
+
+def _date_text(moment):
+    day = time.localtime(moment)
+    return f"{day.tm_mday} {MONTHS[day.tm_mon - 1]} {day.tm_year}"
+
+
+def _guests(event):
+    """The other guests as (address, name), each address once. "me" guests are left out."""
+    out, seen = [], set()
+    for person in event.get("people") or []:
+        if not isinstance(person, dict) or person.get("me"):
+            continue
+        address = str(person.get("address") or "").strip().lower()
+        if not address or address in seen:
+            continue
+        seen.add(address)
+        out.append((address, _clean(person.get("name"))))
+    return out
+
+
+def _person_id(conn, address):
+    row = conn.execute("SELECT a.thing_id FROM alias a JOIN thing t ON t.id = a.thing_id "
+                       "WHERE a.status = 'confirmed' AND lower(a.text) = ? AND t.type = 'Person' "
+                       "ORDER BY a.id LIMIT 1", (address,)).fetchone()
+    return row[0] if row else None
+
+
+def _new_person(conn, address, name, source_ref, now):
+    """A private Person for a guest with no known address, plus a suggested alias on each existing Person whose
+    name or confirmed alias is the display name or its first word. The suggestion is never used by a lookup."""
+    display = name or address
+    pid = conn.execute("INSERT INTO thing (type, name, status, private, source_kind, source_ref, created_at) "
+                       "VALUES ('Person', ?, 'confirmed', 1, 'calendar', ?, ?)", (display, source_ref, now)).lastrowid
+    conn.execute("INSERT INTO alias (thing_id, text, status, private) VALUES (?, ?, 'confirmed', 1)", (pid, address))
+    if conn.execute("SELECT 1 FROM alias WHERE lower(text) = ? AND status IN ('suggested', 'refused')",
+                    (address,)).fetchone() is None:
+        words = display.split()
+        wanted = {_key(display), _key(words[0]) if words else ""} - {""}
+        for tid, tname in conn.execute("SELECT id, name FROM thing WHERE type = 'Person' AND id != ? ORDER BY id",
+                                       (pid,)).fetchall():
+            names = [tname] + [r[0] for r in conn.execute(
+                "SELECT text FROM alias WHERE thing_id = ? AND status = 'confirmed'", (tid,))]
+            if any(_key(n) in wanted for n in names):
+                conn.execute("INSERT INTO alias (thing_id, text, status, private) VALUES (?, ?, 'suggested', 1)",
+                             (tid, address))
+    return pid
+
+
+def _event_id(conn, key):
+    row = conn.execute("SELECT id FROM thing WHERE type = 'Event' AND source_kind = 'calendar' AND source_ref = ? "
+                       "ORDER BY id LIMIT 1", ("cal:" + key,)).fetchone()
+    return row[0] if row else None
+
+
+def _cal_links_by_key(conn):
+    """Current calendar links grouped by event key: (id, rel, src, dst, note, source_ref)."""
+    out = {}
+    for row in conn.execute("SELECT id, rel, src, dst, note, source_ref FROM link "
+                            "WHERE source_kind = 'calendar' AND ended_at IS NULL ORDER BY id"):
+        out.setdefault(_cal_key(row[5]), []).append(row)
+    return out
+
+
+def _wanted_links(conn, key, title, starts, guests):
+    """The links this event should have now, as dicts. Forgotten links are left out; a new person has no id yet."""
+    date = _date_text(starts)
+    out = []
+    if len(guests) <= CAL_MAX_GUESTS:
+        for address, name in guests:
+            ref = f"cal:{key}|{address}"
+            if _forgotten(conn, ref):
+                continue
+            pid = _person_id(conn, address)
+            shown = conn.execute("SELECT name FROM thing WHERE id = ?", (pid,)).fetchone()[0] if pid else (name or address)
+            out.append({"ref": ref, "rel": "attends", "pid": pid, "address": address, "name": name,
+                        "note": f"{shown} attends {title} on {date}."})
+    words = _words(title)
+    for pid, pname in _ids_and_names(conn, words):
+        ref = f"cal:{key}|about|{pid}"
+        if not _forgotten(conn, ref):
+            out.append({"ref": ref, "rel": "about", "pid": pid, "address": "", "name": "",
+                        "note": f"{title} on {date} is about {pname}."})
+    return out
+
+
+def _ids_and_names(conn, words):
+    """Projects whose name or alias is in the words of a title, as (id, name)."""
+    if not words:
+        return []
+    out = []
+    for tid in _match_ids(conn, words, types=("Project",)):
+        out.append((tid, conn.execute("SELECT name FROM thing WHERE id = ?", (tid,)).fetchone()[0]))
+    return out
+
+
+def _write_link(conn, rel, src, dst, note, ref, now):
+    lid = conn.execute("INSERT INTO link (src, rel, dst, note, status, private, source_kind, source_ref, created_at, "
+                       "ended_at) VALUES (?, ?, ?, ?, 'confirmed', 1, 'calendar', ?, ?, NULL)",
+                       (src, rel, dst, note, ref, now)).lastrowid
+    body = " ".join([note] + _names(conn, src) + _names(conn, dst))
+    conn.execute("INSERT INTO search_text (body, link_id, private) VALUES (?, ?, 1)", (body, lid))
+
+
+def _end_links(conn, lids, now):
+    if not lids:
+        return
+    marks = ",".join("?" * len(lids))
+    conn.execute(f"UPDATE link SET ended_at = ? WHERE id IN ({marks})", [now, *lids])
+    conn.execute(f"DELETE FROM search_text WHERE link_id IN ({marks})", lids)
+    conn.execute(f"DELETE FROM search_vec WHERE link_id IN ({marks})", lids)
+
+
+def _delete_links(conn, lids):
+    if not lids:
+        return
+    marks = ",".join("?" * len(lids))
+    conn.execute(f"DELETE FROM search_text WHERE link_id IN ({marks})", lids)
+    conn.execute(f"DELETE FROM search_vec WHERE link_id IN ({marks})", lids)
+    conn.execute(f"DELETE FROM link WHERE id IN ({marks})", lids)
+
+
+def _apply_event(conn, event, current, now):
+    key = _clean(event.get("key"))
+    title = _clean(event.get("title")) or "(no title)"
+    starts, ends = float(event["starts"]), float(event["ends"])
+    wanted = {}
+    for w in _wanted_links(conn, key, title, starts, _guests(event)):
+        wanted.setdefault(w["ref"], w)
+    kept, ended = set(), []
+    for lid, _rel, _src, _dst, note, ref in current:
+        w = wanted.get(ref)
+        if w is not None and w["note"] == note and ref not in kept:
+            kept.add(ref)
+        else:
+            ended.append(lid)          # guest removed, project no longer matches, or the wording changed
+    _end_links(conn, ended, now)
+    if not wanted:                     # not kept: nobody else and no project
+        conn.execute("DELETE FROM calendar_item WHERE key = ?", (key,))
+        return
+    todo = [w for ref, w in wanted.items() if ref not in kept]
+    eid = _event_id(conn, key)
+    if eid is None and todo:
+        eid = conn.execute("INSERT INTO thing (type, name, status, private, source_kind, source_ref, created_at) "
+                           "VALUES ('Event', ?, 'confirmed', 1, 'calendar', ?, ?)",
+                           (title, "cal:" + key, now)).lastrowid
+    elif eid is not None:
+        conn.execute("UPDATE thing SET name = ? WHERE id = ? AND name != ?", (title, eid, title))
+    for w in todo:
+        if w["rel"] == "attends":
+            pid = w["pid"] or _new_person(conn, w["address"], w["name"], w["ref"], now)
+            _write_link(conn, "attends", pid, eid, w["note"], w["ref"], now)
+        else:
+            _write_link(conn, "about", eid, w["pid"], w["note"], w["ref"], now)
+    conn.execute("INSERT INTO calendar_item (key, starts, ends, counted) VALUES (?, ?, ?, NULL) "
+                 "ON CONFLICT(key) DO UPDATE SET starts = excluded.starts, ends = excluded.ends", (key, starts, ends))
+
+
+def _bump_meeting(conn, day, pid):
+    updated = conn.execute("UPDATE daily_count SET count = count + 1 WHERE day = ? AND what = 'meeting' "
+                           "AND thing_id = ? AND category IS NULL AND sender_id IS NULL", (day, pid)).rowcount
+    if not updated:
+        conn.execute("INSERT INTO daily_count (day, what, category, sender_id, thing_id, count) "
+                     "VALUES (?, 'meeting', NULL, NULL, ?, 1)", (day, pid))
+
+
+def _count_meetings(conn, now):
+    """Each finished meeting counts once for each person it has a current attends link to: on the day it ended."""
+    due = conn.execute("SELECT key, ends FROM calendar_item WHERE ends < ? AND (counted IS NULL OR counted < ends)",
+                       (now,)).fetchall()
+    for key, ends in due:
+        eid = _event_id(conn, key)
+        if eid is not None:
+            for (pid,) in conn.execute("SELECT DISTINCT src FROM link WHERE rel = 'attends' AND dst = ? "
+                                       "AND source_kind = 'calendar' AND ended_at IS NULL", (eid,)).fetchall():
+                _bump_meeting(conn, _day(ends), pid)
+        conn.execute("UPDATE calendar_item SET counted = ? WHERE key = ?", (ends, key))
+
+
+def _end_absent(conn, event_keys, links, start, end, now):
+    """A stored future item in the window that is not in this read is over: its links end and it is dropped.
+    Stored past items stay."""
+    rows = conn.execute("SELECT key, starts FROM calendar_item WHERE starts >= ? AND starts >= ? AND starts <= ?",
+                        (now, start, end)).fetchall()
+    for key, _starts in rows:
+        if key in event_keys:
+            continue
+        _end_links(conn, [row[0] for row in links.get(key, [])], now)
+        conn.execute("DELETE FROM calendar_item WHERE key = ?", (key,))
+
+
+def _prune_calendar(conn, now):
+    cut = now - CAL_KEEP_DAYS * DAY
+    old = {r[0] for r in conn.execute("SELECT key FROM calendar_item WHERE ends < ?", (cut,))}
+    doomed = [lid for lid, ref, ended in conn.execute(
+        "SELECT id, source_ref, ended_at FROM link WHERE source_kind = 'calendar'").fetchall()
+        if (ended is not None and ended < cut) or _cal_key(ref) in old]
+    _delete_links(conn, doomed)
+    conn.execute("DELETE FROM calendar_item WHERE ends < ?", (cut,))
+    conn.execute("DELETE FROM thing WHERE type = 'Event' AND source_kind = 'calendar' AND id NOT IN "
+                 "(SELECT src FROM link UNION SELECT dst FROM link WHERE dst IS NOT NULL)")
+    conn.execute("DELETE FROM daily_count WHERE what = 'meeting' AND day < ?",
+                 (_day(now - MEETING_KEEP_DAYS * DAY),))
+
+
+def apply_calendar(events, start, end, now):
+    """Brings the calendar facts in line with one read of events (from start to end, one per series), in ONE
+    transaction. Meetings that ended are counted before and after the write. Nothing is written if one part fails."""
+    now = float(now)
+    with _db() as conn:
+        _count_meetings(conn, now)
+        links = _cal_links_by_key(conn)
+        keys = set()
+        for event in events:
+            key = _clean(event.get("key"))
+            if key in keys:
+                continue
+            keys.add(key)
+            _apply_event(conn, event, links.get(key, []), now)
+        _end_absent(conn, keys, links, start, end, now)
+        _count_meetings(conn, now)
+        _prune_calendar(conn, now)

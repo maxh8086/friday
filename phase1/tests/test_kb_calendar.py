@@ -1,0 +1,227 @@
+"""Calendar facts in the memory store (M6): people, meetings, changes, forgetting and pruning.
+Made-up names and example.com addresses only."""
+
+import sqlite3
+import time
+
+import kb_store
+
+DAY = 86400
+RAVI = "ravi@example.com"
+PRIYA = "priya@example.com"
+
+
+def at(year, month, day, hour=10, minute=0):
+    """A local time, so the tests do not depend on the time zone."""
+    return time.mktime((year, month, day, hour, minute, 0, 0, 0, -1))
+
+
+START = at(2027, 2, 25)
+END = at(2027, 4, 30)
+NOW = at(2027, 2, 20)
+MAR4, MAR4_END = at(2027, 3, 4), at(2027, 3, 4, 11)
+
+
+def parsed(subject, link, obj, s_type="Person", o_type="Project"):
+    return {"subject": {"name": subject, "type": s_type, "other_names": []}, "link": link,
+            "object": {"name": obj, "type": o_type, "other_names": []}}
+
+
+def g(address, name="", me=False):
+    return {"address": address, "name": name, "me": me}
+
+
+def ev(key, title, starts, ends, people=()):
+    return {"key": key, "title": title, "starts": starts, "ends": ends, "people": list(people)}
+
+
+def sync(events, now=NOW, start=START, end=END):
+    kb_store.apply_calendar(events, start, end, now)
+
+
+def sql(query, *args):
+    conn = sqlite3.connect(kb_store.PATH)
+    try:
+        return conn.execute(query, args).fetchall()
+    finally:
+        conn.close()
+
+
+def cal_links(rel=None):
+    """Current calendar links: (id, rel, src, dst, note, source_ref)."""
+    rows = sql("SELECT id, rel, src, dst, note, source_ref FROM link "
+               "WHERE source_kind = 'calendar' AND ended_at IS NULL ORDER BY id")
+    return [r for r in rows if rel is None or r[1] == rel]
+
+
+def person(address):
+    rows = sql("SELECT a.thing_id FROM alias a JOIN thing t ON t.id = a.thing_id "
+               "WHERE a.text = ? AND a.status = 'confirmed' AND t.type = 'Person'", address)
+    return rows[0][0] if rows else None
+
+
+def meetings(thing_id):
+    return sql("SELECT COALESCE(SUM(count), 0) FROM daily_count WHERE what = 'meeting' AND thing_id = ?",
+               thing_id)[0][0]
+
+
+def test_same_name_two_addresses_two_people():
+    sync([ev("k-same", "Budget call", MAR4, MAR4_END, [g("a@example.com", "Ravi Kumar"), g("b@example.com", "Ravi Kumar")])])
+    first, second = person("a@example.com"), person("b@example.com")
+    assert first is not None and second is not None and first != second
+    assert sorted(r[4] for r in cal_links("attends")) == [
+        "Ravi Kumar attends Budget call on 4 March 2027.", "Ravi Kumar attends Budget call on 4 March 2027."]
+    # the second Ravi is only suggested as the first one's alias, never merged into it
+    assert sql("SELECT thing_id FROM alias WHERE text = 'b@example.com' AND status = 'suggested'") == [(first,)]
+
+
+def test_guest_without_name_uses_the_address():
+    sync([ev("k-noname", "Budget call", MAR4, MAR4_END, [g("c@example.com", "")])])
+    assert [r[4] for r in cal_links("attends")] == ["c@example.com attends Budget call on 4 March 2027."]
+    thing = person("c@example.com")
+    assert sql("SELECT name FROM thing WHERE id = ?", thing) == [("c@example.com",)]
+
+
+def test_moved_meeting_ends_the_old_fact():
+    sync([ev("k-move", "Planning", MAR4, MAR4_END, [g(RAVI, "Ravi")])])
+    old_id = cal_links("attends")[0][0]
+    sync([ev("k-move", "Planning", at(2027, 3, 11), at(2027, 3, 11, 11), [g(RAVI, "Ravi")])], now=NOW + DAY)
+    notes = [r[4] for r in cal_links("attends")]
+    assert notes == ["Ravi attends Planning on 11 March 2027."]
+    assert sql("SELECT ended_at FROM link WHERE id = ?", old_id)[0][0] is not None
+    assert sql("SELECT COUNT(*) FROM search_text WHERE link_id = ?", old_id)[0][0] == 0
+
+
+def test_weekly_series_has_one_fact():
+    def series(starts, ends):
+        return [ev("weekly-1", "Weekly sync", starts, ends, [g(RAVI, "Ravi")])]
+
+    sync(series(at(2027, 3, 2), at(2027, 3, 2, 11)), now=at(2027, 3, 1))
+    assert len(cal_links("attends")) == 1
+    sync(series(at(2027, 3, 9), at(2027, 3, 9, 11)), now=at(2027, 3, 2, 12))
+    assert len(cal_links("attends")) == 1
+    sync(series(at(2027, 3, 16), at(2027, 3, 16, 11)), now=at(2027, 3, 9, 12))
+    assert [r[4] for r in cal_links("attends")] == ["Ravi attends Weekly sync on 16 March 2027."]
+
+
+def test_weekly_meeting_is_counted_once_a_week():
+    def series(day):
+        return [ev("weekly-2", "Weekly sync", at(2027, 3, day), at(2027, 3, day, 11), [g(RAVI, "Ravi")])]
+
+    sync(series(2), now=at(2027, 3, 1))
+    sync(series(9), now=at(2027, 3, 2, 12))      # the 2 March meeting has ended: counted once
+    sync(series(16), now=at(2027, 3, 9, 12))     # the 9 March meeting has ended: counted once more
+    sync(series(16), now=at(2027, 3, 9, 12))     # the same sync again counts nothing new
+    assert meetings(person(RAVI)) == 2
+
+
+def test_forgotten_calendar_fact_stays_forgotten():
+    planning = ev("k-forget", "Planning", MAR4, MAR4_END, [g(RAVI, "Ravi")])
+    sync([planning])
+    kb_store.forget([cal_links("attends")[0][0]])
+    sync([planning])
+    assert cal_links("attends") == []
+    assert person(RAVI) is None
+
+
+def test_correcting_a_calendar_fact_keeps_it_from_coming_back():
+    planning = ev("k-fix", "Planning", MAR4, MAR4_END, [g(RAVI, "Ravi")])
+    sync([planning])
+    link_id = cal_links("attends")[0][0]
+    kb_store.replace(link_id, parsed("Ravi", "works_on", "Lantern app"), "Ravi works on the Lantern app.")
+    sync([planning])
+    assert cal_links("attends") == []
+
+
+def test_suggested_alias_is_never_matched():
+    kb_store.remember(parsed("Ravi", "likes", "tea", o_type="Topic"), "Ravi likes tea.", now=NOW)
+    ravi_old = kb_store.find_things("Ravi")[0]
+    sync([ev("k-sugg", "Standup", MAR4, MAR4_END, [g("r2@example.com", "Ravi Patel")])])
+    assert sql("SELECT thing_id FROM alias WHERE text = 'r2@example.com' AND status = 'suggested'") == [(ravi_old,)]
+    found = kb_store.find_things("r2@example.com")
+    assert ravi_old not in found
+    assert found == [person("r2@example.com")]
+
+
+def test_saying_it_yourself_makes_an_open_fact():
+    sync([ev("k-own", "Design review", MAR4, MAR4_END, [g(RAVI, "Ravi")])])
+    calendar_link = cal_links("attends")[0][0]
+    fact = kb_store.remember(parsed("Ravi", "attends", "Design review", o_type="Event"),
+                             "Ravi attends Design review on 4 March 2027.", now=NOW)
+    assert fact.id != calendar_link
+    assert fact.source_kind == "said" and fact.private is False
+    assert kb_store.find_things("Ravi", open_only=True) != []
+    assert [f.id for f in kb_store.search("Design", open_only=True)] == [fact.id]
+
+
+def test_every_calendar_row_is_private():
+    sync([ev("k-priv", "Budget call", MAR4, MAR4_END, [g(RAVI, "Ravi Kumar")])])
+    assert kb_store.search("Budget", open_only=True) == []
+    assert kb_store.find_things("Budget call", open_only=True) == []
+    assert kb_store.find_things("Ravi Kumar", open_only=True) == []
+    assert kb_store.facts_about(person(RAVI), open_only=True) == []
+    assert sql("SELECT COUNT(*) FROM link WHERE source_kind = 'calendar' AND private = 0")[0][0] == 0
+    assert sql("SELECT COUNT(*) FROM thing WHERE source_kind = 'calendar' AND private = 0")[0][0] == 0
+    assert sql("SELECT COUNT(*) FROM search_text s JOIN link l ON l.id = s.link_id "
+               "WHERE l.source_kind = 'calendar' AND s.private = 0")[0][0] == 0
+
+
+def test_me_guest_is_never_stored():
+    sync([ev("k-me", "Solo focus", MAR4, MAR4_END, [g("me@example.com", "Me", me=True)])])
+    assert cal_links() == []
+    assert sql("SELECT COUNT(*) FROM thing WHERE type = 'Event'")[0][0] == 0
+    assert sql("SELECT COUNT(*) FROM calendar_item")[0][0] == 0
+    assert person("me@example.com") is None
+
+
+def test_over_twenty_guests_gets_no_person_links():
+    guests = [g(f"guest{i}@example.com", f"Guest {i}") for i in range(21)]
+    sync([ev("k-big", "All hands", MAR4, MAR4_END, guests)])
+    assert cal_links() == []
+    sync([ev("k-big", "All hands", MAR4, MAR4_END, guests[:20])])
+    assert len(cal_links("attends")) == 20
+
+
+def test_project_named_in_the_title_links_the_event_to_it():
+    kb_store.remember(parsed("Priya", "works_on", "Lantern app"), "Priya works on the Lantern app.", now=NOW)
+    sync([ev("k-proj", "Lantern app review", MAR4, MAR4_END, [])])
+    assert [r[4] for r in cal_links("about")] == ["Lantern app review on 4 March 2027 is about Lantern app."]
+    sync([ev("k-proj", "Budget review", MAR4, MAR4_END, [])])
+    assert cal_links("about") == []
+
+
+def test_future_item_missing_from_the_window_is_ended_and_past_stays():
+    sync([ev("k-future", "Offsite", at(2027, 3, 20), at(2027, 3, 20, 17), [g(RAVI, "Ravi")]),
+          ev("k-past", "Standup", at(2027, 3, 2), at(2027, 3, 2, 10, 30), [g(PRIYA, "Priya")])], now=at(2027, 3, 1))
+    sync([], now=at(2027, 3, 3))
+    assert [r for r in cal_links() if "Offsite" in r[4]] == []
+    assert [r[4] for r in cal_links("attends")] == ["Priya attends Standup on 2 March 2027."]
+    assert sql("SELECT key FROM calendar_item") == [("k-past",)]
+
+
+def test_removed_guest_ends_only_that_guest_and_same_fact_keeps_its_link():
+    sync([ev("k-two", "Planning", MAR4, MAR4_END, [g(RAVI, "Ravi"), g(PRIYA, "Priya")])])
+    ravi_link = [r[0] for r in cal_links("attends") if r[5].endswith(RAVI)][0]
+    sync([ev("k-two", "Planning", MAR4, MAR4_END, [g(RAVI, "Ravi"), g(PRIYA, "Priya")])])
+    assert [r[0] for r in cal_links("attends") if r[5].endswith(RAVI)] == [ravi_link]
+    sync([ev("k-two", "Planning", MAR4, MAR4_END, [g(RAVI, "Ravi")])])
+    assert [r[0] for r in cal_links("attends")] == [ravi_link]
+
+
+def test_renamed_title_renames_the_event_thing():
+    sync([ev("k-name", "Planning", MAR4, MAR4_END, [g(RAVI, "Ravi")])])
+    sync([ev("k-name", "Planning v2", MAR4, MAR4_END, [g(RAVI, "Ravi")])])
+    assert sql("SELECT name FROM thing WHERE type = 'Event' AND source_ref = 'cal:k-name'") == [("Planning v2",)]
+    assert [r[4] for r in cal_links("attends")] == ["Ravi attends Planning v2 on 4 March 2027."]
+
+
+def test_facts_go_ninety_days_after_the_event():
+    old = at(2026, 6, 1)
+    sync([ev("k-old", "Retro", old, old + 3600, [g(RAVI, "Ravi")])],
+         now=at(2026, 5, 30), start=at(2026, 5, 1), end=at(2026, 7, 1))
+    assert len(cal_links()) == 1
+    sync([], now=at(2026, 12, 1), start=at(2026, 11, 1), end=at(2026, 12, 31))
+    assert cal_links() == []
+    assert sql("SELECT COUNT(*) FROM calendar_item")[0][0] == 0
+    assert sql("SELECT COUNT(*) FROM thing WHERE type = 'Event'")[0][0] == 0
+    assert person(RAVI) is not None           # people stay; their meeting counts are kept 13 months
