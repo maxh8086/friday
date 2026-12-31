@@ -667,6 +667,7 @@ def watching(env, portfolio, monkeypatch):
     monkeypatch.setattr(portfolio_store, "save_alert_state", lambda new: state.update(alerts=json.loads(json.dumps(new))))
     monkeypatch.setattr(portfolio_alerts, "now", lambda: state["now"])
     monkeypatch.setattr(settings, "is_personal", lambda: True)
+    monkeypatch.setattr(settings, "listen_language", lambda: "en")     # the English question line (en+hi is tested below)
     spoken = []
     env.j.speak_reply = spoken.append                # the instance speaks into the list (the fixture stubs it too)
 
@@ -779,6 +780,54 @@ def test_a_fired_level_does_not_repeat_after_a_restart(env, portfolio, watching)
     assert env.j.asks.current() is None and len(watching["alerts"]["waiting"]) == 2
 
 
+SATURDAY = datetime(2027, 1, 2, 11, 0, tzinfo=timezone(timedelta(hours=5, minutes=30)))
+
+
+def test_the_first_check_after_start_reports_a_level_crossed_while_friday_was_off(env, portfolio, watching):
+    watching.update(now=SATURDAY, nifty=SATURDAY, closed=True, price=2600.0)      # a Saturday; the sell level 2400 is crossed
+    tick(env)
+    assert len(watching["alerts"]["waiting"]) == 1
+    assert watching["alerts"]["waiting"][0]["kind"] == "sell"
+    tick(env)                                                                     # the second tick does nothing
+    assert len(watching["alerts"]["waiting"]) == 1 and watching["calls"] == 1
+
+
+def test_a_check_outside_market_hours_after_the_first_reads_nothing(env, portfolio, watching):
+    watching.update(now=SATURDAY, nifty=SATURDAY, closed=True, price=2600.0)
+    tick(env)
+    env.j._alert_last = SATURDAY - timedelta(minutes=10)                          # a later tick, not the first
+    watching["calls"] = 0
+    tick(env)
+    assert watching["calls"] == 0
+
+
+def test_the_question_waits_while_friday_is_busy_and_is_asked_when_idle(env, portfolio, watching):
+    env.j.busy = True
+    tick(env)
+    assert env.j.asks.current() is None
+    assert [w.get("asked") for w in watching["alerts"]["waiting"]] == [False, False]
+    env.j.busy = False
+    tick(env)
+    assert env.j.asks.current()["kind"] == "price_alert"
+    assert all(w["asked"] for w in watching["alerts"]["waiting"])
+
+
+def test_the_question_waits_during_a_pause(env, portfolio, watching):
+    env.j.pause_hold = True
+    tick(env)
+    assert env.j.asks.current() is None
+    assert [w.get("asked") for w in watching["alerts"]["waiting"]] == [False, False]
+    env.j.pause_hold = False
+    tick(env)
+    assert env.j.asks.current()["kind"] == "price_alert"
+
+
+def test_the_question_line_adds_the_hindi_question_only_for_en_plus_hi(monkeypatch):
+    english = portfolio_alerts.ASK[0]
+    assert portfolio_alerts.question_line("en") == english
+    assert portfolio_alerts.question_line("en+hi") == english + " क्या मैं आपको बताऊँ?"
+
+
 def test_guest_mode_watches_nothing(env, portfolio, watching, monkeypatch):
     monkeypatch.setattr(settings, "is_personal", lambda: False)
     tick(env)
@@ -799,6 +848,7 @@ def test_the_closing_line_is_asked_once_after_the_close(env, portfolio, watching
     watching["now"] = ALERT_DAY.replace(hour=16, minute=0)
     watching["nifty"] = ALERT_DAY.replace(hour=15, minute=29)
     watching["closed"] = True
+    env.j._alert_last = ALERT_DAY.replace(hour=9, minute=0)   # a later tick: not the first check after start
     tick(env)
     ask(env, "yes")
     assert friday_lines(env)[-1] == "Bharat Electronics Ltd: closing price 2500.00."

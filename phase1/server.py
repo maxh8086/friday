@@ -3929,7 +3929,8 @@ class Friday:
         today = local.date().isoformat()
         watches, levels = portfolio_store.watches(), portfolio_store.levels()
         state = portfolio_store.alert_state()
-        checking = portfolio_alerts.due(moment, self._alert_last)
+        first = self._alert_last is None          # the first check after start: outside market hours too, closed quotes too
+        checking = first or portfolio_alerts.due(moment, self._alert_last)
         window = bool(watches) and self._alert_closing_day != today and portfolio_alerts.closing_due(
             moment, state.get("closed_on", ""), True)
         if checking:
@@ -3946,7 +3947,7 @@ class Friday:
                         state["unavailable_on"] = today
                         await self.say_line("friday", portfolio_alerts.UNAVAILABLE[0])
                 else:
-                    items, fired = portfolio_alerts.evaluate(targets, table, set(state.get("fired", [])), False)
+                    items, fired = portfolio_alerts.evaluate(targets, table, set(state.get("fired", [])), first)
                     state["fired"] = sorted(fired)
                     if items:
                         state["waiting"] = portfolio_alerts.add_waiting(state.get("waiting", []), items)
@@ -3962,17 +3963,24 @@ class Friday:
                     state["closed_on"] = today
             portfolio_store.save_alert_state(state)
         await self._price_questions(moment, checking, targets)
-        if self.asks.current() is None and portfolio_alerts.question_due(state.get("waiting", []), moment):
+        if self.asks.current() is None and self._can_ask() and portfolio_alerts.question_due(
+                state.get("waiting", []), moment):
+            line = portfolio_alerts.question_line(settings.listen_language())
             state["waiting"] = portfolio_alerts.mark_asked(state.get("waiting", []), moment)
             portfolio_store.save_alert_state(state)
-            ask_id = self.asks.open(self._with_print({"text": portfolio_alerts.ASK[0], "kind": "price_alert",
+            ask_id = self.asks.open(self._with_print({"text": line, "kind": "price_alert",
                                                       "query": "", "context": "", "pending": None, "hindi": False}))
             asyncio.create_task(self._expire_ask(ask_id))
-            await self._say_private(portfolio_alerts.ASK[0], False, ask_id)
+            await self._say_private(line, False, ask_id)
+
+    def _can_ask(self):
+        """A question is opened only when Friday can be heard or is muted, and no pause is open. Otherwise it waits for
+        a later tick, and nothing is marked as asked."""
+        return (self.is_idle() or self.muted) and not self.pause_hold
 
     async def _alert_prices(self, symbols):
         """The prices for the watched symbols, from price_source; None when the sheet cannot be read. A symbol that is not
-        a confirmed company gets no name, so its row is never trusted (portfolio_chat.checked_quote)."""
+        a confirmed company gets no name, so its row is never trusted (price_source.checked_quote)."""
         known = {item.symbol: item for item in portfolio_store.known()}
         items = [known.get(symbol, Instrument("", symbol, "")) for symbol in symbols]
         try:
@@ -4017,7 +4025,7 @@ class Friday:
         """The two price-source questions, each only when no other question is open: the choice once ever (when a level
         is watched and no choice is made), and the Zerodha sign-in once a day on a market day (a level watched, the
         choice Zerodha, no live sign-in). Both name no company. Nothing opens a browser here."""
-        if not checking or not targets or self.asks.current() is not None:
+        if not checking or not targets or self.asks.current() is not None or not self._can_ask():
             return
         today = quotes._ist(moment).date().isoformat()
         if settings.price_broker() == "" and not settings.price_broker_asked():

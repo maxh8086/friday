@@ -14,6 +14,7 @@ import quotes
 CHECK_SECONDS = 300
 ASK = ("I have a private notification about the portfolio. Shall I tell you?",
        "पोर्टफोलियो के बारे में मेरी एक निजी सूचना है। क्या मैं आपको बताऊँ?")
+ASK_HINDI = "क्या मैं आपको बताऊँ?"     # added after the English question when the listen language is en+hi
 UNAVAILABLE = ("Price watching is unavailable right now.", "अभी कीमत की निगरानी उपलब्ध नहीं है।")
 NOTHING_WAITING = ("No price alerts are waiting.", "कोई प्राइस अलर्ट बाकी नहीं है।")
 FULL_TIME = time(15, 30)     # the full text of a short-form alert comes after this, IST, on a trading day
@@ -129,6 +130,11 @@ def short_text(items, hindi):
 # ---- what waits, and the answers to the question (Task 5) -----------------------------------------------------------
 # A waiting item is an alert dict plus two fields: asked (its question was opened) and full_after (ISO time, or "" when
 # the full text is due now). A short answer sets full_after to the next close; a no leaves the item waiting, not asked.
+
+def question_line(language):
+    """The question Friday asks: the English sentence, then the Hindi question when the listen language is en+hi."""
+    return f"{ASK[0]} {ASK_HINDI}" if language == "en+hi" else ASK[0]
+
 
 def now():
     """The clock the watcher reads. Tests replace it."""
