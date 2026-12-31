@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.2.110 (branch `feat/memory-suggestions-claude`)
+
+- Friday may suggest a new type or link for your memory when a fact needs one; you approve it later. Nothing is added without your yes, and calendar and mail facts never make suggestions.
+- Say "what did you want to ask me" to hear one question at a time: a new type or link, or whether a calendar guest is someone you already know.
+- Claude can look up what you told Friday (never mail, calendar or private facts). ChatGPT cannot.
+
 ## v0.2.109 (branch `feat/medicines`)
 
 - Friday can keep medicines for you and for elders at home: add, stop and list them by voice or typing. She asks by the label you chose (the time of day by default) at each time, again after one and two hours, records it as missed after three, and tells you.
