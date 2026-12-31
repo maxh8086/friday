@@ -276,3 +276,16 @@ def test_a_service_being_down_is_said_in_words():
 
 def test_a_narrow_window_uses_the_short_clock_so_it_clears_the_model_buttons():
     assert "const small = matchMedia('(max-width: 1000px)').matches;" in _next()
+
+
+def test_the_claude_model_can_be_picked_on_the_main_screen():
+    text = _next()
+    assert 'id="claude-models" role="group" aria-label="Claude model"' in text
+    assert 'data-model="haiku"' in text and 'data-model="sonnet"' in text
+    assert "$('claude-models').hidden = engine.engine !== 'claude'" in text
+
+
+def test_the_reason_for_being_offline_is_on_screen():
+    text = _next()
+    assert 'id="conn-note"' in text
+    assert "$('conn-note').hidden = cls === 'ok'" in text

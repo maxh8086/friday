@@ -1100,11 +1100,25 @@ body.lt .clock{border:2px solid #3d47b8;box-shadow:0 2px 3px rgba(28,30,80,.36),
 </style>
 </head>
 <body>
+<style id="next-parity">
+/* the Claude model buttons sit beside the Claude button; both are shown while Claude answers */
+#claude-models[hidden] { display: none !important; }
+body #claude-models { display: inline-flex; }
+body #claude-models .em[data-model] { display: inline-flex !important; min-height: 24px; border-radius: 0; border-left: 1px solid var(--ln); }
+body #claude-models .em[data-model]:last-child { border-radius: 0 999px 999px 0; }
+body #claude-models .em[data-model]::after { content: none; }
+body #claude-models .em[data-model][aria-pressed="true"] { background: linear-gradient(160deg, rgba(255,255,255,.16), rgba(255,255,255,.04)); border-color: #fff; color: var(--fg,#fff); text-shadow: 0 0 8px rgba(255,255,255,.9); }
+body.lt #claude-models .em[data-model][aria-pressed="true"] { background: #111114; border-color: #111114; color: #fff; text-shadow: none; }
+@media (max-width: 700px) { body #claude-models .em[data-model] { min-height: 44px; } }
+/* the reason for being offline, shown under the service dots (hidden while connected) */
+body .conn-note { margin: 4px 0 8px; font: 400 12px/1.4 'Segoe UI', system-ui, sans-serif; color: var(--dim); text-align: center; }
+body .conn-note[hidden] { display: none; }
+</style>
 <nav class="nav" aria-label="Panels"><button type="button" data-open="sessions">Sessions</button><button type="button" data-open="usage">Usage</button></nav>
-<div class="eng" role="group" aria-label="Who answers"><span class="split"><button type="button" class="eb" data-choice="local" aria-pressed="false">Local</button><select id="local-model" class="em" hidden aria-label="Local model"></select></span><span class="split"><button type="button" class="eb" data-choice="claude" data-claude-only aria-pressed="false" hidden>Claude</button><button type="button" class="em" data-model="haiku" aria-pressed="false">Haiku</button><button type="button" class="em" data-model="sonnet" aria-pressed="false">Sonnet</button></span><span class="split"><button type="button" class="eb" data-choice="chatgpt" data-chatgpt-only aria-pressed="false" hidden>ChatGPT</button></span></div>
+<div class="eng" role="group" aria-label="Who answers"><span class="split"><button type="button" class="eb" data-choice="local" aria-pressed="false">Local</button><select id="local-model" class="em" hidden aria-label="Local model"></select></span><span class="split"><button type="button" class="eb" data-choice="claude" data-claude-only aria-pressed="false" hidden>Claude</button><span id="claude-models" role="group" aria-label="Claude model" hidden><button type="button" class="em" data-model="haiku" aria-pressed="false">Haiku</button><button type="button" class="em" data-model="sonnet" aria-pressed="false">Sonnet</button></span></span><span class="split"><button type="button" class="eb" data-choice="chatgpt" data-chatgpt-only aria-pressed="false" hidden>ChatGPT</button></span></div>
 <div class="clock"><div class="t" id="time">--:--:--</div><div class="d" id="date"></div></div><button class="gear" type="button" id="open-settings" aria-label="Settings">&#9881;</button>
 <div class="wrap">
-<div id="say-state" class="a11y-only" role="status"></div><div id="say-chat" class="a11y-only" role="status"></div><div class="services" id="services" aria-label="Service status"><span class="svc" data-svc="server"><i></i>Server</span><span class="svc" data-svc="ollama"><i></i>llama-server</span><span class="svc" data-svc="whisper"><i></i>Whisper</span><span class="svc" data-svc="kokoro"><i></i>Kokoro</span><span class="svc" data-svc="claude"><i></i>Claude</span></div>
+<div id="say-state" class="a11y-only" role="status"></div><div id="say-chat" class="a11y-only" role="status"></div><div class="services" id="services" aria-label="Service status"><span class="svc" data-svc="server"><i></i>Server</span><span class="svc" data-svc="ollama"><i></i>llama-server</span><span class="svc" data-svc="whisper"><i></i>Whisper</span><span class="svc" data-svc="kokoro"><i></i>Kokoro</span><span class="svc" data-svc="claude"><i></i>Claude</span></div><p class="conn-note" id="conn-note" hidden></p>
 <div class="pills mode-row"><span id="mode-pill" class="mode-pill" data-mode="offline" title="Server not running">Offline</span></div>
 <main class="grid">
  <section class="t a1 conv" aria-label="Chat"><b>Chat</b><div class="log" id="transcript"><div class="empty">Nothing yet. Press Talk or type below.</div></div><div class="cmd-cards" id="cmd-cards" aria-label="Command approvals"></div><form class="ask" id="ask"><textarea rows="3" id="ask-input" aria-label="Message" placeholder="Ask or continue… (Enter sends, Shift+Enter for a new line)"></textarea><div id="shot-preview" hidden><img alt="Picture to make notes from"><button type="button" id="shot-remove" title="Remove picture" aria-label="Remove picture">&#10005;</button></div><div class="ask-row"><button type="button" id="shot-screen" class="shot" title="Share a screenshot" aria-label="Share a screenshot"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v11H3zM8 20h8M12 16v4"/></svg></button><button type="button" id="shot-camera" class="shot" title="Take a photo" aria-label="Take a photo"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-2h6l2 2h3v11H4z"/><circle cx="12" cy="13" r="3"/></svg></button><button type="submit">Send</button></div></form></section>
@@ -1544,6 +1558,7 @@ function send(msg) {
 const SERVER_OFFLINE_TEXT = 'Friday server is not running. Start run_hud.ps1, then try again.';
 function setConn(cls, text) {
   const c = $('conn'); c.className = 'conn ' + cls; c.textContent = text;
+  $('conn-note').hidden = cls === 'ok'; $('conn-note').textContent = text;
   const talk = $('talk');
   const offline = cls !== 'ok' && cls !== 'demo';
   talk.classList.toggle('off', offline);
@@ -1721,6 +1736,7 @@ function renderEngine() {
     : `<option value="">${ollama.running ? 'No chat models installed' : 'llama-server is not running'}</option>`;
   local.value = engine.local_model || '';
   local.disabled = !ollama.running;
+  $('claude-models').hidden = engine.engine !== 'claude' || profileKind !== 'personal';
   local.hidden = engine.engine !== 'local';
   const pill = $('mode-pill');
   pill.dataset.mode = engine.engine === 'chatgpt' ? 'chatgpt' : engine.engine === 'local' ? 'local' : 'claude';
@@ -3297,7 +3313,7 @@ body.lt #panel-sessions .panel,body.lt #panel-usage .panel,body.lt #panel-usage 
   // Pressing the one visible Claude model switches to the other.
   const models = [...document.querySelectorAll('.eng .em[data-model]')];
   models.forEach(b => b.addEventListener('click', e => {
-    if (!e.isTrusted || b.getAttribute('aria-pressed') !== 'true') return;
+    if (!e.isTrusted || b.closest('#claude-models') || b.getAttribute('aria-pressed') !== 'true') return;
     e.stopImmediatePropagation();
     models.find(o => o !== b).click();
   }, true));
