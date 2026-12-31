@@ -220,3 +220,60 @@ def test_create_reuses_an_empty_current_conversation(tmp_path):
     first = conv.create(now=T0)
     assert conv.create(now=T0 + 1)["id"] == first["id"]          # closing a fresh conversation adds no file
     assert len(conv.list_conversations()) == 1
+
+
+# ---------------------------------------------------------------------------
+# A stored reply found after a mark, and shortened (v0.2.105): a dropped paused reply keeps only what was spoken
+# ---------------------------------------------------------------------------
+def reply(text, now=T0, **extra):
+    return conv.append({"role": "assistant", "text": text, "engine": "local", "model": "m", **extra}, now=now)
+
+
+def test_reply_since_finds_the_last_reply_added_after_the_mark(tmp_path):
+    user("first question", now=T0)
+    mark = conv.mark()
+    user("second question", now=T0 + 1)
+    reply("Answer one. Answer two.", now=T0 + 2)
+    ref = conv.reply_since(mark)
+    assert ref is not None and ref[0] == conv.current()["id"]
+    assert conv.reply_since(conv.mark()) is None                  # nothing added after this mark
+
+
+def test_trim_reply_shortens_the_stored_reply_and_keeps_its_other_keys(tmp_path):
+    user("question", now=T0)
+    mark = conv.mark()
+    reply("One. Two.", now=T0 + 1)
+    conv.trim_reply(conv.reply_since(mark), "One.")
+    last = conv.current()["turns"][-1]
+    assert last["text"] == "One." and last["model"] == "m" and last["role"] == "assistant"
+
+
+def test_trim_reply_to_nothing_removes_the_turn(tmp_path):
+    user("question", now=T0)
+    mark = conv.mark()
+    reply("Not one word was spoken.", now=T0 + 1)
+    conv.trim_reply(conv.reply_since(mark), "")
+    assert [t["role"] for t in conv.current()["turns"]] == ["user"]
+
+
+def test_trim_reply_keeps_a_private_turn_private(tmp_path):
+    user("question", now=T0)
+    mark = conv.mark()
+    reply("Private. Spoken half.", now=T0 + 1, private=True)
+    conv.trim_reply(conv.reply_since(mark), "Private.")
+    last = conv.current()["turns"][-1]
+    assert last["text"] == "Private." and last.get("private") is True
+
+
+def test_trim_reply_works_on_a_conversation_that_is_no_longer_current(tmp_path):
+    user("question", now=T0)
+    mark = conv.mark()
+    reply("One. Two.", now=T0 + 1)
+    ref = conv.reply_since(mark)
+    conv.create(now=T0 + 5)                                       # a new conversation becomes the current one
+    user("a new conversation's question", now=T0 + 6)
+    assert conv.current()["id"] != ref[0]
+    conv.trim_reply(ref, "One.")
+    old = conv._load(conv._path(ref[0]))
+    assert old["turns"][ref[1]]["text"] == "One."
+    assert conv.current()["turns"][0]["text"] == "a new conversation's question"

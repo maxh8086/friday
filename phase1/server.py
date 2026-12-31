@@ -300,6 +300,7 @@ FIRST_LOOK_MESSAGES = ("first_look_run", "first_look_save", "first_look_dismiss"
 FIRST_LOOK_BUTTONS = ("trash", "archive", "tag")
 FIRST_LOOK_NAME = "first look"     # the announcement name of the spoken line (not stored, no toast)
 GROUP_SECONDS = 600                # a mail group session ("next" and the spoken actions on its group) lasts this long
+VOICE_PICKS = {"learn_voice": "enrol", "test_my_voice": "test_owner", "test_other_voice": "test_other"}   # the picker's voice tools
 MAIL_FOCUS_SECONDS = 180.0         # the mail on the screen can be referred to ("the second one", "archive it") this long
 
 
@@ -568,6 +569,9 @@ class Friday:
         self.pause_epoch = 0       # bumped by each pause cut: a late engine result from before it is discarded
         self.pause_hold = False    # a pause is open: nothing is spoken until it resumes (pause_words.py)
         self.kept = None           # pause_words.Kept: the unspoken part of the cut reply
+        self._reply_mark = None    # conversations.mark() at the start of the request whose reply may be paused
+        self._reply_stored = None  # the reply's stored turn (conversations.reply_since), when a continuation made one
+        self._reply_heard = ""     # what was spoken of the reply before this speech run (a resumed part)
         self._unspoken = []        # the sentences of the speech run that were not spoken (see _keep_unspoken)
         self._late = []            # sentences the model wrote after a pause cut (ReplyStream._queue)
         self._reply_taken, self._reply_done, self._reply_rest = [], 0, None   # this speech run's sentences (_took)
@@ -1245,7 +1249,9 @@ class Friday:
             await self._listen_again_in_window("pause")
             return
         if is_closing(text):
-            self.pause_hold, self.kept = False, None     # "bas", "chup", "bye" end the conversation: the paused reply is dropped
+            if self.pause_hold and self.kept is not None:
+                self._drop_held(self.kept)               # "bas", "chup", "bye" end the conversation: the paused reply is shortened
+            self.pause_hold, self.kept = False, None
             await self.say_line("you", text)
             self.voice_lock.end()
             self._finish_turn("ok")
@@ -3248,9 +3254,21 @@ class Friday:
         await asyncio.to_thread(self.speak_reply, line)
         asyncio.create_task(self._expire_ask(ask_id))
 
-    async def _enrol_after_reply(self, hindi=False):
-        await self._wait_until_idle(timeout=15.0)     # her yes is spoken first; the sentences come after
-        await self.start_voice_session("enrol", hindi=hindi)
+    async def _start_voice_after_reply(self, kind, hindi=False):
+        """A voice session (enrol, test_owner, test_other) started after the turn that asked for it is over: her reply
+        is spoken first, then the session's own prompts."""
+        await self._wait_until_idle(timeout=15.0)
+        await self.start_voice_session(kind, hindi=hindi)
+
+    def _new_conversation(self):
+        """One new conversation, for the exact phrase and the picker: both engines start fresh, an open forget question
+        and the last fact end, and the caller's voice lock ends. Returns the reply line."""
+        # One new conversation: the brain's end_conversation creates it, and both engines share the store.
+        self.brain.end_conversation()
+        self.chatgpt.end_conversation()
+        self.memory_book.clear()         # an open forget question and the last fact belong to the old one
+        self.voice_lock.end()            # "close the conversation" ends the caller's lock
+        return "Conversation closed. Next time we talk, it starts fresh."
 
     async def delete_voice(self):
         """Settings: Delete my voice. Windows Hello first; nothing is deleted without it."""
@@ -3327,7 +3345,7 @@ class Friday:
             hindi = bool(asked.get("hindi"))
             if not yes:
                 return speakers.prompt("offer_no", "hi" if hindi else "en"), local_chat.route_label("instant"), None
-            asyncio.create_task(self._enrol_after_reply(hindi))    # after her reply has been spoken
+            asyncio.create_task(self._start_voice_after_reply("enrol", hindi))    # after her reply has been spoken
             return speakers.prompt("offer_yes", "hi" if hindi else "en"), local_chat.route_label("instant"), None
         if asked["kind"] == "reminder":            # a new reminder: stored only on yes
             if not yes:
@@ -4188,12 +4206,15 @@ class Friday:
                 rec.set(repeat_prev=bargein.word_overlap(request_words, self._last_request_words))
             self._last_request_words = request_words
         held = self.kept if self.pause_hold else None      # a pause is open: its kept reply (pause_words.Kept)
-        self.pause_hold, self.kept = False, None           # a new request drops the paused reply (see _keep_interrupted)
+        self.pause_hold, self.kept = False, None           # a new request drops the paused reply (see _drop_held)
         if held is not None and not self.busy and pause_words.is_resume(text or ""):
             await self._resume_after_pause(held)                    # "continue": at once; an unfinished reply continues
             return
         self.busy = True
         self.reply_open = True                   # a pause word from now until the reply ends cuts it (_cut_reply)
+        self._reply_mark = conversations.mark()  # the turns before this request: the reply it stores is found after it
+        self._reply_stored, self._reply_heard = None, ""
+        dropped = False                          # the paused reply is dropped (shortened) once: see _drop_held
         self._unspoken, self._late = [], []
         self._generation_cut, self._reply_question = False, text or ""
         self._reply_private = False
@@ -4264,6 +4285,10 @@ class Friday:
             ask_question = None if yes_only else askclaude.parse(text)     # any engine: shown first, sent only after a yes
             if ask_question is None and asked is None:
                 self.last_search_text = ""       # "ask Claude" only takes the search of the reply just before it
+            # these two read the conversation before the router does, so the dropped reply is shortened first
+            if held is not None and (ask_question is not None or (asked is not None and answer is not None)):
+                self._drop_held(held)
+                dropped = True
             if asked is not None and answer is not None:          # the answer to "Should I search the web?"
                 await self.set_state("working")                   # the search and the answer can take minutes
                 if asked["kind"] in PORTFOLIO_ASKS:              # "Do you mean X?", the unlock and Sensex questions
@@ -4271,7 +4296,7 @@ class Friday:
                 else:
                     reply, answered_by, shown = await self._answer_ask(asked, answer)
                 private = private or asked["kind"] in ("mail_group",) + PORTFOLIO_ASKS   # group and portfolio turns are private
-                keep_focus = asked["kind"] == "mail_group"           # its yes or no is about the mail on the screen
+                keep_focus = asked["kind"] in ("mail_group", "local", "send_claude")   # a mail action, or a chat's yes or no
                 keep_private = asked["kind"] == "local" and bool(getattr(asked.get("pending"), "private", False))
                 tier = 2
                 if asked["kind"] in PORTFOLIO_ASKS:
@@ -4477,6 +4502,7 @@ class Friday:
             elif ask_question is not None:       # "ask Claude ...": shown first, sent only after a yes
                 reply, ask_id, shown = await asyncio.to_thread(self._prepare_claude_send, ask_question)
                 tier = 1
+                keep_focus = True                    # "ask Claude" is chat too
             elif bg and not settings.is_personal():   # Claude is off here: no task is started
                 reply, tier = settings.off_text("Claude"), 1
             elif bg:
@@ -4495,13 +4521,8 @@ class Friday:
                 store_engine = "task"
                 tier = 1
             elif brain.is_close_command(text):               # "close the conversation": next question starts fresh
-                # One new conversation: the brain's end_conversation creates it, and both engines share the store.
-                self.brain.end_conversation()
-                self.chatgpt.end_conversation()
-                self.memory_book.clear()         # an open forget question and the last fact belong to the old one
-                reply, tier = "Conversation closed. Next time we talk, it starts fresh.", 1
+                reply, tier = self._new_conversation(), 1
                 reload_view = True                   # the Transcript now shows the new, empty conversation
-                self.voice_lock.end()                # "close the conversation" ends the caller's lock
             else:
                 previous_question = self.last_question
                 self.last_question = text            # only a request the router or a model answers can be "ask Claude"ed
@@ -4514,6 +4535,7 @@ class Friday:
                         tool, args = await asyncio.to_thread(intent.pick, *picked)
                         pick_outcome = tool
                         if tool == "resume_reply" and held is not None:      # "carry on": the kept part, no model call
+                            dropped = True                                  # resumed, not dropped
                             await self._resume_after_pause(held)
                             return
                     if tool == "explain_mail" or (tool == "skipped" and mail_explain.person_mail_request(text)):
@@ -4552,6 +4574,27 @@ class Friday:
                         self.last_question = previous_question
                         private, store_engine, tier = True, "instant", 1
                         reply = await self.private_reply("lock", in_hindi)
+                    elif tool == "new_conversation":
+                        # "start a fresh conversation" the fixed rules missed. A paused reply is kept in the old
+                        # conversation first, so nothing lands in the new one.
+                        self.last_question = previous_question
+                        if held is not None and not dropped:
+                            self._drop_held(held, append=True)     # into the old conversation, before it is closed
+                            dropped = True
+                        reply, tier = self._new_conversation(), 1
+                        reload_view = True
+                    elif tool in VOICE_PICKS and settings.is_personal():
+                        # a voice session the picker chose: started after this turn, as the exact phrase starts it.
+                        # On a work computer the voice tools fall through to the chat, as "none".
+                        self.last_question = previous_question
+                        if VOICE_PICKS[tool] == "enrol":
+                            self.enrol_offer_done = True          # "Shall I learn your voice?" is not asked on top of it
+                        rec.set(tool=tool)
+                        self._finish_turn("ok", turn=rec)
+                        self._end_turn_lock(keep=False)
+                        await self.set_state("idle")
+                        asyncio.create_task(self._start_voice_after_reply(VOICE_PICKS[tool], in_hindi))
+                        return
                     else:
                         google = None
                         if tool == "show_mail" and args["which"] in mail_groups.PICKED:
@@ -4572,11 +4615,12 @@ class Friday:
                                 reply = await self._google_turn(google, hindi=in_hindi)
                             else:
                                 reply = reminders.listing(hindi=in_hindi)
-                if held is not None:
-                    self._keep_interrupted(held)         # the new request drops the paused reply; the turn is kept
+                if held is not None and not dropped:
+                    self._drop_held(held, append=True)   # the new request drops the paused reply, before any engine reads it
+                    dropped = True
                 if reply is not None:
                     answered_by = local_chat.route_label("instant")
-                    store_engine = "instant"
+                    store_engine = None if reload_view else "instant"     # a new conversation stores nothing
                 else:                                      # Tier 2: the saved engine answers
                     await self.set_state("working")
                     if held is not None:
@@ -4629,6 +4673,7 @@ class Friday:
                         answered_by = label_local + (websearch.SEARCHED_LABEL if turn.searches else "")
                         shown = research.transcript_text(reply, turn.sources) if turn.sources else None
                     tier = 2
+                    keep_focus = True                  # a chat answer keeps the mail on the screen (3 minutes, not extended)
                     if self.pause_epoch != cut_epoch:      # a pause cut the answer while the engine wrote it
                         self._generation_cut = True
                         if stream is None:                 # no stream: the late result cannot be stopped, so it is dropped
@@ -4729,6 +4774,8 @@ class Friday:
                 await asyncio.to_thread(self.reply_stream.abandon)
             self.reply_open = False
             self._reply_private = bool(private or keep_private or secret)   # a private turn: its pause keeps nothing for the log
+            if held is not None and not dropped:     # no branch above used the paused reply: shortened, nothing appended
+                self._drop_held(held)
             self._keep_pause()                       # a pause cut this reply: what was not spoken is kept for resume
             self.busy = False
             self.sessions.set_state(sessions.CLAUDE_ID, "idle")
@@ -4838,14 +4885,28 @@ class Friday:
         """At the end of a reply a pause cut: the unspoken part is kept (pause_words.Kept) for the resume."""
         if self.pause_hold:
             private = self._reply_private     # a private turn's question and spoken text are never kept as ordinary turns
+            # the reply's stored turn: the continuation's, or the one this request stored (conversations.reply_since)
+            stored = self._reply_stored
+            if stored is None and self._reply_mark is not None:
+                stored = conversations.reply_since(self._reply_mark)
+            heard = " ".join(part for part in (self._reply_heard, self._spoken_text()) if part)
             # a private turn's model is not asked to continue: its continuation would be appended with no private flag
             self.kept = pause_words.Kept(self._unspoken + self._late, self._generation_cut and not private,
                                          "" if private else self._reply_question,
-                                         spoken="" if private else self._spoken_text())
+                                         spoken="" if private else self._spoken_text(),
+                                         stored=stored, heard=heard)
 
     def _spoken_text(self):
         """The sentences of this speech run that were spoken in full, as one text."""
         return " ".join(self._reply_taken[:self._reply_done])
+
+    def _drop_held(self, held, append=False):
+        """A new request drops a paused reply. Its stored turn is shortened to what was spoken, nothing is appended. With
+        no stored turn, the router and the picker (append) keep the spoken part as the earlier exchange, as before."""
+        if held.stored is not None:
+            conversations.trim_reply(held.stored, held.heard)
+        elif append:
+            self._keep_interrupted(held)
 
     def _keep_interrupted(self, held):
         """A new request drops a paused reply: the interrupted turn is saved to the conversation, the request and what
@@ -4868,6 +4929,7 @@ class Friday:
         if kept is None:
             kept, self.kept = self.kept, None
         self.pause_hold = False
+        self._reply_mark, self._reply_stored, self._reply_heard = None, kept.stored if kept else None, kept.heard if kept else ""
         if kept is None or not (kept.sentences or kept.generation_cut):
             log.info("pause: silence, nothing kept to say")
             return
@@ -4882,6 +4944,9 @@ class Friday:
             if kept.sentences:
                 await self.set_state("speaking")
                 await asyncio.to_thread(self.speak_reply, " ".join(kept.sentences))
+                if not self.pause_hold:                  # the kept part was spoken: it joins what was heard of the reply
+                    self._reply_heard = " ".join(part for part in (self._reply_heard, self._spoken_text()) if part)
+                    self._reply_taken, self._reply_done = [], 0
             if kept.generation_cut and not self.pause_hold:
                 await self._continue_cut_reply(kept)
         finally:
@@ -4907,7 +4972,9 @@ class Friday:
             await asyncio.to_thread(self.speak_reply, error)
             return
         if text and not self.pause_hold:
+            before = conversations.mark()
             conversations.append({"role": "assistant", "text": text, "engine": settings.engine(), "model": ""})
+            self._reply_stored, self._reply_heard = conversations.reply_since(before), ""   # the continuation is the reply now
             await self.say_line("friday", text)
             await self.set_state("speaking")
             await asyncio.to_thread(self.speak_reply, text)
