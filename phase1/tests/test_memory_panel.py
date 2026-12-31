@@ -327,3 +327,121 @@ def test_nothing_from_a_fact_is_logged(gate, caplog):
     with caplog.at_level(logging.DEBUG):
         run(bare_friday().memory_message())
     assert "Asha" not in caplog.text and "Blue Notebook" not in caplog.text and "Mira" not in caplog.text
+
+
+# ---------------------------------------------------------------------------
+# Task 3: the two screens (read as text, like the other HUD tests)
+# ---------------------------------------------------------------------------
+import re  # noqa: E402
+
+HUD = Path(__file__).parent.parent / "hud"
+INDEX = (HUD / "index.html").read_text(encoding="utf-8")
+NEXT = (HUD / "next.html").read_text(encoding="utf-8")
+MEMORY_IDS = ["memory-open", "view-memory", "memory-search", "memory-rows", "memory-note",
+              "memory-locked", "memory-unlock", "memory-back", "memory-locked-text"]
+LINES = ["Nothing remembered yet.", "No match.", "Memory can't be opened."]
+
+
+def block(text, start, end):
+    """The text from the first start marker up to the next end marker."""
+    a = text.index(start)
+    return text[a:text.index(end, a)]
+
+
+def js_block(text):
+    """The Memory functions of a page: from requestMemory to the end marker placed after them."""
+    return block(text, "function requestMemory", "// ---------- end memory panel")
+
+
+def test_both_pages_have_every_memory_id():
+    for name, text in (("index.html", INDEX), ("next.html", NEXT)):
+        for ident in MEMORY_IDS:
+            assert f'id="{ident}"' in text, f"{ident} missing from {name}"
+
+
+def test_index_has_the_memory_button_with_a_brain_icon_last_in_the_left_column():
+    left = block(INDEX, 'class="col left"', "<!-- CORE -->")
+    assert 'id="memory-open"' in left
+    button = left[left.index('id="memory-open"') - 200:left.index('id="memory-open"') + 600]
+    assert "<svg" in button and "Memory" in button
+    assert left.index('id="memory-open"') > left.index("Study")        # the last panel of the column
+
+
+def test_index_memory_view_has_a_way_back_to_command():
+    view = block(INDEX, 'id="view-memory"', "</section>")
+    assert 'id="memory-back"' in view
+    assert "$('memory-back').onclick = () => showTab('command')" in INDEX
+
+
+def test_next_has_the_memory_nav_button_and_a_dialog_like_usage():
+    assert 'data-open="memory"' in NEXT
+    nav = block(NEXT, 'class="nav"', "</nav>")
+    assert "Sessions" in nav and "Usage" in nav and 'data-open="memory"' in nav
+    assert re.search(r'<dialog class="pnl" id="panel-memory"', NEXT)
+    dialog = block(NEXT, 'id="panel-memory"', "</dialog>")
+    assert 'id="view-memory"' in dialog and "data-close" in dialog
+
+
+def test_next_showtab_and_close_handle_memory():
+    show = block(NEXT, "function showTab(name)", "\n}\n")
+    assert "'memory'" in show and "requestMemory()" in show and "clearMemoryRows()" in show
+    assert "['sessions', 'usage', 'memory'].forEach(n => $('panel-' + n).addEventListener" in NEXT   # leaving returns to Command
+
+
+def test_index_showtab_handles_memory_and_leaving_clears_rows():
+    show = block(INDEX, "function showTab(name)", "\n}\n")
+    assert "view-memory" in show and "clearMemoryRows()" in show and "requestMemory()" in show
+
+
+def test_both_pages_handle_memory_and_private_state_messages():
+    for name, text in (("index.html", INDEX), ("next.html", NEXT)):
+        assert "case 'memory':" in text, name
+        assert "case 'private_state':" in text, name
+        assert "type: 'memory_list'" in text, name
+        assert "type: 'private_unlock'" in text, name
+
+
+def test_render_has_no_innerhtml_in_either_page():
+    for name, text in (("index.html", INDEX), ("next.html", NEXT)):
+        body = js_block(text)
+        assert "innerHTML" not in body and "insertAdjacentHTML" not in body, name
+        assert "textContent" in body, name
+
+
+def test_rows_are_cleared_before_the_new_request_in_both_pages():
+    for name, text in (("index.html", INDEX), ("next.html", NEXT)):
+        body = block(text, "function requestMemory", "\n}\n")
+        assert body.index("clearMemoryRows()") < body.index("type: 'memory_list'"), name
+
+
+def test_disconnect_clears_the_held_rows_in_both_pages():
+    for name, text in (("index.html", INDEX), ("next.html", NEXT)):
+        assert "clearMemoryRows()" in block(text, "function goOffline", "\n}\n"), name
+
+
+def test_private_state_closed_clears_before_asking_again():
+    for name, text in (("index.html", INDEX), ("next.html", NEXT)):
+        body = block(text, "function privateStateChanged", "\n}\n")
+        assert "clearMemoryRows()" in body and "requestMemory()" in body, name
+        assert body.index("clearMemoryRows()") < body.index("requestMemory()"), name
+
+
+def test_states_lines_are_shown_in_both_pages():
+    for name, text in (("index.html", INDEX), ("next.html", NEXT)):
+        for line in LINES:
+            assert line in text, f"{line!r} missing from {name}"
+        assert "private item" in text and "(locked)" in text, name
+
+
+def test_search_box_has_a_label_and_filters_text_and_source():
+    for name, text in (("index.html", INDEX), ("next.html", NEXT)):
+        assert re.search(r'<label[^>]*for="memory-search"', text), name
+        body = js_block(text)
+        assert "toLowerCase()" in body and "includes(" in body, name
+        assert "source" in body and "text" in body, name
+
+
+def test_memory_view_reply_from_a_closed_view_is_not_kept():
+    for name, text in (("index.html", INDEX), ("next.html", NEXT)):
+        body = block(text, "function memoryReceived", "\n}\n")
+        assert "activeTab !== 'memory'" in body, name
