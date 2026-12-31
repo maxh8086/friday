@@ -62,13 +62,13 @@ longest stretch and late nights, with one suggestion.
 
 [Plan](../superpowers/plans/2026-12-31-medicines-stage1.md). Settled by the owner on 31 December 2026:
 
-- An elder sees their own records when they ask by name. Friday cannot tell voices apart.
-- Everyone's records, and "list medicines", need Windows Hello. "My records" means the owner's.
+- Records are the owner's only. Every records request, by name or "my", needs Windows Hello; an elder is told once, when added, that the owner can see their records.
+- Records and "list medicines" need Windows Hello (already unlocked: no prompt). "Everyone's" means all people; "my" means the owner's.
 - A plain reminder that names a medicine (or says tablet, goli, dawai) is not copied to Google Calendar.
 - Someone is here means keyboard, mouse or a request to Friday in the last 5 minutes.
 - A dose that passed while Friday was off is recorded as missed, "I couldn't ask" (up to 7 days back).
 - Records are kept 90 days; a records answer covers the last 7 days.
-- The question never names the medicine, so the guest rule needs no guest detection.
+- The owner chooses per medicine what Friday says aloud: the reason, the medicine name, or neither. The choice is asked after the follow-up; skip or unclear means neither. The question, the reminder and the missed news follow it, so a guest hears only what the owner allowed.
 - Fixed wordings only: no model reads medicine sentences. Friday's replies follow the language of the sentence:
   English, Hinglish (Hindi words in Latin script) or Hindi (Devanagari). A name or a medicine is kept as typed. An
   unprompted line (the question, the reminder, the missed news) follows the language the medicine was added in.

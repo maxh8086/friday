@@ -3879,7 +3879,7 @@ class Friday:
                     result = await asyncio.to_thread(private_items.GATE.unlock, self.PRIVATE_PROMPT)
                     if result != "verified":
                         return medicines.Reply(private_items.reply("unlock", result, in_hindi))
-                return medicines.Reply(await asyncio.to_thread(medicines.records, None, time.time(),
+                return medicines.Reply(await asyncio.to_thread(medicines.records, reply.scope, time.time(),
                                                                medicines.lang_of(text)))
             return reply
         except medicines.StoreError:

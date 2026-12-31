@@ -110,8 +110,10 @@ def assert_no_medicine_text(folders, caplog, *words):
         assert word not in caplog.text, word
 
 
+SAY_Q = "When I remind, shall I say the reason, the medicine name, or neither?"
 DIALOG_ANSWERS = {"What is it for? Say skip to leave it out.": "skip",
-                  "Shall I follow up after each reminder, or only if you miss it?": "each"}
+                  "Shall I follow up after each reminder, or only if you miss it?": "each",
+                  "When I remind, shall I say the reason, the medicine name, or neither?": "neither"}
 
 
 def add_asked(env, text):
@@ -125,7 +127,8 @@ def set_up_papa(env):
     """Papa's BP tablet at 9 am, added at 8 am (the owner's clock is MORNING)."""
     reply = medicines.handle(PAPA, MORNING)
     while reply.wait is not None:
-        reply = medicines.answer(reply.wait, "skip" if reply.wait.step == "reason" else "each", MORNING)
+        reply = medicines.answer(reply.wait, {"reason": "skip", "say": "neither"}.get(reply.wait.step, "each"),
+                                 MORNING)
     return medicines.confirm(reply.confirm, MORNING)
 
 
@@ -139,8 +142,10 @@ def test_add_asks_first_and_stores_nothing(env, clock, folders, no_model):
     ask(env, "skip")
     assert friday_lines(env)[-1] == FOLLOW_Q
     ask(env, "each")
+    assert friday_lines(env)[-1] == SAY_Q
+    ask(env, "neither")
     line = friday_lines(env)[-1]
-    assert line == "Add BP ki goli for Papa at 9 am, follow up after each reminder? Yes or no. " + ALARM
+    assert line == "Add BP ki goli for Papa at 9 am, follow up after each reminder, say neither? Yes or no. " + ALARM
     assert medicines.load()["medicines"] == []
     assert env.j.asks.current()["kind"] == "medicine"
 
@@ -184,11 +189,11 @@ def test_add_then_yes_is_private_and_logged_nowhere(env, clock, folders, caplog,
     assert_no_medicine_text(folders, caplog, "Papa", "BP ki goli", "dawai")
 
 
-def test_records_by_name_need_no_hello_and_are_private(env, clock, folders, caplog, gate, no_model):
+def test_records_by_name_need_windows_hello_and_are_private(env, clock, folders, caplog, gate, no_model):
     caplog.set_level(logging.DEBUG)
     set_up_papa(env)
     ask(env, "Papa ki dawai ka record")
-    assert gate["calls"] == 0
+    assert gate["calls"] == 1
     assert "BP ki goli" in friday_lines(env)[-1]
     assert_no_medicine_text(folders, caplog, "BP ki goli")
 
@@ -477,7 +482,8 @@ def test_an_add_without_a_reason_asks_then_skip_reads_back_and_yes_stores(env, c
     assert medicines.load()["medicines"] == []
     ask(env, "skip")
     ask(env, "each")
-    assert friday_lines(env)[-1] == "Add BP ki goli for Papa at 9 am, follow up after each reminder? Yes or no. " + ALARM
+    ask(env, "neither")
+    assert friday_lines(env)[-1] == "Add BP ki goli for Papa at 9 am, follow up after each reminder, say neither? Yes or no. " + ALARM
     ask(env, "yes")
     assert medicines.load()["medicines"][0]["reason"] == ""
 
@@ -487,7 +493,8 @@ def test_the_reason_answer_is_private_and_logged_nowhere(env, clock, folders, ca
     ask(env, "add medicine BP ki goli for Papa at 9 am")
     ask(env, "fever")
     ask(env, "each")
-    assert friday_lines(env)[-1].startswith("Add BP ki goli for Papa at 9 am for fever, follow up after each reminder? Yes or no.")
+    ask(env, "neither")
+    assert friday_lines(env)[-1].startswith("Add BP ki goli for Papa at 9 am for fever, follow up after each reminder, say neither? Yes or no.")
     assert_no_medicine_text(folders, caplog, "fever", "BP ki goli")
 
 
@@ -529,7 +536,8 @@ def test_a_reminder_with_a_medicine_and_a_clock_time_is_a_registration_in_the_hu
     assert friday_lines(env)[-1] == "What is it for? Say skip to leave it out."
     ask(env, "fever")
     ask(env, "only if I miss it")
-    assert friday_lines(env)[-1].startswith("Add BP for you at 9 am for fever, follow up only if you miss it? Yes or no.")
+    ask(env, "neither")
+    assert friday_lines(env)[-1].startswith("Add BP for you at 9 am for fever, follow up only if you miss it, say neither? Yes or no.")
     assert env.j.asks.current()["kind"] == "medicine"
     ask(env, "yes")
     stored = medicines.load()["medicines"][0]
@@ -561,3 +569,21 @@ def test_a_missed_mode_medicine_is_reminded_then_asked_once_at_two_hours(env, cl
     clock["now"] = NINE + 2 * 3600 + 60
     asyncio.run(env.j._medicine_step())
     assert friday_lines(env)[-1] == "Papa, dawai le li?"
+
+
+def test_a_records_request_cancelled_at_windows_hello_shows_nothing(env, clock, folders, gate, no_model):
+    set_up_papa(env)
+    gate["result"] = "cancelled"
+    ask(env, "Papa ki dawai ka record")
+    assert gate["calls"] == 1
+    assert "BP ki goli" not in friday_lines(env)[-1]
+
+
+def test_the_say_choice_name_shows_in_the_hud_read_back(env, clock, folders, no_model):
+    ask(env, "remind me to take BP medicine at 9 am")
+    ask(env, "fever")
+    ask(env, "each")
+    assert friday_lines(env)[-1] == SAY_Q
+    ask(env, "name")
+    assert friday_lines(env)[-1].startswith(
+        "Add BP for you at 9 am for fever, follow up after each reminder, say the medicine name? Yes or no.")
