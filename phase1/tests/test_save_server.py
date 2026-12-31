@@ -279,11 +279,53 @@ def test_a_bare_remember_that_with_nothing_recent_gets_the_fixed_line(env, chat,
     assert kb_store.search("that") == [] and sent == []
 
 
-def test_a_save_with_no_valid_number_says_the_fixed_line_not_the_model_text(env, chat, facts, no_cloud):
+def ordinary(monkeypatch):
+    """The normal chain is reached: no router answer, no intent pick."""
+    monkeypatch.setattr(router, "route", lambda text: None)
+    monkeypatch.setattr(intent, "pick", lambda *args: ("skipped", {}))
+
+
+def test_a_save_with_no_valid_number_is_no_call_and_the_normal_answer_is_given(env, chat, facts, monkeypatch):
     seed_web_exchange()
-    chat[1].append(tool_reply(["two"]))
+    sent, replies = chat
+    replies += [tool_reply(["two"]), text_reply("Here is the normal answer.")]
+    ordinary(monkeypatch)
     ask(env, "save what we found about the sensor")
-    assert friday_lines(env)[-1] == "I have nothing recent to save. Say what I should remember."
+    assert friday_lines(env)[-1] == "Here is the normal answer."
+    assert facts.calls == [] and kb_store.search("GQ-7") == []
+
+
+def test_a_python_file_question_with_items_present_gets_its_normal_answer(env, chat, facts, monkeypatch):
+    seed_web_exchange()
+    sent, replies = chat
+    replies += [tool_reply([7]), text_reply("Use open('file.txt', 'w') and write to it.")]
+    ordinary(monkeypatch)
+    ask(env, "how do I save a file in Python?")
+    assert friday_lines(env)[-1] == "Use open('file.txt', 'w') and write to it."
+    assert "I have nothing recent to save" not in " ".join(friday_lines(env))
+    assert kb_store.search("GQ-7") == []
+
+
+def test_the_money_question_after_a_private_turn_gets_a_normal_answer(env, chat, facts, monkeypatch):
+    conversations.append({"role": "user", "text": "check my mail", "engine": "instant", "model": "", "private": True})
+    conversations.append({"role": "assistant", "text": "You have two mails.", "engine": "instant", "model": "",
+                          "private": True})
+    sent, replies = chat
+    replies.append(text_reply("Put some money aside each month."))
+    ordinary(monkeypatch)
+    ask(env, "how do I save money?")
+    assert friday_lines(env)[-1] == "Put some money aside each month."
+    assert "from mail, calendar or portfolio" not in " ".join(friday_lines(env))
+
+
+def test_save_that_mail_after_a_private_turn_gets_the_fixed_line(env, chat, facts, no_cloud):
+    conversations.append({"role": "user", "text": "check my mail", "engine": "instant", "model": "", "private": True})
+    conversations.append({"role": "assistant", "text": "You have two mails.", "engine": "instant", "model": "",
+                          "private": True})
+    sent, _ = chat
+    ask(env, "save that mail")
+    assert friday_lines(env)[-1] == "I can't save that from mail, calendar or portfolio."
+    assert sent == []
 
 
 def test_a_save_request_right_after_a_private_turn_with_nothing_else_says_so(env, chat, facts, no_cloud):

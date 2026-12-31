@@ -207,6 +207,17 @@ def asks_to_save(text):
     return bool(_SAVE_WORDS.search(text)) or any(word in text for word in _SAVE_HINDI)
 
 
+_ORDER = re.compile(r"^\s*(?:please\s+|friday[,]?\s+)?(?:save\b|note\b|remember\b(?!\s+to\b))", re.IGNORECASE)
+_ORDER_WORDS = ("सेव करो", "save karo", "yaad rakho")
+
+
+def order_to_save(text):
+    """A request that is clearly an order to save: it starts (after please or Friday) with save, note or remember
+    (not "remember to"), or it has सेव करो, save karo or yaad rakho. "how do I save money?" is a question, not an order."""
+    text = " ".join(str(text or "").split())
+    return bool(_ORDER.match(text)) or any(word in text for word in _ORDER_WORDS)
+
+
 def bare_phrase(text):
     """A bare "remember that" (or Hindi or Hinglish) with nothing else: it names no fact."""
     return _norm(text) in _BARE

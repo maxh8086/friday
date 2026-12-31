@@ -3126,23 +3126,24 @@ class Friday:
                                                 "pending": pending}))
 
     def _save_request(self, text):
-        """True for a bare "remember that", or a save request ("save", "note", "remember ...") when there is something
-        to save from the recent talk or the newest exchange was private (its fixed line). Any other question with
-        those words is an ordinary question: it keeps its normal answer."""
-        if save_items.bare_phrase(wake.strip_name(text or "")):
-            return True
-        if not save_items.asks_to_save(text or ""):
-            return False
-        turns = conversations.current().get("turns") or []
-        return bool(save_items.recent_items(turns)) or save_items.last_is_private(turns)
+        """True for a bare "remember that" or a request with a save word ("save", "note", "remember ..."). Whether it
+        is a save request is decided by _save_reply: any other question with those words keeps its normal answer."""
+        return save_items.bare_phrase(wake.strip_name(text or "")) or save_items.asks_to_save(text or "")
 
     def _save_reply(self, text, hindi):
-        """(reply, used_model) for a save request, in a worker thread. The items are numbered by code; the local model
-        may only pick numbers (save_to_memory: no web search, no Claude). No model call when the list is empty or the
-        model cannot use tools. A failed or unusable answer: a bare "remember that" reads back the newest item; any
-        other request is not saved and gets the fixed line, or the failure. Nothing is filed here (a yes does that)."""
+        """(reply, used_model) for a save request, in a worker thread, or None when the request is not a save (the
+        caller then carries on as if there were no save branch). The items are numbered by code; the local model may
+        only pick numbers (save_to_memory: no web search, no Claude). A bare "remember that" always answers: the
+        model's pick, else the newest item, else the fixed line (or the private line after a private turn). Any other
+        request answers only with a valid pick, or the private line when it is an order to save right after a private
+        turn. Nothing is filed here (a yes does that)."""
+        request = wake.strip_name(text or "")
+        bare = save_items.bare_phrase(request)
         turns = conversations.current().get("turns") or []
         items = save_items.recent_items(turns)
+        private_last = save_items.last_is_private(turns)
+        if not items and not bare and not (private_last and save_items.order_to_save(request)):
+            return None
         chosen, failure, used = (), "", False
         if items and local_chat.supports_tools(settings.local_model()):
             turn, error = self._ask_local(text, save_items=items)
@@ -3150,9 +3151,10 @@ class Friday:
             if error is not None:
                 failure = error
             else:
-                chosen = turn.save
-        reply = self.memory_book.save_request(wake.strip_name(text or ""), items, chosen,
-                                              save_items.last_is_private(turns), hindi, failure=failure)
+                chosen = turn.save            # only valid numbers; text or an invalid number is no call (()).
+        if items and not chosen and not bare:
+            return None                       # an ordinary question: the normal chain answers it
+        reply = self.memory_book.save_request(request, items, chosen, private_last, hindi, failure=failure)
         return reply, used
 
     def _answers_yes(self, words):
@@ -4220,11 +4222,13 @@ class Friday:
                 answered_by = local_chat.route_label("instant")
                 store_engine = "instant"
                 tier = 1
-            elif not yes_only and asked is None and self._save_request(text):
+            elif not yes_only and asked is None and self._save_request(text) and (
+                    saved := await asyncio.to_thread(self._save_reply, text, in_hindi)) is not None:
                 # "save what we found", a bare "remember that": before the router and the intent picker. The local model
-                # may pick item numbers; code reads the items back. The reply text of the model is never spoken.
+                # may pick item numbers; code reads the items back. The reply text of the model is never spoken. An
+                # ordinary question with a save word is not taken here (saved is None): it goes on to its normal answer.
                 await self.set_state("working")
-                reply, used = await asyncio.to_thread(self._save_reply, text, in_hindi)
+                reply, used = saved
                 secret, save_turn = self.memory_book.last_secret, True
                 answered_by = local_chat.route_label("local", settings.local_model()) if used else local_chat.route_label("instant")
                 store_engine = "instant"
