@@ -344,6 +344,17 @@ def test_a_bare_phrase_after_a_private_turn_with_nothing_else_says_so(env, chat,
     assert friday_lines(env)[-1] == "I can't save that from mail, calendar or portfolio."
 
 
+def test_a_portfolio_change_with_a_note_word_after_a_private_turn_is_not_a_save(env, chat, facts, no_cloud, monkeypatch):
+    conversations.append({"role": "user", "text": "what is my salary", "engine": "local", "model": "m", "private": True})
+    conversations.append({"role": "assistant", "text": "private", "engine": "local", "model": "m", "private": True})
+
+    def refuse(*args, **kwargs):
+        raise AssertionError("a portfolio change went to the save path")
+    monkeypatch.setattr(env.j, "_save_reply", refuse)
+    ask(env, "note that I have 50 BEL shares")
+    assert friday_lines(env)[-1] != "I can't save that from mail, calendar or portfolio."
+
+
 def test_a_private_turn_is_never_offered_in_the_list(env, chat, facts, no_cloud):
     conversations.append({"role": "user", "text": "my home address is 12 Lake Road", "engine": "local",
                           "model": "m", "private": True})

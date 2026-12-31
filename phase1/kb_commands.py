@@ -440,11 +440,13 @@ class Memory:
         Nothing is filed here: this reads the items back, and a yes files them (propose, _answer_save)."""
         self.last_secret = False
         self.last_private = False
+        bare = save_items.bare_phrase(text)
+        if private_last and bare:              # "that" means the private turn, even when older items exist
+            return _pick(hindi, FROM_PRIVATE)
         if not items:
             if private_last:
                 return _pick(hindi, FROM_PRIVATE)
             return self.propose([], hindi)
-        bare = save_items.bare_phrase(text)
         if not chosen and not bare and failure:
             return failure
         picked = [items[number - 1] for number in chosen] if chosen else [items[0]] if bare else []

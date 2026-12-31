@@ -4222,7 +4222,7 @@ class Friday:
                 answered_by = local_chat.route_label("instant")
                 store_engine = "instant"
                 tier = 1
-            elif not yes_only and asked is None and self._save_request(text) and (
+            elif not yes_only and asked is None and not change_here and self._save_request(text) and (
                     saved := await asyncio.to_thread(self._save_reply, text, in_hindi)) is not None:
                 # "save what we found", a bare "remember that": before the router and the intent picker. The local model
                 # may pick item numbers; code reads the items back. The reply text of the model is never spoken. An

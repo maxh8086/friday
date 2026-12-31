@@ -461,3 +461,19 @@ def test_ask_with_broken_database_gives_a_plain_sentence(tmp_path, monkeypatch):
     book, _ = memory()
     reply = book.handle("what do you know about Ravi?")
     assert "can't be opened" in reply and "Traceback" not in reply
+
+
+def test_a_bare_remember_that_after_a_private_turn_says_so_even_with_older_items():
+    from save_items import Item
+    book, _ = memory()
+    older = [Item(kind="said", text="the GQ-7 ships in May")]
+    reply = book.save_request("remember that", older, (), private_last=True, hindi=False)
+    assert reply == kb_commands.FROM_PRIVATE[0]
+
+
+def test_a_bare_remember_that_with_older_items_and_no_private_turn_still_reads_back_the_newest():
+    from save_items import Item
+    book, _ = memory()
+    older = [Item(kind="said", text="the GQ-7 ships in May")]
+    reply = book.save_request("remember that", older, (), private_last=False, hindi=False)
+    assert "GQ-7 ships in May" in reply
