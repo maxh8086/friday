@@ -49,7 +49,7 @@ Approved by the owner on 31 December 2026. Publishing wording, reading real mail
 
 | # | Item | Design | State |
 |---|---|---|---|
-| P.1 | Sync holdings from Upstox or Zerodha; ask before treating a lone symbol as a portfolio word | [plan](design/2026-12-31-upstox-sync-plan.md) | being built; privacy wording approved, publish on merge |
+| P.1 | Sync holdings from Upstox or Zerodha; ask before treating a lone symbol as a portfolio word | [plan](design/2026-12-31-upstox-sync-plan.md) | built (Upstox and Zerodha); not yet run live |
 | P.2 | CDSL mail of the last year gives companies to follow, asking "watchlist or portfolio?"; no quantities or status from it | [plan](design/2026-12-31-portfolio-tracker-stage3-plan.md), to be rewritten | approved; needs a masked sample mail first |
 | P.3 | Price alerts. No broker sync: Google Finance. Broker sync and a daily sign-in to one broker: that broker over MCP, else Google Finance | stage 4 of the portfolio design | approved, not built |
 | P.4 | Company announcements and a business news feed (no broker offers news) | stage 5 of the portfolio design | approved, not built |
