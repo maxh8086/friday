@@ -1192,15 +1192,25 @@ def suggest(suggestion, from_types=(), to_types=()):
 # Only suggested rows are asked about; a yes or no is written here, once.
 # ---------------------------------------------------------------------------
 def next_suggestion():
-    """The next question, or None. A new type or link (oldest first) comes before a same-person question:
-    {"kind": "type"|"link", "id", "name", "description"} or {"kind": "person", "id", "address", "calendar_id",
-    "calendar_name", "existing_id", "existing_name"}. A same-person row that is stale (its address no thing holds any
-    more, its two things are the same, or its target is gone) is deleted and the next one is taken."""
+    """The next question, or None. Order: a new type or link (oldest first), then a paused mail rule, then a mail habit,
+    then a same-person question. Shapes: {"kind": "type"|"link", "id", "name", "description"}; {"kind": "paused",
+    "sender_id", "name", "action"}; {"kind": "habit", "sender_id", "name", "category", "action", "seen", "matched"};
+    {"kind": "person", "id", "address", "calendar_id", "calendar_name", "existing_id", "existing_name"}. The name of a
+    mail sender falls back to its address. A same-person row that is stale (its address no thing holds any more, its
+    two things are the same, or its target is gone) is deleted and the next one is taken."""
     with _db() as conn:
         row = conn.execute("SELECT rowid, name, kind, description FROM type_def WHERE status = 'suggested' "
                            "ORDER BY rowid LIMIT 1").fetchone()
         if row is not None:
             return {"kind": row[2], "id": row[0], "name": row[1], "description": row[3]}
+    for paused in paused_rules():                  # these open their own connections: called outside _db()
+        return {"kind": "paused", "sender_id": paused["sender_id"], "name": paused["name"] or paused["address"],
+                "action": paused["action"]}
+    for habit in habit_candidates():
+        return {"kind": "habit", "sender_id": habit["sender_id"], "name": habit["name"] or habit["address"],
+                "category": habit["category"], "action": habit["action"], "seen": habit["seen"],
+                "matched": habit["matched"]}
+    with _db() as conn:
         while True:
             row = conn.execute("SELECT id, thing_id, text FROM alias WHERE status = 'suggested' "
                                "ORDER BY id LIMIT 1").fetchone()
@@ -1240,11 +1250,27 @@ def _move_counts(conn, src, dst):
             conn.execute("UPDATE daily_count SET thing_id = ? WHERE rowid = ?", (dst, rid))
 
 
+def refuse_rule(sender_id, action):
+    """You pressed Stop on a mail rule: every habit row of that sender and action becomes refused, and its mail_rule
+    row goes. Mail already moved stays moved (Undo is still on the mails)."""
+    with _db() as conn:
+        conn.execute("UPDATE habit SET status = 'refused' WHERE sender_id = ? AND action = ?",
+                     (int(sender_id), action))
+        conn.execute("DELETE FROM mail_rule WHERE sender_id = ? AND action = ?", (int(sender_id), action))
+
+
 def answer_suggestion(item, yes):
-    """Writes a yes or no to a question from next_suggestion, in one transaction. A type or link becomes confirmed or
-    refused. A same-person yes moves the calendar person's links (current and ended), its confirmed address alias
+    """Writes a yes or no to a question from next_suggestion. A mail habit: yes confirms it (its preview starts), no
+    refuses it. A paused mail rule: yes resumes it (a new preview), no refuses it. A type or link becomes confirmed or
+    refused, in one transaction. A same-person yes moves the calendar person's links (current and ended), its confirmed address alias
     (still private) and its daily counts to the known person, deletes the other suggested rows for that address, and
     deletes the calendar person when nothing uses it. Its privacy does not change. A no refuses that one row."""
+    if item["kind"] == "habit":                    # these open their own connections: before _db()
+        set_habit(item["sender_id"], item["category"], item["action"], "confirmed" if yes else "refused")
+        return
+    if item["kind"] == "paused":
+        resume_rule(item["sender_id"], item["action"], yes)
+        return
     with _db() as conn:
         if item["kind"] in ("type", "link"):
             conn.execute("UPDATE type_def SET status = ? WHERE rowid = ?",

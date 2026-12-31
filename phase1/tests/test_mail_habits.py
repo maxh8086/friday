@@ -621,10 +621,16 @@ def test_the_daily_sync_runs_soon_after_start(monkeypatch):
     monkeypatch.setattr(mail_habits, "due", lambda now=None: True)
     monkeypatch.setattr(mail_habits, "sync", lambda now=None: synced.append(1))
 
-    with pytest.raises(asyncio.CancelledError):
-        asyncio.run(server.Friday.mail_loop(None))
+    ticks = []
 
-    assert waits == [60, 3600] and synced == [1]
+    class Stub:                     # the loop's own step for the mail rules is stubbed here (see test_mail_rules_server)
+        async def mail_rules_tick_safely(self):
+            ticks.append(1)
+
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(server.Friday.mail_loop(Stub()))
+
+    assert waits == [60, 3600] and synced == [1] and ticks == [1]
 
 
 def test_tests_never_start_a_real_background_sync():

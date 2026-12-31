@@ -26,6 +26,7 @@ PROTECTED_LINKEDIN = mail.PROTECTED_LINKEDIN
 PROTECTED_LINKEDIN_SENDER = mail.PROTECTED_LINKEDIN_SENDER
 NO_REPLY = re.compile(r"(?:no|do[-_ ]?not)[-_ ]?reply", re.I)   # "noreply", "no-reply", "do not reply": not a reply
 RUN_KEY = "mail_rules_run_at"
+KEY = re.compile(r"(\d{1,12}):(trash|archive)(?::(promotions|social))?")   # sender_id:action[:category]
 
 
 def kept(mail_row, categories, replied):
@@ -119,14 +120,41 @@ def check_restored(now):
     return restored
 
 
-def run(now, move):
+def parse_key(key):
+    """(sender_id, action, category or None) for a key the panel sent, or None when it is malformed."""
+    found = KEY.fullmatch(key) if isinstance(key, str) else None
+    if found is None:
+        return None
+    return int(found.group(1)), found.group(2), found.group(3)
+
+
+def asks():
+    """The questions the panel shows, habits first, then paused rules: [{"key", "item"}]. A habit key is
+    sender_id:action:category and a paused rule's is sender_id:action; item has the shape kb_store.next_suggestion
+    gives, so kb_store.answer_suggestion can take it."""
+    out = []
+    for habit in kb_store.habit_candidates():
+        item = {"kind": "habit", "sender_id": habit["sender_id"], "name": habit["name"] or habit["address"],
+                "category": habit["category"], "action": habit["action"], "seen": habit["seen"],
+                "matched": habit["matched"]}
+        out.append({"key": f"{habit['sender_id']}:{habit['action']}:{habit['category']}", "item": item})
+    for paused in kb_store.paused_rules():
+        item = {"kind": "paused", "sender_id": paused["sender_id"], "name": paused["name"] or paused["address"],
+                "action": paused["action"]}
+        out.append({"key": f"{paused['sender_id']}:{paused['action']}", "item": item})
+    return out
+
+
+def run(now, move, stamp=True):
     """One pass: restores first, then every rule's candidates (all collected before anything moves), then the moves
-    when move is True. Returns {"preview", "moved", "failed", "paused"}; the run's time is saved only when it finishes."""
+    when move is True. Returns {"preview", "moved", "moved_by", "failed", "paused"}. The run's time is saved only when
+    it finishes and stamp is True (the panel's look does not count as a run)."""
     paused = check_restored(now)
     rules = kb_store.rules(now)
     replied = mail.replied_threads() if rules else set()
     found = [(rule, candidates(rule, replied)) for rule in rules]
     moved = failed = 0
+    moved_by = {}
     done_all = set()
     budget = RUN_LIMIT
     if move:
@@ -142,6 +170,8 @@ def run(now, move):
                                 if m["id"] in done_set], now)
             done_all |= done_set
             moved += len(done)
+            if done:
+                moved_by[rule["action"]] = moved_by.get(rule["action"], 0) + len(done)
             failed += len(failed_ids)
     preview = []
     for rule, mails in found:
@@ -150,8 +180,9 @@ def run(now, move):
                         "action": rule["action"], "since": rule["since"], "shown": rule.get("shown"),
                         "days_left": max(0, math.ceil(remaining / DAY)),
                         "mails": [m for m in mails if m["id"] not in done_all]})
-    kb_store.meta_set(RUN_KEY, now)
-    return {"preview": preview, "moved": moved, "failed": failed, "paused": paused}
+    if stamp:
+        kb_store.meta_set(RUN_KEY, now)
+    return {"preview": preview, "moved": moved, "moved_by": moved_by, "failed": failed, "paused": paused}
 
 
 def due(now):

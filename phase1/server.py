@@ -95,6 +95,7 @@ import kb_calendar     # the calendar's events kept as local memory facts, linke
 import kb_embed        # the embedding server for meaning search, stopped when Friday quits (kb_embed.py)
 import kb_store        # the saved choices of the mail first look, and the habit counts (kb_store.py)
 import mail_first_look  # the mail first look: the last 30 days read once, the screen, the choices (mail_first_look.py)
+import mail_rules       # the mail cleanup rules (M5): the run, the panel's questions and stops (mail_rules.py)
 
 HERE = Path(__file__).parent
 HUD_PAGE = HERE / "hud" / "index.html"
@@ -293,12 +294,28 @@ FIRST_LOOK_LINE = "I'm reading your last 30 days of mail. Nothing will be change
 FIRST_LOOK_FAILED = "I couldn't read your mail."
 FIRST_LOOK_NOTHING = "Nothing to change."
 FIRST_LOOK_REQUEST = re.compile(r"look at my (?:mail|emails) again|learn from my (?:mail|emails)")
+MAIL_RULES_MESSAGES = ("mail_rules_open", "mail_rules_answer", "mail_rules_stop")   # the rules panel (mail_rules.py)
+MAIL_RULES_LINE = ("Your mail rules are on the screen.", "आपके मेल के नियम स्क्रीन पर हैं।")
+MAIL_RULES_NOT_CONNECTED = "Google isn't connected. Open Settings and press Connect Google."
+MAIL_RULES_FAILED = "I couldn't read your mail rules from Google. Nothing has changed."
+MAIL_RULES_REQUEST = re.compile(
+    r"(?:show|open|see|what are)(?: me)?(?: my| the)? (?:mails?|emails?) (?:cleanup )?rules"
+    r"|(?:मेरे? )?(?:मेल|ईमेल) के नियम दिखाओ"
+    r"|(?:mere )?(?:mail|email)s? ke niyam dikhao"
+    r"|(?:mail|email)s? rules dikhao")
 FIRST_LOOK_MESSAGES = ("first_look_run", "first_look_save", "first_look_dismiss", "first_look_act",
                        "first_look_confirm_yes")
 FIRST_LOOK_BUTTONS = ("trash", "archive", "tag")
 FIRST_LOOK_NAME = "first look"     # the announcement name of the spoken line (not stored, no toast)
 GROUP_SECONDS = 600                # a mail group session ("next" and the spoken actions on its group) lasts this long
 MAIL_FOCUS_SECONDS = 180.0         # the mail on the screen can be referred to ("the second one", "archive it") this long
+
+
+def mail_rules_request(text):
+    """True for "show my mail rules" (and a few natural forms, and Hindi): the whole sentence, with an optional
+    "Friday" in front and final punctuation or "please" fine. Only a sentence naming mail rules is taken."""
+    t = re.sub(r"^friday[ ,]+", "", google_auth.tidy_request(text))
+    return MAIL_RULES_REQUEST.fullmatch(t) is not None
 
 
 def first_look_request(text):
@@ -2818,7 +2835,7 @@ class Friday:
                    "sounds": settings.sounds(), "one_breath": settings.one_breath(), "web_search": settings.web_search(),
                    "stream_replies": settings.stream_replies(),
                    "end_wait": settings.end_wait(), "daily_summary": settings.daily_summary(),
-                   "understand_wordings": settings.understand_wordings(),
+                   "understand_wordings": settings.understand_wordings(), "mail_rules": settings.mail_rules(),
                    "user_name": settings.user_name(), "windows_name": settings.windows_first_name()}
         if error:
             message["error"] = error
@@ -3006,7 +3023,104 @@ class Friday:
                 await asyncio.to_thread(mail_habits.sync)
             if await asyncio.to_thread(kb_calendar.due):
                 await asyncio.to_thread(kb_calendar.sync)
+            await self.mail_rules_tick_safely()
             await asyncio.sleep(3600)
+
+    async def mail_rules_tick_safely(self):
+        """The rule run is one more step of the loop: its own error never ends the loop."""
+        try:
+            await self.mail_rules_tick()
+        except Exception as error:
+            log.warning("Mail rules step failed (%s)", type(error).__name__)
+
+    async def mail_rules_tick(self):
+        """Once a day at most, on a personal computer that may change mail: the mail cleanup rules run. The setting
+        decides whether they move mail (off: the run only reads and shows the preview). A busy mail job skips this
+        tick. An error is logged by its type only."""
+        if not settings.is_personal() or not google_auth.can_change_mail():
+            return
+        if not await asyncio.to_thread(mail_rules.due, time.time()):
+            return
+        if not self.mail_job_lock.acquire(blocking=False):
+            return
+        try:
+            result = await asyncio.to_thread(mail_rules.run, time.time(), settings.mail_rules())
+        except Exception as error:
+            log.warning("Mail rules run failed (%s)", type(error).__name__)
+            return
+        finally:
+            self.mail_job_lock.release()
+        for action, count in sorted(result["moved_by"].items()):
+            self._record_mail_change(private_items.what_for(action), [], count)
+
+    async def mail_rules_send(self, kind="mail_rules_open", msg=None):
+        """The rules panel: open it (also after an answer or a stop). Only a personal computer with Google connected
+        reads the rules; the rules shown are marked shown after the panel is sent. Nothing goes into the conversation."""
+        msg = msg or {}
+        if not settings.is_personal():
+            await self.send(self._mail_rules_panel(text=settings.off_text("Google")))
+            return
+        if google_auth.status() != "connected":
+            await self.send(self._mail_rules_panel(text=MAIL_RULES_NOT_CONNECTED))
+            return
+        if not self.mail_job_lock.acquire(blocking=False):
+            await self.send(self._mail_rules_panel(text=BUSY_MAIL_TEXT))
+            return
+        try:
+            panel, shown = await asyncio.to_thread(self._mail_rules_work, kind, msg)
+        finally:
+            self.mail_job_lock.release()
+        await self.send(panel)
+        if shown:
+            await asyncio.to_thread(kb_store.mark_rules_shown, shown, time.time())
+
+    def _mail_rules_work(self, kind, msg):
+        """Runs in a worker thread under mail_job_lock. Returns (panel message, [(sender_id, action)] to mark shown).
+        A Google error or any other failure gives the plain message and marks nothing."""
+        try:
+            if kind == "mail_rules_answer":
+                self._mail_rules_answer(msg)
+            elif kind == "mail_rules_stop":
+                self._mail_rules_stop(msg)
+            result = mail_rules.run(time.time(), move=False, stamp=False)
+            asks = mail_rules.asks()
+        except Exception as error:
+            log.warning("Mail rules panel failed (%s)", type(error).__name__)     # the type only
+            return self._mail_rules_panel(text=MAIL_RULES_FAILED), []
+        panel = self._mail_rules_panel(result=result, asks=asks)
+        return panel, [(rule["sender_id"], rule["action"]) for rule in result["preview"]]
+
+    def _mail_rules_answer(self, msg):
+        """A yes or no to one question on the panel: only a key of a question the panel is asking now counts."""
+        key = msg.get("key")
+        for ask in mail_rules.asks():
+            if ask["key"] == key:
+                kb_store.answer_suggestion(ask["item"], msg.get("yes") is True)
+                return
+
+    def _mail_rules_stop(self, msg):
+        """Stop on a rule: its habits are refused and the rule goes. Only a rule key (sender_id:action) that is on now."""
+        parsed = mail_rules.parse_key(msg.get("key"))
+        if parsed is None or parsed[2] is not None:
+            return
+        sid, action, _ = parsed
+        if (sid, action) in {(r["sender_id"], r["action"]) for r in kb_store.rules(time.time())}:
+            kb_store.refuse_rule(sid, action)
+
+    def _mail_rules_panel(self, result=None, asks=(), text=None):
+        """The panel's message. It has display names only: no Gmail ids, and an address only where there is no name."""
+        message = {"type": "mail_rules", "enabled": settings.mail_rules(), "rules": [], "asks": []}
+        for entry in (result or {}).get("preview", []):
+            message["rules"].append({
+                "key": f"{entry['sender_id']}:{entry['action']}", "sender": entry["name"] or entry["address"],
+                "action": entry["action"], "state": "preview" if entry["days_left"] > 0 else "ready",
+                "days_left": entry["days_left"],
+                "mails": [{"sender": m.get("sender") or m.get("address") or "", "subject": m.get("subject") or ""}
+                          for m in entry["mails"]]})
+        message["asks"] = [{"key": ask["key"], "text": kb_commands.question_for(ask["item"])} for ask in asks]
+        if text:
+            message["message"] = text
+        return message
 
     def _queue_announcement(self, name, text, ok, speak=None, model=None, conv_id=None):
         self.announcements.append((name, text, ok, speak, model, conv_id))
@@ -4119,6 +4233,17 @@ class Friday:
                 reply, tier = "Yes?", 1
                 listen_again = True
                 keep_focus = True                    # the name alone: the mail on the screen is still the one meant
+            elif not yes_only and mail_rules_request(text):
+                # "show my mail rules": the panel opens on the screen; nothing from the rules goes into the reply or a model
+                private = True
+                store_engine = "instant"
+                answered_by = local_chat.route_label("instant")
+                tier = 1
+                if not settings.is_personal():
+                    reply = settings.off_text("Google")
+                else:
+                    reply = MAIL_RULES_LINE[1 if in_hindi else 0]
+                    asyncio.create_task(self.mail_rules_send())
             elif not yes_only and first_look_request(text):
                 # "look at my mail again": the first look reads in a thread; no model, and nothing is changed
                 private = True
@@ -5376,6 +5501,8 @@ async def websocket_endpoint(ws: WebSocket):
                 asyncio.create_task(asyncio.to_thread(friday.google_connect))
             elif kind in FIRST_LOOK_MESSAGES:                          # the first look's screen and buttons
                 asyncio.create_task(friday.first_look_hud(msg))
+            elif kind in MAIL_RULES_MESSAGES:                          # the mail rules panel: open, answer, stop
+                asyncio.create_task(friday.mail_rules_send(kind, msg))
             elif kind == "chatgpt_status":                             # Settings: is ChatGPT connected, on which plan?
                 await ws.send_json(await asyncio.to_thread(friday.chatgpt_status_message))
             elif kind == "chatgpt_sign_in":                            # Settings: the browser sign-in (answered at once, then later)
@@ -5469,6 +5596,8 @@ async def websocket_endpoint(ws: WebSocket):
                         settings.save_daily_summary(msg["daily_summary"])
                     if msg.get("understand_wordings") is not None:
                         settings.save_understand_wordings(msg["understand_wordings"])
+                    if msg.get("mail_rules") is not None:
+                        settings.save_mail_rules(msg["mail_rules"])      # on: the rules may move mail after a preview
                     if msg.get("sentence_pause") is not None:
                         settings.save_sentence_pause(msg["sentence_pause"])
                     if msg.get("end_wait") is not None:
