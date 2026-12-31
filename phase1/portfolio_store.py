@@ -10,6 +10,7 @@ quote sheet. Standard library only.
 
 import datetime
 import json
+import math
 import os
 import shutil
 from dataclasses import dataclass
@@ -64,6 +65,16 @@ def _bad():
     return StoreError("Friday couldn't read its portfolio file, so it was left as it is.")
 
 
+def _positive(value):
+    """A finite number greater than 0. A bool, a text number such as "NaN", or a number too large for a float is not."""
+    if isinstance(value, bool):
+        raise _bad()
+    number = float(value)   # OverflowError for a huge int; ValueError for junk text
+    if not math.isfinite(number) or number <= 0:
+        raise _bad()
+    return value
+
+
 def _check(data):
     """Raises StoreError unless the data has the shape the store writes."""
     if not isinstance(data, dict):
@@ -76,22 +87,34 @@ def _check(data):
     if not isinstance(data.get("revision"), int) or isinstance(data["revision"], bool) or data["revision"] < 0:
         raise _bad()
     try:
+        for symbol, fields in data["instruments"].items():
+            if not isinstance(symbol, str) or not symbol or not isinstance(fields, dict):
+                raise _bad()
+            if not isinstance(fields["isin"], str) or not isinstance(fields["name"], str):
+                raise _bad()
+            if not isinstance(fields["etf"], bool):
+                raise _bad()
+        for number, name in data["accounts"].items():
+            if not isinstance(number, str) or not isinstance(name, str):
+                raise _bad()
         for entry in data["holdings"]:
+            _positive(entry["quantity"])
             Decimal(entry["quantity"])
             for field in ("account", "isin", "symbol", "company", "as_of"):
                 if not isinstance(entry[field], str):
                     raise _bad()
             if entry.get("average") is not None:
-                float(entry["average"])
+                _positive(entry["average"])
         for fields in data["levels"].values():
-            float_or_none(fields["buy"])
-            float_or_none(fields["sell"])
+            for side in ("buy", "sell"):
+                if fields[side] is not None:
+                    _positive(fields[side])
         for fields in data["watches"].values():
-            float(fields["reference"])
-            float(fields["drop_percent"])
+            _positive(fields["reference"])
+            _positive(fields["drop_percent"])
             if not isinstance(fields["time"], str) or not isinstance(fields["state"], str):
                 raise _bad()
-    except (KeyError, TypeError, ValueError, InvalidOperation) as error:
+    except (KeyError, TypeError, ValueError, OverflowError, InvalidOperation) as error:
         raise _bad() from error
 
 
