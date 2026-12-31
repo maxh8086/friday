@@ -67,7 +67,10 @@ def test_prompt_is_the_text_tried_on_the_real_model():
         '(person to organisation), likes, dislikes, about, attends (person to event).\n'
         'Use note for anything that is not clearly one of these links: dates, birthdays, places, favourites, '
         'plans and other details. For note, the subject is who or what it is about and the object repeats the detail. '
-        'new_type_suggestion is null unless no listed type or link fits.'
+        'When the sentence says how two people or things are related and none of the links says it, use note and '
+        'also fill new_type_suggestion with kind link, a short lower-case name and a one-line description. For '
+        'example "Asha coaches Ben" gives {"kind": "link", "name": "coaches", "description": "one person coaches '
+        'another"}. For dates, places, favourites and plans new_type_suggestion stays null.'
     )
     assert PROMPT == expected
 
