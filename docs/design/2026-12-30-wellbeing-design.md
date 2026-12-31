@@ -1,6 +1,6 @@
 # Medicines and digital wellbeing
 
-*30 December 2026. Asked for by the owner. Not reviewed or built. Stage 1 approved by the owner on 31 December 2026; stages 2 to 4 not approved (plan item 6.4).*
+*30 December 2026. Asked for by the owner. Not reviewed. Stage 1 approved by the owner on 31 December 2026 and built the same day (see Stage 1 as built); stages 2 to 4 not approved (plan item 6.4).*
 
 ## Goal
 
@@ -16,13 +16,13 @@ Each medicine and each record belongs to one person: the owner or a named elder.
 medicines ("Papa ki dawai, BP ki goli, subah 9 baje"). Each medicine has a name, one or more daily times, and the
 person.
 
-- Friday calls the person by name: "Papa, dawai le li?" An elder's answer is accepted by name. Until guest voices are
+- Friday calls the person by name: "Papa, subah wali dawai le li?" An elder's answer is accepted by name. Until guest voices are
   built, Friday cannot tell who answered, so the record says only that someone said yes **(proposed)**.
 - The owner sees everyone's records. An elder is told this once when added **(proposed)**.
 
 ## Medicine follow-up
 
-1. At the time: "<name>, dawai le li?"
+1. At the time: "<name>, <label> le li?"
 2. With no "yes": she asks again after about 1 hour and 2 hours.
 3. At 3 hours with no "yes" it is recorded as **missed**, and the owner is told when next there. Nobody else is told (owner decision).
 
@@ -53,11 +53,34 @@ longest stretch and late nights, with one suggestion.
 
 ## Stages
 
-1. Medicines per person, follow-up and records, by voice and typing.
+1. Medicines per person, follow-up and records, by voice and typing (built: the registration dialog, reasons, approximate times, follow-up choice and the missed-dose time question).
 2. Weekly summary.
 3. Screen time and break suggestions.
 4. Habit suggestions.
 
-## Open questions
+## Stage 1 as built
 
-- Should an elder's records be shown to that elder when they ask?
+[Plan](../superpowers/plans/2026-12-31-medicines-stage1.md). Settled by the owner on 31 December 2026:
+
+- Records are the owner's only. Every records request, by name or "my", needs Windows Hello; an elder is told once, when added, that the owner can see their records.
+- Records and "list medicines" need Windows Hello (already unlocked: no prompt). "Everyone's" means all people; "my" means the owner's.
+- A plain reminder that names a medicine (or says tablet, goli, dawai) is not copied to Google Calendar.
+- Someone is here means keyboard, mouse or a request to Friday in the last 5 minutes.
+- A dose that passed while Friday was off is recorded as missed, "I couldn't ask" (up to 7 days back).
+- Records are kept 90 days; a records answer covers the last 7 days.
+- The owner chooses per medicine what Friday says aloud, asked after the follow-up: the name, the reason, the owner's own words (for example "safed goli"), or skip for the time of day ("dopahar wali dawai", with subah 04:00 to 11:59, dopahar 12:00 to 15:59, shaam 16:00 to 19:59, raat otherwise). A reason with no reason saved falls back to the time of day. The question, the reminder and the missed news follow the chosen label. A chosen name or reason is heard by anyone present.
+- Fixed wordings only: no model reads medicine sentences. Friday's replies follow the language of the sentence:
+  English, Hinglish (Hindi words in Latin script) or Hindi (Devanagari). A name or a medicine is kept as typed. An
+  unprompted line (the question, the reminder, the missed news) follows the language the medicine was added in.
+- A plain reminder that names a medicine stays an ordinary one-off reminder only when it has "in N minutes",
+  "N minute baad" or "tomorrow", or does not say "take". "Remind me to take <medicine> at <time>" (or with no time) starts
+  the registration dialog (name, reason, time, follow-up choice, read-back).
+- Reason: "for <person> for <reason>", "<name> <reason> ke liye", or asked after the add ("What is it for?").
+- Approximate times: morning, afternoon, evening and night, each with its meal (before or after breakfast, lunch, evening
+  tea, dinner), on the fixed schedule 8/9 am, 1/2 pm, 5/6 pm, 8/9 pm; the exact time is confirmed before the read-back.
+  Counts ("morning 1", "1-0-1") are stored and shown as said; Friday never asks for or suggests them.
+- Follow-up choice per medicine: "each" (the stage 1 asks at T, T+1h, T+2h, missed at T+3h) or "missed" (a reminder at
+  T, one question at T+2h if nothing was recorded, missed at T+3h). Either way a missed dose gets one question for the
+  time ("dawai kitne baje li?") and the owner is told only as described in the README.
+- The weekly summary of stage 2 follows the same language rule. The owner's wording for it is "You missed <medicine> 3
+  times last week. You need to be careful next time." (not built; stage 2 not approved).

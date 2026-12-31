@@ -805,6 +805,20 @@ body .who #mute{font:400 12px 'Segoe UI',system-ui,sans-serif;letter-spacing:0;p
 /* Sessions and Usage: one header row, everything on the same left and right edges */
 body dialog.pnl#panel-sessions,body dialog.pnl#panel-usage{position:fixed}
 body #panel-sessions>[data-close],body #panel-usage>[data-close]{float:none;position:absolute;top:14px;right:max(14px,calc((100% - 1200px)/2));height:34px;margin:0;z-index:2}
+body dialog.pnl#panel-memory{position:fixed}body #panel-memory>[data-close]{float:none;position:absolute;top:14px;right:max(14px,calc((100% - 1200px)/2));height:34px;margin:0;z-index:2}
+.memory-bar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px}
+.memory-label{font-size:12px;opacity:.75}
+.memory-bar input[type=search]{flex:1 1 260px;min-height:32px;padding:0 10px;border:1px solid rgba(255,255,255,.28);border-radius:10px;background:rgba(255,255,255,.06);color:inherit;font:inherit;font-size:13px}
+body.lt .memory-bar input[type=search]{background:rgba(255,255,255,.7);border-color:rgba(60,64,140,.35);color:#111}
+.memory-lock{display:flex;gap:10px;align-items:center;margin:0 0 10px;font-size:12px;opacity:.85}
+#memory-back{display:none}
+#view-memory{padding-top:52px}
+#panel-memory caption{text-align:left}
+#panel-memory table{table-layout:fixed;width:100%}
+#panel-memory td{overflow-wrap:anywhere;white-space:normal}
+#panel-memory th{white-space:normal}
+#panel-memory .memory-date{white-space:nowrap}
+.memory-bar input[type=search]{min-width:0}
 #panel-sessions .conv-bar{display:flex;align-items:center;gap:8px;height:34px;margin:0 0 8px;padding:0 88px 0 0}
 #panel-sessions .conv-bar #conv-title{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #panel-sessions .conv-bar select{min-width:160px;height:34px}
@@ -1100,7 +1114,7 @@ body.lt .clock{border:2px solid #3d47b8;box-shadow:0 2px 3px rgba(28,30,80,.36),
 </style>
 </head>
 <body>
-<nav class="nav" aria-label="Panels"><button type="button" data-open="sessions">Sessions</button><button type="button" data-open="usage">Usage</button></nav>
+<nav class="nav" aria-label="Panels"><button type="button" data-open="sessions">Sessions</button><button type="button" data-open="usage">Usage</button><button type="button" id="memory-open" data-open="memory">Memory</button></nav>
 <div class="eng" role="group" aria-label="Who answers"><span class="split"><button type="button" class="eb" data-choice="local" aria-pressed="false">Local</button><select id="local-model" class="em" hidden aria-label="Local model"></select></span><span class="split"><button type="button" class="eb" data-choice="claude" data-claude-only aria-pressed="false" hidden>Claude</button><button type="button" class="em" data-model="haiku" aria-pressed="false">Haiku</button><button type="button" class="em" data-model="sonnet" aria-pressed="false">Sonnet</button></span><span class="split"><button type="button" class="eb" data-choice="chatgpt" data-chatgpt-only aria-pressed="false" hidden>ChatGPT</button></span></div>
 <div class="clock"><div class="t" id="time">--:--:--</div><div class="d" id="date"></div></div><button class="gear" type="button" id="open-settings" aria-label="Settings">&#9881;</button>
 <div class="wrap">
@@ -1286,7 +1300,7 @@ setInterval(askMailCounts, 300000);
     </div>
   </div>
 
-<dialog class="pnl" id="settings" aria-labelledby="settings-title"><header><h2 id="settings-title">Settings</h2><button type="button" id="close-settings">Close</button></header><p class="note">All changes apply at once.</p><div class="setgrid"><div class="box"><h3>Answers</h3><p class="note">Claude answers through Claude Code. Local answers run on llama-server on this computer and never leave it. Whisper and Kokoro handle the voice. Research uses two local models.</p><label class="f">Default model<select id="default-model"></select></label><label class="f">Web search<select id="web-search"><option value="ask">Ask me first</option><option value="auto">Search automatically</option><option value="off">Off</option></select></label><p class="note">Search words are sent to several search engines through ddgs (DuckDuckGo, Brave, Yahoo, Mojeek, Startpage, Wikipedia, Grokipedia). Pages are fetched from this computer.</p><label class="f">What should I call you?<input type="text" id="set-user-name" maxlength="40"></label></div><div class="box"><h3>Voice</h3><div id="voice-learn" hidden><button type="button" id="voice-enrol">Enrol my voice</button> <button type="button" id="voice-delete">Delete my voice</button></div><label class="f">Local voice<select id="local-voice"><option value="hf_alpha">Indian female 1</option><option value="hf_beta">Indian female 2</option><option value="bm_george">British male</option></select></label><label class="f">Speech speed<select id="speech-speed"><option value="1">1.0x</option><option value="1.25">1.25x</option><option value="1.5">1.5x</option></select></label><label class="f">Pause between sentences<select id="sentence-pause"><option value="0.5">0.5 s</option><option value="0.7">0.7 s</option><option value="1">1.0 s</option></select></label><label class="check"><input id="voice-autotune" type="checkbox"> Autotune</label><label class="check"><input id="set-sounds" type="checkbox"> Listening sounds</label><label class="check"><input id="set-stream-replies" type="checkbox"> Speak while the reply is written</label></div><div class="box"><h3>Listening</h3><label class="f">Listen in<select id="listen-language"><option value="en+hi">English and Hindi</option><option value="en">English only</option></select></label><label class="f">End my turn after quiet of<select id="set-end-wait"><option value="1.5">1.5 s</option><option value="2" selected>2 s (default)</option><option value="3">3 s</option><option value="5">5 s</option></select></label><label class="check"><input id="follow-up" type="checkbox"> Follow-up listening</label><p class="note">With follow-up listening on, anything said in the window after a reply is taken as a request.</p><label class="check"><input id="talk-interrupt" type="checkbox"> Interrupt by talking</label><p class="note">Interrupt by talking: speak over a reply to stop it or ask something. Speak up, or use a longer pause, if it misses you.</p><label class="check"><input id="set-one-breath" type="checkbox"> Say the request with the name</label></div><div class="box"><h3>ChatGPT</h3><p class="note" id="chatgpt-state" role="status">Checking…</p><p class="note">Friday uses your ChatGPT plan through Codex, for chat only. It never gets your mail or calendar. Choosing ChatGPT sends it the earlier chat too.</p><div class="row"><button id="chatgpt-sign-in" type="button">Sign in with ChatGPT</button><button id="chatgpt-sign-out" type="button">Sign out</button></div></div><div class="box"><h3>Google</h3><p class="note" id="google-state" role="status">Checking…</p><p class="note">Friday reads your calendar and mail, and changes mail only when you press a button or say yes to a question Friday asks you. Delete means Trash. Nothing is sent to Claude or ChatGPT. The local model on this PC may read the sender and subject of mail the fixed rules cannot sort, and the text of one mail when you ask to have it explained. Nothing from that text is saved. To learn your habits, Friday keeps each mail's sender and subject (never the text) on this computer, subjects for 90 days. It also keeps an encrypted list of what it changed, so it can undo, and the reminders you add. Reminders you add are also written to a calendar named Friday in your Google Calendar (a reminder made from a mail includes its sender and subject), so every PC signed in to this account says them. They go to no model. The first look also reads the names of your tags, and keeps the choices you save on its screen. When you confirm a button, Friday can add your own tags to mail; it never creates, renames or deletes a tag.</p><label class="check"><input id="set-daily-summary" type="checkbox"> Summary with the first greeting of the day</label><label class="check"><input id="set-understand-wordings" type="checkbox"> Understand other wordings</label><div class="row"><button id="google-connect" type="button">Connect Google</button><button id="first-look-again" type="button">Look at my mail again</button></div></div><div class="box"><h3>Test</h3><p class="note">Press Test to check the microphone, voices, Claude and llama-server.</p><div class="row"><button id="self-test" type="button">Test</button></div><ul class="checks" id="checks" aria-live="polite"></ul></div></div></dialog>
+<dialog class="pnl" id="settings" aria-labelledby="settings-title"><header><h2 id="settings-title">Settings</h2><button type="button" id="close-settings">Close</button></header><p class="note">All changes apply at once.</p><div class="setgrid"><div class="box"><h3>Answers</h3><p class="note">Claude answers through Claude Code. Local answers run on llama-server on this computer and never leave it. Whisper and Kokoro handle the voice. Research uses two local models.</p><label class="f">Default model<select id="default-model"></select></label><label class="f">Web search<select id="web-search"><option value="ask">Ask me first</option><option value="auto">Search automatically</option><option value="off">Off</option></select></label><p class="note">Search words are sent to several search engines through ddgs (DuckDuckGo, Brave, Yahoo, Mojeek, Startpage, Wikipedia, Grokipedia). Pages are fetched from this computer.</p><label class="f">What should I call you?<input type="text" id="set-user-name" maxlength="40"></label></div><div class="box"><h3>Voice</h3><div id="voice-learn" hidden><button type="button" id="voice-enrol">Enrol my voice</button> <button type="button" id="voice-delete">Delete my voice</button></div><label class="f">Local voice<select id="local-voice"><option value="hf_alpha">Indian female 1</option><option value="hf_beta">Indian female 2</option><option value="bm_george">British male</option></select></label><label class="f">Speech speed<select id="speech-speed"><option value="1">1.0x</option><option value="1.25">1.25x</option><option value="1.5">1.5x</option></select></label><label class="f">Pause between sentences<select id="sentence-pause"><option value="0.5">0.5 s</option><option value="0.7">0.7 s</option><option value="1">1.0 s</option></select></label><label class="check"><input id="voice-autotune" type="checkbox"> Autotune</label><label class="check"><input id="set-sounds" type="checkbox"> Listening sounds</label><label class="check"><input id="set-stream-replies" type="checkbox"> Speak while the reply is written</label></div><div class="box"><h3>Listening</h3><label class="f">Listen in<select id="listen-language"><option value="en+hi">English and Hindi</option><option value="en">English only</option></select></label><label class="f">End my turn after quiet of<select id="set-end-wait"><option value="1.5">1.5 s</option><option value="2" selected>2 s (default)</option><option value="3">3 s</option><option value="5">5 s</option></select></label><label class="check"><input id="follow-up" type="checkbox"> Follow-up listening</label><p class="note">With follow-up listening on, anything said in the window after a reply is taken as a request.</p><label class="check"><input id="talk-interrupt" type="checkbox"> Interrupt by talking</label><p class="note">Interrupt by talking: speak over a reply to stop it or ask something. Speak up, or use a longer pause, if it misses you.</p><label class="check"><input id="set-one-breath" type="checkbox"> Say the request with the name</label></div><div class="box"><h3>ChatGPT</h3><p class="note" id="chatgpt-state" role="status">Checking…</p><p class="note">Friday uses your ChatGPT plan through Codex, for chat only. It never gets your mail or calendar. Choosing ChatGPT sends it the earlier chat too.</p><div class="row"><button id="chatgpt-sign-in" type="button">Sign in with ChatGPT</button><button id="chatgpt-sign-out" type="button">Sign out</button></div></div><div class="box"><h3>Google</h3><p class="note" id="google-state" role="status">Checking…</p><p class="note">Friday reads your calendar and mail, and changes mail only when you press a button or say yes to a question Friday asks you. Delete means Trash. Nothing is sent to Claude or ChatGPT. The local model on this PC may read the sender and subject of mail the fixed rules cannot sort, and the text of one mail when you ask to have it explained. Nothing from that text is saved. To learn your habits, Friday keeps each mail's sender and subject (never the text) on this computer, subjects for 90 days. It also keeps an encrypted list of what it changed, so it can undo, and the reminders you add. Reminders you add are also written to a calendar named Friday in your Google Calendar (a reminder made from a mail includes its sender and subject), so every PC signed in to this account says them. They go to no model. The first look also reads the names of your tags, and keeps the choices you save on its screen. When you confirm a button, Friday can add your own tags to mail; it never creates, renames or deletes a tag. Friday also keeps the titles, dates and guests of your calendar events on this computer, to link them to people and projects. They are never sent to Claude or ChatGPT.</p><label class="check"><input id="set-daily-summary" type="checkbox"> Summary with the first greeting of the day</label><label class="check"><input id="set-understand-wordings" type="checkbox"> Understand other wordings</label><div class="row"><button id="google-connect" type="button">Connect Google</button><button id="first-look-again" type="button">Look at my mail again</button></div></div><div class="box"><h3>Test</h3><p class="note">Press Test to check the microphone, voices, Claude and llama-server.</p><div class="row"><button id="self-test" type="button">Test</button></div><ul class="checks" id="checks" aria-live="polite"></ul></div></div></dialog>
 <dialog class="pnl" id="panel-sessions" aria-label="Sessions"><button type="button" data-close>Close</button>  <section class="view" id="view-sessions" aria-labelledby="sess-title">
     <h2 id="sess-title">Sessions · live</h2>
     <div class="panel">
@@ -1324,6 +1338,27 @@ setInterval(askMailCounts, 300000);
     </div>
   </section>
 
+</dialog>
+<dialog class="pnl" id="panel-memory" aria-label="Memory"><button type="button" data-close>Close</button>  <section class="view" id="view-memory" aria-labelledby="memory-title">
+    <h2 id="memory-title">Memory</h2>
+    <div class="memory-bar">
+      <label class="memory-label" for="memory-search">Search</label>
+      <input type="search" id="memory-search" placeholder="Search what Friday remembers" autocomplete="off">
+      <button type="button" id="memory-back">Back to Command</button>
+    </div>
+    <div class="memory-lock" id="memory-locked" hidden>
+      <span id="memory-locked-text"></span>
+      <button type="button" id="memory-unlock">Unlock</button>
+    </div>
+    <p class="empty-note" id="memory-note" role="status" hidden></p>
+    <div class="table-wrap">
+      <table>
+        <caption>Remembered facts, newest first</caption>
+        <thead><tr><th>Fact</th><th>Source</th><th>Date</th></tr></thead>
+        <tbody id="memory-rows"></tbody>
+      </table>
+    </div>
+  </section>
 </dialog>
 <dialog class="pnl" id="panel-usage" aria-label="Usage"><button type="button" data-close>Close</button>  <section class="view" id="view-usage" aria-labelledby="usage-title">
     <h2 id="usage-title">Usage</h2>
@@ -1514,6 +1549,7 @@ function reconnect() {
 }
 // The socket is down (or not opened yet): every piece is unknown, the core says disconnected, colours go amber.
 function goOffline(text) {
+  clearMemoryRows();                                   // no rows from a lost connection stay on the screen
   setConn('warn', text);
   setSvc('server', 'down', text);
   serverDown();
@@ -1598,7 +1634,9 @@ function onMessage(m) {
       renderPanels(); renderStats(); loadTranscript(m.transcript || []); setState(m.state);
       $('cmd-cards').innerHTML = ''; openCommandId = null;   // a new connection: the server resends the open question, if any
       renderServices(m.status); applyEngine(m);
-      S.sessions = m.sessions || []; renderSessions(); break;
+      S.sessions = m.sessions || []; renderSessions();
+      if (activeTab === 'memory') requestMemory();          // a reconnect: the open Memory view asks again
+      break;
     case 'conversation': closeGoogle(); loadTranscript(m.lines || [], m.title); break;
     case 'google_view': renderGoogle(m); break;
     case 'google_confirm': googleConfirmAsk(m); break;
@@ -1611,6 +1649,8 @@ function onMessage(m) {
     case 'conversations': renderConversations(m); break;
     case 'sessions': S.sessions = m.items || []; renderSessions(); break;
     case 'usage': if (m.days === usageDays) renderUsage(m); break;
+    case 'memory': memoryReceived(m); break;
+    case 'private_state': privateStateChanged(m.open); break;
     case 'status': renderServices(m.items); applyEngine(m); break;
     case 'state': setState(m.state); break;
     case 'level': S.level = m.value; break;
@@ -2920,13 +2960,14 @@ function demoHandle(m) {
 let activeTab = 'command';
 function showTab(name) {
   activeTab = name;
-  ['sessions', 'usage'].forEach(n => { const d = $('panel-' + n); if (n === name) { if (!d.open) d.showModal(); } else if (d.open) d.close(); });
+  ['sessions', 'usage', 'memory'].forEach(n => { const d = $('panel-' + n); if (n === name) { if (!d.open) d.showModal(); } else if (d.open) d.close(); });
   if (name !== 'command') {                          // a mail pane shows on the Command tab only (v0.2.72)
     if (!$('google-popup').hidden) closeGoogle();
     $('first-look-popup').hidden = true;
   }
   syncMailPane();
   if (name === 'command') $('transcript').scrollTop = $('transcript').scrollHeight;
+  if (name === 'memory') { requestMemory(); $('memory-search').focus(); } else clearMemoryRows();      // leaving the view drops the rows it held
   if (name === 'sessions') renderSessions();
   if (name === 'usage') requestUsage();
 }
@@ -2939,6 +2980,64 @@ document.querySelectorAll('#tabs [role="tab"]').forEach(b => {
     next.focus(); showTab(next.dataset.tab); e.preventDefault();
   };
 });
+
+/* ---------- Memory panel: what Friday remembers. The server sends the rows; the search filters them here. ---------- */
+let memoryItems = [];      // rows for this view; dropped on a lock, on a disconnect and on leaving the view
+let memoryLocked = 0;      // private items left out while the gate is closed: their number only
+let memoryError = false;   // the server could not read the memory
+let memoryLoaded = false;  // an ok reply has come for this view: only then does "Nothing remembered yet." show
+function clearMemoryRows() {
+  memoryItems = []; memoryLocked = 0; memoryLoaded = false; memoryError = false;
+  renderMemory();
+}
+function requestMemory() {
+  clearMemoryRows();                                   // rows held from before are dropped first
+  memoryError = false;
+  if (S.demo) { memoryNote('Demo mode: there is no memory list.'); return; }
+  if (ws && ws.readyState === 1) return send({ type: 'memory_list' });
+  memoryError = true;
+  renderMemory();
+}
+function memoryNote(text) { $('memory-note').textContent = text; $('memory-note').hidden = !text; }
+function renderMemory() {
+  const body = $('memory-rows');
+  body.textContent = '';
+  $('memory-locked').hidden = memoryLocked === 0;
+  if (memoryLocked === 0 && document.activeElement === $('memory-unlock')) $('memory-search').focus();   // Unlock is gone: focus moves to the search box
+  $('memory-locked-text').textContent = `${memoryLocked} ${memoryLocked === 1 ? 'private item' : 'private items'} (locked)`;
+  if (memoryError) { memoryNote("Memory can't be opened."); return; }
+  const q = $('memory-search').value.trim().toLowerCase();
+  const rows = memoryItems.filter(it => !q || `${it.text}\n${it.source}`.toLowerCase().includes(q));
+  rows.forEach(it => {
+    const tr = document.createElement('tr');
+    [it.text, it.source, it.date].forEach((value, i) => {
+      const td = document.createElement('td');
+      if (i === 2) td.className = 'memory-date';
+      td.textContent = value;
+      tr.appendChild(td);
+    });
+    body.appendChild(tr);
+  });
+  if (rows.length) return memoryNote('');
+  if (q) return memoryNote('No match.');
+  memoryNote(memoryLocked || !memoryLoaded ? '' : 'Nothing remembered yet.');
+}
+function memoryReceived(m) {
+  if (activeTab !== 'memory') return;                  // a reply that came after the view was closed is not kept
+  memoryError = m.state !== 'ok';
+  memoryLoaded = !memoryError;
+  memoryItems = memoryError ? [] : (m.items || []);
+  memoryLocked = memoryError ? 0 : (m.locked || 0);
+  renderMemory();
+}
+function privateStateChanged(open) {
+  if (!open) clearMemoryRows();                        // a lock: the rows go at once, before the server answers
+  if (activeTab === 'memory') requestMemory();         // the open view asks again: private rows now shown or hidden
+}
+$('memory-back').onclick = () => showTab('command');
+$('memory-search').oninput = () => renderMemory();
+$('memory-unlock').onclick = () => send({ type: 'private_unlock' });
+// ---------- end memory panel
 
 /* ---------- Sessions tab (live) ---------- */
 S.sessions = [];
@@ -3243,7 +3342,7 @@ connect();
 /* page glue: the panel buttons open the old views; the mail tile shows the last mail list */
 document.querySelectorAll('[data-open]').forEach(b => b.onclick = () => showTab(b.dataset.open));
 document.querySelectorAll('dialog.pnl [data-close]').forEach(b => b.onclick = () => b.closest('dialog').close());
-['sessions', 'usage'].forEach(n => $('panel-' + n).addEventListener('close', () => { if (activeTab === n) showTab('command'); }));
+['sessions', 'usage', 'memory'].forEach(n => $('panel-' + n).addEventListener('close', () => { if (activeTab === n) showTab('command'); }));
 </script>
 <style id="next-restore">
 /* state buttons as drawn: rounded, the current one glows; Error shows only when it happens */
