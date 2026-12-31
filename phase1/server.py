@@ -1451,6 +1451,42 @@ class Friday:
             await self.send(self._mail_result(reply, undo=google[1] == "undo_last"))
         return reply
 
+    def _check_offer(self, text, hindi):
+        """The check-first offer (google_offer.py): (line, question) for an unclear mail or calendar question, else None.
+        The question is None when nothing is asked: the "today only" line, or Google is not connected or expired.
+        Reads and calls nothing; a work computer gets no offer."""
+        if not settings.is_personal():
+            return None
+        found = google_offer.match(text)
+        if found is None:
+            return None
+        if found.other_day:                  # calendar on another day (match() never offers mail on another day)
+            return (google_offer.CALENDAR_DAY_HI if hindi else google_offer.CALENDAR_DAY), None
+        status = google_auth.status()
+        if status != "connected":
+            line = ("Your Google sign-in has expired. Open Settings and connect Google again." if status == "expired"
+                    else "Google isn't connected. Open Settings and press Connect Google.")
+            return line, None
+        line = google_offer.question(found.service, last_checked(found.service), time.time(), hindi)
+        return line, {"kind": "check_google", "service": found.service, "word": found.word, "hindi": hindi,
+                      "text": "", "query": "", "context": "", "pending": None}
+
+    async def _check_google_now(self, asked):
+        """The yes to the offer: the inbox searched for one sender or word, or the same as "check my mail" or
+        "what's on my calendar". Returns the reply; the table goes to the screen."""
+        hindi = bool(asked.get("hindi"))
+        if asked["service"] == "calendar":
+            return await self._google_turn(("calendar", "today"), hindi=hindi)
+        if not asked["word"]:
+            return await self._google_turn(("mail", "today"), hindi=hindi)
+        mail_habits.start_background()
+        try:
+            view, mails, more = await asyncio.to_thread(self._mail_open, "search", asked["word"])
+        except Exception as error:
+            return self._google_failure(error)
+        await self.send(view)
+        return google_offer.found_line(asked["word"], len(mails), more, hindi)
+
     def _google_reply(self, module_name, kind, hindi=False):
         """The reply and the HUD view for a calendar or mail request. Runs in a worker thread; no model is called.
         hindi=True gives the spoken reply in Hindi; the view is the same."""
@@ -3394,6 +3430,10 @@ class Friday:
             reply = reminders.confirm(asked["draft"], hindi=asked["hindi"])
             self.wake_calendar()                   # the Friday calendar copy is made now, not at the next minute
             return reply, local_chat.route_label("instant"), None
+        if asked["kind"] == "check_google":        # "Shall I check now?": only yes reads (google_offer.py)
+            if not yes:
+                return google_offer.declined(bool(asked.get("hindi"))), local_chat.route_label("instant"), None
+            return await self._check_google_now(asked), local_chat.route_label("instant"), None
         if asked["kind"] == "mail_group":          # a spoken action on a mail group: only yes changes mail
             return await self._group_answer(asked, yes)
         if asked["kind"] in ("send_claude", "claude") and not settings.is_personal():
@@ -4336,8 +4376,9 @@ class Friday:
                     reply, answered_by, shown, ask_id = await self._portfolio_answer(asked, answer)
                 else:
                     reply, answered_by, shown = await self._answer_ask(asked, answer)
-                private = private or asked["kind"] in ("mail_group",) + PORTFOLIO_ASKS   # group and portfolio turns are private
-                keep_focus = asked["kind"] in ("mail_group", "local", "send_claude")   # a mail action, or a chat's yes or no
+                private = private or asked["kind"] in ("mail_group", "check_google") + PORTFOLIO_ASKS   # group, offer and portfolio turns are private
+                keep_focus = asked["kind"] in ("mail_group", "local", "send_claude") or (
+                    asked["kind"] == "check_google" and asked["service"] == "mail")   # a mail action, a chat's yes or no, the mail offer
                 keep_private = asked["kind"] == "local" and bool(getattr(asked.get("pending"), "private", False))
                 tier = 2
                 if asked["kind"] in PORTFOLIO_ASKS:
@@ -4347,6 +4388,8 @@ class Friday:
                     elif reply and asked.get("origin") != "chat":   # a general answer is stored by the local turn
                         self._store_private_answer(reply, answered_by)
                 if asked["kind"] == "reminder":
+                    tier, store_engine = 1, "instant"
+                if asked["kind"] == "check_google":
                     tier, store_engine = 1, "instant"
             elif portfolio_account is not None:  # the answer to "Which demat account?": the readback, before any other branch
                 private, store_engine, tier = True, "instant", 1
@@ -4568,7 +4611,15 @@ class Friday:
                 previous_question = self.last_question
                 self.last_question = text            # only a request the router or a model answers can be "ask Claude"ed
                 reply, tier = router.route(text), 1      # Tier 1: answer from the vault, instantly
-                if reply is None and not yes_only:
+                offer = self._check_offer(text, in_hindi) if reply is None and not yes_only else None
+                if offer is not None:
+                    # an unclear mail or calendar question: asked first, before the picker or any model (google_offer.py)
+                    self.last_question = previous_question
+                    private, store_engine, tier = True, "instant", 1
+                    reply, question = offer
+                    if question is not None:
+                        ask_id = self.asks.open(self._with_print(question))    # Yes and No on the line; 30 seconds
+                elif reply is None and not yes_only:
                     # no fixed phrase and no vault answer: the local model may pick one of the actions (intent.py)
                     tool, args = "skipped", {}
                     if settings.understand_wordings():
