@@ -99,7 +99,7 @@ The automated tests fake Google, the brokers, the microphone and the models, so 
 | 3.1 | M5: habits become cleanup rules, with a 7-day preview; uses the first look's saved choices. Until then your own rule (remove promotions and social mail, keep LinkedIn comments and requests) runs only by button | [memory](design/2026-12-29-friday-memory-design.md) §4.6 | approved, not built | 0.2 | turn it on after the previews | M |
 | 3.2 | M5b: summaries for 7, 30, 90, 180 and 365 days. Daily counts are already written | memory §4.10 | approved, not built | 3.1 | | M |
 | 3.3 | M6: calendar linked to people and projects | memory §4.7 | built, not yet released | | | M |
-| 5.1 | M7: suggested types and links; Claude commands for memory | memory §4.2, §4.8 | approved, not built | | | M |
+| 5.1 | M7: suggested types and links; Claude commands for memory | memory §4.2, §4.8 | built, not yet released | | | M |
 | 1.3 | Check first: "I last checked your mail 40 minutes ago. Shall I check now?" | [check first](design/2026-12-29-check-first-offer-design.md) | **approved** 31 December, not built; the draft is unreviewed | | | M |
 | 4.2 | Learn from Chrome searches | [browsing](design/2026-12-29-friday-browsing-learning-design.md) | approved, not built, unreviewed | a design review | a yes to run the review | M |
 | 6.1 | Memory panel: see on screen what Friday remembers | [memory panel](design/2026-12-30-memory-panel-design.md) | approved, not built, unreviewed | best after 6.2 | | S |
@@ -152,7 +152,7 @@ is approved for work yet.
 | [browsing learning](design/2026-12-29-friday-browsing-learning-design.md) | approved, not built (4.2) |
 | [ChatGPT engine](design/2026-12-29-friday-chatgpt-engine-design.md) | built v0.2.38, unreviewed |
 | [device sync and profiles](design/2026-12-29-friday-device-sync-design.md) | profiles and calendar reminders built; open 2.1, 2.2, 4.1 |
-| [memory](design/2026-12-29-friday-memory-design.md) | M0 to M4, M6 and M6b built; open 3.1 and 3.2, 5.1 |
+| [memory](design/2026-12-29-friday-memory-design.md) | M0 to M4, M6, M6b and M7 built; open 3.1 and 3.2 |
 | [local model actions](design/2026-12-29-local-model-actions-design.md) | built v0.2.50, v0.2.76 |
 | [explain one mail](design/2026-12-29-mail-explain-design.md) | stages 1, 1b, 2 built (v0.2.53 to v0.2.57); 3 and 4 put off (6.3) |
 | [mail first look](design/2026-12-29-mail-first-look-design.md) | built v0.2.40 |
