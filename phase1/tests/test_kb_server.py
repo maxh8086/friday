@@ -263,3 +263,56 @@ def test_a_correction_said_in_full_replaces_the_fact(env, local_engine, facts):
     ask(env, "that's wrong, Priya is helping me with SVM")
 
     assert [f.note for f in kb_store.search("SVM")] == ["Priya is helping me with SVM"]
+
+
+
+
+# ---------------------------------------------------------------------------
+# Calendar facts (M6): never in the Claude context, stored private when a local reply uses one
+# ---------------------------------------------------------------------------
+import json as _json  # noqa: E402
+import time as _time  # noqa: E402
+
+CAL_TITLE = "Confidential Lantern review"
+CAL_GUEST = "Quill Harbour"
+
+
+def save_calendar_event():
+    from test_kb_calendar import ev, g
+    start = _time.mktime((2027, 3, 4, 10, 0, 0, 0, 0, -1))
+    kb_store.apply_calendar([ev("lantern-1", CAL_TITLE, start, start + 3600,
+                                [g("quill@example.com", CAL_GUEST)])],
+                            start - 86400, start + 86400, start - 3600)
+
+
+def test_claude_context_has_no_calendar_text(env):
+    save_calendar_event()
+    text = f"What is on {CAL_GUEST}'s calendar with {CAL_TITLE}?"
+    assert CAL_TITLE not in env.j._context_for(text, open_only=True)
+    assert CAL_GUEST not in env.j._context_for(text, open_only=True)
+    assert CAL_GUEST in env.j._context_for(text, open_only=False)
+
+
+def test_local_reply_using_a_calendar_fact_is_stored_private(env, monkeypatch):
+    import brain
+    import conversations
+    open_private_items(monkeypatch)
+    save_calendar_event()
+    seen = {"calendar": False}
+
+    def model(path, body=None, timeout=10):
+        # the real Local turn runs; only the model call is faked. Its reply names the event when the prompt has it.
+        seen["calendar"] = "From the user's calendar" in _json.dumps(body)
+        content = f"{CAL_GUEST} is in {CAL_TITLE}." if seen["calendar"] else "No calendar facts."
+        return {"choices": [{"message": {"role": "assistant", "content": content}}], "usage": {}}
+    monkeypatch.setattr(server.settings, "engine", lambda: "local")
+    monkeypatch.setattr(server.settings, "web_search", lambda: "off")
+    monkeypatch.setattr(server.settings, "stream_replies", lambda: False)
+    monkeypatch.setattr(local_chat, "request", model)
+    ask(env, f"what is {CAL_GUEST} doing?")
+    assert seen["calendar"] is True
+    turns = conversations.current()["turns"]
+    friday_turns = [t for t in turns if t.get("role") != "user"]
+    assert friday_turns and CAL_TITLE in friday_turns[-1]["text"]
+    assert friday_turns[-1]["private"] is True
+    assert CAL_TITLE not in brain.catch_up(turns, 0)
