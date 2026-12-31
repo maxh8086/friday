@@ -56,7 +56,7 @@ Friday can read today's calendar and mail, and change mail when you press a butt
 
 If Personal mode is not offered: set the audience to External, **publish the app** (do not leave it in Testing, or the sign-in expires every 7 days), create a Desktop client, and at sign-in continue past "Google hasn't verified this app".
 
-Google asks you to approve reading your calendar, reading and changing your mail (labels and Trash only: Friday has no code that sends or deletes mail), and using the files Friday itself makes in Drive (for a later log sheet).
+Google asks you to approve reading your calendar, reading and changing your mail (labels and Trash only: Friday has no code that sends or deletes mail), and using the files Friday itself makes in Drive (the quote sheet and the portfolio backup).
 
 **Reminders on your calendar (v0.2.41).** Google also asks you to allow `calendar.app.created`. With it, Friday copies each reminder (not timers) to a secondary calendar named **Friday** in your Google Calendar, so every PC signed in to the same account says it, and your phone's calendar app can notify too. Only that Friday calendar can be written: Friday cannot change your other calendars. If you signed in before v0.2.41, press **Connect Google** once more to allow it; until then nothing is copied. Announcing a reminder keeps its event, so other PCs still say it; cancelling a reminder deletes its event. Timers stay on this computer. `data\reminders.json` stays the working list, so reminders still ring offline, and changes made offline are sent when Google can be reached again. Nothing is sent to a model.
 

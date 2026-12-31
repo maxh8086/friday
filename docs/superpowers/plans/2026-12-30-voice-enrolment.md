@@ -1,6 +1,6 @@
 # Voice-guided Enrolment and Voice Testing (Stage 3a) Implementation Plan
 
-**Status:** built in v0.2.95. Checked against the code on 31 December 2026. Ticked boxes mean the deliverable is in the merged code; the steps about seeing a test fail first cannot be checked afterwards. The boxes left open need the owner (plan item V.2).
+**Status:** built in v0.2.95. Checked against the code on 31 December 2026. Ticked boxes mean the deliverable is in the merged code; on 31 December 2026 the new test file was run against the code from just before its feature, and failed there (whether it was seen to fail at the time is not recorded). The boxes left open need the owner (plan item V.2): the owner enrolled on 31 December 2026; the voice tests and the thresholds are still to do.
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 

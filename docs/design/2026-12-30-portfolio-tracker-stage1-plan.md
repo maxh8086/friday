@@ -1,6 +1,6 @@
 # Portfolio tracker: stage 0 and 1 implementation plan
 
-**Status:** built in v0.2.64. The exchange list download (Task 4) was later replaced by the sheet lookup (v0.2.99). Checked against the code on 31 December 2026. Ticked boxes mean the deliverable is in the merged code; the steps about seeing a test fail first cannot be checked afterwards. The box left open is a live check with no recorded result.
+**Status:** built in v0.2.64. The exchange list download (Task 4) was later replaced by the sheet lookup (v0.2.99). Checked against the code on 31 December 2026. Ticked boxes mean the deliverable is in the merged code; on 31 December 2026 the new test file was run against the code from just before its feature, and failed there (whether it was seen to fail at the time is not recorded). The box left open is a live check with no recorded result.
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 

@@ -75,7 +75,7 @@ Zerodha, Groww, CDSL mail, syncing by itself, price alerts (stage 4). No live sy
 
 ## Changes to the tasks for two brokers (override the text above)
 
-Status: approved ("test zerodha but wire them all"). Zerodha tested: 37 holdings; fields `authorised_date, authorised_quantity, average_price, close_price, collateral_quantity, collateral_type, day_change, day_change_percentage, discrepancy, exchange, instrument_token, isin, last_price, mtf, opening_quantity, pnl, price, product, quantity, realised_quantity, t1_quantity, tradingsymbol, used_quantity`. No company name.
+Status: approved ("test zerodha but wire them all"). Zerodha tested; fields `authorised_date, authorised_quantity, average_price, close_price, collateral_quantity, collateral_type, day_change, day_change_percentage, discrepancy, exchange, instrument_token, isin, last_price, mtf, opening_quantity, pnl, price, product, quantity, realised_quantity, t1_quantity, tradingsymbol, used_quantity`. No company name.
 
 * Task 1 module is `brokers.py`: `BROKERS = {"upstox", "zerodha"}`, each with host, grant types and its one fixed holdings call. `fetch_holdings(broker, open_browser, timeout=300)`. A new broker is one more entry and a row mapping. Zerodha follows `pagination.has_more` with `from`.
 * Accounts are `Upstox` and `Zerodha`. Sentences "sync upstox" and "sync zerodha" (and their forms); "sync brokers" is not built.

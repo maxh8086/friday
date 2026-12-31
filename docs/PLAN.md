@@ -1,7 +1,7 @@
 # Friday: master plan
 
 One list of everything planned, its state, and the order to build it in. Checked against the code, `CHANGELOG.md`, the
-merged pull requests and the design documents on **31 December 2026**, at v0.2.101. Friday was not run for this check.
+merged pull requests and the design documents on **31 December 2026**, at v0.2.101. The same day, the local turn log and data were checked for signs of real use, and Google Drive was asked once, read-only.
 Where this file and a design disagree about **state**, this file is right; for **how** something works, the design is.
 
 The priorities and order below are **proposed**; the owner has not confirmed them.
@@ -63,19 +63,19 @@ Item numbers that are finished and no longer listed below: 1.2 (v0.2.50, v0.2.76
 
 ### First: try what is built (no code)
 
-The automated tests fake Google, the brokers, the microphone and the models, so none of these is confirmed.
+The automated tests fake Google, the brokers, the microphone and the models, so a check stays open until it has been seen to work for real.
 
 | # | Check | State | Depends on | Needs from the owner |
 |---|---|---|---|---|
 | 0.1 | Choose **My personal computer**, then **Connect Google** | **done** 29 December; kept here because 0.2, 0.3 and 0.5 build on it | | |
-| 0.2 | The mail first look: senders in the right groups? Try Archive, then Undo | failed 29 December on a Hindi question (fixed in v0.2.50); groups and Undo not checked | 0.1 | 15 minutes with your mail |
-| 0.3 | Set a reminder and see it on the phone | Hindi question failed 29 December (fixed in v0.2.50, v0.2.76); phone not checked | 0.1 | your phone |
-| 0.4 | Sign in with ChatGPT and ask one question by voice | not checked | | your ChatGPT sign-in |
-| 0.5 | "Do I have any new emails", Google connected and not | failed 29 December in Hinglish (fixed in v0.2.50); not tried by voice | 0.1 | say it |
+| 0.2 | The mail first look: senders in the right groups? Try Archive, then Undo | failed 29 December on a Hindi question (fixed in v0.2.50); mail counting is working; groups and Undo not checked | 0.1 | 15 minutes with your mail |
+| 0.3 | Set a reminder and see it on the phone | Hindi question failed 29 December (fixed in v0.2.50, v0.2.76); no reminder has been stored since, phone not checked | 0.1 | your phone |
+| 0.4 | Sign in with ChatGPT and ask one question by voice | not done: no ChatGPT call is in the usage log | | your ChatGPT sign-in |
+| 0.5 | "Do I have any new emails", Google connected and not | Google connected: **works** by voice in Hinglish (turn log, 29 and 30 December). Not connected: not tried | 0.1 | say it |
 | 0.6 | Hinglish and Hindi hearing: record 30 to 50 clips in `phase1\tests\e2e\clips\` and run `tests\e2e\score_hinglish.py`; also the 20-sentence pass mark of the [voice lock and Hindi design](design/2026-12-27-memory-voice-hindi.md) | no result recorded | | record the clips |
-| 0.7 | Sync Upstox and Zerodha for real | not run live | | your broker sign-ins |
-| 0.8 | Enable the Drive API in your Google Cloud project, then one portfolio backup and restore | no record of either | | the Cloud console |
-| 0.9 | "Remember that" by voice after a web search | not tried by voice | | say it |
+| 0.7 | Sync Upstox and Zerodha for real | not run: no broker holdings are stored | | your broker sign-ins |
+| 0.8 | Enable the Drive API in your Google Cloud project, then one portfolio backup and restore | **the Drive API is off** (asked 31 December), so no backup can have been made | | enable it in the Cloud console |
+| 0.9 | "Remember that" by voice after a web search | not done: nothing is saved in memory | | say it |
 
 ### Then: decisions and builds
 
@@ -85,10 +85,10 @@ The automated tests fake Google, the brokers, the microphone and the models, so 
 | P.2 | CDSL mail of the last year gives companies to follow, asking "watchlist or portfolio?"; no quantities or status from it | [plan](design/2026-12-31-portfolio-tracker-stage3-plan.md), to be rewritten | approved, not built | | a masked sample mail | M |
 | P.3 | Price alerts. No broker sync: Google Finance. Broker sync and a daily sign-in to one broker: that broker over MCP, else Google Finance. Today a watch is stored and read back as "alert if it falls", but **nothing raises it** | [portfolio design](design/2026-12-30-portfolio-tracker-design.md) stage 4 | approved, not built | | a yes before it is built and merged | M |
 | P.4 | Company announcements and a business news feed (no broker offers news) | portfolio design stage 5 | approved, not built | P.3 (announcing) | which feeds | M |
-| V.2 | Measure whether voices separate on this laptop: owner, relatives, TV, Hindi and English | [speaker profiles](design/2026-12-29-speaker-profiles-design.md) stage 2; [plan](superpowers/plans/2026-12-30-voice-measurement.md) | partly done: one run scored the owner only; other people and TV not scored, thresholds not set | | a second person and the TV; approve the thresholds | S |
+| V.2 | Measure whether voices separate on this laptop: owner, relatives, TV, Hindi and English | [speaker profiles](design/2026-12-29-speaker-profiles-design.md) stage 2; [plan](superpowers/plans/2026-12-30-voice-measurement.md) | partly done: the owner is scored and enrolled (31 December), and ordinary requests are now scored; "test my voice" and other people and TV are not, thresholds not set | | a second person and the TV; approve the thresholds | S |
 | V.8 | Tune the voice lock on real recordings (0.30 and 0.50 are the starting values) | [voice lock design](design/2026-12-27-memory-voice-hindi.md) §5 | not done | V.2 (same sitting) | recordings; approve the values | S |
-| V.5 | Friday hears her own voice and answers it. Cause seen in the log: a short sound in a pause between sentences is taken as talk-over, is not treated as echo, and is too short for the voice check | [self-hearing](design/2026-12-30-self-hearing-design.md) | steps 1 and 2 built (v0.2.59, v0.2.60); pass mark not recorded; step 3 not approved | | try it with your voice; approve step 3 or not | S |
-| V.3 | Owner's voice and Windows Hello before private things | [owner voice](design/2026-12-30-owner-voice-design.md) | enrolment built; the check is not | V.2 | enrol, and 30 ordinary requests | M |
+| V.5 | Friday hears her own voice and answers it. Cause seen in the log: a short sound in a pause between sentences is taken as talk-over, is not treated as echo, and is too short for the voice check | [self-hearing](design/2026-12-30-self-hearing-design.md) | steps 1 and 2 built (v0.2.59, v0.2.60); pass mark not run. The log of 31 December shows the echo reduction often under the 12 dB step 2 needs; step 3 not approved | | try it with your voice; approve step 3 or not | S |
+| V.3 | Owner's voice and Windows Hello before private things | [owner voice](design/2026-12-30-owner-voice-design.md) | enrolled; the check is not built | V.2 | 30 ordinary requests (under way) | M |
 | V.4 | Recognise relatives and guests, ask a new voice its name, relationships | speaker profiles stage 4 | not built; later changes to it are not reviewed | V.3 | review the changes of 30 December | L |
 | V.6 | Save Friday's own voice as a voice print that is always ignored. On its own it would probably miss clips under 1 second | needs design | discussion | V.5 | discuss | S |
 | V.7 | A personality for each person, including guest | needs design | discussion | V.4 | discuss | M |
@@ -127,8 +127,6 @@ Groww and Angel One broker sync: not feasible for now.
 - `drive.file` is used by the quote sheet and the portfolio backup (item 0.8).
 - A public home page and privacy policy are on the `gh-pages` branch. **Update them when Friday starts sending Google
   data anywhere new**, or asks Google for a new permission.
-- `phase1/README.md` still says the Drive permission is "for a later log sheet"; Friday uses it for the quote sheet and
-  the portfolio backup.
 
 ## Documents
 
