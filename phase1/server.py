@@ -4075,7 +4075,7 @@ class Friday:
                 else:
                     reply, answered_by, shown = await self._answer_ask(asked, answer)
                 private = private or asked["kind"] in ("mail_group",) + PORTFOLIO_ASKS   # group and portfolio turns are private
-                keep_focus = asked["kind"] == "mail_group"           # its yes or no is about the mail on the screen
+                keep_focus = asked["kind"] in ("mail_group", "local")    # its yes or no is about the mail on the screen (a chat search too)
                 keep_private = asked["kind"] == "local" and bool(getattr(asked.get("pending"), "private", False))
                 tier = 2
                 if asked["kind"] in PORTFOLIO_ASKS:
@@ -4424,6 +4424,7 @@ class Friday:
                         answered_by = label_local + (websearch.SEARCHED_LABEL if turn.searches else "")
                         shown = research.transcript_text(reply, turn.sources) if turn.sources else None
                     tier = 2
+                    keep_focus = True                  # a chat answer keeps the mail on the screen (3 minutes, not extended)
                     if self.pause_epoch != cut_epoch:      # a pause cut the answer while the engine wrote it
                         self._generation_cut = True
                         if stream is None:                 # no stream: the late result cannot be stopped, so it is dropped
