@@ -5,6 +5,7 @@ test_calendar_sync.py; nothing reaches the network.
 """
 
 import asyncio
+import contextlib
 import logging
 import sys
 from datetime import date, timedelta
@@ -17,9 +18,11 @@ import calendar_state   # noqa: E402
 import calendar_sync    # noqa: E402
 import google_auth      # noqa: E402
 import memory           # noqa: E402
+import server           # noqa: E402
 import tasks            # noqa: E402
 from google_fakes import connect, install   # noqa: E402
 from test_calendar_sync import BASE, CAL, NOW, UNREACHABLE, Calendar   # noqa: E402
+from test_listening import env              # noqa: E402  (the real server.Friday, heavy parts replaced)
 from test_tasks import write_list           # noqa: E402
 
 DAY = date.fromtimestamp(NOW)
@@ -241,5 +244,81 @@ def test_no_task_words_are_logged(cal, caplog):
 
 
 # ---------------------------------------------------------------------------
-# Task 5: the server's wake-up (see the section at the end of this file)
+# Task 5: the server wakes the sync when the list changes, and sends panels when a sync changed it
 # ---------------------------------------------------------------------------
+class Spy:
+    def __init__(self):
+        self.calls = 0
+
+    def __call__(self):
+        self.calls += 1
+
+
+def test_a_voice_add_a_voice_tick_and_a_hud_box_each_call_on_change(monkeypatch):
+    import router
+    spy = Spy()
+    monkeypatch.setattr(memory, "on_change", spy)
+    write_list("Call the bank")
+    router.route("add a task buy milk")
+    assert spy.calls == 1
+    router.route("tick off call the bank")
+    assert spy.calls == 2
+    memory.toggle_directive(0)                 # what a HUD box sends
+    assert spy.calls == 3
+
+
+def test_the_sync_does_not_call_on_change(cal, monkeypatch):
+    spy = Spy()
+    monkeypatch.setattr(memory, "on_change", spy)
+    write_list("Call the bank")
+    cal.add_event("phone4", summary="Dentist")
+    sync()
+    sync()
+    assert open_texts() == ["Call the bank", "Dentist"]
+    assert spy.calls == 0
+
+
+def test_the_server_wakes_the_calendar_on_list_changes(env):
+    assert memory.on_change == env.j.wake_calendar
+
+
+def _loop_friday():
+    friday = server.Friday.__new__(server.Friday)
+    friday.calendar_wake = asyncio.Event()
+    friday.sent = []
+
+    async def send(message):
+        friday.sent.append(message)
+
+    friday.send = send
+    return friday
+
+
+async def _one_wake(friday):
+    task = asyncio.create_task(friday.calendar_sync_loop())
+    friday.calendar_wake.set()
+    await asyncio.sleep(0.2)                   # the fake sync runs in a thread
+    task.cancel()
+    with contextlib.suppress(asyncio.CancelledError):
+        await task
+
+
+def test_a_sync_that_changed_the_list_sends_new_panels(monkeypatch):
+    friday = _loop_friday()
+
+    def sync_adds_a_line(now=None):
+        write_list("Call the bank", "Dentist")
+        return "ok"
+
+    monkeypatch.setattr(calendar_sync, "sync", sync_adds_a_line)
+    asyncio.run(_one_wake(friday))
+    assert [m["type"] for m in friday.sent] == ["panels"]
+    assert [d["text"] for d in friday.sent[0]["data"]["directives"]] == ["Call the bank", "Dentist"]
+
+
+def test_a_sync_that_changed_nothing_sends_no_panels(monkeypatch):
+    friday = _loop_friday()
+    write_list("Call the bank")
+    monkeypatch.setattr(calendar_sync, "sync", lambda now=None: "ok")
+    asyncio.run(_one_wake(friday))
+    assert friday.sent == []

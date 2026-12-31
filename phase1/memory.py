@@ -189,6 +189,13 @@ def _best_match(items, query, threshold=0.6):
 # The to-do list is read and written by the voice commands, the HUD and the calendar sync (a worker thread). Every
 # read-modify-write holds directives_lock; it is re-entrant, so a function that holds it can call another one.
 directives_lock = threading.RLock()
+on_change = None      # set by server.py: called after the user changes the list (a voice command or a HUD box), not by the sync
+
+
+def _changed():
+    callback = on_change
+    if callback is not None:
+        callback()
 
 
 def directives():
@@ -200,14 +207,19 @@ def add_directive(text):
     text = text[0].upper() + text[1:] if text else text
     with directives_lock:
         _append(DIRECTIVES, f"- [ ] {text}")
+    _changed()
     return text
 
 
 def toggle_directive(index):
+    changed = False
     with directives_lock:
         items = directives()
         if 0 <= index < len(items):
             _set_done(DIRECTIVES, index, not items[index]["done"])
+            changed = True
+    if changed:
+        _changed()
 
 
 def complete_directive(query):
@@ -219,7 +231,9 @@ def complete_directive(query):
         if pick is None:
             return None
         _set_done(DIRECTIVES, open_items[pick]["i"], True)
-        return open_items[pick]["text"]
+        text = open_items[pick]["text"]
+    _changed()
+    return text
 
 
 def rename_directive(index, text):
