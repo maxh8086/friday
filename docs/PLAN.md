@@ -112,7 +112,7 @@ today you act by button. M5 removes only senders that your habits or your ticks 
 | 3.1 | M5: habits become cleanup rules, with a 7-day preview; uses the first look's saved choices | [memory](design/2026-12-29-friday-memory-design.md) §4.6 | approved, not built | 0.2 | M |
 | 3.2 | M5b: summaries for 7, 30, 90, 180 and 365 days | memory §4.10 | approved, not built | 3.1 | M |
 | 3.3 | M6: calendar linked to people and projects | memory §4.7 | approved, not built | | M |
-| 3.4 | M6b: "remember that" after a web search | memory §4.11 | approved, not built | | S |
+| 3.4 | M6b: "remember that" after a web search | memory §4.11 | built, not merged | | S |
 
 ## Priority 4: needs something from outside
 
@@ -164,7 +164,7 @@ Not built. The owner (31 December 2026) will plan it next, after a day's break. 
 | [speaker profiles](design/2026-12-29-speaker-profiles-design.md) | approved; stage 1 built (v0.2.51), voice enrolment built (v0.2.95), the rest pending |
 | [timing, sounds, one-breath](design/2026-12-28-timing-sounds-one-breath.md) | built |
 | [reminders](design/2026-12-28-reminders-design.md) | built |
-| [memory](design/2026-12-29-friday-memory-design.md) | M1–M4 built; M5–M7 open; M8 replaced by sync |
+| [memory](design/2026-12-29-friday-memory-design.md) | M1–M4 built; M6b (save from the recent talk) built, not merged; M5, M6, M7 open; M8 replaced by sync |
 | [mail first look](design/2026-12-29-mail-first-look-design.md) | built |
 | [ChatGPT engine](design/2026-12-29-friday-chatgpt-engine-design.md) | built, unreviewed |
 | [device sync and profiles](design/2026-12-29-friday-device-sync-design.md) | profiles and reminders built; tasks, sync and Outlook open |

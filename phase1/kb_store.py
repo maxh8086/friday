@@ -17,6 +17,7 @@ from array import array
 from collections import namedtuple
 from contextlib import contextmanager
 from pathlib import Path
+from urllib.parse import urlsplit
 
 log = logging.getLogger("kb_store")
 HERE = Path(__file__).resolve().parent
@@ -200,12 +201,28 @@ def _thing(conn, spec, known, private, source_kind, source_ref, now):
     return tid
 
 
-def _add(conn, parsed, said, source_kind, source_ref, now):
-    """Write one fact and its search text. Returns the new link id."""
-    private = source_kind in PRIVATE_SOURCES
+def _is_private(source_kind, private=None):
+    """Mail and calendar facts are always private. private=True adds privacy; False or None leaves the rule as it is."""
+    return source_kind in PRIVATE_SOURCES or private is True
+
+
+def _refs(source_ref):
+    """Source addresses as one text: a list is joined by a newline, a text is kept as it is."""
+    if isinstance(source_ref, (list, tuple)):
+        return "\n".join(str(r).strip() for r in source_ref if str(r).strip())
+    return str(source_ref or "")
+
+
+def _add(conn, parsed, said, source_kind, source_ref, now, private=None):
+    """Write one fact and its search text. Returns the new link id. A web fact never adds other names."""
+    private = _is_private(source_kind, private)
     known = _thing_map(conn)
-    src = _thing(conn, parsed["subject"], known, private, source_kind, source_ref, now)
-    dst = _thing(conn, parsed["object"], known, private, source_kind, source_ref, now)
+    subject, obj = dict(parsed["subject"]), dict(parsed["object"])
+    if source_kind == "web":
+        subject["other_names"] = []
+        obj["other_names"] = []
+    src = _thing(conn, subject, known, private, source_kind, source_ref, now)
+    dst = _thing(conn, obj, known, private, source_kind, source_ref, now)
     cur = conn.execute(
         "INSERT INTO link (src, rel, dst, note, status, private, source_kind, source_ref, created_at, ended_at) "
         "VALUES (?, ?, ?, ?, 'confirmed', ?, ?, ?, ?, NULL)",
@@ -225,16 +242,50 @@ def _rows(conn, sql, params):
     return [Fact(r[0], r[1], r[2], r[3], r[4], r[5], r[6], bool(r[7])) for r in conn.execute(sql, params)]
 
 
-def remember(parsed, said, source_kind="said", source_ref="", now=None):
+def remember(parsed, said, source_kind="said", source_ref="", now=None, private=None):
     """Save one fact. parsed is the dict from kb_ontology.extract; said is the sentence as the user said it.
-    Saying exactly the same sentence again returns the fact already saved."""
+    Saying exactly the same sentence again returns the fact already saved. private=True makes it private, also when
+    the sentence was already saved as open; the existing fact is otherwise returned unchanged."""
     said = str(said or "").strip()
     now = time.time() if now is None else now
+    refs = _refs(source_ref)
     with _db() as conn:
         row = conn.execute(f"SELECT l.id FROM link l WHERE l.note = ? AND {CURRENT} ORDER BY l.id LIMIT 1",
                            (said,)).fetchone()
-        lid = row[0] if row else _add(conn, parsed, said, source_kind, source_ref, now)
+        if row is None:
+            lid = _add(conn, parsed, said, source_kind, refs, now, private)
+        else:
+            lid = row[0]
+            if _is_private(source_kind, private):
+                conn.execute("UPDATE link SET private = 1 WHERE id = ?", (lid,))
+                conn.execute("UPDATE search_text SET private = 1 WHERE link_id = ?", (lid,))
+                conn.execute("UPDATE search_vec SET private = 1 WHERE link_id = ?", (lid,))
         return _load(conn, lid)
+
+
+def source_ref(fact_id):
+    """The source addresses of a fact, one per line, or "" when it has none or does not exist."""
+    with _db() as conn:
+        row = conn.execute("SELECT source_ref FROM link WHERE id = ?", (int(fact_id),)).fetchone()
+    return (row[0] or "") if row else ""
+
+
+def site_names(urls):
+    """Host names of the addresses, without www., no repeats, at most three, joined by ", "."""
+    names = []
+    for url in urls:
+        text = str(url or "").strip()
+        if not text:
+            continue
+        try:
+            host = urlsplit(text if "://" in text else "//" + text).hostname or ""
+        except ValueError:
+            continue
+        if host.startswith("www."):
+            host = host[4:]
+        if host and host not in names:
+            names.append(host)
+    return ", ".join(names[:3])
 
 
 def get(fact_id):
@@ -317,17 +368,18 @@ def forget(fact_ids):
     return removed
 
 
-def replace(fact_id, parsed, said):
-    """Correct a fact: the old one is ended (kept, not overwritten), and the new one is added. Returns the new fact."""
+def replace(fact_id, parsed, said, private=None):
+    """Correct a fact: the old one is ended (kept, not overwritten), and the new one is added. Returns the new fact.
+    The new one keeps the old one's privacy; private=True makes it private too."""
     now = time.time()
     with _db() as conn:
-        row = conn.execute(f"SELECT l.id FROM link l WHERE l.id = ? AND {CURRENT}", (fact_id,)).fetchone()
+        row = conn.execute(f"SELECT l.id, l.private FROM link l WHERE l.id = ? AND {CURRENT}", (fact_id,)).fetchone()
         if row is None:
             raise KBError("there is no current fact with that id")
         conn.execute("UPDATE link SET ended_at = ? WHERE id = ?", (now, fact_id))
         conn.execute("DELETE FROM search_text WHERE link_id = ?", (fact_id,))
         conn.execute("DELETE FROM search_vec WHERE link_id = ?", (fact_id,))
-        lid = _add(conn, parsed, str(said or "").strip(), "said", "", now)
+        lid = _add(conn, parsed, str(said or "").strip(), "said", "", now, private=bool(row[1]) or private is True)
         return _load(conn, lid)
 
 

@@ -1,0 +1,1 @@
+- Ask Friday to save something from the recent chat and she reads it back with its source, and keeps it only if you say yes. Passwords and ID numbers are refused; confidential things can be marked private. Before, "remember that" saved the word "that".

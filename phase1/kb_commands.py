@@ -15,6 +15,7 @@ import hearing
 import kb_ontology
 import kb_store
 import local_chat
+import save_items
 import private_items   # the gate for private facts (mail and calendar): open 5 minutes after a Windows Hello check
 import websearch
 from kb_store import KBError
@@ -33,12 +34,21 @@ NOBODY = ME | frozenset(("my", "the", "your", "a", "an", "all", "meri"))
 MONTHS = ("January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
           "November", "December")
 HINDI = re.compile("[\u0900-\u097f]")
+SAVE_ANSWERS = ("yes", "no", "private", "open")       # answers to an open save question
+_SAVE_PRIVATE = frozenset(("private", "निजी", "save it as private"))
+_SAVE_OPEN = frozenset(("not confidential", "normal"))
+_PUNCT = re.compile(r"[.,!?;:\"'।()]")
 
 # Replies: (English, Devanagari). The Devanagari one is used when the request contains Devanagari.
 KEPT = ("Kept.", "ठीक है, रखा है।")
 FORGOTTEN = ("Forgotten.", "भूल गई।")
 UNDERSTOOD = ("I didn't understand that. Please say it again.", "यह मैं समझ नहीं पाई। कृपया फिर से कहो।")
 NOTHING_RECENT = ("I have nothing recent to change.", "इस बारे में अभी कुछ नहीं है।")
+NOTHING_TO_SAVE = ("I have nothing recent to save. Say what I should remember.",
+                   "सेव करने लायक कोई नई बात नहीं है। बताओ क्या याद रखूँ।")
+NOT_SAVED = ("Not saved.", "ठीक है, सेव नहीं किया।")
+FROM_PRIVATE = ("I can't save that from mail, calendar or portfolio.",
+                 "मेल, कैलेंडर या पोर्टफ़ोलियो से मैं यह सेव नहीं कर सकती।")
 NOTHING_TO_EXPLAIN = ("I have nothing recent to explain.", "इस बारे में अभी कुछ नहीं है।")
 SORRY = ("I couldn't do that.", "यह मैं नहीं कर पाई।")
 WHOLE = ('Say the whole correct sentence, for example "that\'s wrong, Priya is helping me with SVM".',
@@ -116,12 +126,28 @@ def _hit(patterns, body):
     return None
 
 
-def match(text, pending=False, recent=False):
+def _save_answer(body):
+    """"yes", "no", "private" or "open" for a reply to a save question, or None."""
+    key = " ".join(_PUNCT.sub("", body.casefold()).split())
+    if key in _SAVE_PRIVATE:
+        return "private"
+    if key in _SAVE_OPEN:
+        return "open"
+    kind = websearch.answer_kind(body)
+    return kind if kind in ("yes", "no") else None
+
+
+def match(text, pending=False, recent=False, save=False):
     """(command, argument) for a memory request, or None. Pure: no state, no model, no database.
-    yes and no only count while a question is pending. why and correct only count when recent."""
+    yes and no only count while a question is pending; save: a save question is open, so private and
+    not confidential also answer it. why and correct only count when recent. A bare "remember that" is no command."""
     body, question = _body(text)
-    if not body:
+    if not body or save_items.bare_phrase(body):
         return None
+    if save:
+        kind = _save_answer(body)
+        if kind is not None:
+            return (kind, None)
     if pending:
         kind = websearch.answer_kind(body)
         if kind is not None:
@@ -143,6 +169,85 @@ def match(text, pending=False, recent=False):
         if new:
             return ("correct", new)
     return None
+
+
+# ---------------------------------------------------------------------------
+# Read back and save: the wording (the sentences are copied by code, never by a model)
+# ---------------------------------------------------------------------------
+def _join(*parts):
+    return " ".join(part for part in parts if part)
+
+
+def _refusal(reason, hi):
+    if hi:
+        return f"यह मैं सेव नहीं कर सकती: इसमें {reason} है, और मेरी मेमोरी फ़ाइल encrypted नहीं है।"
+    return f"I can't save that: it contains {reason}, and my memory file is not encrypted."
+
+
+def _when(moment, hi):
+    when = datetime.fromtimestamp(moment)
+    return f"{when.day}/{when.month}" if hi else f"{when.day} {MONTHS[when.month - 1]}"
+
+
+def _addresses(fact_id):
+    """The full addresses a web fact was saved with, one per line in the store; no empty ones."""
+    return [line.strip() for line in kb_store.source_ref(fact_id).splitlines() if line.strip()]
+
+
+def _source(item, hi):
+    """(the source line of the read-back, the source line of a confidential read-back). Own words have no address."""
+    if item.kind != "web":
+        return (_pick(hi, ("You said it.", "यह आपने कहा था।")), "")
+    sites = kb_store.site_names(item.urls) if item.urls else ""
+    if not sites:
+        line = _pick(hi, ("I don't have the page address.", "पेज का पता मेरे पास नहीं है।"))
+    else:
+        line = f"स्रोत: {sites}।" if hi else f"Source: {sites}."
+    return (line, line)
+
+
+def _question(allowed, hi):
+    """The read-back of the allowed items, with the yes or no question. allowed: (Item, level, reason)."""
+    if len(allowed) == 1:
+        item, level, reason = allowed[0]
+        normal, confidential = _source(item, hi)
+        if level == "private":
+            if hi:
+                return _join(f"यह निजी लग रहा है ({reason})।", item.text, confidential,
+                             "private, not confidential, या नहीं कहो।")
+            return _join(f"This looks confidential ({reason}).", item.text, confidential,
+                         "Say private, not confidential, or no.")
+        if hi:
+            return _join("यह सेव करूँ?", item.text, normal, "हाँ या नहीं कहो।")
+        return _join("Save this?", item.text, normal, "Say yes or no.")
+    confidential_any = any(level == "private" for _, level, _ in allowed)
+    parts = []
+    for item, level, reason in allowed:
+        normal, confidential = _source(item, hi)
+        if level == "private":
+            note = f"यह निजी लग रहा है ({reason})।" if hi else f"This looks confidential ({reason})."
+            parts.append(_join(item.text, confidential, note))
+        else:
+            parts.append(_join(item.text, normal))
+    count = len(allowed)
+    if hi:
+        tail = "private, not confidential, या नहीं कहो।" if confidential_any else "हाँ या नहीं कहो।"
+        return _join(f"ये {count} सेव करूँ?", *parts, tail)
+    tail = "Say private, not confidential, or no." if confidential_any else "Say yes or no."
+    return _join(f"Save these {count}?", *parts, tail)
+
+
+def _read_out(fact, hi):
+    """A fact as the read-out gives it: a web fact starts with its sites and the day it was saved."""
+    if fact.source_kind != "web":
+        return _sentence(fact.note)
+    sites = kb_store.site_names(_addresses(fact.id))
+    when = _when(fact.created_at, hi)
+    if hi:
+        head = f"{sites} से, {when} को सेव किया: " if sites else f"वेब से (पेज का पता नहीं), {when} को सेव किया: "
+    else:
+        head = f"From {sites}, saved on {when}: " if sites else f"From the web (page not known), saved on {when}: "
+    return head + _sentence(fact.note)
 
 
 # ---------------------------------------------------------------------------
@@ -182,20 +287,29 @@ class Memory:
         self._hidden = False                 # the last answer left private facts out: the locked note is added
         self._pending = None     # (fact ids, time) while a forget question waits for yes or no
         self._last = None        # (fact id, time) of the fact last mentioned: remember, ask with one, why, correct
+        self._save_pending = None   # (items, time) while a save question waits: items are (Item, level)
+        self.last_secret = False    # the turn refused a secret or showed or saved a confidential one
 
     # --- state ----------------------------------------------------------------
     def clear(self):
         """Drop the pending question and the last-mentioned fact (the conversation was closed or switched)."""
         self._pending = None
         self._last = None
+        self._save_pending = None
 
     def drop_pending(self):
-        """A request that is not a memory command came in: an open forget question no longer applies."""
+        """A request that is not a memory command came in: an open forget or save question no longer applies."""
         self._pending = None
+        self._save_pending = None
 
     def _pending_now(self):
         if self._pending is not None and self._now() - self._pending[1] <= PENDING_SECONDS:
             return self._pending
+        return None
+
+    def _save_now(self):
+        if self._save_pending is not None and self._now() - self._save_pending[1] <= PENDING_SECONDS:
+            return self._save_pending
         return None
 
     def _recent_now(self):
@@ -205,13 +319,13 @@ class Memory:
 
     def answers(self, text):
         """True when text is the yes or no that an open forget question is waiting for."""
-        found = match(text, pending=self._pending_now() is not None)
-        return found is not None and found[0] in ("yes", "no")
+        found = match(text, pending=self._pending_now() is not None, save=self._save_now() is not None)
+        return found is not None and found[0] in SAVE_ANSWERS
 
     def matches(self, text):
         """True when handle would answer this text. No side effects."""
-        return match(text, pending=self._pending_now() is not None,
-                     recent=self._recent_now() is not None) is not None
+        return match(text, pending=self._pending_now() is not None, recent=self._recent_now() is not None,
+                     save=self._save_now() is not None) is not None
 
     def _mention(self, fact_id):
         self._last = (fact_id, self._now())
@@ -222,6 +336,7 @@ class Memory:
         A private fact is shown only while the gate is open; a closed gate asks Windows Hello first (when a private
         fact would be shown) and the reply says what was left out."""
         self.last_private = False
+        self.last_secret = False
         self._hidden = False
         reply = self._handle(text)
         if reply is not None and self._hidden:
@@ -246,6 +361,18 @@ class Memory:
     def _handle(self, text):
         hi = bool(HINDI.search(str(text or "")))
         pending = self._pending_now()
+        saving = self._save_now()
+        self._save_pending = None            # any request ends an open save question, unless it answers it
+        if saving is not None:
+            answer = match(text, save=True)
+            if answer is not None and answer[0] in SAVE_ANSWERS:
+                try:
+                    return self._answer_save(answer[0], saving, hi)
+                except KBError:
+                    return _pick(hi, DB_DOWN["save"])
+                except Exception as error:
+                    log.warning("Save answer failed (%s)", type(error).__name__)
+                    return _pick(hi, SORRY)
         found = match(text, pending=pending is not None, recent=self._recent_now() is not None)
         if found is None:
             self._pending = None
@@ -289,6 +416,12 @@ class Memory:
 
     # --- commands -------------------------------------------------------------------
     def _remember(self, said, hi):
+        level, reason = save_items.confidential(said)
+        if level == "refuse":                # a secret is never filed, and never sent to a model
+            self.last_secret = True
+            return _refusal(reason, hi)
+        if level == "private":               # a confidential sentence is read back and asked about first
+            return self.propose([save_items.Item("said", said.strip(), ())], hi)
         fact, error = self._extract(said, hi, "save")
         if error is not None:
             return error
@@ -298,6 +431,84 @@ class Memory:
             return _pick(hi, DB_DOWN["save"])
         self._mention(saved.id)
         return f"सेव किया: {_sentence(said)}" if hi else f"Saved: {_sentence(said)}"
+
+    # --- read back and save (the items come from save_items.recent_items) -------------------
+    def save_request(self, text, items, chosen, private_last, hindi, failure=""):
+        """The reply to a save request: a bare "remember that" or a request to save from the recent talk. items: the
+        numbered list (save_items.recent_items); chosen: the 1-based numbers the model picked (valid only); private_last:
+        the newest exchange was private; failure: the words to say when the model failed and nothing is picked.
+        Nothing is filed here: this reads the items back, and a yes files them (propose, _answer_save)."""
+        self.last_secret = False
+        self.last_private = False
+        bare = save_items.bare_phrase(text)
+        if private_last and bare:              # "that" means the private turn, even when older items exist
+            return _pick(hindi, FROM_PRIVATE)
+        if not items:
+            if private_last:
+                return _pick(hindi, FROM_PRIVATE)
+            return self.propose([], hindi)
+        if not chosen and not bare and failure:
+            return failure
+        picked = [items[number - 1] for number in chosen] if chosen else [items[0]] if bare else []
+        return self.propose(picked, hindi)
+
+    def propose(self, items, hindi):
+        """Reads back the items and opens the yes or no question. Refused items are named first and never filed.
+        Nothing is filed here: a yes files each item through kb_ontology (_extract), in _answer_save."""
+        self.last_secret = False
+        self._pending = None
+        self._save_pending = None
+        items = list(items or [])
+        if not items:
+            return _pick(hindi, NOTHING_TO_SAVE)
+        refused, allowed = [], []
+        for item in items:
+            level, reason = save_items.confidential(item.text)
+            if level == "refuse":
+                refused.append(reason)
+            else:
+                allowed.append((item, level, reason))
+        refusal = " ".join(_refusal(reason, hindi) for reason in refused)
+        if refused:
+            self.last_secret = True
+        if not allowed:
+            return refusal
+        if any(level == "private" for _, level, _ in allowed):
+            self.last_secret = True          # a confidential item is shown in the question
+        self._save_pending = ([(item, level) for item, level, _ in allowed], self._now())
+        question = _question(allowed, hindi)
+        return _join(refusal, question)
+
+    def _answer_save(self, kind, saving, hi):
+        """yes, private or not confidential files each item through the model (kb_ontology.extract, _extract)
+        and then the database. no saves nothing. "Saved under ..." only once the database has confirmed it."""
+        items, _ = saving
+        if kind == "no":
+            return _pick(hi, NOT_SAVED)
+        subjects, errors, last = [], [], None
+        for item, level in items:
+            private = kind == "private" or (kind == "yes" and level == "private")
+            fact, error = self._extract(item.text, hi, "save")
+            if error is not None:
+                errors.append(error)           # this item is not filed; the others still are
+                continue
+            if item.kind == "web":
+                saved = kb_store.remember(fact, item.text, "web", list(item.urls), private=private, now=self._now())
+            else:
+                saved = kb_store.remember(fact, item.text, private=private, now=self._now())
+            if private:
+                self.last_secret = True
+            last = saved
+            if saved.subject not in subjects:
+                subjects.append(saved.subject)
+        if last is not None:
+            self._mention(last.id)
+        parts = []
+        if subjects:
+            names = ", ".join(subjects)
+            parts.append(f"{names} में सेव कर लिया।" if hi else f"Saved under {names}.")
+        parts += list(dict.fromkeys(errors))[:1]
+        return " ".join(parts)
 
     def _facts_for(self, who):
         """The current facts about who (a name, or me), newest first. Word search when no named thing has any."""
@@ -335,7 +546,7 @@ class Memory:
                     "Please be more specific.")
         mails = sum(s["mails"] for s in senders)
         self._pending = ([f.id for f in facts], self._now(), [s["id"] for s in senders])
-        words = " ".join(_sentence(f.note) for f in facts)
+        words = " ".join(_read_out(f, hi) for f in facts)
         if senders:
             many = len(senders) > 1          # say how many senders one word covers, before the yes
             if hi:
@@ -372,7 +583,7 @@ class Memory:
             return self._nothing_about(who, hi)
         if len(facts) == 1:
             self._mention(facts[0].id)
-        listed = " ".join(_sentence(f.note) for f in facts)
+        listed = " ".join(_read_out(f, hi) for f in facts)
         if hi:
             return f"{who} के बारे में मेरे पास ये बातें हैं: {listed}"
         name = "you" if who.casefold() in ME else who
@@ -391,6 +602,16 @@ class Memory:
                 return _pick(hi, ("Private items are locked, so I can't say.",
                                   "निजी जानकारी बंद है, इसलिए नहीं बता सकता।"))
             self.last_private = True
+        if fact.source_kind == "web":        # a search result: say where it came from, with the full addresses
+            refs = _addresses(fact.id)
+            when = _when(fact.created_at, hi)
+            if hi:
+                if refs:
+                    return f"मैंने इसे {when} को वेब खोज से सेव किया था: {', '.join(refs)}"
+                return f"मैंने इसे {when} को वेब खोज से सेव किया था। पेज का पता मेरे पास नहीं है।"
+            if refs:
+                return f"I saved it from a web search on {when}: {', '.join(refs)}"
+            return f"I saved it from a web search on {when}. I don't have the page address."
         when = datetime.fromtimestamp(fact.created_at)
         if hi:
             return f"तुमने मुझे {when.day}/{when.month} को बताया था: {_sentence(fact.note)}"
@@ -410,14 +631,27 @@ class Memory:
         if len(new.split()) < MIN_WHOLE_WORDS or re.match(r"(?i)(?:it's|it is)\b", new):
             self._mention(old.id)                # still the fact being corrected
             return _pick(hi, WHOLE)
+        level, reason = save_items.confidential(new)     # the new sentence is checked before any model sees it
+        if level == "refuse":
+            self.last_secret = True
+            self._mention(old.id)                # nothing is changed; the fact stays the one being corrected
+            return _refusal(reason, hi)
+        private = level == "private"
+        if private:
+            self.last_secret = True
         fact, error = self._extract(new, hi, "change")
         if error is not None:
             return error
         try:
-            replaced = kb_store.replace(old.id, fact, new)
+            replaced = kb_store.replace(old.id, fact, new, private=private or None)
         except KBError:
             return _pick(hi, DB_DOWN["change"])
         self._mention(replaced.id)
         if hi:
-            return f"बदल दिया। पहले था: {_sentence(old.note)} अब: {_sentence(replaced.note)}"
-        return f"Changed. It was: {_sentence(old.note)} Now: {_sentence(replaced.note)}"
+            reply = f"बदल दिया। पहले था: {_sentence(old.note)} अब: {_sentence(replaced.note)}"
+        else:
+            reply = f"Changed. It was: {_sentence(old.note)} Now: {_sentence(replaced.note)}"
+        if private:
+            reply += (f" यह निजी लग रहा है ({reason}), इसलिए इसे private रखा है।" if hi
+                      else f" I kept it private because it looks confidential ({reason}).")
+        return reply

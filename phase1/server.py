@@ -52,6 +52,7 @@ import sessions      # live list of conversations, tasks and the local voice (Se
 import research      # "research <topic>": local models search the web in the background (research.py)
 import conversations  # the shared conversation store: router, research and task replies are stored here
 import local_chat    # the Local engine: conversation on a llama-server model on this computer (local_chat.py)
+import save_items      # the items the user can save from the recent talk, and the checks before saving (save_items.py)
 import private_items  # "unlock private items" and "lock private items": the gate for private turns (private_items.py)
 import hearing       # Hinglish hearing with Gemma, and its background preload (hearing.py)
 import websearch     # automatic web search: the ask-first question, yes/no words, search limits (websearch.py)
@@ -3041,7 +3042,8 @@ class Friday:
             facts = ""
         return context + "\n\n" + facts if facts else context
 
-    def _ask_local(self, text, pending=None, approved=False, on_sentence=None, cancel=None, local_first=False):
+    def _ask_local(self, text, pending=None, approved=False, on_sentence=None, cancel=None, local_first=False,
+                   save_items=()):
         """The Local engine's turn, from this computer. Returns (turn, error): error is the short message to
         say when llama-server or the model fails (turn None); nothing falls back to a cloud model. A turn with
         turn.pending is a question for the user, not a reply yet. Resumes a pending turn when given one.
@@ -3069,7 +3071,8 @@ class Friday:
                     extra["can_ask_claude"] = True      # a cloud engine is selected: the local model may ask for Claude
                 turn = self.local_chat.turn(text, instructions() + note, model,
                                             self._context_for(text, open_only=not private_items.GATE.unlocked()), web=web, name=wake.name(),
-                                            on_sentence=on_sentence, cancel=cancel, **extra)
+                                            on_sentence=on_sentence, cancel=cancel,
+                                            **({"save_items": save_items} if save_items else {}), **extra)   # only a save request passes items
                 before = (0, 0)
             else:
                 before = (pending.tokens_in, pending.tokens_out)     # already counted when the question opened
@@ -3122,6 +3125,38 @@ class Friday:
         return self.asks.open(self._with_print({"text": text, "kind": kind, "query": query, "context": context,
                                                 "pending": pending}))
 
+    def _save_request(self, text):
+        """True for a bare "remember that" or a request with a save word ("save", "note", "remember ..."). Whether it
+        is a save request is decided by _save_reply: any other question with those words keeps its normal answer."""
+        return save_items.bare_phrase(wake.strip_name(text or "")) or save_items.asks_to_save(text or "")
+
+    def _save_reply(self, text, hindi):
+        """(reply, used_model) for a save request, in a worker thread, or None when the request is not a save (the
+        caller then carries on as if there were no save branch). The items are numbered by code; the local model may
+        only pick numbers (save_to_memory: no web search, no Claude). A bare "remember that" always answers: the
+        model's pick, else the newest item, else the fixed line (or the private line after a private turn). Any other
+        request answers only with a valid pick, or the private line when it is an order to save right after a private
+        turn. Nothing is filed here (a yes does that)."""
+        request = wake.strip_name(text or "")
+        bare = save_items.bare_phrase(request)
+        turns = conversations.current().get("turns") or []
+        items = save_items.recent_items(turns)
+        private_last = save_items.last_is_private(turns)
+        if not items and not bare and not (private_last and save_items.order_to_save(request)):
+            return None
+        chosen, failure, used = (), "", False
+        if items and local_chat.supports_tools(settings.local_model()):
+            turn, error = self._ask_local(text, save_items=items)
+            used = True
+            if error is not None:
+                failure = error
+            else:
+                chosen = turn.save            # only valid numbers; text or an invalid number is no call (()).
+        if items and not chosen and not bare:
+            return None                       # an ordinary question: the normal chain answers it
+        reply = self.memory_book.save_request(request, items, chosen, private_last, hindi, failure=failure)
+        return reply, used
+
     def _answers_yes(self, words):
         """True when these words are a yes to the open question: the search / send question, "Forget this?", or
         the unlock question (v0.2.74: unlock_yes)."""
@@ -3132,8 +3167,8 @@ class Friday:
             return True
         if open_ask is not None and websearch.answer_kind(words) == "yes":
             return True
-        found = kb_commands.match(words, pending=True)
-        return found is not None and found[0] == "yes" and self.memory_book.answers("yes")
+        found = kb_commands.match(words, pending=True, save=True)     # "private" and "open" answer a save question too
+        return found is not None and found[0] in ("yes", "private", "open") and self.memory_book.answers(words)
 
     def _yes_text(self, text):
         """"Friday yes" -> "yes" when it is a yes to the open question. Anything else is returned unchanged
@@ -3981,6 +4016,8 @@ class Friday:
         stream = None                           # the Local reply spoken while it is written (ReplyStream), if any
         streamed, errored = 0, False             # characters of the reply already spoken; the Local answer failed
         private = keep_private = False           # set in the branches below; read by the finally (_reply_private)
+        secret = False                           # a refused or confidential item: stored private on both sides, never logged
+        save_turn = False                        # a save request: its words and read-back are never logged (no user words in a log)
         try:
             if self.stream is not None:          # a follow-up window is open: close it, so the reply is not heard
                 await self.stop_listening(cancel=True)
@@ -4181,7 +4218,19 @@ class Friday:
                 # "Forget this?" left waiting for yes: keep the caller's print with it, so a spoken yes is checked (v0.2.68)
                 self._memory_print = self._print_for() if self.memory_book.answers("yes") else None
                 keep_private = self.memory_book.last_private     # a private fact was in the answer: stored private
+                secret = self.memory_book.last_secret            # a refused or confidential item: private on both sides
                 answered_by = local_chat.route_label("instant")
+                store_engine = "instant"
+                tier = 1
+            elif not yes_only and asked is None and not change_here and self._save_request(text) and (
+                    saved := await asyncio.to_thread(self._save_reply, text, in_hindi)) is not None:
+                # "save what we found", a bare "remember that": before the router and the intent picker. The local model
+                # may pick item numbers; code reads the items back. The reply text of the model is never spoken. An
+                # ordinary question with a save word is not taken here (saved is None): it goes on to its normal answer.
+                await self.set_state("working")
+                reply, used = saved
+                secret, save_turn = self.memory_book.last_secret, True
+                answered_by = local_chat.route_label("local", settings.local_model()) if used else local_chat.route_label("instant")
                 store_engine = "instant"
                 tier = 1
             elif not yes_only and (portfolio := await asyncio.to_thread(self._portfolio_turn, text)) is not None:
@@ -4393,7 +4442,11 @@ class Friday:
                 if self.follow_pending:
                     asyncio.create_task(self._open_follow_up())
                 return
-            if store_engine is not None and keep_private and not private:   # a private answer: the question public, the answer private
+            if secret and store_engine is not None:    # confidential: both sides private, nothing logged (kb_commands.last_secret)
+                conversations.append({"role": "user", "text": text, "engine": store_engine, "model": "", "private": True}, now=started)
+                conversations.append({"role": "assistant", "text": reply, "engine": store_engine,
+                                      "model": answered_by or "", "private": True})
+            elif store_engine is not None and keep_private and not private:   # a private answer: the question public, the answer private
                 conversations.append({"role": "user", "text": text, "engine": store_engine, "model": ""}, now=started)
                 conversations.append({"role": "assistant", "text": reply, "engine": store_engine,
                                       "model": answered_by or "", "private": True})
@@ -4406,7 +4459,7 @@ class Friday:
                 await self.send(conversation_message())
             await self._resend_for_private(label or original)     # a gate change during this turn: resend, then the line
             await self.say_line("friday", shown or reply, secs, tier, model=answered_by, ask_id=ask_id)   # full text, before speech
-            if rcmd is None and not private and not keep_private:     # research topics, results, Google mail and private answers are never logged
+            if rcmd is None and not private and not keep_private and not secret and not save_turn:     # research topics, results, Google mail and private answers are never logged
                 # the proposed search words are never written to disk: only the count is logged, in the Claude/local usage
                 logged = "Asked before searching the web." if ask_id is not None and ask_question is None and not reminder_question else reply
                 self.log(label or original, logged, secs, source, tier, answered_by)
@@ -4467,7 +4520,7 @@ class Friday:
             if self.reply_stream is not None:        # never left running: the worker is joined on every path
                 await asyncio.to_thread(self.reply_stream.abandon)
             self.reply_open = False
-            self._reply_private = bool(private or keep_private)   # a private turn: its pause keeps nothing for the log
+            self._reply_private = bool(private or keep_private or secret)   # a private turn: its pause keeps nothing for the log
             self._keep_pause()                       # a pause cut this reply: what was not spoken is kept for resume
             self.busy = False
             self.sessions.set_state(sessions.CLAUDE_ID, "idle")
