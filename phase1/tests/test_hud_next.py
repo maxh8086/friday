@@ -289,3 +289,15 @@ def test_the_reason_for_being_offline_is_on_screen():
     text = _next()
     assert 'id="conn-note"' in text
     assert "$('conn-note').hidden = cls === 'ok'" in text
+
+
+def test_study_this_week_is_on_screen():
+    text = _next()
+    hidden = text.index('<div id="legacy"')
+    for i in ("g-hours", "g-of", "g-target", "g-fill", "g-ticks"):
+        assert text.count(f'id="{i}"') == 1 and text.index(f'id="{i}"') < hidden, i
+    assert "log 45 minutes of Python" in text
+
+
+def test_the_keys_are_said_on_screen():
+    assert "<kbd>Space</kbd>" in _next() and "<kbd>Esc</kbd>" in _next()
