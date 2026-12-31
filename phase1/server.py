@@ -100,6 +100,7 @@ import kb_search       # the Known facts text put into the Local and Claude prom
 import kb_calendar     # the calendar's events kept as local memory facts, linked to people and projects (kb_calendar.py)
 import kb_embed        # the embedding server for meaning search, stopped when Friday quits (kb_embed.py)
 import kb_store        # the saved choices of the mail first look, and the habit counts (kb_store.py)
+import kb_summaries    # habit summaries for 7 to 365 days, written by code from the counts; private (kb_summaries.py)
 import mail_first_look  # the mail first look: the last 30 days read once, the screen, the choices (mail_first_look.py)
 import mail_rules       # the mail cleanup rules (M5): the run, the panel's questions and stops (mail_rules.py)
 
@@ -4595,6 +4596,7 @@ class Friday:
         stream = None                           # the Local reply spoken while it is written (ReplyStream), if any
         streamed, errored = 0, False             # characters of the reply already spoken; the Local answer failed
         private = keep_private = False           # set in the branches below; read by the finally (_reply_private)
+        portfolio_turn = medicine_turn = False   # set in those branches: such a request is never counted as asked (M5b)
         secret = False                           # a refused or confidential item: stored private on both sides, never logged
         save_turn = False                        # a save request: its words and read-back are never logged (no user words in a log)
         try:
@@ -4804,6 +4806,7 @@ class Friday:
                     if question is not None:
                         ask_id = self.asks.open(self._with_print(question))    # Yes and No on the line; 30 seconds, as for a search
             elif not yes_only and (medicine := await self._medicine_turn(text, in_hindi)) is not None:
+                medicine_turn = True                 # M5b: a medicine request is never counted
                 # Medicines (medicines.py): a dose answer, a change to read back (Yes or No), the records or one fixed
                 # line. Private like the Google requests: nothing is stored, logged or sent to a model. It comes before
                 # the reminders, so "haan" for a medicine is not a reminder; an open yes or no question came first.
@@ -4858,6 +4861,7 @@ class Friday:
                 store_engine = "instant"
                 tier = 1
             elif not yes_only and (portfolio := await asyncio.to_thread(self._portfolio_turn, text)) is not None:
+                portfolio_turn = True                # M5b: a portfolio request is never counted
                 # Portfolio questions (v0.2.64): the local model only, whatever engine is selected. Private like the mail
                 # turns above: stored private on both sides, never logged, never the "ask Claude" text.
                 private = True
@@ -5175,6 +5179,8 @@ class Friday:
             if self.reply_stream is not None:        # never left running: the worker is joined on every path
                 await asyncio.to_thread(self.reply_stream.abandon)
             self.reply_open = False
+            if kb_summaries.should_count(text, secret, portfolio_turn, medicine_turn):
+                await asyncio.to_thread(kb_store.count_asked, text, time.time())   # M5b: once per request; never raises
             self._reply_private = bool(private or keep_private or secret)   # a private turn: its pause keeps nothing for the log
             if held is not None and not dropped:     # no branch above used the paused reply: shortened, nothing appended
                 self._drop_held(held)
