@@ -80,7 +80,7 @@ TOOLS = [
         "parameters": {"type": "object", "properties": {}}}},
     {"type": "function", "function": {
         "name": "test_my_voice",
-        "description": "Score a few clips of the user's own voice against the saved voice print, when they ask to test their voice.",
+        "description": "Score a few clips of the user's own voice against the saved voice print, when they ask to test their voice. Not for testing a microphone, speakers or anything else.",
         "parameters": {"type": "object", "properties": {}}}},
     {"type": "function", "function": {
         "name": "test_other_voice",
