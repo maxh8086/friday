@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.2.100 (branch `feat/portfolio-cdsl-import`)
+
+- Say "sync Upstox" or "sync Zerodha" to read your holdings from the broker after signing in on its page. Friday reads the changes back and saves only after your yes; she never places orders.
+- Portfolio answers say where their numbers came from: the broker and the time, or typed by you.
+- A word that is only a share symbol is asked about before Friday treats it as a portfolio question.
+
 ## v0.2.99 (branch `feat/portfolio-holdings`)
 
 - Add and correct holdings by voice or typing, per demat account, with average buy price, sell target and watch levels. Friday reads each change back and saves only after your yes.

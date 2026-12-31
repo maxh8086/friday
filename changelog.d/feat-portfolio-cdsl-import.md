@@ -1,3 +1,0 @@
-- Say "sync Upstox" or "sync Zerodha" to read your holdings from the broker after signing in on its page. Friday reads the changes back and saves only after your yes; she never places orders.
-- Portfolio answers say where their numbers came from: the broker and the time, or typed by you.
-- A word that is only a share symbol is asked about before Friday treats it as a portfolio question.
