@@ -183,7 +183,7 @@ def test_reminders_and_ordinary_chat_are_not_medicine_requests(text):
 @pytest.mark.parametrize("text", [
     "can Papa take two BP tablets",
     "dawai bhool gaye to kya karein",
-    "should I take paracetamol?",
+    "should I take a tablet?",
 ])
 def test_advice_questions_get_the_fixed_line(text):
     assert medicines.is_request(text) is True
@@ -388,3 +388,117 @@ def test_names_medicine_falls_back_to_the_generic_words_on_a_damaged_file():
     medicines.PATH.write_bytes(b"not a store")
     assert medicines.names_medicine("take BP medicine") is True
     assert medicines.names_medicine("call the bank") is False
+
+
+# ---------------------------------------------------------------------------
+# Review findings
+# ---------------------------------------------------------------------------
+def test_a_late_first_ask_is_one_question_then_waits_for_the_next_hour_slot():
+    add_and_confirm(PAPA_BP, at(8))                       # due 9:00; the owner is back at 11:30
+    medicines.asked(medicines.next_ask(at(11, 30)).dose_ids, at(11, 30))
+    assert medicines.next_ask(at(11, 32)) is None
+    assert medicines.next_ask(at(11, 34)) is None
+    assert medicines.load()["doses"][0]["asks"] == 1      # still counts for "I couldn't ask"
+
+
+def test_one_ask_per_hour_slot_even_when_the_first_ask_is_at_its_slot_start():
+    add_and_confirm(PAPA_BP, at(8))
+    medicines.asked(medicines.next_ask(at(10, 30)).dose_ids, at(10, 30))
+    assert medicines.next_ask(at(10, 33)) is None
+    assert medicines.next_ask(at(10, 59)) is None
+    assert medicines.next_ask(at(11, 5)) is not None
+
+
+@pytest.mark.parametrize("text", [
+    "how long does it take?",
+    "kya main loan le sakta hoon?",
+    "should I take the job?",
+    "Samsung tablet price",
+])
+def test_questions_that_are_not_about_medicine_get_no_reply(text):
+    assert medicines.is_request(text) is False
+    assert medicines.handle(text, at(8)) is None
+
+
+@pytest.mark.parametrize("text", ["should I take a tablet?", "tablet lena hai?", "dawai bhool gaye to kya karein"])
+def test_tablet_with_a_take_word_or_a_medicine_word_gets_the_fixed_line(text):
+    assert medicines.is_request(text) is True
+    assert medicines.handle(text, at(8)).text.startswith(ADVICE)
+
+
+def test_a_stored_medicine_name_with_a_question_gets_the_fixed_line():
+    add_and_confirm("my medicine vitamin D at 9 am", at(8))
+    assert medicines.handle("is vitamin D safe with tea?", at(8)).text.startswith(ADVICE)
+
+
+def test_is_request_never_raises_on_a_damaged_file():
+    medicines.PATH.parent.mkdir(parents=True, exist_ok=True)
+    medicines.PATH.write_bytes(b"not a store")
+    assert medicines.is_request("Samsung tablet price") is False
+    assert medicines.is_request("can Papa take two BP tablets") is True
+    assert medicines.is_request("Papa ne dawai le li") is True
+
+
+def test_a_pc_off_overnight_still_makes_and_marks_the_missed_dose():
+    add_and_confirm("my medicine iron at 9 pm", at(8, day=29))
+    medicines.tick(at(8, day=29))                          # last ran on the 29th; off until the 31st
+    medicines.tick(at(8, day=31))
+    dose = {d["due"]: d for d in medicines.load()["doses"]}[at(21, day=30)]
+    assert dose["state"] == "missed" and dose["asks"] == 0
+
+
+def test_re_adding_with_new_times_starts_from_now():
+    add_and_confirm("my medicine iron at 9 am", at(6))
+    add_and_confirm("my medicine iron at 6 am", at(9, 30))
+    medicines.tick(at(9, 31))
+    assert [d for d in medicines.load()["doses"] if d["due"] == at(6)] == []
+
+
+def test_hindi_family_names_are_one_person_everywhere():
+    add_and_confirm("पापा की दवाई, बीपी की गोली, सुबह 9 बजे", at(8))
+    reply = medicines.handle("पापा ने ले ली", at(9, 1))
+    assert reply is not None
+    assert medicines.load()["doses"][0]["state"] == "taken"
+    records = medicines.handle("पापा की दवाई का रिकॉर्ड", at(9, 2))
+    assert records.needs_unlock is False
+    assert "बीपी की गोली" in records.text
+    assert "बीपी की गोली" in medicines.records("papa", at(9, 2))
+
+
+def test_mummy_mom_and_maa_spellings_are_one_person():
+    add_and_confirm("Mummy ki dawai, iron, subah 9 baje", at(8))
+    for text in ("मम्मी की दवाई का रिकॉर्ड", "Mom ki dawai ka record", "मम्मा की दवाई का रिकॉर्ड"):
+        assert "iron" in medicines.handle(text, at(9)).text, text
+
+
+def test_the_display_name_is_the_first_one_added():
+    add_and_confirm("Papa ki dawai, BP ki goli, subah 9 baje", at(8))
+    add_and_confirm("पापा की दवाई, vitamin D, subah 9 baje", at(8))
+    assert "Papa's medicines" in medicines.records("Papa", at(8))
+    assert "पापा" not in medicines.records("Papa", at(8))
+
+
+def test_my_family_record_request_in_hindi_is_the_owners():
+    add_and_confirm("my medicine vitamin D at 9 pm", at(8))
+    reply = medicines.handle("मेरी दवाई का रिकॉर्ड", at(9))
+    assert reply.needs_unlock is False and "vitamin D" in reply.text
+
+
+def test_a_dotted_time_and_devanagari_digits_are_read():
+    reply = medicines.handle("add medicine BP ki goli for Papa at 9.30 pm", at(8))
+    assert reply.confirm == Change("add", "Papa", "BP ki goli", ("21:30",))
+    reply = medicines.handle("पापा की दवाई, बीपी की गोली, सुबह ९ बजे", at(8))
+    assert reply.confirm == Change("add", "पापा", "बीपी की गोली", ("09:00",))
+
+
+def test_my_and_papas_medicine_records_are_records_not_adds():
+    reply = medicines.handle("my medicine records", at(8))
+    assert reply.confirm is None and reply.needs_unlock is False
+    reply = medicines.handle("Papa's medicine records", at(8))
+    assert reply.confirm is None and reply.text == "Nothing is recorded for Papa."
+
+
+def test_an_unknown_name_in_a_records_request_gets_the_advice_line():
+    reply = medicines.handle("sar dard ki dawai", at(8))
+    assert reply.text.startswith(ADVICE) and "add medicine" in reply.text
+    assert medicines.handle("Papa ki dawaiyan", at(8)).text == "Nothing is recorded for Papa."

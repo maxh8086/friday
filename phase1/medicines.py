@@ -17,7 +17,7 @@ import threading
 import time
 import uuid
 from dataclasses import dataclass
-from datetime import datetime, time as dtime
+from datetime import date, datetime, timedelta, time as dtime
 from pathlib import Path
 
 import google_auth
@@ -31,7 +31,6 @@ ASK_WINDOW = 120                                 # a bare yes or no counts this 
 MISSED_AFTER = 3 * 3600                          # a dose with no yes by T+3h is missed
 ASK_EVERY = 3600                                 # asks come at T, T+1h, T+2h
 ASK_GAP = 120                                    # two asks (to anyone) are at least this far apart
-MAX_ASKS = 3
 STATES = ("open", "taken", "skipped", "missed")
 _lock = threading.RLock()
 
@@ -141,11 +140,18 @@ def save(data, now=None):
 # ---------------------------------------------------------------------------
 # Words and times
 # ---------------------------------------------------------------------------
-PUNCT = re.compile(r"[.!?;:\"()\[\]{}\u0964\u0965]")
+PUNCT = re.compile(r"[.!?;\"()\[\]{}\u0964\u0965]")
+DEV_DIGITS = str.maketrans("०१२३४५६७८९", "0123456789")
 OWNER_W = r"(?:my|meri|mera|मेरी|मेरा)"
 DAWAI_W = r"(?:dawaiyan|dawaiyaan|dawai|dawa|dawaai|medicines?|दवाइयाँ|दवाइयां|दवाई|दवा)"
 KI_W = r"(?:ki|ka|की|का)"
 OWNER_NAMES = {"i", "me", "my", "meri", "mera", "main", "मैं", "मेरी", "मेरा"}
+# the family words that are one person each, whatever the spelling (Hindi or Latin)
+FAMILY = {"papa": "papa", "पापा": "papa", "mummy": "mummy", "mom": "mummy", "मम्मी": "mummy", "मम्मा": "mummy",
+          "dadi": "dadi", "दादी": "dadi", "dada": "dada", "दादा": "dada", "nani": "nani", "नानी": "nani",
+          "nana": "nana", "नाना": "nana"}
+FAMILY_KEYS = set(FAMILY.values())
+RECORD_TAIL = r"(?:ka record|का रिकॉर्ड|का रिकार्ड|records?)"
 NE = {"ne", "ने"}
 SUBAH = {"subah", "savere", "सुबह"}
 RAAT = {"raat", "रात"}
@@ -168,11 +174,12 @@ TIME_RE = re.compile(
     re.I)
 REMIND = re.compile(r"\bremind me\b|\bset (?:an? )?reminder\b|\badd (?:an? )?reminder\b|yaad\s+dil|याद\s*दिला",
                     re.I)
-MEDWORD = re.compile(r"\b(?:dawai|dawaiyan|dawa|dawaai|medicines?|goli|goliyan|tablets?|pills?|dose|dosage)\b"
-                     r"|दवा|गोली", re.I)
-QUESTION = re.compile(r"\?|^(?:can|should|kya|kitni|kitne|kitna|kab|how|is|do|does|will)\b"
-                      r"|\b(?:bhool|bhul|missed|double|karein|karun|karna)\b", re.I)
-TAKE = re.compile(r"\b(?:take|lena|khana|lun|le)\b", re.I)
+MED_WORD = re.compile(r"\b(?:dawai|dawaiyan|dawa|dawaai|medicines?|goli|goliyan|pills?|dose|dosage)\b"
+                      r"|दवा|गोली", re.I)
+TABLET = re.compile(r"\btablets?\b", re.I)
+TAKE_WORD = re.compile(r"\b(?:take|lena|khana|le|lun)\b", re.I)
+QUESTION_WORD = re.compile(r"\?|^(?:can|should|is|kya|how|kab|kitni|kitne|kitna|do|does|will)\b"
+                           r"|\b(?:bhool|bhul|missed|double)\b", re.I)
 
 TAKEN = {"le li", "haan le li", "haan le liya", "le liya", "taken", "i took it", "took it", "dawai le li",
          "dawai le liya", "ले ली", "ले लिया", "हाँ ले ली", "हां ले ली", "हाँ ले लिया", "हां ले लिया"}
@@ -182,9 +189,14 @@ LATER = {"baad mein", "baad me", "later", "बाद में"}
 SKIP = {"skip", "skip it", "aaj skip", "स्किप"}
 
 
-def _clean(text):
-    """The text with punctuation and commas as spaces, spaces collapsed, case kept."""
-    s = PUNCT.sub(" ", (text or "").replace("’", "'").replace("'", "").replace(",", " "))
+def _clean(text, apostrophe=False):
+    """The text with punctuation and commas as spaces, spaces collapsed, case kept. Devanagari digits become ASCII,
+    and 9.30 becomes 9:30. The apostrophe is dropped unless asked for."""
+    s = (text or "").replace("’", "'").translate(DEV_DIGITS)
+    s = re.sub(r"(?<=\d)\.(?=\d)", ":", s)
+    if not apostrophe:
+        s = s.replace("'", "")
+    s = PUNCT.sub(" ", s.replace(",", " "))
     return " ".join(s.split())
 
 
@@ -192,6 +204,14 @@ def _name(raw):
     """A person as typed, or OWNER for "my" and "I"."""
     text = raw.strip()
     return OWNER if text.casefold() in OWNER_NAMES else text
+
+
+def _key(name):
+    """The person key: the owner's is OWNER; the family words share one key across spellings; otherwise casefold."""
+    text = (name or "").strip().casefold()
+    if text in OWNER_NAMES:
+        return OWNER
+    return FAMILY.get(text, text)
 
 
 def _hm(hour, minute):
@@ -329,21 +349,16 @@ def _parse_request(text):
             name, _for, times, bad = _split(" ".join(segments[1:]))
             return _add_or_bad(name, who, times, bad)
     text_clean = _clean(raw)
+    text_apos = _clean(raw, apostrophe=True)
     if re.fullmatch(r"medicine records|list medicines", text_clean, re.I):
         return ("records", None)
-    mine = re.fullmatch(rf"(?:{OWNER_W}|did i take (?:my|the)) (?:{DAWAI_W})(?: ka record)?"
-                        r"|did i take (?:my|the) (?:medicine|dawai)", text_clean, re.I)
+    mine = re.fullmatch(rf"{OWNER_W}\s+{DAWAI_W}(?:\s+{RECORD_TAIL})?|did i take (?:my|the)\s+{DAWAI_W}",
+                        text_clean, re.I)
     if mine:
         return ("records", OWNER)
-    named = re.fullmatch(rf"(?P<who>.+?)\s+{KI_W}\s+{DAWAI_W}(?:\s+ka record)?", text_clean, re.I)
-    if named:
-        return ("records", _name(named.group("who")))
-    named = re.fullmatch(r"did (?P<who>.+?) take (?:the |my |his |her )?(?:medicine|dawai)", text_clean, re.I)
-    if named:
-        return ("records", _name(named.group("who")))
-    named = re.fullmatch(r"what medicines does (?P<who>.+?) take", text_clean, re.I)
-    if named:
-        return ("records", _name(named.group("who")))
+    possessive = re.fullmatch(rf"(?P<who>.+?)'s\s+{DAWAI_W}(?:\s+{RECORD_TAIL})?", text_apos, re.I)
+    if possessive:
+        return ("records", _name(possessive.group("who")))
     added = re.fullmatch(rf"(?:add (?:a |an )?{DAWAI_W}|{OWNER_W} {DAWAI_W})\s+(?P<rest>.+)", text_clean, re.I)
     if added:
         name, for_who, times, bad = _split(added.group("rest"))
@@ -357,13 +372,34 @@ def _parse_request(text):
                            text_clean, re.I)
     if stopped:
         return ("stop", Change("stop", _name(stopped.group("who")), stopped.group("name")))
+    named = re.fullmatch(rf"(?P<who>.+?)\s+{KI_W}\s+{DAWAI_W}(?:\s+{RECORD_TAIL})?", text_clean, re.I)
+    if named:
+        return ("records", _name(named.group("who")))
+    named = re.fullmatch(r"did (?P<who>.+?) take (?:the |my |his |her )?(?:medicine|dawai)", text_clean, re.I)
+    if named:
+        return ("records", _name(named.group("who")))
+    named = re.fullmatch(r"what medicines does (?P<who>.+?) take", text_clean, re.I)
+    if named:
+        return ("records", _name(named.group("who")))
     return None
+
+def _stored_names():
+    """The stored medicine names, or none when the file cannot be read (is_request never raises)."""
+    try:
+        return [med["name"] for med in load()["medicines"] if med["name"]]
+    except Exception:
+        return []
 
 
 def _is_medicine_talk(text):
-    """A sentence about medicines that matches no form, or a question about a dose: the fixed line."""
-    return bool(MEDWORD.search(text) or (TAKE.search(text) and QUESTION.search(text)))
-
+    """True for a sentence about a medicine: a medicine word; a tablet with a take word; or a stored medicine's name
+    with a question or take word. Other questions are ordinary chat."""
+    if MED_WORD.search(text) or (TABLET.search(text) and TAKE_WORD.search(text)):
+        return True
+    if not (TAKE_WORD.search(text) or QUESTION_WORD.search(text)):
+        return False
+    low = _clean(text).casefold()
+    return any(re.search(rf"(?<!\w){re.escape(name.casefold())}(?!\w)", low) for name in _stored_names())
 
 def is_request(text):
     """True for a medicine command, a records request, a medicine answer or a medicine question. Reads no file."""
@@ -394,7 +430,7 @@ def _display(data, key):
     for med in data["medicines"]:
         if med["person"] == key and med.get("who"):
             return med["who"]
-    return key
+    return key[:1].upper() + key[1:]
 
 
 def _sync(data, now):
@@ -402,20 +438,30 @@ def _sync(data, now):
     missed. Returns True when anything changed."""
     changed = False
     today = datetime.fromtimestamp(now).date()
+    last = data.get("synced_on")
+    if last is None:
+        start = today
+    else:                                             # days the PC was off get their doses too (7 days at most)
+        start = min(max(date.fromisoformat(last) + timedelta(days=1), today - timedelta(days=7)), today)
     have = {(dose["medicine"], dose["due"]) for dose in data["doses"]}
-    for med in data["medicines"]:
-        if not med["active"]:
-            continue
-        for text in med["times"]:
-            hour, minute = (int(part) for part in text.split(":"))
-            due = datetime.combine(today, dtime(hour, minute)).timestamp()
-            if due < med["added"] or (med["id"], due) in have:
+    for offset in range((today - start).days + 1):
+        day = start + timedelta(days=offset)
+        for med in data["medicines"]:
+            if not med["active"]:
                 continue
-            have.add((med["id"], due))
-            data["doses"].append({"id": uuid.uuid4().hex, "medicine": med["id"], "person": med["person"],
-                                  "name": med["name"], "due": due, "state": "open", "taken_at": None,
-                                  "asks": 0, "told": False})
-            changed = True
+            for text in med["times"]:
+                hour, minute = (int(part) for part in text.split(":"))
+                due = datetime.combine(day, dtime(hour, minute)).timestamp()
+                if due < med["added"] or (med["id"], due) in have:
+                    continue
+                have.add((med["id"], due))
+                data["doses"].append({"id": uuid.uuid4().hex, "medicine": med["id"], "person": med["person"],
+                                      "name": med["name"], "due": due, "state": "open", "taken_at": None,
+                                      "asks": 0, "told": False})
+                changed = True
+    if last != today.isoformat():
+        data["synced_on"] = today.isoformat()
+        changed = True
     for dose in data["doses"]:
         if dose["state"] == "open" and now >= dose["due"] + MISSED_AFTER:
             dose["state"] = "missed"
@@ -443,6 +489,7 @@ def asked(dose_ids, now=None):
         for dose in data["doses"]:
             if dose["id"] in ids:
                 dose["asks"] += 1
+                dose["slot"] = int((now - dose["due"]) // ASK_EVERY)
                 person = person if person is not None else dose["person"]
         if person is not None:
             data["last_ask"] = {"person": person, "at": now}
@@ -460,7 +507,7 @@ def _apply_answer(data, now, name, kind, bare):
             return None, False
         targets = [last["person"]]
     elif name:
-        targets = [name.casefold()] if name.casefold() in _people(data) else []
+        targets = [_key(name)] if _key(name) in _people(data) else []
     else:
         targets = ([last["person"]] if last else []) + [OWNER]
     for target in targets:
@@ -496,10 +543,11 @@ def next_ask(now=None):
         if last and 0 <= now - last["at"] < ASK_GAP:
             return None
         for dose in sorted(data["doses"], key=lambda item: item["due"]):
-            if dose["state"] != "open" or dose["due"] > now or dose["asks"] >= MAX_ASKS:
+            if dose["state"] != "open" or dose["due"] > now:
                 continue
-            if now < dose["due"] + dose["asks"] * ASK_EVERY:
-                continue
+            slot = int((now - dose["due"]) // ASK_EVERY)
+            if slot >= MISSED_AFTER // ASK_EVERY or slot <= dose.get("slot", -1):
+                continue                                  # past the last hour, or already asked in this hour
             ids = tuple(other["id"] for other in data["doses"]
                         if other["person"] == dose["person"] and other["state"] == "open"
                         and other["due"] == dose["due"])
@@ -580,7 +628,7 @@ def records(person, now=None):
         data = load()
         if person is None:
             return " ".join(_person_text(data, key, now) for key in _people(data)) or "No medicines are set up."
-        return _person_text(data, person.casefold(), now)
+        return _person_text(data, _key(person), now)
 
 
 # ---------------------------------------------------------------------------
@@ -598,7 +646,7 @@ def _reply_for(data, request, now):
     if kind == "stop":
         change = payload
         who = change.person or "you"
-        key = change.person.casefold()
+        key = _key(change.person)
         found = [med for med in data["medicines"] if med["person"] == key and med["active"]
                  and med["name"].casefold() == change.medicine.casefold()]
         if not found:
@@ -606,7 +654,10 @@ def _reply_for(data, request, now):
         return Reply(f"Stop {change.medicine} for {who}? Yes or no.", confirm=change)
     if payload is None:
         return Reply("", needs_unlock=True)
-    return Reply(_person_text(data, payload.casefold(), now))
+    key = _key(payload)
+    if key != OWNER and key not in FAMILY_KEYS and key not in _people(data):
+        return Reply(f"{ADVICE} {FORMS}")             # a name nobody has medicines for: not ours to record
+    return Reply(_person_text(data, key, now))
 
 
 def confirm(change, now=None):
@@ -614,7 +665,7 @@ def confirm(change, now=None):
     now = time.time() if now is None else now
     with _lock:
         data = load()
-        key = change.person.casefold()
+        key = _key(change.person)
         who = change.person or "you"
         if change.kind == "stop":
             found = [med for med in data["medicines"] if med["person"] == key and med["active"]
@@ -632,6 +683,7 @@ def confirm(change, now=None):
                 and med["name"].casefold() == change.medicine.casefold()]
         if same:
             same[0]["times"] = list(change.times)
+            same[0]["added"] = now
         else:
             data["medicines"].append({"id": uuid.uuid4().hex, "person": key, "who": change.person,
                                       "name": change.medicine, "times": list(change.times), "added": now,
