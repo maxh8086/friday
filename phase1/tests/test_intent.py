@@ -308,18 +308,18 @@ def pick_returns(monkeypatch, tool, args=None):
 def test_a_picked_mail_request_opens_the_mail_view_and_calls_no_model(env, inbox, no_model, monkeypatch):
     pick_returns(monkeypatch, "show_mail", {"which": "today"})
     env.j.last_question = "earlier question"
-    ask(env, "anything new in my inbox")
+    ask(env, "open up my inbox please")
     [view] = views(env)
     assert view["kind"] == "mail" and view["title"] == "Mail today"
     assert len(friday_lines(env)) == 1
-    assert "anything new in my inbox" not in stored_conversation_text()
+    assert "open up my inbox please" not in stored_conversation_text()
     assert SENTINEL not in stored_conversation_text()
     assert env.j.last_question == "earlier question"
 
 
 def test_a_picked_linkedin_request_shows_only_linkedin(env, inbox, no_model, monkeypatch):
     pick_returns(monkeypatch, "show_mail", {"which": "linkedin"})
-    ask(env, "anything from linkedin in my inbox")
+    ask(env, "open up the linkedin ones in my inbox")
     [view] = views(env)
     assert [row["linkedin"] for row in view["rows"]] == [True]
 
@@ -396,11 +396,11 @@ def test_a_work_computer_gets_the_off_text_and_no_mail_view(env, inbox, no_model
 
 def test_the_turn_record_has_the_tool_code_and_none_of_the_words(env, inbox, no_model, monkeypatch, tmp_path):
     pick_returns(monkeypatch, "show_mail", {"which": "today"})
-    ask(env, "anything new in my inbox")
+    ask(env, "open up my inbox please")
     records = turn_records(turnlog.DIR)
     assert records and records[-1]["tool"] == "show_mail"
     text = json.dumps(records)
-    assert "anything new in my inbox" not in text and SENTINEL not in text
+    assert "open up my inbox please" not in text and SENTINEL not in text
 
 
 def test_the_turn_record_says_skipped_when_the_picker_could_not_answer(env, monkeypatch):
