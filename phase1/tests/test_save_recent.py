@@ -1,10 +1,18 @@
 """Saving recent information: web facts are stored and labelled, and private can be set on a fact. Made-up data only."""
 
+import json
 import sqlite3
 from datetime import datetime
 
+import pytest
+
+import kb_commands
+import kb_ontology
 import kb_search
 import kb_store
+import local_chat
+from kb_commands import Memory, match
+from save_items import Item
 
 NOW = datetime(2026, 12, 29, 10, 0).timestamp()   # shows as "29 Dec"
 
@@ -314,3 +322,243 @@ def test_pin_code_is_a_postal_code_not_a_pin():
     assert save_items.confidential("PIN code is 4321") == ("refuse", "a PIN")
     assert save_items.confidential("ATM pin 123456") == ("refuse", "a PIN")
     assert save_items.confidential("my PIN is 4321") == ("refuse", "a PIN")
+
+
+# ---------------------------------------------------------------------------
+# Task 3: read back and save (kb_commands.Memory.propose and the save answers)
+# ---------------------------------------------------------------------------
+SAVE_NOW = datetime(2026, 12, 31, 10, 0).timestamp()
+RAVI_FACT = {"subject": {"name": "Ravi", "type": "Person", "other_names": []}, "link": "helps_with",
+             "object": {"name": "SVM project", "type": "Project", "other_names": []}}
+GQ7 = {"subject": {"name": "GQ-7", "type": "Project", "other_names": []}, "link": "note",
+       "object": {"name": "Example Labs", "type": "Organisation", "other_names": []}}
+
+
+class Ask:
+    """Stands in for local_chat.request: one JSON fact per call, or an error, or raw content. Records each call."""
+
+    def __init__(self, fact=None, error=None, content=None):
+        self.fact, self.error, self.content = fact or RAVI_FACT, error, content
+        self.calls = []
+
+    def __call__(self, path, body=None, timeout=10):
+        self.calls.append(path)
+        if self.error is not None:
+            raise self.error
+        text = self.content if self.content is not None else json.dumps(self.fact)
+        return {"choices": [{"message": {"role": "assistant", "content": text}}], "usage": {}}
+
+
+class Tick:
+    def __init__(self, now):
+        self.now = now
+
+    def __call__(self):
+        return self.now
+
+
+def book(ask=None, now=SAVE_NOW):
+    clock = Tick(now)
+    return Memory(ask or Ask(), lambda: "test-model", now=clock), clock
+
+
+def web(text, *urls):
+    return Item("web", text, tuple(urls))
+
+
+def said(text):
+    return Item("said", text, ())
+
+
+def test_read_back_then_yes_saves_with_the_source():
+    memory, _ = book(Ask(GQ7))
+    reply = memory.propose([web("The GQ-7 is made by Example Labs.", "https://example.com/a")], False)
+    assert reply == "Save this? The GQ-7 is made by Example Labs. Source: example.com. Say yes or no."
+    assert kb_store.search("GQ-7") == []
+    assert memory.handle("yes") == "Saved under GQ-7."
+    fact = kb_store.search("GQ-7")[0]
+    assert (fact.source_kind, fact.private) == ("web", False)
+    assert kb_store.source_ref(fact.id) == "https://example.com/a"
+
+
+def test_every_save_is_filed_through_the_taxonomy_model_call():
+    ask = Ask(GQ7)
+    memory, _ = book(ask)
+    memory.propose([web("The GQ-7 is made by Example Labs.", "https://example.com/a"), said("GQ-7 is my project")],
+                   False)
+    assert memory.handle("yes") == "Saved under GQ-7."
+    assert ask.calls == [kb_ontology.CHAT_PATH, kb_ontology.CHAT_PATH]     # one filing call per item, no shortcut
+    for fact in kb_store.search("GQ-7", limit=10):
+        assert fact.rel in kb_ontology.LINKS
+        assert fact.subject == "GQ-7"
+
+
+def test_a_web_item_without_an_address_says_so():
+    memory, _ = book()
+    reply = memory.propose([web("Ravi helps with the SVM project.")], False)
+    assert reply == "Save this? Ravi helps with the SVM project. I don't have the page address. Say yes or no."
+
+
+def test_said_items_read_back_as_your_own_words():
+    memory, _ = book()
+    assert memory.propose([said("Ravi helps with the SVM project")], False) == (
+        "Save this? Ravi helps with the SVM project You said it. Say yes or no.")
+
+
+def test_several_items_are_listed_and_the_subject_is_named_once():
+    memory, _ = book()
+    reply = memory.propose([said("Ravi helps with the SVM project"), said("Ravi likes tea")], False)
+    assert reply.startswith("Save these 2? ")
+    assert memory.handle("yes") == "Saved under Ravi."
+    assert len(kb_store.search("Ravi", limit=10)) == 2
+
+
+def test_a_password_is_refused_with_no_model_call_and_nothing_is_stored():
+    ask = Ask()
+    memory, _ = book(ask)
+    reply = memory.propose([said("my password is hunter2")], False)
+    assert reply == "I can't save that: it contains a password, and my memory file is not encrypted."
+    assert ask.calls == []
+    assert memory.last_secret is True
+    assert memory.handle("yes") is None
+    assert kb_store.search("hunter2") == []
+
+
+def test_refused_items_are_named_first_and_only_allowed_ones_are_read_back():
+    memory, _ = book()
+    reply = memory.propose([said("my password is hunter2"), said("Ravi likes tea")], False)
+    assert reply == ("I can't save that: it contains a password, and my memory file is not encrypted. "
+                     "Save this? Ravi likes tea You said it. Say yes or no.")
+
+
+def test_a_confidential_item_asks_and_yes_saves_it_private():
+    memory, _ = book()
+    reply = memory.propose([said("My salary is 50000 a month")], False)
+    assert reply == ("This looks confidential (money). My salary is 50000 a month "
+                     "Say private, not confidential, or no.")
+    assert memory.last_secret is True
+    assert memory.handle("yes") == "Saved under Ravi."
+    assert kb_store.search("salary")[0].private is True
+
+
+def test_not_confidential_saves_open_and_private_saves_private():
+    memory, _ = book()
+    memory.propose([said("My salary is 50000 a month")], False)
+    assert memory.handle("not confidential") == "Saved under Ravi."
+    assert kb_store.search("salary")[0].private is False
+    memory, _ = book()
+    memory.propose([said("Ravi has a salary of 50000")], False)
+    assert memory.handle("save it as private") == "Saved under Ravi."
+    assert kb_store.search("salary")[0].private is True
+
+
+def test_private_in_hindi_saves_private():
+    memory, _ = book()
+    memory.propose([said("Ravi की salary 50000 है")], False)
+    assert memory.handle("निजी") == "Ravi में सेव कर लिया।"
+
+
+def test_remember_a_pin_is_refused_and_nothing_is_filed():
+    ask = Ask()
+    memory, _ = book(ask)
+    reply = memory.handle("remember my PIN is 4321")
+    assert reply == "I can't save that: it contains a PIN, and my memory file is not encrypted."
+    assert ask.calls == []
+    assert kb_store.search("4321") == []
+
+
+def test_no_saves_nothing():
+    memory, _ = book()
+    memory.propose([said("Ravi likes tea")], False)
+    assert memory.handle("no") == "Not saved."
+    assert kb_store.search("tea") == []
+
+
+def test_a_yes_after_the_wait_saves_nothing():
+    memory, clock = book()
+    memory.propose([said("Ravi likes tea")], False)
+    clock.now += kb_commands.PENDING_SECONDS + 1
+    assert memory.handle("yes") is None
+    assert kb_store.search("tea") == []
+
+
+def test_a_filing_that_does_not_fit_saves_nothing():
+    memory, _ = book(Ask(content="not json"))
+    memory.propose([said("Ravi likes tea")], False)
+    assert memory.handle("yes") == "I didn't understand that. Please say it again."
+    assert kb_store.search("tea") == []
+
+
+def test_a_model_that_is_down_saves_nothing():
+    memory, _ = book(Ask(error=local_chat.LocalError("down")))
+    memory.propose([said("Ravi likes tea")], False)
+    assert memory.handle("yes") == "I couldn't save that: the local model isn't available."
+    assert kb_store.search("tea") == []
+
+
+def test_empty_list_gives_the_fixed_line():
+    memory, _ = book()
+    assert memory.propose([], False) == "I have nothing recent to save. Say what I should remember."
+    assert memory.propose([], True) == "सेव करने लायक कोई नई बात नहीं है। बताओ क्या याद रखूँ।"
+
+
+def test_hindi_request_gets_the_hindi_read_back():
+    memory, _ = book()
+    reply = memory.propose([web("रवि SVM पर काम करता है।", "https://example.com/a")], True)
+    assert reply == "यह सेव करूँ? रवि SVM पर काम करता है। स्रोत: example.com। हाँ या नहीं कहो।"
+
+
+def test_bare_remember_that_is_not_a_command():
+    assert match("remember that") is None
+    assert match("remember this") is None
+    memory, _ = book()
+    assert memory.matches("remember that") is False
+
+
+def test_the_save_answers_count_only_while_a_save_question_is_open():
+    memory, _ = book()
+    assert memory.answers("private") is False
+    assert memory.answers("yes") is False
+    memory.propose([said("Ravi likes tea")], False)
+    for text in ("yes", "private", "not confidential", "no"):
+        assert memory.answers(text) is True
+    assert match("private", pending=True) is None
+    assert match("not confidential", pending=True) is None
+
+
+def test_the_save_question_is_dropped_by_drop_pending_clear_and_another_request():
+    memory, _ = book()
+    memory.propose([said("Ravi likes tea")], False)
+    memory.drop_pending()
+    assert memory.handle("yes") is None
+    memory.propose([said("Ravi likes tea")], False)
+    memory.clear()
+    assert memory.handle("yes") is None
+    memory.propose([said("Ravi likes tea")], False)
+    assert memory.handle("what is the time") is None
+    assert memory.handle("yes") is None
+
+
+def test_last_secret_resets_on_the_next_turn():
+    memory, _ = book()
+    memory.propose([said("my password is hunter2")], False)
+    assert memory.last_secret is True
+    memory.handle("what do you know about Ravi?")
+    assert memory.last_secret is False
+
+
+def test_a_web_fact_is_read_out_with_its_source_and_date():
+    memory, _ = book(Ask(GQ7))
+    memory.propose([web("The GQ-7 is made by Example Labs.", "https://example.com/a")], False)
+    memory.handle("yes")
+    reply = memory.handle("what do you know about GQ-7?")
+    assert reply == ("Here is what I have about GQ-7: From example.com, saved on 31 December: "
+                     "The GQ-7 is made by Example Labs.")
+
+
+def test_how_do_you_know_gives_the_full_address_of_a_web_fact():
+    memory, _ = book(Ask(GQ7))
+    memory.propose([web("The GQ-7 is made by Example Labs.", "https://example.com/a")], False)
+    memory.handle("yes")
+    assert memory.handle("how do you know that") == (
+        "I saved it from a web search on 31 December: https://example.com/a")
