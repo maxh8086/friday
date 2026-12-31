@@ -1,6 +1,6 @@
 # Memory panel in the HUD
 
-State: approved by the owner on 30 December 2026 (layout, and private items locked). Not reviewed. Not built.
+State: approved by the owner on 30 December 2026 (layout, and private items locked). Not reviewed. Not built (plan item 6.1). Checked against the code on 31 December 2026.
 
 ## Intent
 

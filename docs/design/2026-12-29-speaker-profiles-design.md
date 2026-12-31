@@ -1,7 +1,7 @@
 # Friday knows who is speaking
 
 **Status:** reviewed by six reviewers, their findings folded in; the owner check for work computers was settled
-after the review. **Approved.** Nothing is built. All names are made up. Stage 3 is replaced by
+after the review. **Approved.** Stage 1 (v0.2.51) and owner enrolment (v0.2.95) are built; the rest is not. All names are made up. Stage 3 is replaced by
 [the owner voice design](2026-12-30-owner-voice-design.md) (approved).
 
 ## Why
@@ -288,12 +288,12 @@ next person; otherwise the speaker is unknown. Both numbers are not measured yet
 
 ## Stages
 
-| Stage | What you get | Main files (`phase1\`) | Done when |
-|---|---|---|---|
-| 1 | Friday knows your name | `talk.py` (`system_prompt`), `server.py` | a test finds the name in the instructions |
-| 2 | Measurement only: owner, relatives, TV, Hindi and English on this laptop | new script | scores and thresholds written here; **if voices do not separate, we stop and rethink** |
-| 3 | Owner enrolment, Google and Windows Hello owner check, private lock, access gate | new `speakers.py` (uses `voicelock.load_embedder`), new `windows_check.py`; `kb_store.py`, `server.py`, `google_auth.py`, `hud\index.html` | tests for every route in the access table and every lock cause |
-| 4 | Recognising relatives, new voices, relationships | `speakers.py`, `server.py`, `kb_ontology.py` | tests for guest, relative, refused and cancelled cases |
+| Stage | What you get | Main files (`phase1\`) | Done when | State |
+|---|---|---|---|---|
+| 1 | Friday knows your name | `talk.py` (`system_prompt`), `server.py` | a test finds the name in the instructions | v0.2.51 |
+| 2 | Measurement only: owner, relatives, TV, Hindi and English on this laptop | new script | scores and thresholds written here; **if voices do not separate, we stop and rethink** | partly: only the owner is scored; no thresholds (plan V.2) |
+| 3 | Owner enrolment, Google and Windows Hello owner check, private lock, access gate | new `speakers.py` (uses `voicelock.load_embedder`), new `windows_check.py`; `kb_store.py`, `server.py`, `google_auth.py`, `hud\index.html` | tests for every route in the access table and every lock cause | replaced by the owner voice design |
+| 4 | Recognising relatives, new voices, relationships | `speakers.py`, `server.py`, `kb_ontology.py` | tests for guest, relative, refused and cancelled cases | not built (plan V.4) |
 
 Each stage runs `.venv\Scripts\python.exe -m pytest tests -q -p no:cacheprovider` from `phase1\`. The voice lock's
 behaviour must not change. Stage 3 updates the "never written to disk" lines in `voicelock.py` and `phase1\README.md`.

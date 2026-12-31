@@ -1,5 +1,25 @@
 # Friday: next improvements
 
+**What shipped** (Checked against the code on 31 December 2026):
+
+| Task | Shipped |
+|---|---|
+| T1 CI, tags, restart | v0.2.13 |
+| T2 README and llama-server wording | v0.2.14 |
+| T3 pinned packages, sample `models.ini` | v0.2.15 |
+| T4 log expiry, local fonts | log expiry v0.2.16; **fonts not shipped** for `/` (plan item 1.6) |
+| T5 chat loads no Claude settings | v0.2.17 |
+| T6 end-to-end tests, Hinglish scorer | v0.2.18 |
+| T7 quiet wait | v0.2.19 |
+| T8, T9 streaming | v0.2.20, v0.2.21 |
+| T10 Google sign-in, read mail and calendar | v0.2.29 (read-only fix v0.2.31) |
+| T11 mail actions, daily summary | v0.2.32; the automatic cleanup rules moved to memory M5, **not built** |
+| T12 tray and hotkey (Ctrl+Space, not Ctrl+Alt+F) | v0.2.26 |
+| Stage 2: reminders | v0.2.25, v0.2.41 |
+| Stage 2: meeting recording and notes | **not built** (plan item 5.2) |
+| Phone app | parked (plan item 5.9) |
+
+
 **Out of date (kept for history).** Most of this was built later, with other version numbers. For current state and order see [the master plan](../PLAN.md).
 
 Status: **not approved.** Stage 1 was reviewed by six Haiku reviewers and revised. Stage 2 is an outline that no reviewer has seen. Date: 2026-12-28.

@@ -1,6 +1,6 @@
 # Design: reminders and timers (v0.2.25)
 
-Status: reviewed by six Haiku readers, revised, approved 2026-12-28. Written 2026-12-28. Branch `feat/v0.2.25-reminders`. Built in v0.2.25.
+Status: reviewed by six Haiku readers, revised, approved 2026-12-28. Written 2026-12-28. Branch `feat/v0.2.25-reminders`. **Built in v0.2.25.** Since then: reminders are copied to Google Calendar (v0.2.41), and every new reminder is read back and kept only after a yes (v0.2.76). Checked against the code on 31 December 2026.
 
 ## Goal
 

@@ -1,6 +1,6 @@
 # Check first: offer to look instead of guessing
 
-**Status:** draft, not reviewed, not approved, not built. All examples are made up.
+**Status:** draft, not reviewed, not approved, not built (plan item 1.3). All examples are made up.
 
 ## Why
 

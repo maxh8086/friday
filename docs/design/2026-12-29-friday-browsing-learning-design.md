@@ -1,6 +1,6 @@
 # Friday learns from browsing (design outline)
 
-Status: **approved 2026-12-29, not built, unreviewed** (the EGM review has not been run). Not part of the sync work.
+Status: **approved 2026-12-29, not built, unreviewed** (the EGM review has not been run). Not part of the sync work. Checked against the code on 31 December 2026. Plan item 4.2.
 
 ## What it is for
 

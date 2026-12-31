@@ -1,6 +1,6 @@
 # Later phase: discussion record
 
-30 December 2026. Discussion only: no design, no code, not reviewed. Starts after the work already in docs/PLAN.md is built.
+30 December 2026. Discussion only: no design, no code, not reviewed. Starts after the work already in docs/PLAN.md is built. Two ideas touched here already exist in part: echo cancellation (v0.2.60) and study notes from a picture (v0.2.77). Checked against the code on 31 December 2026.
 
 ## Portability
 

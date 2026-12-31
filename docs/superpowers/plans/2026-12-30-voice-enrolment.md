@@ -1,5 +1,7 @@
 # Voice-guided Enrolment and Voice Testing (Stage 3a) Implementation Plan
 
+**Status:** built in v0.2.95. Checked against the code on 31 December 2026. Ticked boxes mean the deliverable is in the merged code; the steps about seeing a test fail first cannot be checked afterwards. The boxes left open need the owner (plan item V.2).
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** The owner saves their voice by talking to Friday, and collects the scores needed to set the thresholds.
@@ -54,7 +56,7 @@ one "voice session": while it is open, each listen round's clip goes to the sess
   `unsure`; `unsure` whenever a threshold is `None`)
 - `log(kind: str, value: float | None)`, `report() -> str`; `python speakers.py` prints `report()`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```python
 def test_saved_print_is_protected_and_loads_back(store):
@@ -77,8 +79,8 @@ def test_scores_file_has_no_vectors(store):
 `store` points `FILE` and `SCORES` at `tmp_path` and replaces `google_auth.protect`/`unprotect` with a reversible
 fake.
 
-- [ ] **Step 2: Run them**; expected: module not found. **Step 3: Implement.** **Step 4: Run**; expected: pass.
-- [ ] **Step 5: Commit** `feat: owner voice print and score log`
+- [x] **Step 2: Run them**; expected: module not found. **Step 3: Implement.** **Step 4: Run**; expected: pass.
+- [x] **Step 5: Commit** `feat: owner voice print and score log`
 
 ### Task 2: Enrolment by voice
 
@@ -100,13 +102,13 @@ Flow: check the model, then `winhello.verify`, then speak a sentence, `_start_li
 "stop", "cancel", "band karo", or two silent rounds end it with nothing saved. Save only after the fifth sentence.
 The session's turns are not stored in the conversation or the request log.
 
-- [ ] **Step 1: Write the failing tests** (in the style of `test_listening.env`):
+- [x] **Step 1: Write the failing tests** (in the style of `test_listening.env`):
   `test_the_phrase_starts_enrolment_only_after_hello`, `test_a_cancelled_hello_saves_nothing`,
   `test_five_good_sentences_save_one_print`, `test_a_short_sentence_is_asked_again`,
   `test_stop_ends_the_session_and_keeps_the_old_print`, `test_a_session_answer_never_reaches_a_model_or_the_log`,
   `test_her_own_sentence_heard_back_is_asked_again`, `test_no_model_says_so_without_asking_hello`.
-- [ ] **Step 2: Run**; expected: fail. **Step 3: Implement.** **Step 4: Run**; expected: pass.
-- [ ] **Step 5: Commit** `feat: enrol the owner's voice by talking`
+- [x] **Step 2: Run**; expected: fail. **Step 3: Implement.** **Step 4: Run**; expected: pass.
+- [x] **Step 5: Commit** `feat: enrol the owner's voice by talking`
 
 ### Task 3: Testing voices and logging requests
 
@@ -122,10 +124,10 @@ enrolled owner logs `request`; a round started by the Talk button does not. Talk
 `report()` gives, per kind, the count, lowest, middle and highest score, and the proposed thresholds once there are at
 least 20 `owner` and 20 `other` scores, else how many more are needed.
 
-- [ ] **Step 1: Write the failing tests:** `test_testing_another_voice_logs_other_and_needs_no_hello`,
+- [x] **Step 1: Write the failing tests:** `test_testing_another_voice_logs_other_and_needs_no_hello`,
   `test_testing_my_voice_needs_hello`, `test_a_spoken_request_logs_its_score_and_still_runs`,
   `test_a_talk_button_round_logs_nothing`, `test_report_says_how_many_more_scores_are_needed`.
-- [ ] **Steps 2 to 4** as above. **Step 5: Commit** `feat: collect voice test scores`
+- [x] **Steps 2 to 4** as above. **Step 5: Commit** `feat: collect voice test scores`
 
 ### Task 4: The offer, the Settings buttons and the release
 
@@ -138,9 +140,9 @@ log lines), `phase1/README.md`, `CHANGELOG.md`, `phase1/turnlog.py` and its thre
 - Settings gets **Enrol my voice** and **Delete my voice** (HUD messages `voice_enrol`, `voice_delete`). Delete needs
   Hello.
 
-- [ ] **Step 1: Write the failing tests:** `test_the_offer_is_made_once`, `test_no_offer_when_enrolled`,
+- [x] **Step 1: Write the failing tests:** `test_the_offer_is_made_once`, `test_no_offer_when_enrolled`,
   `test_delete_needs_hello`, and a HUD text test for the two buttons in the style of `tests/test_hud_mail.py`.
-- [ ] **Steps 2 to 4** as above, then the whole suite. **Step 5: Commit** `feat: offer to learn the owner's voice`
+- [x] **Steps 2 to 4** as above, then the whole suite. **Step 5: Commit** `feat: offer to learn the owner's voice`
 
 ## After the build (with the owner)
 

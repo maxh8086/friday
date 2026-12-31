@@ -43,7 +43,7 @@ Friday does not sell or share your Google data, and sends it nowhere but between
 - The spike found the Google Drive API disabled in the user's Cloud project; the sheet works without it. No new scope is added, so the permission list on the page does not change.
 - The "What is kept" section is not changed here. The list of confirmed companies is stored on this computer only and is private.
 
-## Stage 2: holdings backup (approved by the owner 2026-12-31; publish when PR 82 merges, not yet published)
+## Stage 2: holdings backup (approved by the owner 2026-12-31; published 31 December 2026, `gh-pages` commit `63136ba`)
 
 Add this bullet after the published Drive bullet:
 
@@ -60,3 +60,7 @@ Your shares and price levels are also kept on this computer, encrypted for your 
 In the sharing paragraph, delete the published sentences about downloading the securities lists from NSE ("Friday also downloads ... not your name or any of your data."). Friday no longer downloads them. The published sentence "When you ask about a company's price, the company's ticker symbol goes to the Google Sheet" stays true: the symbol of a new company goes there just before you confirm it.
 
 The page's "Last updated" date changes when published.
+
+## Broker sync
+
+Published on `gh-pages` (commit `5433556`). The page's own text is the current wording.

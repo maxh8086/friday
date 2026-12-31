@@ -1,6 +1,6 @@
 # The owner's voice before private things
 
-**Status:** reviewed by six reviewers, their findings folded in. **Approved** on 30 December 2026. Nothing is built.
+**Status:** reviewed by six reviewers, their findings folded in. **Approved** on 30 December 2026. Stage 3a, enrolment and voice testing, is built (v0.2.95); nobody is refused yet. Stage 2 is partly done and the thresholds are not set, so stage 3b is not started. Checked against the code on 31 December 2026.
 
 This replaces stage 3 of [the speaker profiles design](2026-12-29-speaker-profiles-design.md). Its stage 2
 (measurement) still comes first. Its stage 4 (relatives) is left for later and will use Windows Hello as its owner
@@ -138,11 +138,11 @@ One file, `phase1\data\voice_owner.bin`, holding the vectors and the speaker mod
 
 ## Stages
 
-| Stage | What you get | Done when |
-|---|---|---|
-| 2. Measure | Scores from "test this voice" (or the script in `phase1\spikes\`) for the owner, another person and the TV, in Hindi and English, quiet and noisy. It writes scores only. | The assistant proposes the two thresholds from the scores and the owner approves them; they are written here. At those values the owner is **owner** in at least 9 of 10 tries, and nobody else and no TV clip is **owner** **(my call)**. If not, stop and rethink. |
-| 3a. Enrol | Voice-guided enrolment, storage, "test this voice", the verdict logged. Nothing is refused yet. | The thresholds are approved (stage 2), and over at least 30 of the owner's spoken requests none is logged **other** and at most 3 in 30 **unsure** **(my call)**. |
-| 3b. Refuse | Guest requests, the button. | Tests cover owner, other, unsure and typed for each voice source, and show a guest request reaching no route and no cloud engine. |
+| Stage | What you get | Done when | State |
+|---|---|---|---|
+| 2. Measure | Scores from "test this voice" (or the script in `phase1\spikes\`) for the owner, another person and the TV, in Hindi and English, quiet and noisy. It writes scores only. | The assistant proposes the two thresholds from the scores and the owner approves them; they are written here. At those values the owner is **owner** in at least 9 of 10 tries, and nobody else and no TV clip is **owner** **(my call)**. If not, stop and rethink. | partly: owner only (plan V.2) |
+| 3a. Enrol | Voice-guided enrolment, storage, "test this voice", the verdict logged. Nothing is refused yet. | The thresholds are approved (stage 2), and over at least 30 of the owner's spoken requests none is logged **other** and at most 3 in 30 **unsure** **(my call)**. | code v0.2.95; its "done when" is not met |
+| 3b. Refuse | Guest requests, the button. | Tests cover owner, other, unsure and typed for each voice source, and show a guest request reaching no route and no cloud engine. | not built (plan V.3) |
 
 Tests use a fake embedder and a fake Hello check, and run with
 `.venv\Scripts\python.exe -m pytest tests -q -p no:cacheprovider` from `phase1\`.

@@ -1,6 +1,6 @@
 # Mail follow-ups: referring to the mail on the screen
 
-**Status:** approved by the user in chat, 30 December 2026. Not reviewed.
+**Status:** approved by the user in chat, 30 December 2026. Not reviewed. **Built in v0.2.63.** Checked against the code on 31 December 2026.
 
 ## Problem
 

@@ -1,5 +1,7 @@
 # Friday knows your name (stage 1) Implementation Plan
 
+**Status:** built in v0.2.51. Checked against the code on 31 December 2026. Ticked boxes mean the deliverable is in the merged code; the steps about seeing a test fail first cannot be checked afterwards.
+
 > **For agentic workers:** one task. A Haiku subagent writes the tests, then the code; Sonnet runs the tests and
 > reviews the diff. Steps use checkbox (`- [ ]`) syntax.
 
@@ -44,7 +46,7 @@ per request for Local and refreshed for Claude and ChatGPT when the name is save
 - Produces: `talk.system_prompt(name: str, owner: str = "") -> str`
 - Produces: `server.instructions(cloud: bool = False) -> str`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```python
 import server, settings, talk
@@ -68,28 +70,28 @@ def test_local_gets_the_whole_name_and_cloud_the_first(monkeypatch):
 Add one more test in the style of `tests/test_listening.py` (its fake brain records `prompt_calls`): saving
 `user_name` over the HUD socket calls `set_system_prompt` with the new name, and sets `chatgpt.system_prompt`.
 
-- [ ] **Step 2: Run them and see them fail**
+- [x] **Step 2: Run them and see them fail**
 
 Run: `.venv\Scripts\python.exe -m pytest tests\test_owner_name.py -q -p no:cacheprovider`
 Expected: FAIL (`system_prompt` takes one argument; `server` has no `instructions`).
 
-- [ ] **Step 3: Implement the two signatures**
+- [x] **Step 3: Implement the two signatures**
 
 The owner sentence, exactly: `The person you are talking with is called {owner}. Say so when asked, even if an earlier
 reply said you did not know it.` Use `instructions()` for Local (per request, keeping the appended `note`) and
 `instructions(cloud=True)` for Claude and ChatGPT, at start and after `settings.save_user_name`
 (`brain.set_system_prompt` blocks: call it with `asyncio.to_thread`, as `set_web_mode` is).
 
-- [ ] **Step 4: Version and changelog**
+- [x] **Step 4: Version and changelog**
 
 `VERSION = "0.2.51"`, update the three asserts, add the `## v0.2.51 (branch ...)` entry at the top of `CHANGELOG.md`.
 
-- [ ] **Step 5: Run everything**
+- [x] **Step 5: Run everything**
 
 Run: `.venv\Scripts\python.exe -m pytest tests -q -p no:cacheprovider`
 Expected: all pass.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 `feat(v0.2.51): Friday knows your name`
 

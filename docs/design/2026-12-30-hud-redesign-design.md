@@ -1,6 +1,6 @@
 # HUD redesign: design and migration plan
 
-State: **design final (the owner said "finalise it", 2026-12-30, after the Settings tabs). Build route not chosen; app code unchanged. Unreviewed (no EGM review).** Drawing: `2026-12-30-hud-final.html` (same folder).
+State: **design final (the owner said "finalise it", 2026-12-30, after the Settings tabs). Built since by restyling a copy of the page (route B): `/next` (`phase1/hud/next.html`). `/` is unchanged; the swap is not done. Unreviewed (no EGM review).** Drawing: `2026-12-30-hud-final.html` (same folder).
 
 Owner confirmed the orb and ring on 2026-12-30: one segmented glass ring with a coloured glow in both themes, black core in dark, slate-blue core in light.
 
@@ -25,7 +25,7 @@ loaded from the internet; mail content reaching a cloud engine; losing the old H
   per-run key from the link's `#fragment`, kept in `localStorage` as `friday-key`.
 - About ten files in `phase1/tests` check the page by reading its source text. They cannot test a built React app.
 - On a personal computer the page loads two fonts from Google. This breaks "load nothing from the internet".
-- Two other HUD changes are in flight:
+- Two other HUD changes were in flight when this was written. Since then the mail side panel shipped (v0.2.72); the memory panel is not built:
   - **Mail side panel** (branch `feat/v0.2.69-mail-side-panel`): uncommitted in the worktree
     `.claude/worktrees/mail-panel`, rewrites much of the page, adds an `at` field to mail rows. Step 1 does not wait for
     it; steps 5 and 6 do.
@@ -128,15 +128,15 @@ focus everywhere, a skip link to the message box, targets at least 24px.
 
 The old HUD stays at `/` until the new one matches it. One branch, version and PR per step, tests first.
 
-| Step | Delivers |
-|---|---|
-| 1 | New page at `/next`: frame, theme, connection, orb and states |
-| 2 | Conversation, message box, question cards, voice lock, mute, a touch Talk control |
-| 3 | Engine buttons, services, settings, first run |
-| 4 | System vitals, Mail, First look, Calendar |
-| 5 | Sessions, stored conversations, Usage |
-| 6 | Parity check at 1440px and 375px, light, dark, keyboard, axe; then `/` serves the new HUD and `/classic` the old |
-| Later | Today's tasks, merged conversation, deleting the old page (with the owner's OK) |
+| Step | Delivers | State |
+|---|---|---|
+| 1 | New page at `/next`: frame, theme, connection, orb and states | `/next`, v0.2.75 |
+| 2 | Conversation, message box, question cards, voice lock, mute, a touch Talk control | `/next`, v0.2.75 |
+| 3 | Engine buttons, services, settings, first run | `/next`, v0.2.75 |
+| 4 | System vitals, Mail, First look, Calendar | `/next`, v0.2.75 |
+| 5 | Sessions, stored conversations, Usage | `/next`, v0.2.75 |
+| 6 | Parity check at 1440px and 375px, light, dark, keyboard, axe; then `/` serves the new HUD and `/classic` the old | not done (plan 6.2) |
+| Later | Today's tasks, merged conversation, deleting the old page (with the owner's OK) | not done |
 
 Two routes for building it (owner to choose):
 

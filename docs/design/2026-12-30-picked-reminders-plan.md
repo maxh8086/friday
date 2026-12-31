@@ -1,5 +1,7 @@
 # Picked reminders (local model actions, stage 2) Implementation Plan
 
+**Status:** built in v0.2.76. Checked against the code on 31 December 2026. Ticked boxes mean the deliverable is in the merged code; the steps about seeing a test fail first cannot be checked afterwards.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** reminders can be asked in other words, and every new reminder is read back and stored only on yes.
@@ -46,7 +48,7 @@ Rules:
 - `said` must hold a digit, a number word, `noon` or `midnight`. Number words: `NUMW`, the `HI_NUM` words, and `dedh dhai sava paune gyarah baarah barah डेढ़ ढाई सवा पौने ग्यारह बारह`. `do` and `das` count only when followed by `baje`, `bje`, `minute(s)`, `ghante` or `ghanta`.
 - Every word of `what` is in `said` (casefolded; a Devanagari word keeps its vowel marks, as in `websearch.answer_kind`). `HI_CMD` and `HI_FILLER` matches are removed from `what` before `_task_text`.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```python
 NOW = datetime(2026, 12, 29, 14, 5).timestamp()
@@ -78,10 +80,10 @@ def test_a_bad_reply_is_refused(what, when, said):
 
 Use the store fixture from `test_reminders.py` so no real file is touched.
 
-- [ ] **Step 2:** run `pytest tests\test_reminder_draft.py`. Expected: FAIL, no attribute `draft_from`.
-- [ ] **Step 3:** implement `Draft` and `draft_from`.
-- [ ] **Step 4:** run again. Expected: PASS; then the whole suite passes.
-- [ ] **Step 5:** commit `feat: read a reminder from the model's words and time`.
+- [x] **Step 2:** run `pytest tests\test_reminder_draft.py`. Expected: FAIL, no attribute `draft_from`.
+- [x] **Step 3:** implement `Draft` and `draft_from`.
+- [x] **Step 4:** run again. Expected: PASS; then the whole suite passes.
+- [x] **Step 5:** commit `feat: read a reminder from the model's words and time`.
 
 ### Task 2: Confirm every new reminder
 
@@ -102,7 +104,7 @@ Server rules:
 - The request log records the question text, not `Asked before searching the web.`.
 - Hindi lines go in `hindi_replies`: question `आज 6:00 pm पर reminder लगाऊँ: paani peena. हाँ या नहीं?` (`कल` for tomorrow, no `: …` when there are no words), plus Hindi forms of set, not set and passed.
 
-- [ ] **Step 1: Write the failing tests** in `test_reminder_confirm.py`, with the `env`, `ask`, `friday_lines` helpers `test_intent.py` imports:
+- [x] **Step 1: Write the failing tests** in `test_reminder_confirm.py`, with the `env`, `ask`, `friday_lines` helpers `test_intent.py` imports:
 
 ```python
 def test_a_new_reminder_asks_first_and_stores_nothing(env):
@@ -125,10 +127,10 @@ def test_hindi_request_gets_a_hindi_question_and_reply(env): ...   # "10 minute 
 def test_the_question_is_logged_as_said(env, monkeypatch): ...     # capture Friday.log: its reply arg ends "Yes or no?"
 ```
 
-- [ ] **Step 2:** run them. Expected: FAIL (stored at once, no question).
-- [ ] **Step 3:** implement. Then update old tests that expect a reminder stored by `handle`: in `test_reminders.py` make the `reply()` helper call `confirm(draft, now=now)` when `handle` returns a `Draft`, and route the direct `handle("remind me ...")` calls through it. Do the same in the other two files. No assertion on reply text changes.
-- [ ] **Step 4:** whole suite passes.
-- [ ] **Step 5:** commit `feat: every new reminder is confirmed before it is stored`.
+- [x] **Step 2:** run them. Expected: FAIL (stored at once, no question).
+- [x] **Step 3:** implement. Then update old tests that expect a reminder stored by `handle`: in `test_reminders.py` make the `reply()` helper call `confirm(draft, now=now)` when `handle` returns a `Draft`, and route the direct `handle("remind me ...")` calls through it. Do the same in the other two files. No assertion on reply text changes.
+- [x] **Step 4:** whole suite passes.
+- [x] **Step 5:** commit `feat: every new reminder is confirmed before it is stored`.
 
 ### Task 3: Ask the picker
 
@@ -146,7 +148,7 @@ Rules:
 - `server.handle`, way in 1: `handle` returned `Unread` and `settings.understand_wordings()` → `intent.pick`; on `set_reminder`, `draft_from(what, when, text)` → ask, or the missing-details line. Any other outcome keeps the `Unread` text. Set `pick_outcome`.
 - Way in 2: the unmatched path treats `set_reminder` the same way; `last_question` is restored as for other picked actions.
 
-- [ ] **Step 1: Write the failing tests** (use `pick_returns`):
+- [x] **Step 1: Write the failing tests** (use `pick_returns`):
 
 ```python
 def test_set_reminder_is_picked(fake_llama): ...       # chat("set_reminder", {"what": "chai", "when": "at 6"})
@@ -167,18 +169,18 @@ def test_a_readable_wording_never_calls_the_picker(env, ...): ...
 
 Update the existing `SYSTEM` and `TOOL_NAMES` expectations.
 
-- [ ] **Step 2:** run. Expected: FAIL.
-- [ ] **Step 3:** implement.
-- [ ] **Step 4:** whole suite passes.
-- [ ] **Step 5:** commit `feat: the local model sets reminders asked in other words`.
+- [x] **Step 2:** run. Expected: FAIL.
+- [x] **Step 3:** implement.
+- [x] **Step 4:** whole suite passes.
+- [x] **Step 5:** commit `feat: the local model sets reminders asked in other words`.
 
 ### Task 4: Score on the real model, document, release
 
 **Files:**
 - Modify: `phase1/tests/e2e/score_intent.py`, `CHANGELOG.md`, `README.md`, `docs/PLAN.md`, the spec, `phase1/turnlog.py` (`VERSION`) and the three tests that assert it
 
-- [ ] **Step 1:** in `score_intent.py`, move the two reminder phrases out of `NONE` and add `REMINDERS`: at least 30 `(phrase, expected_text_words, expected_due)` rows in English, Hindi and Hinglish, with a fixed `now`. A row is right only when the tool is `set_reminder`, `draft_from` returns the expected time, and the text holds the expected words. Count them separately; exit 1 under 90%.
-- [ ] **Step 2:** run it with llama-server and Gemma loaded. Expected: stage 1 at least 90% with no "nothing" phrase triggering, reminders at least 90%. If it cannot run or misses the bar, stop and report the output; do not merge.
-- [ ] **Step 3:** version, CHANGELOG, PLAN item 1.2 (stage 2 built), spec status, and the README line "A reminder request never reaches a model": now the local model may read one the rules cannot, and every new reminder asks yes or no.
-- [ ] **Step 4:** whole suite passes.
-- [ ] **Step 5:** commit, push, open the pull request. Merging needs the owner's yes.
+- [x] **Step 1:** in `score_intent.py`, move the two reminder phrases out of `NONE` and add `REMINDERS`: at least 30 `(phrase, expected_text_words, expected_due)` rows in English, Hindi and Hinglish, with a fixed `now`. A row is right only when the tool is `set_reminder`, `draft_from` returns the expected time, and the text holds the expected words. Count them separately; exit 1 under 90%.
+- [x] **Step 2:** run it with llama-server and Gemma loaded. Expected: stage 1 at least 90% with no "nothing" phrase triggering, reminders at least 90%. If it cannot run or misses the bar, stop and report the output; do not merge.
+- [x] **Step 3:** version, CHANGELOG, PLAN item 1.2 (stage 2 built), spec status, and the README line "A reminder request never reaches a model": now the local model may read one the rules cannot, and every new reminder asks yes or no.
+- [x] **Step 4:** whole suite passes.
+- [x] **Step 5:** commit, push, open the pull request. Merging needs the owner's yes.
