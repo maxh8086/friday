@@ -1,1 +1,0 @@
-- Master plan: records that answers have no length limit, and the owner's decisions on check-first, medicine reminders, the mail list and private-item encryption. No behaviour change.
