@@ -36,7 +36,7 @@ def test_apply_sync_is_one_revision_and_replaces_the_account(store):
     store.set_holding(BEL, "1234", 5)
     store.set_holding(Instrument("", "NSE:OLD", "Old"), "Upstox", 3)
     before = store.revision()
-    store.apply_sync("Upstox", _sync(store, [_row("10")]), drop_typed=False, when="2026-12-31 10:30")
+    store.apply_sync("Upstox", _sync(store, [_row("10")]), drop_accounts=(), when="2026-12-31 10:30")
     assert store.revision() == before + 1
     held = {(h.account, h.symbol): h.quantity for h in store.holdings()}
     assert held == {("1234", "NSE:BEL"): Decimal(5), ("Upstox", "NSE:BEL"): Decimal(10)}
@@ -45,16 +45,16 @@ def test_apply_sync_is_one_revision_and_replaces_the_account(store):
 def test_typed_duplicate_removed_only_on_yes(store):
     store.set_holding(BEL, "1234", 5)
     sync = _sync(store, [_row("10")])
-    store.apply_sync("Upstox", sync, drop_typed=False, when="2026-12-31 10:30")
+    store.apply_sync("Upstox", sync, drop_accounts=(), when="2026-12-31 10:30")
     assert ("1234", "NSE:BEL") in {(h.account, h.symbol) for h in store.holdings()}
-    store.apply_sync("Upstox", _sync(store, [_row("10")]), drop_typed=True, when="2026-12-31 10:31")
+    store.apply_sync("Upstox", _sync(store, [_row("10")]), drop_accounts={"1234"}, when="2026-12-31 10:31")
     assert ("1234", "NSE:BEL") not in {(h.account, h.symbol) for h in store.holdings()}
 
 
 def test_average_is_kept_and_sets_the_buy_level_only(store):
     store.set_watch(BEL, 2800.0, "11:00", 5.0)
     store.set_levels(BEL, None, 3500.0)
-    store.apply_sync("Upstox", _sync(store, [_row("10", average="2600")]), drop_typed=False, when="t")
+    store.apply_sync("Upstox", _sync(store, [_row("10", average="2600")]), drop_accounts=(), when="t")
     assert store.holdings()[0].average == 2600.0
     level = store.levels()["NSE:BEL"]
     assert (level.buy, level.sell) == (2600.0, 3500.0)
@@ -63,13 +63,13 @@ def test_average_is_kept_and_sets_the_buy_level_only(store):
 
 def test_average_zero_leaves_the_buy_level_as_it_was(store):
     store.set_levels(BEL, 2400.0, None)
-    store.apply_sync("Upstox", _sync(store, [_row("10", average=None)]), drop_typed=False, when="t")
+    store.apply_sync("Upstox", _sync(store, [_row("10", average=None)]), drop_accounts=(), when="t")
     assert store.levels()["NSE:BEL"].buy == 2400.0
     assert store.holdings()[0].average is None
 
 
 def test_sync_time_is_local_only(store):
-    store.apply_sync("Upstox", _sync(store, [_row("10")]), drop_typed=False, when="2026-12-31 10:30")
+    store.apply_sync("Upstox", _sync(store, [_row("10")]), drop_accounts=(), when="2026-12-31 10:30")
     assert store.synced_at("Upstox") == "2026-12-31 10:30"
     assert "10:30" not in json.dumps(store.export())
     assert "synced_at" not in store.export()
@@ -93,10 +93,27 @@ def test_old_backup_without_average_still_restores(store):
 
 
 def test_restore_keeps_this_pcs_sync_time(store):
-    store.apply_sync("Upstox", _sync(store, [_row("10")]), drop_typed=False, when="2026-12-31 10:30")
+    store.apply_sync("Upstox", _sync(store, [_row("10")]), drop_accounts=(), when="2026-12-31 10:30")
     store.restore(store.export())
     assert store.synced_at("Upstox") == "2026-12-31 10:30"
 
 
 def test_no_synced_time_gives_an_empty_string(store):
     assert store.synced_at("Upstox") == ""
+
+
+def test_yes_drops_only_the_asked_account_when_two_typed_accounts_hold_the_share(store):
+    store.set_holding(BEL, "1234", 5)
+    store.set_holding(BEL, "5678", 7)
+    sync = _sync(store, [_row("10")])
+    assert {h.account for h, _ in sync.same_as_typed} == {"1234", "5678"}
+    store.apply_sync("Upstox", sync, drop_accounts={"1234"}, when="2026-12-31 10:31")
+    kept = {(h.account, h.symbol) for h in store.holdings()}
+    assert ("1234", "NSE:BEL") not in kept
+    assert ("5678", "NSE:BEL") in kept          # the other typed account's rows stay
+
+
+def test_buy_price_change_is_recorded_in_the_sync(store):
+    store.set_levels(BEL, 2400.0, None)
+    sync = _sync(store, [_row("10", average="2600")])
+    assert sync.buy_changes == [("Bharat Electronics", 2400.0, 2600.0)]

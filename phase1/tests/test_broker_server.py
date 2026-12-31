@@ -194,3 +194,46 @@ def test_not_personal_is_not_a_sync(turn, synced, monkeypatch):
 def test_the_result_never_goes_to_announcements(turn, synced):
     turn("sync upstox")
     assert synced["env"].j.announcements == []
+
+
+def test_gate_locked_when_rows_arrive_says_unlock_and_saves_nothing(turn, synced, monkeypatch):
+    def lock_during_sign_in(key, open_browser, timeout=None, **kwargs):
+        synced["reads"].append(key)
+        synced["unlocked"] = False          # the private items lock again while the sign-in was open
+        return synced["rows"]
+    turn_env = synced["env"]
+    monkeypatch.setattr(brokers, "fetch_holdings", lock_during_sign_in)
+    turn("sync upstox")
+    line = friday_lines(turn_env)[-1]
+    assert "unlock" in line.lower() and "sync upstox" in line
+    assert not any(ch.isdigit() for ch in line) and "BEL" not in line and "Bharat" not in line
+    assert turn_env.j.asks.current() is None and held() == []
+
+
+def test_store_error_in_the_background_says_sync_stopped(turn, synced, monkeypatch):
+    def broken():
+        raise portfolio_store.StoreError("store unreadable")
+    real_holdings = portfolio_store.holdings
+    monkeypatch.setattr(portfolio_store, "holdings", broken)
+    turn("sync upstox")
+    assert "sync stopped" in friday_lines(synced["env"])[-1]
+    monkeypatch.setattr(portfolio_store, "holdings", real_holdings)
+    assert held() == []
+
+
+def test_yes_removes_only_the_asked_account(turn, synced):
+    portfolio_store.set_holding(BEL, "1234", 5)
+    portfolio_store.set_holding(BEL, "5678", 7)
+    turn("sync upstox")
+    env = synced["env"]
+    assert friday_lines(env)[-1] == "Is account 1234 your Upstox account?"
+    turn("yes")
+    assert "1234" in friday_lines(env)[-1] and "removed" in friday_lines(env)[-1]
+    turn("yes")
+    kept = {(h.account, h.symbol) for h in portfolio_store.holdings()}
+    assert ("1234", "NSE:BEL") not in kept and ("5678", "NSE:BEL") in kept
+
+
+def test_server_imports_webbrowser_for_the_sign_in():
+    import webbrowser
+    assert server.webbrowser is webbrowser

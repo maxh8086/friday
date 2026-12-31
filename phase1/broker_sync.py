@@ -38,6 +38,7 @@ class Sync:
     same_as_typed: list        # (typed Holding, Proposed): listed only, removed only on a yes
     skipped: list              # company names (or a plain phrase) of rows with no usable symbol
     rows: int                  # how many rows the broker sent
+    buy_changes: list          # (company name, existing buy price, new buy price) where an existing one would change
 
 
 BROKER_NAMES = {"upstox": ("upstox", "अपस्टॉक्स", "अपस्टोक्स"), "zerodha": ("zerodha", "ज़ेरोधा", "जेरोधा")}
@@ -124,17 +125,23 @@ def propose(rows, holdings, levels, account: str, names: dict | None = None) -> 
 
     same_as_typed = [(h, p) for p in entries for h in holdings
                      if _is_typed(h.account) and _same_company(h, p.item)]
+    buy_changes = []
+    for item, buy in buys:
+        old = (levels or {}).get(item.symbol)
+        if old is not None and old.buy is not None and old.buy != buy:
+            buy_changes.append((item.name, old.buy, buy))
     return Sync(account=account, entries=entries, added=added, changed=changed, gone=gone, buys=buys,
-                same_as_typed=same_as_typed, skipped=skipped, rows=len(rows))
+                same_as_typed=same_as_typed, skipped=skipped, rows=len(rows), buy_changes=buy_changes)
 
 
 def _names(items: list) -> str:
     return ", ".join(items)
 
 
-def readback(sync: Sync, hindi: bool) -> str:
-    """The sentence read back before a yes: the account named whole, what is added, changed and gone, what is said but
-    not added, and what is not saved. Ends with the question that asks for a yes."""
+def readback(sync: Sync, hindi: bool, drop_accounts=()) -> str:
+    """The sentence read back before a yes: the account named whole, what is added, changed and gone, the buy prices
+    that would change, the typed rows of drop_accounts that would be removed (with their account digits), what is said
+    but not added, and what is not saved. Ends with the question that asks for a yes."""
     name = sync.account
     if sync.rows == 0:
         if sync.gone:
@@ -162,6 +169,15 @@ def readback(sync: Sync, hindi: bool) -> str:
                                                  for p, old in sync.changed) + ".")
         if sync.gone:
             parts.append("Gone: " + _names([h.company or h.symbol for h in sync.gone]) + ".")
+    for name_, old, new in sync.buy_changes:
+        parts.append(f"खरीद मूल्य: {name_} {old:g} से {new:g}।" if hindi
+                     else f"Buy price: {name_} {old:g} to {new:g}.")
+    asked = set(drop_accounts)
+    for held, _p in sync.same_as_typed:
+        if held.account in asked:
+            label = held.company or held.symbol
+            parts.append(f"टाइप की गई होल्डिंग हटेगी: {label} {held.quantity:f}, खाता {held.account}।" if hindi
+                         else f"Typed holding removed: {label} {held.quantity:f} in account {held.account}.")
     for p in sync.entries:
         if p.t1 > 0:
             parts.append(f"Unsettled: {p.item.name} {p.t1:f}, included in the total." if not hindi

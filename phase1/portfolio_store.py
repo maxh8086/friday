@@ -227,15 +227,16 @@ def synced_times():
     return dict(load().get("synced_at", {}))
 
 
-def apply_sync(account, sync, drop_typed, when):
+def apply_sync(account, sync, drop_accounts, when):
     """Writes one broker account in one revision: its holdings are replaced by the sync's entries (the gone ones drop
-    out), the typed duplicates are removed only when drop_typed, the buy level comes from the sync's buys (the sell
+    out), the typed duplicates of the accounts in drop_accounts (and only those) are removed, the buy level comes from the sync's buys (the sell
     level and watches are kept), and the sync time is kept on this PC only. `sync` is a broker_sync.Sync; it is used by
     its attributes here, so this module does not import it."""
     today = datetime.date.today().isoformat()
 
     def mutate(data):
-        dropped = {(h.account, h.symbol) for h, _ in sync.same_as_typed} if drop_typed else set()
+        asked = set(drop_accounts)
+        dropped = {(h.account, h.symbol) for h, _ in sync.same_as_typed if h.account in asked}
         data["holdings"] = [h for h in data["holdings"]
                             if h["account"] != account and (h["account"], h["symbol"]) not in dropped]
         for proposed in sync.entries:

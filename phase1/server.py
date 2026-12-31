@@ -3547,24 +3547,34 @@ class Friday:
             log.error("Broker sync stopped: %s", type(error).__name__)
             await self._say_private(f"{cfg.name} sync stopped. Nothing changed.", hindi)
             return
+        if not private_items.GATE.unlocked():     # locked again while the sign-in was open: no names, no numbers, no save
+            line = (f"प्राइवेट आइटम अनलॉक करें, फिर कहें sync {key}।" if hindi
+                    else f"Unlock private items, then say sync {key} again.")
+            await self._say_private(line, hindi)
+            return
         try:
-            names = await asyncio.to_thread(self._quote_names, rows)
-        except Exception:                           # no quote sheet: the symbol is the name
-            names = {}
-        sync = broker_sync.propose(rows, portfolio_store.holdings(), portfolio_store.levels(), cfg.name, names)
+            try:
+                names = await asyncio.to_thread(self._quote_names, rows)
+            except Exception:                       # no quote sheet: the symbol is the name
+                names = {}
+            sync = broker_sync.propose(rows, portfolio_store.holdings(), portfolio_store.levels(), cfg.name, names)
+        except Exception as error:                  # a store or proposal error ends in the plain line, never silently
+            log.error("Broker sync could not be read: %s", type(error).__name__)
+            await self._say_private(f"{cfg.name} sync stopped. Nothing changed.", hindi)
+            return
         if sync.same_as_typed:                      # a typed holding of the same share: first, is it this account?
             digits = sorted({held.account for held, _ in sync.same_as_typed})[0]
             question = (f"क्या खाता {digits} आपका {cfg.name} खाता है?" if hindi
                         else f"Is account {digits} your {cfg.name} account?")
             ask_id = self.asks.open(self._with_print({"text": question, "query": "", "context": "", "pending": None,
                                                       "hindi": hindi, "kind": "broker_duplicate", "sync": sync,
-                                                      "key": key}))
+                                                      "key": key, "digits": digits}))
             await self._say_private(question, hindi, ask_id)
             return
         text = broker_sync.readback(sync, hindi)
         ask_id = self.asks.open(self._with_print({"text": text, "query": "", "context": "", "pending": None,
                                                   "hindi": hindi, "kind": "broker_save", "sync": sync, "key": key,
-                                                  "drop_typed": False}))
+                                                  "drop_accounts": []}))
         await self._say_private(text, hindi, ask_id)
 
     def _quote_names(self, rows):
@@ -3593,11 +3603,11 @@ class Friday:
         """The yes or no to "Is account 1234 your Upstox account?" (yes drops the typed duplicates), then the read-back
         and its save question. Or the yes to the save: the Hello check, the one write, then one backup."""
         if asked["kind"] == "broker_duplicate":
-            drop = bool(yes)
-            text = broker_sync.readback(asked["sync"], hindi)
+            drop = [asked["digits"]] if yes else []      # only the account the question named may lose its rows
+            text = broker_sync.readback(asked["sync"], hindi, drop_accounts=drop)
             ask_id = self.asks.open(self._with_print({"text": text, "query": "", "context": "", "pending": None,
                                                       "hindi": hindi, "kind": "broker_save", "sync": asked["sync"],
-                                                      "key": asked["key"], "drop_typed": drop}))
+                                                      "key": asked["key"], "drop_accounts": drop}))
             return text, local_chat.route_label("instant"), None, ask_id
         if not yes or not settings.is_personal():
             return _pick(NOT_SAVED, hindi), None, None, None
@@ -3609,7 +3619,7 @@ class Friday:
         when = time.strftime("%Y-%m-%d %H:%M")
         try:
             await asyncio.to_thread(portfolio_store.apply_sync, cfg.name, asked["sync"],
-                                    bool(asked.get("drop_typed")), when)
+                                    list(asked.get("drop_accounts") or []), when)
         except portfolio_store.StoreError as error:
             return str(error), None, None, None
         status, message = await asyncio.to_thread(portfolio_backup.backup)

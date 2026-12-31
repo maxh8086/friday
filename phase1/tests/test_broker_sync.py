@@ -131,3 +131,20 @@ def test_summary_labels_typed_and_mixed():
     text = portfolio_report.summary_text(s, hindi=False)
     assert "Upstox as of 2026-12-31 10:30 and typed by you" in text
     assert "1234" not in text
+
+
+def test_readback_lists_typed_rows_removed_with_account_digits():
+    holdings = [held("1234", "NSE:BEL", "5")]
+    sync = broker_sync.propose([row()], holdings, {}, "Upstox")
+    text = broker_sync.readback(sync, hindi=False, drop_accounts={"1234"})
+    assert "removed" in text and "1234" in text and "5" in text
+    assert "removed" not in broker_sync.readback(sync, hindi=False, drop_accounts=())
+    hindi = broker_sync.readback(sync, hindi=True, drop_accounts={"1234"})
+    assert "1234" in hindi and "हटेगी" in hindi
+
+
+def test_readback_says_buy_price_changes():
+    levels = {"NSE:BEL": Levels("NSE:BEL", buy=2400.0, sell=None)}
+    sync = broker_sync.propose([row(average="2600")], [], levels, "Upstox")
+    text = broker_sync.readback(sync, hindi=False, drop_accounts=())
+    assert "Buy price" in text and "2400" in text and "2600" in text
