@@ -143,3 +143,107 @@ def test_more_than_fifty_is_said(monkeypatch):
     spoken = calendar_read.spoken({"events": [{"when": "All day", "start": "", "title": "x", "location": ""}] * 50,
                                    "more": True})
     assert spoken.startswith("You have more than 50 events today.")
+
+
+# ---------------------------------------------------------------------------
+# Reading a range of events (between): paging, people, one item per series
+# ---------------------------------------------------------------------------
+BETWEEN_START = datetime(2026, 12, 28, 0, 0)
+BETWEEN_END = datetime(2026, 12, 29, 0, 0)
+
+
+def test_between_follows_every_page(monkeypatch):
+    fake = install(monkeypatch)
+    connect()
+
+    def answer(method, url, headers, body):
+        token = dict(parse_qsl(urlsplit(url).query)).get("pageToken")
+        if token is None:
+            return events_reply([{"id": "a", "summary": "First", "start": {"dateTime": local(14)},
+                                  "end": {"dateTime": local(15)}}], next_token="page-2")
+        assert token == "page-2"
+        return events_reply([{"id": "b", "summary": "Second", "start": {"dateTime": local(9)},
+                              "end": {"dateTime": local(10)}}])
+
+    fake.route(CALENDAR_URL, answer)
+    result = calendar_read.between(BETWEEN_START, BETWEEN_END, now=NOW)
+    assert [e["title"] for e in result] == ["Second", "First"]   # sorted by starts
+    assert len(fake.gets(CALENDAR_URL)) == 2
+    query = dict(parse_qsl(urlsplit(fake.gets(CALENDAR_URL)[0][1]).query))
+    assert query["singleEvents"] == "true" and query["maxResults"] == "250"
+    assert query["timeMin"].startswith("2026-12-28T00:00:00") and query["timeMax"].startswith("2026-12-29T00:00:00")
+
+
+def test_between_raises_when_a_later_page_fails(monkeypatch):
+    fake = install(monkeypatch)
+    connect()
+
+    def answer(method, url, headers, body):
+        if "pageToken=" in url:
+            return json_reply({"error": {"message": "boom"}}, status=400)
+        return events_reply([{"id": "a", "summary": "First", "start": {"dateTime": local(14)},
+                              "end": {"dateTime": local(15)}}], next_token="page-2")
+
+    fake.route(CALENDAR_URL, answer)
+    with pytest.raises(google_auth.GoogleError):
+        calendar_read.between(BETWEEN_START, BETWEEN_END, now=NOW)
+
+
+def test_between_skips_cancelled_declined_and_rooms(monkeypatch):
+    fake = install(monkeypatch)
+    connect()
+    items = [
+        {"id": "c1", "summary": "Cancelled", "status": "cancelled",
+         "start": {"dateTime": local(9)}, "end": {"dateTime": local(10)}},
+        {"id": "d1", "summary": "Declined", "start": {"dateTime": local(10)}, "end": {"dateTime": local(11)},
+         "attendees": [{"self": True, "responseStatus": "declined", "email": "me@example.com"}]},
+        {"id": "e1", "summary": "Review", "start": {"dateTime": local(13)}, "end": {"dateTime": local(14)},
+         "attendees": [
+             {"email": "Sam.Example@Example.com", "displayName": "Sam Example"},
+             {"email": "room4@resource.example.com", "resource": True, "displayName": "Room 4"},
+             {"displayName": "No Address"},
+             {"self": True, "email": "me@example.com", "responseStatus": "accepted"},
+         ]},
+    ]
+    fake.route(CALENDAR_URL, lambda m, u, h, b: events_reply(items))
+    result = calendar_read.between(BETWEEN_START, BETWEEN_END, now=NOW)
+    assert [e["title"] for e in result] == ["Review"]
+    assert result[0]["people"] == [
+        {"address": "sam.example@example.com", "name": "Sam Example", "me": False},
+        {"address": "me@example.com", "name": "", "me": True},
+    ]
+
+
+def test_between_gives_one_item_per_series(monkeypatch):
+    fake = install(monkeypatch)
+    connect()
+    now = datetime(2026, 12, 28, 12, 0)
+    items = [
+        # Weekly series: the 9:00 instance has ended, the 13:00 one has not, so 13:00 is the one kept.
+        {"id": "w_1", "recurringEventId": "weekly", "summary": "Weekly sync",
+         "start": {"dateTime": local(9)}, "end": {"dateTime": local(9, 30)}},
+        {"id": "w_2", "recurringEventId": "weekly", "summary": "Weekly sync",
+         "start": {"dateTime": local(13)}, "end": {"dateTime": local(13, 30)}},
+        # Series with only past instances: the latest past one is kept.
+        {"id": "p_1", "recurringEventId": "past", "summary": "Old review",
+         "start": {"dateTime": local(7)}, "end": {"dateTime": local(8)}},
+        {"id": "p_2", "recurringEventId": "past", "summary": "Old review",
+         "start": {"dateTime": local(8, 30)}, "end": {"dateTime": local(9, 30)}},
+    ]
+    fake.route(CALENDAR_URL, lambda m, u, h, b: events_reply(items))
+    result = calendar_read.between(BETWEEN_START, BETWEEN_END, now=now)
+    assert [(e["key"], e["starts"]) for e in result] == [
+        ("past", datetime(2026, 12, 28, 8, 30).timestamp()),
+        ("weekly", datetime(2026, 12, 28, 13, 0).timestamp()),
+    ]
+
+
+def test_between_all_day_events_are_local_midnights(monkeypatch):
+    fake = install(monkeypatch)
+    connect()
+    items = [{"id": "x1", "summary": "Offsite", "start": {"date": "2026-12-28"}, "end": {"date": "2026-12-29"}}]
+    fake.route(CALENDAR_URL, lambda m, u, h, b: events_reply(items))
+    (event,) = calendar_read.between(BETWEEN_START, BETWEEN_END, now=NOW)
+    assert event["starts"] == datetime(2026, 12, 28).timestamp()
+    assert event["ends"] == datetime(2026, 12, 29).timestamp()
+    assert event["key"] == "x1" and event["people"] == []

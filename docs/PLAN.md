@@ -96,19 +96,19 @@ The automated tests fake Google, the brokers, the microphone and the models, so 
 | V.4 | Recognise relatives and guests, ask a new voice its name, relationships | speaker profiles stage 4 | not built; later changes to it are not reviewed | V.3 | review the changes of 30 December | L |
 | V.6 | Save Friday's own voice as a voice print that is always ignored. On its own it would probably miss clips under 1 second | needs design | discussion | V.5 | discuss | S |
 | V.7 | A personality for each person, including guest | needs design | discussion | V.4 | discuss | M |
-| 1.6 | The `/` screen loads Google Fonts on a personal PC. Ship the fonts, or do 6.2 | [next improvements](design/2026-12-28-next-improvements-plan.md) T4 | done with 6.2 (the new `/` loads nothing from the web) | | choose | S |
-| 6.2 | Make the new screen the default: parity check, then `/` serves it and `/classic` the old | [HUD redesign](design/2026-12-30-hud-redesign-design.md) step 6 | done on `feat/hud-swap`, not merged: `/` and `/next` serve `next.html`, `/classic` the old page | | a look at `/next`; yes to swap | M |
+| 1.6 | The `/` screen loads Google Fonts on a personal PC. Ship the fonts, or do 6.2 | [next improvements](design/2026-12-28-next-improvements-plan.md) T4 | done with 6.2 (neither page loads anything from the web) | | | S |
+| 6.2 | Make the new screen the default: parity check, then `/` serves it and `/classic` the old | [HUD redesign](design/2026-12-30-hud-redesign-design.md) step 6 | done: `/` and `/next` serve `next.html`, `/classic` the old page | | | M |
 | 2.1 | Tasks as all-day events in the Friday calendar | device sync §7 | approved, not built, unreviewed | 0.3 | | M |
 | 2.2 | Sync memory to a second PC (Google Drive or OneDrive, passphrase). Replaces memory step M8 | device sync §3 to §10 | approved, not built, unreviewed | 2.1 | a second PC | L |
 | 3.1 | M5: habits become cleanup rules, with a 7-day preview; uses the first look's saved choices. Until then your own rule (remove promotions and social mail, keep LinkedIn comments and requests) runs only by button | [memory](design/2026-12-29-friday-memory-design.md) §4.6 | approved, not built | 0.2 | turn it on after the previews | M |
 | 3.2 | M5b: summaries for 7, 30, 90, 180 and 365 days. Daily counts are already written | memory §4.10 | approved, not built | 3.1 | | M |
-| 3.3 | M6: calendar linked to people and projects | memory §4.7 | approved, not built | | | M |
-| 5.1 | M7: suggested types and links; Claude commands for memory | memory §4.2, §4.8 | approved, not built | | | M |
+| 3.3 | M6: calendar linked to people and projects | memory §4.7 | built, not yet released | | | M |
+| 5.1 | M7: suggested types and links; Claude commands for memory | memory §4.2, §4.8 | built, not yet released | | | M |
 | 1.3 | Check first: "I last checked your mail 40 minutes ago. Shall I check now?" | [check first](design/2026-12-29-check-first-offer-design.md) | **approved** 31 December, not built; the draft is unreviewed | | | M |
 | 4.2 | Learn from Chrome searches | [browsing](design/2026-12-29-friday-browsing-learning-design.md) | approved, not built, unreviewed | a design review | a yes to run the review | M |
 | 6.1 | Memory panel: see on screen what Friday remembers | [memory panel](design/2026-12-30-memory-panel-design.md) | approved, not built, unreviewed | best after 6.2 | | S |
 | 6.3 | Encrypt private items (only if chosen); save facts from a mail that was read | [explain one mail](design/2026-12-29-mail-explain-design.md) stages 3 and 4 | **not now** (the owner, 31 December) | | | M |
-| 6.4 | Medicine reminders, weekly summary, screen-time and habit nudges | [wellbeing](design/2026-12-30-wellbeing-design.md) | stage 1 (medicines per person, follow-up and records) **approved** 31 December, not built, unreviewed; stages 2 to 4 not approved | | the open question in it; approval of stages 2 to 4 | L |
+| 6.4 | Medicine reminders, weekly summary, screen-time and habit nudges | [wellbeing](design/2026-12-30-wellbeing-design.md) | stage 1 (medicines per person, follow-up and records) built 31 December, unreviewed, not tried by voice; stages 2 to 4 not approved | | try stage 1; approval of stages 2 to 4 | L |
 | 5.2 | Meeting recording, transcript and notes to OneNote | next improvements, stage 2; [later-phase notes](notes/2026-12-30-later-phase-discussion.md) | outline, not reviewed | 4.1 planning | a design approval | L |
 | 5.3 | A length cap on local chat replies | [low-level notes](../LLD.md) | not to be built: Friday has no length limit on answers, by a rule with its own test (`tests/test_reply_length.py`) | | nothing, unless you want to change that rule | S |
 | 5.4 | Better end-of-turn detection than a fixed quiet | low-level notes | proposed | | | M |
@@ -148,13 +148,13 @@ None open. G.1 to G.3 are fixed.
 | [browsing learning](design/2026-12-29-friday-browsing-learning-design.md) | approved, not built (4.2) |
 | [ChatGPT engine](design/2026-12-29-friday-chatgpt-engine-design.md) | built v0.2.38, unreviewed |
 | [device sync and profiles](design/2026-12-29-friday-device-sync-design.md) | profiles and calendar reminders built; open 2.1, 2.2, 4.1 |
-| [memory](design/2026-12-29-friday-memory-design.md) | M0 to M4 and M6b built; open 3.1 to 3.3, 5.1 |
+| [memory](design/2026-12-29-friday-memory-design.md) | M0 to M4, M6, M6b and M7 built; open 3.1 and 3.2 |
 | [local model actions](design/2026-12-29-local-model-actions-design.md) | built v0.2.50, v0.2.76 |
 | [explain one mail](design/2026-12-29-mail-explain-design.md) | stages 1, 1b, 2 built (v0.2.53 to v0.2.57); 3 and 4 put off (6.3) |
 | [mail first look](design/2026-12-29-mail-first-look-design.md) | built v0.2.40 |
 | [owner's name plan](design/2026-12-29-owner-name-stage1-plan.md) | built v0.2.51 |
 | [speaker profiles](design/2026-12-29-speaker-profiles-design.md) | stage 1 and owner enrolment built; open V.2, V.4 |
-| [HUD redesign](design/2026-12-30-hud-redesign-design.md), [drawing](design/2026-12-30-hud-final.html) | `/next` built v0.2.75; swap done on `feat/hud-swap` (6.2), not merged |
+| [HUD redesign](design/2026-12-30-hud-redesign-design.md), [drawing](design/2026-12-30-hud-final.html) | `/next` built v0.2.75; swap done (6.2) |
 | [mail follow-ups](design/2026-12-30-mail-follow-ups-design.md) | built v0.2.63 |
 | [memory panel](design/2026-12-30-memory-panel-design.md) | approved, not built (6.1) |
 | [owner voice](design/2026-12-30-owner-voice-design.md) | stage 3a code built v0.2.95; open V.2, V.3 |
@@ -165,7 +165,7 @@ None open. G.1 to G.3 are fixed.
 | [portfolio stage 1 plan](design/2026-12-30-portfolio-tracker-stage1-plan.md) | built v0.2.64 |
 | [self-hearing](design/2026-12-30-self-hearing-design.md) | steps 1 and 2 built; open V.5 |
 | [short yes](design/2026-12-30-short-yes-design.md) | built v0.2.68 |
-| [wellbeing](design/2026-12-30-wellbeing-design.md) | stage 1 approved, not built (6.4) |
+| [wellbeing](design/2026-12-30-wellbeing-design.md) | stage 1 built (6.4) |
 | [broker holdings](design/2026-12-31-broker-holdings-design.md) | built v0.2.100; open 0.7 |
 | [sheet lookup](design/2026-12-31-portfolio-sheet-lookup-design.md) | built v0.2.99 |
 | [portfolio stage 2 plan](design/2026-12-31-portfolio-tracker-stage2-plan.md) | built v0.2.99 (BSE list dropped); open 0.8 |

@@ -15,7 +15,9 @@ on_done(name, text, ok) is called.
 
 import asyncio
 import json
+import os
 import re
+import sys
 import threading
 import time
 from pathlib import Path
@@ -26,6 +28,7 @@ import askclaude
 import commandapproval
 import conversations
 import hindi
+import kb_mcp
 import settings
 import usage_log
 import websearch
@@ -93,6 +96,66 @@ def _under_data(file_path):
         return Path(str(file_path)).resolve().is_relative_to(DATA_DIR.resolve())
     except (OSError, ValueError, RuntimeError):
         return True
+
+
+GLOB_CHARS = set("*?[{")
+
+
+def _is_within(child, parent):
+    """True when child is parent or inside it. Case is ignored where the filesystem ignores it (Windows)."""
+    c = Path(os.path.normcase(str(child)))
+    p = Path(os.path.normcase(str(parent)))
+    return c == p or p in c.parents
+
+
+def _touches_data(folder):
+    """True when a folder is the data folder, inside it, or contains it (a search there could reach it)."""
+    data = DATA_DIR.resolve()
+    return _is_within(folder, data) or _is_within(data, folder)
+
+
+def _plain_path(text):
+    """A path as the search will see it: '~' expanded, and on Windows a Git Bash drive form (/c/...) made into c:/...."""
+    text = os.path.expanduser(str(text))
+    if sys.platform == "win32" and re.match(r"^/[A-Za-z]/", text):
+        text = text[1] + ":" + text[2:]
+    return text
+
+
+def _reaches_data(tool, tool_input, cwd):
+    """True when a Read, Grep or Glob call could reach Friday's data folder. Relative paths resolve from cwd
+    (the process folder when cwd is None). Grep and Glob search from path, or from cwd when path is absent.
+    Glob's pattern may be absolute or contain '..' (refused outright). An unresolvable path counts as reaching it."""
+    try:
+        base = Path(cwd).resolve() if cwd else Path.cwd().resolve()
+        data = tool_input or {}
+        if tool == "Read":
+            file_path = data.get("file_path")
+            if not file_path:
+                return False                          # no path named: nothing to read, nothing reached
+            return _touches_data(base / Path(_plain_path(file_path)))
+        if tool == "Grep":
+            path = data.get("path")
+            return _touches_data(base / Path(_plain_path(path)) if path else base)
+        if tool == "Glob":
+            pattern = data.get("pattern")
+            if not pattern:
+                return False                          # no pattern: the search matches nothing
+            pattern = _plain_path(pattern)
+            if ".." in re.split(r"[\\/]", pattern):
+                return True
+            path = data.get("path")
+            root = base / Path(_plain_path(path)) if path else base
+            parts = (root / Path(pattern)).parts     # an absolute pattern replaces the root, as the search does
+            fixed = []
+            for part in parts:
+                if any(char in GLOB_CHARS for char in part):
+                    break
+                fixed.append(part)
+            return _touches_data(Path(*fixed) if fixed else root)
+    except (OSError, ValueError, RuntimeError, TypeError):
+        return True
+    return False
 
 
 def is_close_command(text):
@@ -280,8 +343,9 @@ class Brain:
         return "deny"
 
     def _tools(self, background=False):
-        """The only tools a turn may use (the SDK's tools list). Chat: read-only tools, plus WebSearch when
-        search is on. Background tasks: read, edit, write and Bash. No MCP servers, messaging or scheduling."""
+        """The only built-in tools a turn may use (the SDK's tools list). Chat: read-only tools, plus WebSearch when
+        search is on. Background tasks: read, edit, write and Bash. Chat turns also get the memory's ask_memory
+        (MCP, see _options and _hook_output). No other MCP servers, messaging or scheduling."""
         if background:
             return list(BACKGROUND_TOOLS)
         return list(CHAT_TOOLS) + (list(WEB_TOOLS) if self.web_mode != "off" else [])
@@ -291,6 +355,9 @@ class Brain:
         allow-list is denied, and web calls follow the web search policy."""
         data = hook_input or {}
         tool = data.get("tool_name", "")
+        if tool == kb_mcp.TOOL and not background:          # the memory's open facts (kb_mcp.py); nothing else from MCP
+            return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "allow",
+                                           "permissionDecisionReason": "Friday's memory, open facts only."}}
         if tool not in self._tools(background):
             return {"hookSpecificOutput": {"hookEventName": "PreToolUse",
                                            "permissionDecision": "deny",
@@ -298,6 +365,9 @@ class Brain:
         if background and tool in ("Edit", "Write") and _under_data((data.get("tool_input") or {}).get("file_path", "")):
             return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
                                            "permissionDecisionReason": "Background tasks may not change Friday's data."}}
+        if tool in ("Read", "Grep", "Glob") and _reaches_data(tool, data.get("tool_input"), self.cwd):
+            return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
+                                           "permissionDecisionReason": "Friday's data folder is not available to Claude."}}
         if tool not in ("WebSearch", "WebFetch"):
             return {}
         query = (data.get("tool_input") or {}).get("query", "")
@@ -352,6 +422,9 @@ class Brain:
             "hooks": {"PreToolUse": [matcher]},
             "include_partial_messages": stream,   # text deltas for a reply spoken while it is written
         }
+        if not background:                       # chat turns only: the memory's ask_memory tool (kb_mcp.py)
+            kwargs["mcp_servers"] = {kb_mcp.NAME: kb_mcp.server()}
+            kwargs["allowed_tools"] = [kb_mcp.TOOL, *kwargs["allowed_tools"]]
         if can_use:
             kwargs["can_use_tool"] = self._can_use_tool
         append = "\n\n".join(part for part in (

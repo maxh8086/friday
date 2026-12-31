@@ -120,6 +120,14 @@ def isolated_reminders(tmp_path, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def isolated_medicines(tmp_path, monkeypatch):
+    """Medicines go to a temporary folder, never to phase1\\data\\medicines.bin."""
+    import medicines
+    monkeypatch.setattr(medicines, "PATH", tmp_path / "medicines" / "medicines.bin")
+    yield
+
+
+@pytest.fixture(autouse=True)
 def isolated_calendar_state(tmp_path, monkeypatch):
     """The Friday calendar's sync state goes to a temporary folder, never to phase1\\data\\reminders_sync.json."""
     monkeypatch.setattr(calendar_state, "STATE", tmp_path / "calendar" / "reminders_sync.json")
@@ -275,3 +283,13 @@ def real_sqlite_vec():
     """The real sqlite-vec module, the one meaning search uses. Imports fail loudly if it is missing."""
     import sqlite_vec
     return sqlite_vec
+
+
+@pytest.fixture(autouse=True)
+def no_calendar_memory_thread(monkeypatch):
+    """A calendar request starts no calendar memory sync thread in a test: no test reads Google from a background
+    thread. kb_calendar's own tests start a sync by calling the function they check."""
+    import kb_calendar
+    monkeypatch.setattr(kb_calendar, "_spawn", lambda target: None)
+    monkeypatch.setitem(kb_calendar.BACKGROUND, "at", None)
+    yield

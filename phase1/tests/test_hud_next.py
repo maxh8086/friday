@@ -316,7 +316,7 @@ def test_the_keys_are_said_on_screen():
 def test_space_presses_the_focused_control_and_dialogs_keep_their_keys():
     text = _next()
     assert "if (document.querySelector('dialog[open]')) return;" in text
-    assert "if (e.code === 'Space' && e.target.closest('button, select, a[href], summary, [role=tab], [tabindex]')) return;" in text
+    assert "if (e.code === 'Space' && e.target.closest('button, select, a[href], summary, [role=tab], [tabindex]:not(.mailpane), .google-explain-mail')) return;" in text
 
 
 def test_arrows_move_between_the_mail_and_tasks_tabs():
@@ -328,3 +328,13 @@ def test_arrows_move_between_the_mail_and_tasks_tabs():
 def test_a_skip_link_leads_to_the_message_box():
     text = _next()
     assert '<a class="skip" href="#ask-input">Skip to the message box</a>' in text
+
+
+CALENDAR_NOTE = ("Friday also keeps the titles, dates and guests of your calendar events on this computer, to link "
+                 "them to people and projects. They are never sent to Claude or ChatGPT.")
+
+
+
+def test_the_google_settings_notes_say_calendar_events_stay_on_this_computer():
+    for page in (INDEX, NEXT):
+        assert CALENDAR_NOTE in page.read_text(encoding="utf-8"), page.name
