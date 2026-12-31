@@ -96,7 +96,7 @@ The automated tests fake Google, the brokers, the microphone and the models, so 
 | 6.2 | Make the new screen the default: parity check, then `/` serves it and `/classic` the old | [HUD redesign](design/2026-12-30-hud-redesign-design.md) step 6 | `/next` exists; `/` unchanged, there is no `/classic` | | a look at `/next`; yes to swap | M |
 | 2.1 | Tasks as all-day events in the Friday calendar | device sync §7 | approved, not built, unreviewed | 0.3 | | M |
 | 2.2 | Sync memory to a second PC (Google Drive or OneDrive, passphrase). Replaces memory step M8 | device sync §3 to §10 | approved, not built, unreviewed | 2.1 | a second PC | L |
-| 3.1 | M5: habits become cleanup rules, with a 7-day preview; uses the first look's saved choices. Until then your own rule (remove promotions and social mail, keep LinkedIn comments and requests) runs only by button | [memory](design/2026-12-29-friday-memory-design.md) §4.6 | approved, not built | 0.2 | turn it on after the previews | M |
+| 3.1 | M5: habits become cleanup rules, with a 7-day preview; uses the first look's saved choices. Until then your own rule (remove promotions and social mail, keep LinkedIn comments and requests) runs only by button | [memory](design/2026-12-29-friday-memory-design.md) §4.6 | built, not yet released; not tried with real mail | 0.2 | do 0.2 first, then turn it on after the previews | M |
 | 3.2 | M5b: summaries for 7, 30, 90, 180 and 365 days. Daily counts are already written | memory §4.10 | approved, not built | 3.1 | | M |
 | 3.3 | M6: calendar linked to people and projects | memory §4.7 | built, not yet released | | | M |
 | 5.1 | M7: suggested types and links; Claude commands for memory | memory §4.2, §4.8 | built, not yet released | | | M |
