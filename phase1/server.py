@@ -3165,7 +3165,23 @@ class Friday:
             if await asyncio.to_thread(kb_calendar.due):
                 await asyncio.to_thread(kb_calendar.sync)
             await self.mail_rules_tick_safely()
+            await self.summaries_tick_safely()
             await asyncio.sleep(3600)
+
+    async def summaries_tick_safely(self):
+        """Habit summaries are recomputed once a day, whether or not Google is connected: its own step, so an error
+        never ends the loop (M5b)."""
+        try:
+            if await asyncio.to_thread(kb_summaries.due, time.time()):
+                await asyncio.to_thread(kb_summaries.recompute, time.time())
+        except Exception as error:
+            log.warning("Habit summaries failed (%s)", type(error).__name__)
+
+    def _summary_reply(self, days, hindi):
+        """The habit summary, behind the private items gate: open, or the Windows Hello check verifies now."""
+        gate = private_items.GATE
+        is_open = gate.unlocked() or gate.unlock(private_items.PROMPT) == "verified"
+        return kb_summaries.spoken(days, time.time(), hindi, is_open)
 
     async def mail_rules_tick_safely(self):
         """The rule run is one more step of the loop: its own error never ends the loop."""
@@ -4836,6 +4852,14 @@ class Friday:
                 else:
                     self.wake_calendar()         # the Friday calendar copy is made now, not at the next minute
                     reply = reminder             # "set a timer ...", list and cancel: no model
+                answered_by = local_chat.route_label("instant")
+                store_engine = "instant"
+                tier = 1
+            elif not yes_only and asked is None and (summary_days := kb_summaries.request_days(text or "")) is not None:
+                # "what did I do this week?", "my habits for the last 30 days" (M5b): code writes it from the counts. Private:
+                # behind the same Windows Hello gate as private facts, stored private, never sent to a model.
+                private = keep_private = True
+                reply = await asyncio.to_thread(self._summary_reply, summary_days, kb_summaries.is_hindi(text))
                 answered_by = local_chat.route_label("instant")
                 store_engine = "instant"
                 tier = 1

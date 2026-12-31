@@ -627,6 +627,9 @@ def test_the_daily_sync_runs_soon_after_start(monkeypatch):
         async def mail_rules_tick_safely(self):
             ticks.append(1)
 
+        async def summaries_tick_safely(self):   # the habit summaries step (M5b), stubbed here
+            pass
+
     with pytest.raises(asyncio.CancelledError):
         asyncio.run(server.Friday.mail_loop(Stub()))
 

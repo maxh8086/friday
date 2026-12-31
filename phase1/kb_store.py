@@ -702,6 +702,57 @@ def count_asked(text, now):
         return 0
 
 
+def counting_since():
+    """The day this memory started counting (set when the database is first opened), or None."""
+    return meta_get("counting_since")
+
+
+def period_figures(start, end):
+    """What was counted from start to end (days as YYYY-MM-DD, both included), read from daily_count only."""
+    actions = "('read', 'trash', 'archive')"
+    with _db() as conn:
+        mail = {w: n for w, n in conn.execute(
+            f"SELECT what, SUM(count) FROM daily_count WHERE day >= ? AND day <= ? AND what IN {actions} "
+            "GROUP BY what", (start, end))}
+        top = [{"name": name, "count": n} for name, n in conn.execute(
+            "SELECT COALESCE(NULLIF(m.name, ''), m.address), SUM(d.count) FROM daily_count d "
+            "JOIN mail_sender m ON m.id = d.sender_id WHERE d.day >= ? AND d.day <= ? AND d.what IN " + actions +
+            " GROUP BY d.sender_id ORDER BY SUM(d.count) DESC, 1 LIMIT 3", (start, end))]
+        meetings = conn.execute("SELECT COALESCE(SUM(count), 0) FROM daily_count WHERE what = 'meeting' "
+                                "AND day >= ? AND day <= ?", (start, end)).fetchone()[0]
+        with_ = [name for name, _n in conn.execute(
+            "SELECT t.name, SUM(d.count) FROM daily_count d JOIN thing t ON t.id = d.thing_id "
+            "WHERE d.what = 'meeting' AND d.day >= ? AND d.day <= ? GROUP BY d.thing_id "
+            "ORDER BY SUM(d.count) DESC, 1 LIMIT 3", (start, end))]
+        asked_rows = conn.execute(
+            "SELECT t.name, SUM(d.count) FROM daily_count d JOIN thing t ON t.id = d.thing_id "
+            "WHERE d.what = 'asked' AND d.day >= ? AND d.day <= ? GROUP BY d.thing_id "
+            "ORDER BY SUM(d.count) DESC, 1 LIMIT 3", (start, end)).fetchall()
+        asked_total = conn.execute("SELECT COALESCE(SUM(count), 0) FROM daily_count WHERE what = 'asked' "
+                                   "AND day >= ? AND day <= ?", (start, end)).fetchone()[0]
+    return {"mail": {"read": mail.get("read", 0), "trash": mail.get("trash", 0), "archive": mail.get("archive", 0),
+                     "top": top},
+            "meetings": {"count": meetings, "with": with_},
+            "asked": [name for name, _n in asked_rows], "asked_total": asked_total}
+
+
+def summary_has(days, month):
+    with _db() as conn:
+        return conn.execute("SELECT 1 FROM summary WHERE days = ? AND month = ?", (days, month)).fetchone() is not None
+
+
+def summary_put(days, month, made_at, data):
+    with _db() as conn:
+        conn.execute("INSERT OR REPLACE INTO summary (days, month, made_at, data) VALUES (?, ?, ?, ?)",
+                     (days, month, made_at, data))
+
+
+def summary_prune(oldest_month):
+    """Deletes the monthly copies older than oldest_month ('YYYY-MM'). The latest rows ('') are kept."""
+    with _db() as conn:
+        conn.execute("DELETE FROM summary WHERE month != '' AND month < ?", (oldest_month,))
+
+
 def recount_habits():
     """Rebuilds the counts per sender and category: mails held (seen) and mails you trashed or archived (matched).
     A habit that is already suggested, confirmed, refused or paused keeps its status."""
