@@ -1100,6 +1100,7 @@ body.lt .clock{border:2px solid #3d47b8;box-shadow:0 2px 3px rgba(28,30,80,.36),
 </style>
 </head>
 <body>
+<a class="skip" href="#ask-input">Skip to the message box</a>
 <style id="next-parity">
 /* the Claude model buttons sit beside the Claude button; both are shown while Claude answers */
 #claude-models[hidden] { display: none !important; }
@@ -1118,6 +1119,10 @@ body .keys-hint kbd { font: inherit; font-size: 12px; padding: 0 5px; border: 1p
 body .study .bar { margin: 4px 0 2px; }
 body .study .ticks { font-size: 11px; }
 body .study-hint { margin: 4px 0 0; font-size: 12px; color: var(--dim); }
+/* skip link: hidden until it has the keyboard focus */
+body .skip:not(:focus) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; padding: 0; border: 0; }
+body .skip:focus { position: absolute; left: 8px; top: 8px; z-index: 50; display: inline-flex; align-items: center; min-height: 24px; padding: 6px 14px; border-radius: 8px; background: #111114; color: #fff; font: 500 14px 'Segoe UI', system-ui, sans-serif; text-decoration: none; outline: 2px solid #fff; outline-offset: 2px; }
+@media (max-width: 700px) { body .skip:focus { min-height: 44px; } }
 /* the reason for being offline, shown under the service dots (hidden while connected) */
 body .conn-note { margin: 4px 0 8px; font: 400 12px/1.4 'Segoe UI', system-ui, sans-serif; color: var(--dim); text-align: center; }
 body .conn-note[hidden] { display: none; }
@@ -1174,7 +1179,7 @@ function showMailCounts(m) {
 document.getElementById('mail-expand').onclick = () => openMail('all');
 setInterval(askMailCounts, 300000);
 </script>
-<script>(()=>{const t=[...document.querySelectorAll('.tabs [role=tab]')];t.forEach(b=>b.onclick=()=>t.forEach(x=>{x.setAttribute('aria-selected',x===b);document.getElementById(x.getAttribute('aria-controls')).hidden=x!==b}))})()</script>
+<script>(()=>{const t=[...document.querySelectorAll('.tabs [role=tab]')];t.forEach((b,i)=>{b.tabIndex=b.getAttribute('aria-selected')==='true'?0:-1;b.onclick=()=>t.forEach(x=>{x.setAttribute('aria-selected',x===b);x.tabIndex=x===b?0:-1;document.getElementById(x.getAttribute('aria-controls')).hidden=x!==b});b.onkeydown=e=>{if(e.key!=='ArrowRight'&&e.key!=='ArrowLeft')return;e.preventDefault();const n=t[(i+(e.key==='ArrowRight'?1:t.length-1))%t.length];n.focus();n.click()}})})()</script>
 </main>
 </div>
 <div id="legacy" hidden><span id="conv-title" title="Current conversation">New conversation</span><select id="conv-pick" aria-label="Switch conversation"></select><h1><span id="title-name">FRIDAY</span><span>/ v1</span></h1><i id="conn-tag">server</i>
@@ -2037,6 +2042,8 @@ document.addEventListener('keydown', e => {
   }
   if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') { if (e.key === 'Escape') e.target.blur(); return; }
   if (paneOpen && e.code === 'Space' && e.target.closest('button, select, [tabindex]:not(.mailpane), .google-explain-mail')) return;
+  if (document.querySelector('dialog[open]')) return;     // Sessions, Usage or the camera is open: its keys stay with it
+  if (e.code === 'Space' && e.target.closest('button, select, a[href], summary, [role=tab], [tabindex]')) return;   // Space presses a focused control
   if (e.code === 'Space') { e.preventDefault(); talkPressed(); }
   if (e.key === 'Escape') send({ type: 'cancel' });
 });
@@ -3553,6 +3560,15 @@ body .t.conv .log{overflow-x:hidden;overflow-wrap:anywhere}
   new MutationObserver(tell).observe(pills, { subtree: true, attributes: true, attributeFilter: ['class'] });
   tell();
 })();
+</script>
+<script id="next-skip-js">
+/* Skip link: on a phone the message box is on the Chat frame, so Chat is shown first. */
+document.querySelector('.skip').addEventListener('click', e => {
+  e.preventDefault();
+  const ask = $('ask-input');
+  if (ask.offsetParent === null) document.querySelector('#dock [data-view="chat"]').click();
+  ask.focus();
+});
 </script>
 </body>
 </html>

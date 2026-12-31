@@ -301,3 +301,20 @@ def test_study_this_week_is_on_screen():
 
 def test_the_keys_are_said_on_screen():
     assert "<kbd>Space</kbd>" in _next() and "<kbd>Esc</kbd>" in _next()
+
+
+def test_space_presses_the_focused_control_and_dialogs_keep_their_keys():
+    text = _next()
+    assert "if (document.querySelector('dialog[open]')) return;" in text
+    assert "if (e.code === 'Space' && e.target.closest('button, select, a[href], summary, [role=tab], [tabindex]')) return;" in text
+
+
+def test_arrows_move_between_the_mail_and_tasks_tabs():
+    text = _next()
+    block = text[text.index("querySelectorAll('.tabs [role=tab]')"):][:600]
+    assert "ArrowRight" in block and "ArrowLeft" in block and "tabIndex" in block
+
+
+def test_a_skip_link_leads_to_the_message_box():
+    text = _next()
+    assert '<a class="skip" href="#ask-input">Skip to the message box</a>' in text
