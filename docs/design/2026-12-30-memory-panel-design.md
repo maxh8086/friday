@@ -1,6 +1,6 @@
 # Memory panel in the HUD
 
-State: approved by the owner on 30 December 2026 (layout, and private items locked). Not reviewed. Not built (plan item 6.1). Checked against the code on 31 December 2026.
+State: built (plan item 6.1), approved by the owner on 30 December 2026. Not reviewed. Built as the [plan](../superpowers/plans/2027-01-01-memory-panel.md) says, which differs in this: the panel is on `/next` too, a `private_state` message clears private rows at once, calendar links are not listed, and the version is assigned by CI.
 
 ## Intent
 
