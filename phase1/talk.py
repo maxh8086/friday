@@ -27,6 +27,7 @@ from kokoro_onnx import Kokoro
 import memory   # Phase 2: your vault of markdown files
 import router   # Phase 2: instant answers without AI
 import reminders  # reminders and timers: the HUD server keeps them, so the terminal only says so (reminders.py)
+import medicines  # medicines: the HUD server keeps them and asks; the terminal only says so (medicines.py)
 import brain    # one long-lived Claude conversation
 import askclaude     # the shared grounding sentence (askclaude.GROUNDING)
 import conversations    # the shared conversation store (instant replies are stored here)
@@ -241,6 +242,11 @@ def reminder_reply(message):
     return "Reminders work in the HUD." if reminders.is_request(message) else None
 
 
+def medicine_reply(message):
+    """A medicine sentence in the terminal: the HUD server keeps the medicines and asks, so this only says so."""
+    return "Medicines work in the HUD." if medicines.is_request(message) else None
+
+
 def main():
     print("Starting Friday...")
     if settings.is_personal():               # Claude Code is needed only on a personal computer
@@ -300,6 +306,8 @@ def main():
         model = None
         if reminder_reply(message) is not None:   # reminders are kept by the HUD server only: no model call
             reply, tier = reminder_reply(message), 1
+        elif medicine_reply(message) is not None:  # medicines too: the HUD keeps and asks them; no model call
+            reply, tier = medicine_reply(message), 1
         elif brain.is_close_command(message):    # "close the conversation": next question starts fresh
             claude_brain.end_conversation()    # one new conversation; the store is shared by both engines
             if chatgpt_brain is not None:

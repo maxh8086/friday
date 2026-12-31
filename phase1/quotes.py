@@ -4,6 +4,7 @@ Times are India time (UTC+05:30). A quote older than 30 minutes in market hours 
 """
 
 import math
+import threading
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
@@ -20,6 +21,8 @@ SHEET_EPOCH = datetime(1899, 12, 30, tzinfo=IST)
 
 # The symbols last written to each sheet, so an unchanged list is not written again.
 _written = {}
+# One reader or writer at a time: the watcher and a price question share the sheet, so a write and its read stay paired.
+_sheet_lock = threading.Lock()
 
 
 @dataclass(frozen=True)
@@ -102,12 +105,15 @@ def get(symbols, sheet_id, now=None):
     for symbol in list(symbols) + [NIFTY]:
         if symbol not in wanted:
             wanted.append(symbol)
-    if _written.get(sheet_id) != tuple(wanted):
-        google_auth.sheet_write(sheet_id, [[symbol] for symbol in wanted])
-        _written[sheet_id] = tuple(wanted)
-    rows = google_auth.sheet_read(sheet_id, len(wanted))
+    with _sheet_lock:
+        if _written.get(sheet_id) != tuple(wanted):
+            google_auth.sheet_write(sheet_id, [[symbol] for symbol in wanted])
+            _written[sheet_id] = tuple(wanted)
+        rows = google_auth.sheet_read(sheet_id, len(wanted))
     rows = list(rows) + [[]] * (len(wanted) - len(rows))
-    parsed = {symbol: _parse(symbol, row) for symbol, row in zip(wanted, rows)}
+    # a row belongs to a symbol only when its first cell is that symbol; any other row is no quote at all
+    owned = [list(row) if list(row)[:1] == [symbol] else [] for symbol, row in zip(wanted, rows)]
+    parsed = {symbol: _parse(symbol, row) for symbol, row in zip(wanted, owned)}
     is_open = market_open(now, parsed[NIFTY]["time"])
     result = {}
     for symbol, item in parsed.items():

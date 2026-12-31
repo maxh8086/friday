@@ -64,3 +64,11 @@ The page's "Last updated" date changes when published.
 ## Broker sync
 
 Published on `gh-pages` (commit `5433556`). The page's own text is the current wording.
+
+## Price alerts and Zerodha prices (proposed, not published)
+
+Add to the sharing section:
+
+```
+If you choose Zerodha for prices and sign in, the symbols of the companies you hold, watch or ask about are sent to Zerodha to read their prices. Friday only reads: she places no order and creates no alert in your broker account.
+```

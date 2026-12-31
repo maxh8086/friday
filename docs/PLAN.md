@@ -33,9 +33,11 @@ Test command, from `phase1\`: `.venv\Scripts\python.exe -m pytest tests -q -p no
 | Engines | Local (llama-server, the default) and Claude; ChatGPT | v0.2.0, v0.2.8; ChatGPT v0.2.38 |
 | Engines | with Claude or ChatGPT selected, the local model answers first; the cloud only after a yes (`ask_claude`) | v0.2.98 |
 | Chat | conversations kept on the PC, history recall, Hindi and Hinglish | v0.2.0 |
+| Chat | a paused reply dropped by a new request keeps only what was spoken | pending release |
 | Commands | web search with consent, research, "ask Claude" | v0.2.0 |
 | Commands | reminders and timers; every new reminder is confirmed, in other wordings too | v0.2.25, v0.2.76 |
 | Commands | the local model picks the action when no fixed phrase matches | v0.2.50, v0.2.76 |
+| Commands | the local picker can start a new conversation and, on a personal PC, learning or testing the voice | pending release |
 | App | tray icon and Ctrl+Space; CI tests, release tags, restart after a crash; version assigned after merge | v0.2.26, v0.2.13, v0.2.93 |
 | Security | `/ws` needs its origin and a per-run key; chat loads no Claude settings; request log expires | v0.2.12 to v0.2.17 |
 | Mail and calendar | read today; mail table, Trash, Archive, Read with Undo, daily summary | v0.2.29 to v0.2.32 |
@@ -52,10 +54,11 @@ Test command, from `phase1\`: `.venv\Scripts\python.exe -m pytest tests -q -p no
 | Notes | lecture notes from a picture, on the local model, searchable later | v0.2.77 |
 | Portfolio | prices from a Google Sheet; holdings, levels, watches, questions, Drive backup; new companies through the sheet | v0.2.64 to v0.2.99 |
 | Portfolio | holdings sync from Upstox and Zerodha | v0.2.100 |
+| Portfolio | price alerts, asked first; Zerodha or Google Finance prices; stricter restore | this change |
 | Screen | preview of the redesigned screen at `/next`, system fonts only; `/` is still the default | v0.2.75 to v0.2.94 |
 
 Item numbers that are finished and no longer listed below: 1.2 (v0.2.50, v0.2.76), 1.4 (v0.2.90), 1.5 (v0.2.83),
-3.4 (v0.2.101), P.1 (v0.2.100), V.1 (v0.2.51).
+3.4 (v0.2.101), P.1 (v0.2.100), P.3 (v0.2.106), V.1 (v0.2.51), 6.6, G.1 and G.2 (pending release).
 
 ## Open, in order
 
@@ -75,6 +78,7 @@ The automated tests fake Google, the brokers, the microphone and the models, so 
 | 0.6 | Hinglish and Hindi hearing: record 30 to 50 clips in `phase1\tests\e2e\clips\` and run `tests\e2e\score_hinglish.py`; also the 20-sentence pass mark of the [voice lock and Hindi design](design/2026-12-27-memory-voice-hindi.md) | no result recorded | | record the clips |
 | 0.7 | Sync Upstox and Zerodha for real | not run: no broker holdings are stored | | your broker sign-ins |
 | 0.8 | Enable the Drive API in your Google Cloud project, then one portfolio backup and restore | **the Drive API is off** (asked 31 December), so no backup can have been made | | enable it in the Cloud console |
+| 0.10 | A real price alert: set a sell level near the price, choose Zerodha or Google, hear it asked and told | not run | | your Zerodha sign-in, market hours |
 | 0.9 | "Remember that" by voice after a web search | not done: nothing is saved in memory | | say it |
 
 ### Then: decisions and builds
@@ -83,8 +87,8 @@ The automated tests fake Google, the brokers, the microphone and the models, so 
 |---|---|---|---|---|---|---|
 | 4.1 | Microsoft office: calendar, reminders, tasks and mail through classic Outlook on a work PC. The owner plans this **next** (31 December); no work starts before that planning. Also covers where OneNote (5.2) and OneDrive (2.2) fit | [device sync](design/2026-12-29-friday-device-sync-design.md) §11 | approved, not built | the planning | the planning; the company's permission to install Friday and read work mail | L |
 | P.2 | CDSL mail of the last year gives companies to follow, asking "watchlist or portfolio?"; no quantities or status from it | [plan](design/2026-12-31-portfolio-tracker-stage3-plan.md), to be rewritten | approved, not built | | a masked sample mail | M |
-| P.3 | Price alerts. No broker sync: Google Finance. Broker sync and a daily sign-in to one broker: that broker over MCP, else Google Finance. Today a watch is only stored, and Friday says that alerts are not built | [portfolio design](design/2026-12-30-portfolio-tracker-design.md) stage 4 | approved, not built | | a yes before it is built and merged | M |
-| P.4 | Company announcements and a business news feed (no broker offers news) | portfolio design stage 5 | approved, not built | P.3 (announcing) | which feeds | M |
+| P.4 | News and corporate events, only for companies in the portfolio and watchlist. Neither broker's MCP server offers them; Upstox has a News API outside it (not tried) | portfolio design stage 5 | approved, not built | | which source | M |
+| P.6 | Every read-only broker command by voice (funds, positions, orders, IPOs); nothing that executes | needs design | wanted by the owner (31 December) | | approve a design | L |
 | V.2 | Measure whether voices separate on this laptop: owner, relatives, TV, Hindi and English | [speaker profiles](design/2026-12-29-speaker-profiles-design.md) stage 2; [plan](superpowers/plans/2026-12-30-voice-measurement.md) | partly done: the owner is scored and enrolled (31 December), and ordinary requests are now scored; "test my voice" and other people and TV are not, thresholds not set | | a second person and the TV; approve the thresholds | S |
 | V.8 | Tune the voice lock on real recordings (0.30 and 0.50 are the starting values) | [voice lock design](design/2026-12-27-memory-voice-hindi.md) §5 | not done | V.2 (same sitting) | recordings; approve the values | S |
 | V.5 | Friday hears her own voice and answers it. Cause seen in the log: a short sound in a pause between sentences is taken as talk-over, is not treated as echo, and is too short for the voice check | [self-hearing](design/2026-12-30-self-hearing-design.md) | steps 1 and 2 built (v0.2.59, v0.2.60); pass mark not run. The log of 31 December shows the echo reduction often under the 12 dB step 2 needs; step 3 not approved | | try it with your voice; approve step 3 or not | S |
@@ -104,8 +108,7 @@ The automated tests fake Google, the brokers, the microphone and the models, so 
 | 4.2 | Learn from Chrome searches | [browsing](design/2026-12-29-friday-browsing-learning-design.md) | approved, not built, unreviewed | a design review | a yes to run the review | M |
 | 6.1 | Memory panel: see on screen what Friday remembers | [memory panel](design/2026-12-30-memory-panel-design.md) | approved, not built, unreviewed | best after 6.2 | | S |
 | 6.3 | Encrypt private items (only if chosen); save facts from a mail that was read | [explain one mail](design/2026-12-29-mail-explain-design.md) stages 3 and 4 | **not now** (the owner, 31 December) | | | M |
-| 6.4 | Medicine reminders, weekly summary, screen-time and habit nudges | [wellbeing](design/2026-12-30-wellbeing-design.md) | stage 1 (medicines per person, follow-up and records) **approved** 31 December, not built, unreviewed; stages 2 to 4 not approved | | the open question in it; approval of stages 2 to 4 | L |
-| 6.6 | Keep the mail list after a request Friday treats as chat, so "explain it" still works | needs none | **approved** 31 December, not built | | | S |
+| 6.4 | Medicine reminders, weekly summary, screen-time and habit nudges | [wellbeing](design/2026-12-30-wellbeing-design.md) | stage 1 (medicines per person, follow-up and records) built 31 December, unreviewed, not tried by voice; stages 2 to 4 not approved | | try stage 1; approval of stages 2 to 4 | L |
 | 5.2 | Meeting recording, transcript and notes to OneNote | next improvements, stage 2; [later-phase notes](notes/2026-12-30-later-phase-discussion.md) | outline, not reviewed | 4.1 planning | a design approval | L |
 | 5.3 | A length cap on local chat replies | [low-level notes](../LLD.md) | not to be built: Friday has no length limit on answers, by a rule with its own test (`tests/test_reply_length.py`) | | nothing, unless you want to change that rule | S |
 | 5.4 | Better end-of-turn detection than a fixed quiet | low-level notes | proposed | | | M |
@@ -122,14 +125,7 @@ Groww and Angel One broker sync: not feasible for now.
 
 ## Gaps in built features
 
-Found on 31 December by checking what earlier sessions reported against the code. Not reproduced by running Friday; none
-is approved for work yet.
-
-| # | Gap | Where |
-|---|---|---|
-| G.1 | "New conversation", "enrol my voice", "test my voice" and "test this voice" work only with the exact phrase: the local model has no tool for them | `intent.py` |
-| G.2 | If a local reply was fully written before you pause it and ask something else, the history keeps the whole reply, then the spoken part again | `local_chat.py` `_finish`, `server.py` `_keep_interrupted` |
-| G.3 | A portfolio restore checks the shape of holdings, levels and watches, but not the company list or account contents, or that numbers are finite and positive | `portfolio_store.py` `_check` |
+None open. G.1 to G.3 are fixed.
 
 ## Loose ends
 
@@ -169,7 +165,7 @@ is approved for work yet.
 | [portfolio stage 1 plan](design/2026-12-30-portfolio-tracker-stage1-plan.md) | built v0.2.64 |
 | [self-hearing](design/2026-12-30-self-hearing-design.md) | steps 1 and 2 built; open V.5 |
 | [short yes](design/2026-12-30-short-yes-design.md) | built v0.2.68 |
-| [wellbeing](design/2026-12-30-wellbeing-design.md) | stage 1 approved, not built (6.4) |
+| [wellbeing](design/2026-12-30-wellbeing-design.md) | stage 1 built (6.4) |
 | [broker holdings](design/2026-12-31-broker-holdings-design.md) | built v0.2.100; open 0.7 |
 | [sheet lookup](design/2026-12-31-portfolio-sheet-lookup-design.md) | built v0.2.99 |
 | [portfolio stage 2 plan](design/2026-12-31-portfolio-tracker-stage2-plan.md) | built v0.2.99 (BSE list dropped); open 0.8 |
