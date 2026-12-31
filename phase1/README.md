@@ -241,6 +241,8 @@ Friday keeps facts you tell it in `data\memory.db`. A fact is your own sentence,
 
 "Remember to ..." is a task or a reminder, not a memory. Forgetting removes the fact; the chat transcript still shows the words.
 
+**Save from the recent talk.** Say "save what we found" or just "remember that" after a web answer or something you said. The local model picks the item by its number, Friday reads the exact words back with the source, and saves only after you say yes. "Friday private" saves it as private; "no" saves nothing. Passwords, PINs and ID numbers are refused and never sent to a model or written to a log. Mail, calendar and portfolio turns are never offered. Confidential things (health, money, phone, address, date of birth) ask for private or not confidential first.
+
 ## End-to-end voice tests (tests/e2e)
 
 - Voice round trip with real Kokoro and Whisper (needs models): `set FRIDAY_E2E=1` and `set FRIDAY_MODELS=<models folder>`, then `.venv\Scripts\python.exe -m pytest tests\e2e -q -s`.

@@ -47,6 +47,8 @@ NOTHING_RECENT = ("I have nothing recent to change.", "इस बारे म�
 NOTHING_TO_SAVE = ("I have nothing recent to save. Say what I should remember.",
                    "सेव करने लायक कोई नई बात नहीं है। बताओ क्या याद रखूँ।")
 NOT_SAVED = ("Not saved.", "ठीक है, सेव नहीं किया।")
+FROM_PRIVATE = ("I can't save that from mail, calendar or portfolio.",
+                 "मेल, कैलेंडर या पोर्टफ़ोलियो से मैं यह सेव नहीं कर सकती।")
 NOTHING_TO_EXPLAIN = ("I have nothing recent to explain.", "इस बारे में अभी कुछ नहीं है।")
 SORRY = ("I couldn't do that.", "यह मैं नहीं कर पाई।")
 WHOLE = ('Say the whole correct sentence, for example "that\'s wrong, Priya is helping me with SVM".',
@@ -431,6 +433,23 @@ class Memory:
         return f"सेव किया: {_sentence(said)}" if hi else f"Saved: {_sentence(said)}"
 
     # --- read back and save (the items come from save_items.recent_items) -------------------
+    def save_request(self, text, items, chosen, private_last, hindi, failure=""):
+        """The reply to a save request: a bare "remember that" or a request to save from the recent talk. items: the
+        numbered list (save_items.recent_items); chosen: the 1-based numbers the model picked (valid only); private_last:
+        the newest exchange was private; failure: the words to say when the model failed and nothing is picked.
+        Nothing is filed here: this reads the items back, and a yes files them (propose, _answer_save)."""
+        self.last_secret = False
+        self.last_private = False
+        if not items:
+            if private_last:
+                return _pick(hindi, FROM_PRIVATE)
+            return self.propose([], hindi)
+        bare = save_items.bare_phrase(text)
+        if not chosen and not bare and failure:
+            return failure
+        picked = [items[number - 1] for number in chosen] if chosen else [items[0]] if bare else []
+        return self.propose(picked, hindi)
+
     def propose(self, items, hindi):
         """Reads back the items and opens the yes or no question. Refused items are named first and never filed.
         Nothing is filed here: a yes files each item through kb_ontology (_extract), in _answer_save."""
