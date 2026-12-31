@@ -169,3 +169,91 @@ def test_mark_backed_up_sets_the_backup_revision():
     portfolio_store.confirm(BEL)
     portfolio_store.mark_backed_up(portfolio_store.revision())
     assert portfolio_store.backup_revision() == portfolio_store.revision() == 1
+
+
+# --- restore validates every company, account and number ---
+
+def _valid_export():
+    portfolio_store.confirm(BEL)
+    portfolio_store.set_holding(BEL, "1234", Decimal("50"), account_name="Zerodha")
+    portfolio_store.set_levels(BEL, 300.0, 450.0)
+    portfolio_store.set_watch(BEL, 400.0, "09:30", 2.0)
+    return portfolio_store.export()
+
+
+DAMAGED_LISTS = [
+    ("instrument is a string", lambda d: d["instruments"].__setitem__("NSE:BEL", "BEL")),
+    ("name is a number", lambda d: d["instruments"]["NSE:BEL"].__setitem__("name", 5)),
+    ("etf is a word", lambda d: d["instruments"]["NSE:BEL"].__setitem__("etf", "yes")),
+    ("account name is a list", lambda d: d["accounts"].__setitem__("1234", ["Zerodha"])),
+    ("account key is a number", lambda d: d["accounts"].__setitem__(1234, "Zerodha")),
+]
+
+
+@pytest.mark.parametrize("damage", [case[1] for case in DAMAGED_LISTS], ids=[case[0] for case in DAMAGED_LISTS])
+def test_restore_rejects_a_damaged_company_list_or_accounts(damage):
+    data = _valid_export()
+    before = portfolio_store.FILE.read_bytes()
+    damage(data)
+    with pytest.raises(portfolio_store.StoreError):
+        portfolio_store.restore(data)
+    assert portfolio_store.FILE.read_bytes() == before
+
+
+NUMBER_PLACES = [
+    ("holding quantity", lambda d, v: d["holdings"][0].__setitem__("quantity", v)),
+    ("holding average", lambda d, v: d["holdings"][0].__setitem__("average", v)),
+    ("buy level", lambda d, v: d["levels"]["NSE:BEL"].__setitem__("buy", v)),
+    ("sell level", lambda d, v: d["levels"]["NSE:BEL"].__setitem__("sell", v)),
+    ("watch reference", lambda d, v: d["watches"]["NSE:BEL"].__setitem__("reference", v)),
+    ("watch drop percent", lambda d, v: d["watches"]["NSE:BEL"].__setitem__("drop_percent", v)),
+]
+BAD_NUMBERS = [0, -1, "NaN", "Infinity", float("inf"), True, 10 ** 400]
+BAD_NUMBER_IDS = ["zero", "minus-one", "NaN", "Infinity", "inf", "true", "huge-int"]
+
+
+@pytest.mark.parametrize("place", [case[1] for case in NUMBER_PLACES], ids=[case[0] for case in NUMBER_PLACES])
+@pytest.mark.parametrize("value", BAD_NUMBERS, ids=BAD_NUMBER_IDS)
+def test_restore_rejects_numbers_that_are_not_finite_and_positive(place, value):
+    data = _valid_export()
+    before = portfolio_store.FILE.read_bytes()
+    place(data, value)
+    with pytest.raises(portfolio_store.StoreError):
+        portfolio_store.restore(data)
+    assert portfolio_store.FILE.read_bytes() == before
+
+
+# --- alert state: local only, never exported, no revision change, kept by restore ---
+
+def test_alert_state_is_saved_and_reloaded_without_a_revision_change():
+    portfolio_store.confirm(BEL)
+    before = portfolio_store.revision()
+    state = {"fired": ["NSE:BEL|drop|2565.0000"], "waiting": [{"kind": "drop", "symbol": "NSE:BEL"}],
+             "closed_on": "2026-12-30"}
+    portfolio_store.save_alert_state(state)
+    assert portfolio_store.alert_state() == state
+    assert portfolio_store.revision() == before
+
+
+def test_alert_state_is_not_exported_and_survives_restore():
+    portfolio_store.confirm(BEL)
+    state = {"fired": ["k"], "waiting": [], "closed_on": ""}
+    portfolio_store.save_alert_state(state)
+    exported = portfolio_store.export()
+    assert "alerts" not in exported
+    portfolio_store.restore(exported)
+    assert portfolio_store.alert_state() == state
+
+
+def test_alert_state_defaults_to_nothing_fired_or_waiting():
+    assert portfolio_store.alert_state() == {"fired": [], "waiting": [], "closed_on": ""}
+
+
+def test_damaged_alert_state_is_an_error_and_is_not_overwritten():
+    data = portfolio_store.load()
+    data["alerts"] = {"fired": "NSE:BEL", "waiting": [], "closed_on": ""}
+    _write_file(data)
+    before = portfolio_store.FILE.read_bytes()
+    with pytest.raises(portfolio_store.StoreError):
+        portfolio_store.load()
+    assert portfolio_store.FILE.read_bytes() == before

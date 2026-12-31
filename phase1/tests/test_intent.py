@@ -33,7 +33,8 @@ REAL_PICK = intent.pick          # conftest replaces intent.pick with a "skipped
 MODEL = settings.DEFAULT_LOCAL_MODEL
 NOW = datetime(2026, 12, 29, 14, 5)
 TOOL_NAMES = {"show_mail", "show_calendar", "daily_summary", "list_reminders", "explain_mail", "set_reminder",
-              "mute_microphone", "lock_private_items"}
+              "mute_microphone", "lock_private_items", "new_conversation", "learn_voice", "test_my_voice",
+              "test_other_voice"}
 MISSING = ("What should I remind you, and when? Say it in one sentence, with a time today or tomorrow, "
            "or in minutes or hours.")
 
@@ -307,18 +308,18 @@ def pick_returns(monkeypatch, tool, args=None):
 def test_a_picked_mail_request_opens_the_mail_view_and_calls_no_model(env, inbox, no_model, monkeypatch):
     pick_returns(monkeypatch, "show_mail", {"which": "today"})
     env.j.last_question = "earlier question"
-    ask(env, "anything new in my inbox")
+    ask(env, "open up my inbox please")
     [view] = views(env)
     assert view["kind"] == "mail" and view["title"] == "Mail today"
     assert len(friday_lines(env)) == 1
-    assert "anything new in my inbox" not in stored_conversation_text()
+    assert "open up my inbox please" not in stored_conversation_text()
     assert SENTINEL not in stored_conversation_text()
     assert env.j.last_question == "earlier question"
 
 
 def test_a_picked_linkedin_request_shows_only_linkedin(env, inbox, no_model, monkeypatch):
     pick_returns(monkeypatch, "show_mail", {"which": "linkedin"})
-    ask(env, "anything from linkedin in my inbox")
+    ask(env, "open up the linkedin ones in my inbox")
     [view] = views(env)
     assert [row["linkedin"] for row in view["rows"]] == [True]
 
@@ -395,11 +396,11 @@ def test_a_work_computer_gets_the_off_text_and_no_mail_view(env, inbox, no_model
 
 def test_the_turn_record_has_the_tool_code_and_none_of_the_words(env, inbox, no_model, monkeypatch, tmp_path):
     pick_returns(monkeypatch, "show_mail", {"which": "today"})
-    ask(env, "anything new in my inbox")
+    ask(env, "open up my inbox please")
     records = turn_records(turnlog.DIR)
     assert records and records[-1]["tool"] == "show_mail"
     text = json.dumps(records)
-    assert "anything new in my inbox" not in text and SENTINEL not in text
+    assert "open up my inbox please" not in text and SENTINEL not in text
 
 
 def test_the_turn_record_says_skipped_when_the_picker_could_not_answer(env, monkeypatch):
@@ -502,3 +503,91 @@ def test_the_hud_has_the_understand_wordings_checkbox_next_to_the_daily_summary(
     assert "if (typeof m.understand_wordings === 'boolean') $('set-understand-wordings').checked = m.understand_wordings;" in text
     assert "$('set-understand-wordings').onchange = e => send({ type: 'voice_save', understand_wordings: e.target.checked });" in text
     assert text.index("set-understand-wordings") > text.index("set-daily-summary")
+
+
+# ---------------------------------------------------------------------------
+# The picker chooses four commands (v0.2.105): a new conversation, and the three voice sessions
+# ---------------------------------------------------------------------------
+NEW_TOOLS = ("new_conversation", "learn_voice", "test_my_voice", "test_other_voice")
+
+
+@pytest.mark.parametrize("name", NEW_TOOLS)
+def test_the_four_commands_are_picked_with_no_arguments(fake_llama, name):
+    fake_llama.reply = chat(name)
+    assert intent.pick("some words", NOW) == (name, {})
+
+
+def voice_starts(env, monkeypatch):
+    """start_voice_session is replaced: the kind and the language it is started with are recorded."""
+    started = []
+
+    async def fake_start(kind, hindi=False):
+        started.append((kind, hindi))
+    monkeypatch.setattr(env.j, "start_voice_session", fake_start)
+    return started
+
+
+async def _until(predicate, limit=2.0):
+    waited = 0.0
+    while not predicate() and waited < limit:
+        await asyncio.sleep(0.05)
+        waited += 0.05
+
+
+def ask_and_wait(env, text, started):
+    """A typed request, then the wait for the voice session the turn schedules after its reply."""
+    async def body():
+        await asyncio.wait_for(env.j.handle(text, source="typed"), TIMEOUT)
+        await _until(lambda: started)
+    run(env, body)
+
+
+@pytest.mark.parametrize("tool, kind", [("learn_voice", "enrol"), ("test_my_voice", "test_owner"),
+                                        ("test_other_voice", "test_other")])
+def test_a_picked_voice_command_starts_its_session_after_the_turn(env, no_model, monkeypatch, tool, kind):
+    pick_returns(monkeypatch, tool)
+    started = voice_starts(env, monkeypatch)
+    ask_and_wait(env, "I would like Friday to hear my voice now", started)
+    assert started == [(kind, False)]
+    assert friday_lines(env) == []                      # no reply line: the session speaks its own prompts
+
+
+def test_a_picked_learn_voice_is_not_offered_again(env, no_model, monkeypatch):
+    pick_returns(monkeypatch, "learn_voice")
+    started = voice_starts(env, monkeypatch)
+    ask_and_wait(env, "I would like Friday to hear my voice now", started)
+    assert env.j.enrol_offer_done is True
+
+
+def test_a_picked_voice_command_on_a_work_computer_goes_to_chat(env, monkeypatch):
+    pick_returns(monkeypatch, "learn_voice")
+    monkeypatch.setattr(settings, "is_personal", lambda: False)
+    started = voice_starts(env, monkeypatch)
+    seen = fake_local_engine(monkeypatch)
+    ask(env, "I would like Friday to hear my voice now")
+    assert started == []
+    assert seen == ["I would like Friday to hear my voice now"]
+
+
+def test_a_picked_new_conversation_starts_one_and_stores_nothing(env, no_model, monkeypatch):
+    pick_returns(monkeypatch, "new_conversation")
+    conversations.exchange("an earlier question", "An earlier answer.", "instant")
+    ends = []
+    monkeypatch.setattr(env.j.brain, "end_conversation", lambda: ends.append(1))
+    ask(env, "let us have a fresh start for our talk")
+    assert ends == [1]
+    assert friday_lines(env) == ["Conversation closed. Next time we talk, it starts fresh."]
+    assert "fresh start for our talk" not in stored_conversation_text()
+
+
+def test_the_exact_phrases_work_with_the_picker_off(env, monkeypatch):
+    monkeypatch.setattr(settings, "understand_wordings", lambda: False)
+
+    def no_pick(text, now=None, resume=False):
+        raise AssertionError("the picker was called")
+    monkeypatch.setattr(intent, "pick", no_pick)
+    ends = []
+    monkeypatch.setattr(env.j.brain, "end_conversation", lambda: ends.append(1))
+    ask(env, "close the conversation")
+    assert ends == [1]
+    assert friday_lines(env) == ["Conversation closed. Next time we talk, it starts fresh."]

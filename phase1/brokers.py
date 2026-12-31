@@ -1,8 +1,8 @@
 """Broker connections for holdings: sign-in (OAuth with PKCE, through the broker's MCP server) and one read of holdings.
 Standard library only. Upstox and Zerodha are wired; a new broker is one more BROKERS entry and one row mapping.
 
-- Only the one holdings call of each broker is ever made, by exact tool name and fixed arguments (BROKERS). Zerodha's
-  holdings call follows pagination.has_more with "from"; nothing else.
+- Only the calls on the allow-list are made (McpSession.call): each broker's holdings call by exact tool name and fixed
+  arguments (BROKERS; Zerodha's follows pagination with "from"), and for Zerodha the quote call (fetch_quotes).
 - Every request goes to the broker's own https host, default port, with no redirects followed. User-Agent "Friday/1.0".
 - The client id and the token are kept in memory only. A live token is reused; a 401 signs in once more.
 - Errors carry the step, an HTTP status or an exception type: never server text, values or tokens.
@@ -19,7 +19,9 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import math
 from dataclasses import dataclass, field
+from datetime import datetime
 from decimal import Decimal, InvalidOperation
 
 USER_AGENT = "Friday/1.0"
@@ -32,6 +34,8 @@ MAX_PAGES = 20
 SYMBOL_RE = re.compile(r"[A-Z0-9&_-]{1,20}")
 ERROR_CODE_RE = re.compile(r"^[a-z_]{1,40}$")
 EXCHANGE_PREFIX = {"NSE": "NSE", "BSE": "BOM"}
+QUOTE_TOOL = "market"         # Zerodha's quote tool: mode "quote" and a list of instruments, nothing else
+MAX_QUOTES = 500
 
 
 @dataclass(frozen=True)
@@ -504,10 +508,27 @@ class McpSession:
         return [t["name"] for t in tools if isinstance(t, dict) and isinstance(t.get("name"), str)]
 
     def call(self, name, arguments):
-        """Calls one tool. Only the broker's holdings tool is allowed, with its own arguments plus any paging."""
-        if name != self.broker.tool:
+        """Calls one tool, and only the calls on the allow-list: the broker's holdings call (its fixed arguments, plus
+        "from" for paging), and for Zerodha the quote call ("market", mode "quote", a list of instruments)."""
+        if not _allowed(self.broker, name, arguments):
             raise BrokerError("tool allow-list")
         return self._rpc("tools/call", "tools/call", {"name": name, "arguments": dict(arguments)})
+
+
+def _allowed(broker, name, arguments):
+    if not isinstance(arguments, dict):
+        return False
+    if name == broker.tool:
+        paging = arguments.get("from")
+        rest = {k: v for k, v in arguments.items() if k != "from"}
+        if "from" in arguments and (isinstance(paging, bool) or not isinstance(paging, int)):
+            return False
+        return rest == dict(broker.arguments)
+    if broker.name == "Zerodha" and name == QUOTE_TOOL:
+        instruments = arguments.get("instruments")
+        return (set(arguments) == {"mode", "instruments"} and arguments.get("mode") == "quote"
+                and isinstance(instruments, list) and all(isinstance(s, str) for s in instruments))
+    return False
 
 
 def _number(value, step="row parse"):
@@ -573,6 +594,14 @@ def _read(broker, token, transport):
     raise BrokerError("pagination")
 
 
+def sign_in(broker, open_browser, timeout=CALLBACK_TIMEOUT, transport=urllib_transport, make_callback=None):
+    """Signs in to one broker and keeps the token in memory. Reads nothing: no holdings, no quote, no tool call.
+    open_browser gets the sign-in URL. Raises BrokerError; the error names a step, never a token."""
+    if broker not in BROKERS:
+        raise BrokerError("unknown broker")
+    _sign_in(BROKERS[broker], open_browser, timeout, transport, make_callback or CallbackServer)
+
+
 def fetch_holdings(broker, open_browser, timeout=CALLBACK_TIMEOUT, transport=urllib_transport, make_callback=None):
     """The holdings of one broker, as Rows. Signs in when there is no live token; a 401 signs in once more.
     open_browser gets the sign-in URL. Raises BrokerError."""
@@ -591,3 +620,88 @@ def fetch_holdings(broker, open_browser, timeout=CALLBACK_TIMEOUT, transport=url
     _TOKENS.pop(cfg.name, None)
     token = _sign_in(cfg, open_browser, timeout, transport, make_callback)
     return _read(cfg, token, transport)
+
+
+# ---- quotes (Zerodha only, with a token already in memory) ------------------
+
+def fetch_quotes(key, symbols, transport=urllib_transport):
+    """Last prices from Zerodha for the NSE symbols given: {symbol: (price, change_pct, traded)}. Never signs in: with no
+    token in memory it returns {} and makes no request. A 401 drops the token and raises BrokerError. Symbols that are
+    not NSE:<symbol> (BSE codes, indices) are not sent; a quote with no usable price or trade time is left out."""
+    if key != "zerodha":
+        return {}
+    cfg = BROKERS[key]
+    token = _TOKENS.get(cfg.name)
+    wanted = [s for s in dict.fromkeys(symbols)
+              if isinstance(s, str) and s.startswith("NSE:") and SYMBOL_RE.fullmatch(s[4:])]
+    if token is None or not wanted:
+        return {}
+    found = {}
+    for start in range(0, len(wanted), MAX_QUOTES):
+        found.update(_read_quotes(cfg, token, wanted[start:start + MAX_QUOTES], transport))
+    return found
+
+
+def _read_quotes(cfg, token, symbols, transport):
+    session = McpSession(Client(transport, cfg.host), token, cfg)
+    try:
+        session.initialize()
+        session.notify("notifications/initialized")
+        result = session.call(QUOTE_TOOL, {"mode": "quote", "instruments": list(symbols)})
+    except BrokerError as err:
+        if err.status == 401:
+            _TOKENS.pop(cfg.name, None)
+        raise
+    return _quote_rows(result, symbols)
+
+
+def _finite(value):
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+        return None
+    return float(value)
+
+
+def _trade_time(value):
+    if not isinstance(value, str):
+        return None
+    try:
+        moment = datetime.fromisoformat(value)
+    except ValueError:
+        return None
+    return moment if moment.tzinfo is not None else None
+
+
+def _quote_document(result):
+    if not isinstance(result, dict):
+        raise BrokerError("quote parse")
+    doc = result.get("structuredContent")
+    if not isinstance(doc, dict) or "data" not in doc:
+        content = result.get("content")
+        try:
+            doc = json.loads(content[0]["text"])
+        except (TypeError, KeyError, IndexError, ValueError):
+            raise BrokerError("quote parse") from None
+    data = doc.get("data") if isinstance(doc, dict) else None
+    if not isinstance(data, dict):
+        raise BrokerError("quote parse")
+    return data
+
+
+def _quote_rows(result, symbols):
+    data = _quote_document(result)
+    found = {}
+    for symbol in symbols:
+        raw = data.get(symbol)
+        if not isinstance(raw, dict):
+            continue
+        price = _finite(raw.get("last_price"))
+        traded = _trade_time(raw.get("last_trade_time"))
+        if price is None or price <= 0 or traded is None:
+            continue
+        ohlc = raw.get("ohlc")
+        close = _finite(ohlc.get("close")) if isinstance(ohlc, dict) else None
+        change = (price - close) / close * 100 if close is not None and close > 0 else None
+        if change is not None and not math.isfinite(change):
+            change = None
+        found[symbol] = (price, change, traded)
+    return found

@@ -400,6 +400,43 @@ def save_listen_language(language):
     return language
 
 
+PRICE_BROKER_KEY = "price_broker"            # "zerodha" or "google": where price alerts and price questions get prices
+PRICE_BROKERS = ("zerodha", "google")       # Upstox has no price tool, so it is never a price choice
+PRICE_ASKED_KEY = "price_broker_asked"      # the choice question was asked (once ever)
+PRICE_SIGNIN_DAY_KEY = "price_signin_day"   # the day the Zerodha sign-in question was asked (once a day)
+
+
+def price_broker():
+    """'zerodha' or 'google' as the user chose; '' when never chosen (Friday then asks once)."""
+    value = _read_preferences().get(PRICE_BROKER_KEY)
+    return value if value in PRICE_BROKERS else ""
+
+
+def save_price_broker(name):
+    if name not in PRICE_BROKERS:
+        raise ValueError("Pick one of: " + ", ".join(PRICE_BROKERS) + ".")
+    _save_preference(PRICE_BROKER_KEY, name)
+    return name
+
+
+def price_broker_asked():
+    return _read_preferences().get(PRICE_ASKED_KEY) is True
+
+
+def mark_price_broker_asked():
+    _save_preference(PRICE_ASKED_KEY, True)
+
+
+def price_signin_day():
+    """The IST date the Zerodha sign-in question was last asked, or ''."""
+    value = _read_preferences().get(PRICE_SIGNIN_DAY_KEY)
+    return value if isinstance(value, str) else ""
+
+
+def save_price_signin_day(day):
+    _save_preference(PRICE_SIGNIN_DAY_KEY, day)
+
+
 def keeps_for_hearing(model):
     """True when model is the Gemma that hears Hinglish: it stays in Ollama's memory while listening is English
     and Hindi, so no unload (engine switch, model change, research) may drop it."""

@@ -321,6 +321,21 @@ def get(fact_id):
     return rows[0] if rows else None
 
 
+def panel_facts(include_private):
+    """Current facts for the memory panel, newest first, calendar facts left out. Returns (facts, hidden): when
+    include_private is False the private facts are not returned and hidden counts them; otherwise hidden is 0."""
+    not_calendar = "COALESCE(l.source_kind, '') != 'calendar'"
+    with _db() as conn:
+        hidden = 0
+        if not include_private:
+            hidden = conn.execute(f"SELECT COUNT(*) FROM link l WHERE {CURRENT} AND {not_calendar} "
+                                  "AND l.private = 1").fetchone()[0]
+        private = "" if include_private else " AND l.private = 0"
+        facts = _rows(conn, _FACT_SQL + f" WHERE {CURRENT} AND {not_calendar}{private}"
+                                        " ORDER BY l.created_at DESC, l.id DESC", ())
+    return facts, hidden
+
+
 def _match_ids(conn, tokens, open_only=False, types=None):
     """Ids of things whose name or confirmed alias has the words as whole words. Private Events never match.
     open_only leaves out private things and private aliases; types limits the kinds of thing."""

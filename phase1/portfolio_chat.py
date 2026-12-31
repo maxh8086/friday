@@ -26,9 +26,11 @@ import local_chat
 import portfolio_change
 import portfolio_report
 import portfolio_store
+import price_source
 import private_items
 import quotes
 from instruments import Instrument
+from price_source import tokens as _tokens
 from portfolio_report import indian
 from quotes import Quote
 
@@ -40,7 +42,6 @@ PORTFOLIO = re.compile(r"(?<![a-z0-9])(?:portfolio|holdings?|demat|पोर्�
 WEAK = re.compile(rf"(?<![a-z0-9])(?:{WEAK_TERMS})(?![a-z0-9])")
 ADVICE = re.compile(r"(?<![a-z])(?:buy|sell|hold|khareed|kharid|becho|bech|recommend|advice|suggest|target"
                     r"|stop.?loss|should|salah)|खरीद|बेच|सलाह")
-TOKEN = re.compile(r"[a-z0-9&]+")
 NUMBER = re.compile(r"\d+(?:\.\d+)?")
 CLOCK = re.compile(r"\b\d{1,2}:\d{2}\b")
 INDEX_LABEL = re.compile(r"nifty\s*50", re.IGNORECASE)
@@ -136,7 +137,7 @@ SET_LEVELS_TOOL = {"type": "function", "function": {
         "required": ["name"]}}}
 WATCH_TOOL = {"type": "function", "function": {
     "name": "watch",
-    "description": "Propose a watch level a percent below a company's price now. It is only stored: Friday does not send alerts.",
+    "description": "Propose a watch level a percent below a company's price now. It is stored, and Friday tells the user when it is crossed, while Friday and this PC are running.",
     "parameters": {"type": "object", "properties": {
         "name": COMPANY,
         "drop_percent": {"type": "number", "description": "fall in percent, as the user said it (default 10)"},
@@ -180,10 +181,6 @@ class _Shown:
 def _say(pair, hindi_text):
     """The English or Devanagari form of a fixed string pair."""
     return pair[1] if hindi_text else pair[0]
-
-
-def _tokens(text):
-    return TOKEN.findall(text.lower())
 
 
 def _base(item):
@@ -411,22 +408,6 @@ def _plain(text):
     return Result(reply=text, table="", confirm=None, choices=[])
 
 
-def _same_company(item, quote):
-    """The sheet's name for the quote shares the company's first word. ETFs are not checked this way."""
-    if item.etf:
-        return True
-    words = _tokens(item.name)
-    return bool(words) and words[0] in _tokens(quote.name)
-
-
-def _checked_quote(item, quote):
-    """The quote, or an unavailable quote when the sheet names another company. Returns (quote, reason)."""
-    if quote is not None and not _same_company(item, quote):
-        return Quote(quote.symbol, None, None, quote.name, quote.time, "unavailable"), \
-            "the sheet's name doesn't match this company"
-    return quote, ""
-
-
 def _clean(spoken):
     """The spoken name without words that match almost every company (limited, india and so on)."""
     return " ".join(word for word in _tokens(spoken) if word not in STOP_WORDS)
@@ -521,14 +502,12 @@ class _Turn:
         return self._read(item)
 
     def _quote(self, item):
-        """The checked quote of one company from the sheet (None when the sheet has none)."""
-        table = quotes.get([item.symbol], portfolio_store.sheet_id())
-        return _checked_quote(item, table.get(item.symbol))[0]
+        """The checked price of one company (price_source: Zerodha when chosen, else the sheet; None when there is none)."""
+        return price_source.get_checked([item], portfolio_store.sheet_id()).get(item.symbol, (None, ""))[0]
 
     def _read(self, item):
         self.company = True
-        table = quotes.get([item.symbol], portfolio_store.sheet_id())
-        quote, mismatch = _checked_quote(item, table.get(item.symbol))
+        quote, mismatch = price_source.get_checked([item], portfolio_store.sheet_id()).get(item.symbol, (None, ""))
         label = _label(item)
         if quote is None:
             shown = _Shown(label, Quote(item.symbol, None, None, "", None, "unavailable"), reason="no quote")
@@ -567,12 +546,10 @@ class _Turn:
             self.summary_text = _say(NONE_HELD, self.hindi)
             return self.summary_text
         symbols = list(dict.fromkeys(held.symbol for held in holdings))
-        table = quotes.get(symbols, portfolio_store.sheet_id())
         known = {item.symbol: item for item in portfolio_store.known()}
-        checked = {}
-        for symbol in symbols:
-            item = known.get(symbol) or _holding_item(holdings, symbol)
-            checked[symbol] = _checked_quote(item, table.get(symbol))[0]
+        items = [known.get(symbol) or _holding_item(holdings, symbol) for symbol in symbols]
+        table = price_source.get_checked(items, portfolio_store.sheet_id())
+        checked = {symbol: table.get(symbol, (None, ""))[0] for symbol in symbols}
         levels = portfolio_store.levels()
         figures = portfolio_report.summary(holdings, checked, levels, synced=portfolio_store.synced_times())
         self.summary_text = portfolio_report.summary_text(figures, self.hindi)

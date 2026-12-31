@@ -282,10 +282,10 @@ def _line(change: Change, hindi: bool) -> str:
         drop = _plain(Decimal(str(change.drop)))
         if hindi:
             parts.append(f"{name} पर वॉच: {change.time} पर {reference} से शुरू; {drop}% नीचे का स्तर {trigger}। "
-                         "भाव के अलर्ट अभी नहीं बने हैं, इसलिए मैं खुद नहीं बताऊँगी।")
+                         "जब तक Friday और यह PC चालू हैं, मैं आपको बताऊँगी।")
         else:
             parts.append(f"Watch {name} from {reference} at {change.time}; {drop}% lower is {trigger}. "
-                         "Price alerts aren't built yet, so I won't tell you on my own.")
+                         "I'll tell you while Friday and this PC are running.")
     else:
         parts.append(f"{name} की वॉच बंद होगी।" if hindi else f"Stop watching {name}.")
     return " ".join(parts)
