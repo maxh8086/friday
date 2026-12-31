@@ -425,7 +425,7 @@ def test_a_follow_up_action_does_not_add_the_left_line_of_an_older_group(env, bo
 
 
 # ---------------------------------------------------------------------------
-# After chat (v0.2.105): a request a model answers keeps the mail on the screen
+# After chat: a request a model answers keeps the mail on the screen
 # ---------------------------------------------------------------------------
 def test_a_chat_request_keeps_the_mail_on_screen(env, box, model, no_model, monkeypatch):
     show_bank(env)
@@ -469,3 +469,18 @@ def test_chat_does_not_extend_the_three_minutes(env, box, model, no_model, monke
     ask(env, "tell me about the history of tea")
 
     assert env.j.mail_focus["at"] == before
+
+
+def test_ask_claude_and_its_yes_keep_the_mail_on_screen(env, box, model, no_model, monkeypatch):
+    show_bank(env)
+
+    async def answer_ask(self, asked, answer):
+        return "Claude says tea is old.", "Claude", None
+    monkeypatch.setattr(server.Friday, "_answer_ask", answer_ask)
+
+    ask(env, "ask claude about the history of tea")
+    assert env.j.asks.current()["kind"] == "send_claude"
+    assert env.j.mail_focus is not None
+    ask(env, "yes")
+
+    assert env.j.mail_focus is not None

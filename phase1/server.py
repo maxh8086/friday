@@ -298,7 +298,7 @@ FIRST_LOOK_BUTTONS = ("trash", "archive", "tag")
 FIRST_LOOK_NAME = "first look"     # the announcement name of the spoken line (not stored, no toast)
 GROUP_SECONDS = 600                # a mail group session ("next" and the spoken actions on its group) lasts this long
 VOICE_PICKS = {"learn_voice": "enrol", "test_my_voice": "test_owner", "test_other_voice": "test_other"}   # the picker's voice tools
-MAIL_FOCUS_SECONDS = 180.0        # the mail on the screen can be referred to ("the second one", "archive it") this long
+MAIL_FOCUS_SECONDS = 180.0         # the mail on the screen can be referred to ("the second one", "archive it") this long
 
 
 def first_look_request(text):
@@ -4089,6 +4089,10 @@ class Friday:
             ask_question = None if yes_only else askclaude.parse(text)     # any engine: shown first, sent only after a yes
             if ask_question is None and asked is None:
                 self.last_search_text = ""       # "ask Claude" only takes the search of the reply just before it
+            # these two read the conversation before the router does, so the dropped reply is shortened first
+            if held is not None and (ask_question is not None or (asked is not None and answer is not None)):
+                self._drop_held(held)
+                dropped = True
             if asked is not None and answer is not None:          # the answer to "Should I search the web?"
                 await self.set_state("working")                   # the search and the answer can take minutes
                 if asked["kind"] in PORTFOLIO_ASKS:              # "Do you mean X?", the unlock and Sensex questions
@@ -4096,7 +4100,7 @@ class Friday:
                 else:
                     reply, answered_by, shown = await self._answer_ask(asked, answer)
                 private = private or asked["kind"] in ("mail_group",) + PORTFOLIO_ASKS   # group and portfolio turns are private
-                keep_focus = asked["kind"] in ("mail_group", "local")    # its yes or no is about the mail on the screen (a chat search too)
+                keep_focus = asked["kind"] in ("mail_group", "local", "send_claude")   # a mail action, or a chat's yes or no
                 keep_private = asked["kind"] == "local" and bool(getattr(asked.get("pending"), "private", False))
                 tier = 2
                 if asked["kind"] in PORTFOLIO_ASKS:
@@ -4293,6 +4297,7 @@ class Friday:
             elif ask_question is not None:       # "ask Claude ...": shown first, sent only after a yes
                 reply, ask_id, shown = await asyncio.to_thread(self._prepare_claude_send, ask_question)
                 tier = 1
+                keep_focus = True                    # "ask Claude" is chat too
             elif bg and not settings.is_personal():   # Claude is off here: no task is started
                 reply, tier = settings.off_text("Claude"), 1
             elif bg:

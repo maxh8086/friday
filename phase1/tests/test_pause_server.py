@@ -116,7 +116,7 @@ def test_a_closing_word_in_the_window_still_closes_it(env, monkeypatch):
 
 
 # ---------------------------------------------------------------------------
-# A dropped paused reply keeps only what was spoken (v0.2.105)
+# A dropped paused reply keeps only what was spoken
 # ---------------------------------------------------------------------------
 ONE, TWO, THREE = "Sentence one.", "Sentence two.", "Sentence three."
 FULL = f"{ONE} {TWO} {THREE}"
@@ -245,3 +245,20 @@ def test_a_paused_reply_dropped_by_a_new_conversation_is_shortened_in_the_old_on
     old_turns = [(t["role"], t["text"]) for t in conversations._load(conversations._path(old))["turns"]]
     assert old_turns == [("user", "tell me about the history of tea"), ("assistant", ONE)]
     assert all("close the conversation" not in text for _, text in stored_turns())   # nothing lands in the new one
+
+
+def test_a_paused_reply_is_shortened_before_ask_claude_reads_the_history(env, monkeypatch):
+    j = env.j
+    local_engine(monkeypatch, [])
+    cut_speech(j, monkeypatch, [([ONE], [TWO, THREE])])
+    ask(env, "tell me about the history of tea")
+    seen = []
+
+    def prepare(question):
+        seen.append(stored_turns())
+        return "Send this to Claude?", None, None
+    monkeypatch.setattr(j, "_prepare_claude_send", prepare)
+
+    ask(env, "ask claude about the history of coffee")
+
+    assert seen == [[("user", "tell me about the history of tea"), ("assistant", ONE)]]

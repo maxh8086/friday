@@ -80,11 +80,11 @@ TOOLS = [
         "parameters": {"type": "object", "properties": {}}}},
     {"type": "function", "function": {
         "name": "test_my_voice",
-        "description": "Test whether the owner's own voice is recognised, after Windows Hello.",
+        "description": "Score a few clips of the user's own voice against the saved voice print, when they ask to test their voice.",
         "parameters": {"type": "object", "properties": {}}}},
     {"type": "function", "function": {
         "name": "test_other_voice",
-        "description": "Test whether another person's voice is kept out.",
+        "description": "Score another person's voice against the owner's voice print, when the user asks to test this voice or someone else's.",
         "parameters": {"type": "object", "properties": {}}}},
 ]
 TOOL_NAMES = tuple(tool["function"]["name"] for tool in TOOLS)
