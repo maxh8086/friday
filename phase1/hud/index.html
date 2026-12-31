@@ -255,6 +255,7 @@
   .memory-bar input[type="search"] { flex: 1 1 260px; min-height: 32px; padding: 0 10px; color: var(--text); background: rgba(255,255,255,0.04); border: 1px solid var(--line-strong); font: 400 12px var(--mono); }
   .memory-bar button, .memory-lock button { min-height: 32px; padding: 0 12px; font: 500 12px var(--mono); color: var(--text); background: rgba(255,255,255,0.04); border: 1px solid var(--line-strong); cursor: pointer; }
   .memory-lock { display: flex; gap: 10px; align-items: center; margin: 0 0 10px; font-size: 11px; color: var(--dim); }
+  .memory-date { white-space: nowrap; }
   .conv-rows td .conv-state { color: var(--dim); }
   .conv-rows button + button { margin-left: 6px; }
 
@@ -2387,10 +2388,12 @@ function demoHandle(m) {
 let activeTab = 'command';
 function showTab(name) {
   activeTab = name;
+  const inTabs = [...document.querySelectorAll('#tabs [role="tab"]')].some(b => b.dataset.tab === name);
   document.querySelectorAll('#tabs [role="tab"]').forEach(b => {
     const on = b.dataset.tab === name;
     b.setAttribute('aria-selected', String(on));
-    b.tabIndex = on ? 0 : -1;
+    if (on || (!inTabs && b.dataset.tab === 'command')) b.tabIndex = 0;   // Memory is not a tab: Command stays reachable
+    else b.tabIndex = -1;
   });
   ['.left', '.core', '.right'].forEach(sel => { document.querySelector(sel).hidden = name !== 'command'; });
   if (name !== 'command') {                          // a mail pane shows on the Command tab only (v0.2.72)
@@ -2403,7 +2406,7 @@ function showTab(name) {
   $('view-sessions').hidden = name !== 'sessions';
   $('view-usage').hidden = name !== 'usage';
   $('view-memory').hidden = name !== 'memory';
-  if (name === 'memory') requestMemory(); else clearMemoryRows();      // leaving the view drops the rows it held
+  if (name === 'memory') { requestMemory(); $('memory-search').focus(); } else clearMemoryRows();      // leaving the view drops the rows it held
   if (name === 'sessions') renderSessions();
   if (name === 'usage') requestUsage();
 }
@@ -2421,8 +2424,9 @@ document.querySelectorAll('#tabs [role="tab"]').forEach(b => {
 let memoryItems = [];      // rows for this view; dropped on a lock, on a disconnect and on leaving the view
 let memoryLocked = 0;      // private items left out while the gate is closed: their number only
 let memoryError = false;   // the server could not read the memory
+let memoryLoaded = false;  // an ok reply has come for this view: only then does "Nothing remembered yet." show
 function clearMemoryRows() {
-  memoryItems = []; memoryLocked = 0;
+  memoryItems = []; memoryLocked = 0; memoryLoaded = false; memoryError = false;
   renderMemory();
 }
 function requestMemory() {
@@ -2438,14 +2442,16 @@ function renderMemory() {
   const body = $('memory-rows');
   body.textContent = '';
   $('memory-locked').hidden = memoryLocked === 0;
+  if (memoryLocked === 0 && document.activeElement === $('memory-unlock')) $('memory-search').focus();   // Unlock is gone: focus moves to the search box
   $('memory-locked-text').textContent = `${memoryLocked} ${memoryLocked === 1 ? 'private item' : 'private items'} (locked)`;
   if (memoryError) { memoryNote("Memory can't be opened."); return; }
   const q = $('memory-search').value.trim().toLowerCase();
   const rows = memoryItems.filter(it => !q || `${it.text}\n${it.source}`.toLowerCase().includes(q));
   rows.forEach(it => {
     const tr = document.createElement('tr');
-    [it.text, it.source, it.date].forEach(value => {
+    [it.text, it.source, it.date].forEach((value, i) => {
       const td = document.createElement('td');
+      if (i === 2) td.className = 'memory-date';
       td.textContent = value;
       tr.appendChild(td);
     });
@@ -2453,11 +2459,12 @@ function renderMemory() {
   });
   if (rows.length) return memoryNote('');
   if (q) return memoryNote('No match.');
-  memoryNote(memoryLocked ? '' : 'Nothing remembered yet.');
+  memoryNote(memoryLocked || !memoryLoaded ? '' : 'Nothing remembered yet.');
 }
 function memoryReceived(m) {
   if (activeTab !== 'memory') return;                  // a reply that came after the view was closed is not kept
   memoryError = m.state !== 'ok';
+  memoryLoaded = !memoryError;
   memoryItems = memoryError ? [] : (m.items || []);
   memoryLocked = memoryError ? 0 : (m.locked || 0);
   renderMemory();

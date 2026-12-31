@@ -445,3 +445,43 @@ def test_memory_view_reply_from_a_closed_view_is_not_kept():
     for name, text in (("index.html", INDEX), ("next.html", NEXT)):
         body = block(text, "function memoryReceived", "\n}\n")
         assert "activeTab !== 'memory'" in body, name
+
+
+# ---------------------------------------------------------------------------
+# Review corrections (text checks on both pages)
+# ---------------------------------------------------------------------------
+def test_nothing_remembered_line_only_after_a_loaded_reply():
+    for name, text in (("index.html", INDEX), ("next.html", NEXT)):
+        assert "let memoryLoaded = false" in text, name
+        render = js_block(text)
+        assert "memoryLoaded" in block(text, "function renderMemory", "\n}\n"), name
+        assert "memoryLoaded" in block(text, "function memoryReceived", "\n}\n"), name
+        clear = block(text, "function clearMemoryRows", "\n}\n")
+        assert "memoryLoaded = false" in clear and "memoryError = false" in clear, name
+        assert "Nothing remembered yet." in render, name
+
+
+def test_index_showtab_keeps_the_tablist_reachable_on_the_memory_view():
+    show = block(INDEX, "function showTab(name)", "\n}\n")
+    assert "tabIndex = 0" in show and "inTabs" in show, "Command must take tabIndex 0 when no tab is selected"
+
+
+def test_next_hides_the_back_button_and_fits_the_table():
+    assert re.search(r"#memory-back\s*\{[^}]*display:\s*none", NEXT)
+    assert re.search(r"#panel-memory\s+caption\s*\{[^}]*text-align:\s*left", NEXT)
+    assert re.search(r"#panel-memory\s+table\s*\{[^}]*table-layout:\s*fixed", NEXT)
+    assert re.search(r"#panel-memory[^{]*td\s*\{[^}]*overflow-wrap:\s*anywhere", NEXT)
+
+
+def test_date_cell_does_not_wrap_on_both_pages():
+    for name, text in (("index.html", INDEX), ("next.html", NEXT)):
+        assert re.search(r"\.memory-date\s*\{[^}]*white-space:\s*nowrap", text), name
+        assert "memory-date" in js_block(text), name
+
+
+def test_opening_the_view_focuses_search_and_unlock_moves_focus_away():
+    for name, text in (("index.html", INDEX), ("next.html", NEXT)):
+        assert "$('memory-search').focus()" in text, name
+        render = block(text, "function renderMemory", "\n}\n")
+        assert "document.activeElement === $('memory-unlock')" in render, name
+        assert "$('memory-search').focus()" in render, name

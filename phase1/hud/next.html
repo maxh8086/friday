@@ -811,6 +811,14 @@ body dialog.pnl#panel-memory{position:fixed}body #panel-memory>[data-close]{floa
 .memory-bar input[type=search]{flex:1 1 260px;min-height:32px;padding:0 10px;border:1px solid rgba(255,255,255,.28);border-radius:10px;background:rgba(255,255,255,.06);color:inherit;font:inherit;font-size:13px}
 body.lt .memory-bar input[type=search]{background:rgba(255,255,255,.7);border-color:rgba(60,64,140,.35);color:#111}
 .memory-lock{display:flex;gap:10px;align-items:center;margin:0 0 10px;font-size:12px;opacity:.85}
+#memory-back{display:none}
+#view-memory{padding-top:52px}
+#panel-memory caption{text-align:left}
+#panel-memory table{table-layout:fixed;width:100%}
+#panel-memory td{overflow-wrap:anywhere;white-space:normal}
+#panel-memory th{white-space:normal}
+#panel-memory .memory-date{white-space:nowrap}
+.memory-bar input[type=search]{min-width:0}
 #panel-sessions .conv-bar{display:flex;align-items:center;gap:8px;height:34px;margin:0 0 8px;padding:0 88px 0 0}
 #panel-sessions .conv-bar #conv-title{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #panel-sessions .conv-bar select{min-width:160px;height:34px}
@@ -2959,7 +2967,7 @@ function showTab(name) {
   }
   syncMailPane();
   if (name === 'command') $('transcript').scrollTop = $('transcript').scrollHeight;
-  if (name === 'memory') requestMemory(); else clearMemoryRows();      // leaving the view drops the rows it held
+  if (name === 'memory') { requestMemory(); $('memory-search').focus(); } else clearMemoryRows();      // leaving the view drops the rows it held
   if (name === 'sessions') renderSessions();
   if (name === 'usage') requestUsage();
 }
@@ -2977,8 +2985,9 @@ document.querySelectorAll('#tabs [role="tab"]').forEach(b => {
 let memoryItems = [];      // rows for this view; dropped on a lock, on a disconnect and on leaving the view
 let memoryLocked = 0;      // private items left out while the gate is closed: their number only
 let memoryError = false;   // the server could not read the memory
+let memoryLoaded = false;  // an ok reply has come for this view: only then does "Nothing remembered yet." show
 function clearMemoryRows() {
-  memoryItems = []; memoryLocked = 0;
+  memoryItems = []; memoryLocked = 0; memoryLoaded = false; memoryError = false;
   renderMemory();
 }
 function requestMemory() {
@@ -2994,14 +3003,16 @@ function renderMemory() {
   const body = $('memory-rows');
   body.textContent = '';
   $('memory-locked').hidden = memoryLocked === 0;
+  if (memoryLocked === 0 && document.activeElement === $('memory-unlock')) $('memory-search').focus();   // Unlock is gone: focus moves to the search box
   $('memory-locked-text').textContent = `${memoryLocked} ${memoryLocked === 1 ? 'private item' : 'private items'} (locked)`;
   if (memoryError) { memoryNote("Memory can't be opened."); return; }
   const q = $('memory-search').value.trim().toLowerCase();
   const rows = memoryItems.filter(it => !q || `${it.text}\n${it.source}`.toLowerCase().includes(q));
   rows.forEach(it => {
     const tr = document.createElement('tr');
-    [it.text, it.source, it.date].forEach(value => {
+    [it.text, it.source, it.date].forEach((value, i) => {
       const td = document.createElement('td');
+      if (i === 2) td.className = 'memory-date';
       td.textContent = value;
       tr.appendChild(td);
     });
@@ -3009,11 +3020,12 @@ function renderMemory() {
   });
   if (rows.length) return memoryNote('');
   if (q) return memoryNote('No match.');
-  memoryNote(memoryLocked ? '' : 'Nothing remembered yet.');
+  memoryNote(memoryLocked || !memoryLoaded ? '' : 'Nothing remembered yet.');
 }
 function memoryReceived(m) {
   if (activeTab !== 'memory') return;                  // a reply that came after the view was closed is not kept
   memoryError = m.state !== 'ok';
+  memoryLoaded = !memoryError;
   memoryItems = memoryError ? [] : (m.items || []);
   memoryLocked = memoryError ? 0 : (m.locked || 0);
   renderMemory();

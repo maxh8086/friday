@@ -420,7 +420,8 @@ def _flush_friday(busy):
     sent = []
 
     async def send(message):
-        sent.append(message.get("type"))
+        if message.get("type") != "private_state":      # the Memory panel's own message: not what these tests check
+            sent.append(message.get("type"))
 
     async def say_line(who, text, **_):
         pass
