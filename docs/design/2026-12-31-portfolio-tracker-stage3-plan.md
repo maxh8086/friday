@@ -10,7 +10,7 @@
 
 **Spec:** [portfolio tracker design](2026-12-30-portfolio-tracker-design.md), "CDSL import", as narrowed by the owner on 31 December 2026 (item P.2 in [the plan](../PLAN.md)). This file replaces the earlier version that counted holdings from mail. The broker study that was added to it is built or dropped; see [broker holdings design](2026-12-31-broker-holdings-design.md).
 
-Status: **not built.** Branch `feat/portfolio-cdsl-import`.
+Status: **built (tasks 0 to 5), not yet tried on real mail.** Branch `feat/portfolio-cdsl-import`.
 
 ## Global constraints
 

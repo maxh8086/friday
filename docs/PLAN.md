@@ -86,7 +86,7 @@ The automated tests fake Google, the brokers, the microphone and the models, so 
 | # | Item | Design | State | Depends on | Needs from the owner | Size |
 |---|---|---|---|---|---|---|
 | 4.1 | Microsoft office: calendar, reminders, tasks and mail through classic Outlook on a work PC. The owner plans this **next** (31 December); no work starts before that planning. Also covers where OneNote (5.2) and OneDrive (2.2) fit | [device sync](design/2026-12-29-friday-device-sync-design.md) §11 | approved, not built | the planning | the planning; the company's permission to install Friday and read work mail | L |
-| P.2 | CDSL mail of the last year gives companies to follow, asking "watchlist or portfolio?"; no quantities or status from it | [plan](design/2026-12-31-portfolio-tracker-stage3-plan.md), to be rewritten | approved, not built | | a masked sample mail | M |
+| P.2 | CDSL mail of the last year gives companies to follow, asking "watchlist or portfolio?"; no quantities or status from it | [plan](design/2026-12-31-portfolio-tracker-stage3-plan.md) | built, not yet tried on real mail | | a masked sample mail | M |
 | P.4 | News and corporate events, only for companies in the portfolio and watchlist. Neither broker's MCP server offers them; Upstox has a News API outside it (not tried) | portfolio design stage 5 | approved, not built | | which source | M |
 | P.6 | Every read-only broker command by voice (funds, positions, orders, IPOs); nothing that executes | needs design | wanted by the owner (31 December) | | approve a design | L |
 | V.2 | Measure whether voices separate on this laptop: owner, relatives, TV, Hindi and English | [speaker profiles](design/2026-12-29-speaker-profiles-design.md) stage 2; [plan](superpowers/plans/2026-12-30-voice-measurement.md) | partly done: the owner is scored and enrolled (31 December), and ordinary requests are now scored; "test my voice" and other people and TV are not, thresholds not set | | a second person and the TV; approve the thresholds | S |
@@ -169,7 +169,7 @@ None open. G.1 to G.3 are fixed.
 | [broker holdings](design/2026-12-31-broker-holdings-design.md) | built v0.2.100; open 0.7 |
 | [sheet lookup](design/2026-12-31-portfolio-sheet-lookup-design.md) | built v0.2.99 |
 | [portfolio stage 2 plan](design/2026-12-31-portfolio-tracker-stage2-plan.md) | built v0.2.99 (BSE list dropped); open 0.8 |
-| [portfolio stage 3 plan](design/2026-12-31-portfolio-tracker-stage3-plan.md) | not built; to be rewritten (P.2) |
+| [portfolio stage 3 plan](design/2026-12-31-portfolio-tracker-stage3-plan.md) | built, not yet tried on real mail (P.2) |
 | [remember that plan](design/2026-12-31-remember-web-answer-plan.md) | built v0.2.101 |
 | [broker sync plan](design/2026-12-31-upstox-sync-plan.md) | built v0.2.100 |
 | [voice measurement plan](superpowers/plans/2026-12-30-voice-measurement.md) | script built v0.2.82; measuring partly done (V.2) |
