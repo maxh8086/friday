@@ -10,7 +10,7 @@
 
 **Spec:** [memory design §4.11](2026-12-29-friday-memory-design.md) (approved), extended by the owner's decisions below.
 
-**State:** draft, waiting for the owner's approval. No code written.
+**State:** approved by the owner on 31 December 2026; built on `feat/remember-web-answer`.
 
 ## Decided by the owner (31 December 2026)
 
