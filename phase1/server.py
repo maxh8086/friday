@@ -3932,7 +3932,13 @@ class Friday:
                     await self._say_private(ask.text, False)
                 finally:
                     self._medicine_speaking = False
-                await asyncio.to_thread(medicines.asked, ask.dose_ids, now)
+                if ask.kind == "remind":                  # a line only: no answer is waited for
+                    await asyncio.to_thread(medicines.reminded, ask.dose_ids, now)
+                    return
+                if ask.kind == "when":                    # "dawai kitne baje li?": a time for two minutes
+                    await asyncio.to_thread(medicines.when_asked, ask.dose_ids, now)
+                else:
+                    await asyncio.to_thread(medicines.asked, ask.dose_ids, now)
                 if settings.follow_up() and not self.muted:
                     self.follow_pending = True            # as after a spoken reply: "haan" needs no wake name
                     asyncio.create_task(self._open_follow_up())

@@ -56,26 +56,38 @@ class Change:
     medicine: str
     times: tuple = ()
     reason: str = ""                 # "for BP": kept on the medicine's record; never in a dose line or the missed news
+    follow: str = "each"             # "each" (asks at T, T+1h, T+2h) or "missed" (reminds at T, asks once at T+2h)
+    labels: tuple = ()               # the words and the time per slot: "after breakfast, 9 am", "9 am"
 
 
 @dataclass(frozen=True)
 class Ask:
-    """A yes or no question for one person's doses due at one time. person is "" for the owner."""
+    """What to say for one person's doses due at one time. person is "" for the owner. kind: "ask" (yes or no, "dawai le
+    li?"), "remind" (a line, "dawai ka time ho gaya") or "when" (the time, "dawai kitne baje li?")."""
     person: str
     text: str
     dose_ids: tuple
+    kind: str = "ask"
 
 
 @dataclass(frozen=True)
 class Intake:
-    """A medicine registration waiting for its next answer (60 s). step: "name" | "reason" | "time" (the question asked).
-    reason None means not asked yet; "" means skipped. kind "add" is the only kind for now."""
+    """A registration waiting for its next answer (60 s). step: the question asked: "name", "reason", "time", "meal",
+    "confirm", "follow". reason None means not asked yet, "" means skipped. slots: (time, label, approximate) per dose
+    time. pending: (part, count) approximate parts still waiting for "before or after <meal>?"."""
     kind: str
     person: str
     name: str | None
     reason: str | None
-    times: tuple
     step: str
+    slots: tuple = ()
+    pending: tuple = ()
+    confirmed: bool = False
+    follow: str | None = None
+
+    @property
+    def times(self):
+        return tuple(time for time, _label, _approx in self.slots)
 
 
 @dataclass(frozen=True)
@@ -356,8 +368,8 @@ def _answer_parts(text):
 
 
 def _add_or_bad(name, who, times, bad, reason=""):
-    if not name or bad or not times:
-        return ("add_bad", None)
+    if bad:
+        return ("add_bad", None)                      # a digit hour with no am or pm: refused with the forms
     return ("add", Change("add", who, name, tuple(times), reason))
 
 
@@ -436,6 +448,8 @@ def _is_medicine_talk(text):
 def is_request(text):
     """True for a medicine command, a records request, a medicine answer or a medicine question. Reads no file."""
     raw = text or ""
+    if start(raw) is not None:
+        return True
     if REMIND.search(raw):
         return False
     answer = _answer_parts(raw)
@@ -489,7 +503,8 @@ def _sync(data, now):
                 have.add((med["id"], due))
                 data["doses"].append({"id": uuid.uuid4().hex, "medicine": med["id"], "person": med["person"],
                                       "name": med["name"], "due": due, "state": "open", "taken_at": None,
-                                      "asks": 0, "told": False})
+                                      "asks": 0, "told": False, "reminded": False, "when": "none",
+                                      "when_asked": False})
                 changed = True
     if last != today.isoformat():
         data["synced_on"] = today.isoformat()
@@ -499,6 +514,12 @@ def _sync(data, now):
             dose["state"] = "missed"
             dose["told"] = False
             changed = True
+    last_when = data.get("last_when")
+    if last_when and now - last_when["at"] > WHEN_WINDOW:
+        for dose in data["doses"]:
+            if dose["id"] in last_when["ids"] and dose.get("when") == "asked":
+                dose["when"] = "unanswered"
+                changed = True
     return changed
 
 
@@ -562,10 +583,28 @@ def _apply_answer(data, now, name, kind, bare):
     return Reply("Okay, I'll ask again later."), False
 
 
+def _follow_of(data, dose):
+    med = next((item for item in data["medicines"] if item["id"] == dose["medicine"]), None)
+    return (med or {}).get("follow", "each")
+
+
+def _group_ids(data, dose, states):
+    return tuple(other["id"] for other in data["doses"]
+                 if other["person"] == dose["person"] and other["state"] in states and other["due"] == dose["due"])
+
+
+def _ask_for(data, dose, kind, ids):
+    name = "" if dose["person"] == OWNER else _display(data, dose["person"])
+    words = {"remind": "dawai ka time ho gaya.", "when": "dawai kitne baje li?", "ask": "dawai le li?"}[kind]
+    text = words[:1].upper() + words[1:] if not name else f"{name}, {words}"
+    return Ask(name, text, ids, kind)
+
+
 def next_ask(now=None):
-    """The next question to ask, or None. One question at a time (ASK_GAP apart). A dose is asked at its time and
-    again at each hour after, until a yes, a skip, or the missed mark at T+3h. The caller asks only while someone is
-    at the computer."""
+    """The next thing to say about a dose, or None. One question at a time (ASK_GAP apart). "each" medicines: asked at
+    the time and each hour after, until a yes, a skip, or the missed mark at T+3h. "missed" medicines: a reminder at the
+    time, then one question at T+2h if nothing was recorded. Once a dose is missed, the time is asked once ("when").
+    The caller asks only while someone is at the computer."""
     now = time.time() if now is None else now
     with _lock:
         data = load()
@@ -574,25 +613,69 @@ def next_ask(now=None):
         last = data["last_ask"]
         if last and 0 <= now - last["at"] < ASK_GAP:
             return None
-        for dose in sorted(data["doses"], key=lambda item: item["due"]):
+        doses = sorted(data["doses"], key=lambda item: item["due"])
+        for dose in doses:
             if dose["state"] != "open" or dose["due"] > now:
+                continue
+            if _follow_of(data, dose) == "missed":
+                if not dose.get("reminded"):
+                    return _ask_for(data, dose, "remind", _group_ids(data, dose, ("open",)))
+                if dose["asks"] == 0 and dose["due"] + 2 * ASK_EVERY <= now < dose["due"] + MISSED_AFTER:
+                    return _ask_for(data, dose, "ask", _group_ids(data, dose, ("open",)))
                 continue
             slot = int((now - dose["due"]) // ASK_EVERY)
             if slot >= MISSED_AFTER // ASK_EVERY or slot <= dose.get("slot", -1):
                 continue                                  # past the last hour, or already asked in this hour
-            ids = tuple(other["id"] for other in data["doses"]
-                        if other["person"] == dose["person"] and other["state"] == "open"
-                        and other["due"] == dose["due"])
-            if dose["person"] == OWNER:
-                return Ask("", "Dawai le li?", ids)
-            name = _display(data, dose["person"])
-            return Ask(name, f"{name}, dawai le li?", ids)
+            return _ask_for(data, dose, "ask", _group_ids(data, dose, ("open",)))
+        for dose in doses:
+            if dose["state"] == "missed" and dose.get("when", "none") == "none" and not dose.get("when_asked"):
+                return _ask_for(data, dose, "when", _group_ids(data, dose, ("missed",)))
         return None
 
 
+def reminded(dose_ids, now=None):
+    """Records that the time reminder was said for these doses (a "missed" medicine)."""
+    ids = set(dose_ids)
+    with _lock:
+        data = load()
+        for dose in data["doses"]:
+            if dose["id"] in ids:
+                dose["reminded"] = True
+        save(data, time.time() if now is None else now)
+
+
+def when_asked(dose_ids, now=None):
+    """Records that "dawai kitne baje li?" was asked for these missed doses; a time answer counts for two minutes."""
+    now = time.time() if now is None else now
+    ids = set(dose_ids)
+    with _lock:
+        data = load()
+        person = None
+        for dose in data["doses"]:
+            if dose["id"] in ids:
+                dose["when"] = "asked"
+                dose["when_asked"] = True
+                person = person if person is not None else dose["person"]
+        if person is not None:
+            data["last_when"] = {"ids": sorted(ids), "at": now, "person": person}
+        save(data, now)
+
+
+def _news_due(dose, now):
+    """The owner is told of a missed dose once the time question is answered "not taken" or went unanswered, or when it
+    could not be asked by the end of the day. A time given means no news."""
+    when = dose.get("when", "none")
+    if when in ("not_taken", "unanswered"):
+        return True
+    if when == "none":
+        here = datetime.fromtimestamp(now)
+        return here.date() > datetime.fromtimestamp(dose["due"]).date() or here.hour >= 23
+    return False
+
+
 def owner_news(now=None):
-    """(message, dose_ids) for each missed dose the owner has not been told about. Several misses of one person at one
-    time are one message. Call news_told(dose_ids) once it is said."""
+    """(message, dose_ids) for each missed dose the owner has not been told about (see _news_due). Several misses of one
+    person at one time are one message. Call news_told(dose_ids) once it is said."""
     now = time.time() if now is None else now
     with _lock:
         data = load()
@@ -600,16 +683,93 @@ def owner_news(now=None):
             save(data, now)
         groups = {}
         for dose in sorted(data["doses"], key=lambda item: item["due"]):
-            if dose["state"] == "missed" and not dose["told"]:
+            if dose["state"] == "missed" and not dose["told"] and _news_due(dose, now):
                 groups.setdefault((dose["person"], dose["due"]), []).append(dose)
         news = []
         for (person, due), doses in groups.items():
             who = "You" if person == OWNER else _display(data, person)
             message = f"{who} did not confirm the {_clock_full(due)} medicine."
-            if all(dose["asks"] == 0 for dose in doses):
+            if all(dose["asks"] == 0 and dose.get("when", "none") == "none" for dose in doses):
                 message += " I couldn't ask."
             news.append((message, tuple(dose["id"] for dose in doses)))
         return news
+
+
+def _when_time(clean, due, now):
+    """The clock time of a short answer on the dose's day: the one at or before now, nearest the dose. "future" when
+    the time is not yet reached, None when there is no time."""
+    if len(clean.split()) > 4:
+        return None
+    match = re.search(r"(?<!\d)(\d{1,2})(?::(\d{2}))?(?!\d)\s*(am|pm)?", clean)
+    if not match:
+        return None
+    hour, minute, ampm = int(match.group(1)), int(match.group(2) or 0), match.group(3)
+    if hour > 23 or minute > 59 or (ampm and not 1 <= hour <= 12):
+        return None
+    if ampm:
+        hours = [hour % 12 + (12 if ampm == "pm" else 0)]
+    elif hour == 0 or hour >= 13:
+        hours = [hour]
+    else:
+        hours = [hour % 12, hour % 12 + 12]
+    day = datetime.fromtimestamp(due).date()
+    stamps = [datetime.combine(day, dtime(item, minute)).timestamp() for item in hours]
+    past = [stamp for stamp in stamps if stamp <= now]
+    if not past:
+        return "future"
+    return min(past, key=lambda stamp: abs(stamp - due))
+
+
+def _when_answer(raw, now):
+    """The answer to "dawai kitne baje li?" for a missed dose asked within two minutes: "abhi li" (taken now), "nahi li"
+    or "not taken" (stays missed, the owner is told), "skip", or a time (taken then). None for anything else, and when
+    the medicines file cannot be read (an ordinary sentence is never refused for it)."""
+    clean = _clean(raw).casefold()
+    if not WHEN_WORDS.search(clean):
+        return None
+    try:
+        with _lock:
+            data = load()
+            last = data.get("last_when")
+            if not last or not 0 <= now - last["at"] <= WHEN_WINDOW:
+                return None
+            doses = [dose for dose in data["doses"] if dose["id"] in last["ids"] and dose.get("when") == "asked"]
+            if not doses:
+                return None
+            who = "You" if doses[0]["person"] == OWNER else _display(data, doses[0]["person"])
+            if clean in ("abhi li", "abhi", "now", "abhi liya"):
+                for dose in doses:
+                    dose.update(state="taken", taken_at=now, when="now")
+                reply = Reply(f"Noted. {who} took the medicine at {_clock(now)}.")
+            elif clean in ("nahi li", "not taken", "nahi", "nahi liya"):
+                for dose in doses:
+                    dose["when"] = "not_taken"
+                reply = Reply("Okay, it stays missed.")
+            elif clean == "skip":
+                for dose in doses:
+                    dose.update(state="skipped", when="skip")
+                reply = Reply("Okay, skipped it.")
+            else:
+                taken = _when_time(clean, doses[0]["due"], now)
+                if taken is None:
+                    return None                           # not an answer: the question stays open
+                if taken == "future":
+                    last["tries"] = last.get("tries", 0) + 1
+                    if last["tries"] < 2:
+                        save(data, now)
+                        name = "" if doses[0]["person"] == OWNER else _display(data, doses[0]["person"])
+                        return Reply(f"{name}, dawai kitne baje li?" if name else "Dawai kitne baje li?")
+                    for dose in doses:
+                        dose["when"] = "unanswered"
+                    reply = Reply("Okay, it stays missed.")
+                else:
+                    for dose in doses:
+                        dose.update(state="taken", taken_at=taken, when="time")
+                    reply = Reply(f"Noted. {who} took the medicine at {_clock(taken)}.")
+            save(data, now)
+            return reply
+    except StoreError:
+        return None
 
 
 def news_told(dose_ids):
@@ -629,14 +789,20 @@ def news_told(dose_ids):
 # ---------------------------------------------------------------------------
 # Records
 # ---------------------------------------------------------------------------
+def _med_text(med):
+    labels = med.get("labels") or [_hm(*map(int, text.split(":"))) for text in med["times"]]
+    text = f"{med['name']} at {_join(labels)}"
+    if med.get("reason"):
+        text += f" (for {med['reason']})"
+    return text + f", {_follow_text(med.get('follow', 'each'))}"
+
+
 def _person_text(data, key, now):
     who = "Your" if key == OWNER else f"{_display(data, key)}'s"
     lines = []
     meds = [med for med in data["medicines"] if med["person"] == key and med["active"]]
     if meds:
-        lines.append(f"{who} medicines: " + "; ".join(
-            f"{med['name']} at {_times_text(med['times'])}" + (f" (for {med['reason']})" if med.get("reason") else "")
-            for med in meds) + ".")
+        lines.append(f"{who} medicines: " + "; ".join(_med_text(med) for med in meds) + ".")
     recent = sorted((dose for dose in data["doses"] if dose["person"] == key and dose["due"] >= now - 7 * 86400),
                     key=lambda dose: dose["due"])
     for dose in recent:
@@ -672,10 +838,7 @@ def _reply_for(data, request, now):
     if kind == "add_bad":
         return Reply(REFUSED)
     if kind == "add":
-        change = payload
-        if not change.reason:
-            return Reply(REASON_Q, wait=Intake("add", change.person, change.medicine, None, change.times, "reason"))
-        return Reply(_readback(change), confirm=change)
+        return _advance(intake_from_change(payload))
     if kind == "stop":
         change = payload
         who = change.person or "you"
@@ -693,32 +856,120 @@ def _reply_for(data, request, now):
     return Reply(_person_text(data, key, now))
 
 
+
+# ---------------------------------------------------------------------------
+# Registration dialog: approximate times (part of the day + meal), exact times, counts, the follow-up choice
+# ---------------------------------------------------------------------------
+SCHEDULE = {("before", "breakfast"): "08:00", ("after", "breakfast"): "09:00",
+            ("before", "lunch"): "13:00", ("after", "lunch"): "14:00",
+            ("before", "evening tea"): "17:00", ("after", "evening tea"): "18:00",
+            ("before", "dinner"): "20:00", ("after", "dinner"): "21:00"}
+MEAL_OF_PART = {"morning": "breakfast", "afternoon": "lunch", "evening": "evening tea", "night": "dinner"}
+PART_WORD = re.compile(r"\b(morning|afternoon|evening|night|subah|savere|dopahar|shaam|raat)\b(?:\s+(\d))?"
+                       r"|(सुबह|दोपहर|शाम|रात)(?:\s+(\d))?", re.I)
+PART_OF_WORD = {"morning": "morning", "subah": "morning", "savere": "morning", "सुबह": "morning",
+                "afternoon": "afternoon", "dopahar": "afternoon", "दोपहर": "afternoon",
+                "evening": "evening", "shaam": "evening", "शाम": "evening",
+                "night": "night", "raat": "night", "रात": "night"}
+MEAL_WORD = re.compile(r"\b(before|after|pehle|baad)\s+(breakfast|nashta|lunch|dinner|evening tea|chai)\b", re.I)
+MEAL_OF_WORD = {"breakfast": "breakfast", "nashta": "breakfast", "lunch": "lunch", "dinner": "dinner",
+                "evening tea": "evening tea", "chai": "evening tea"}
+WHEN_OF_WORD = {"before": "before", "pehle": "before", "after": "after", "baad": "after"}
+YES_WORDS = {"yes", "haan", "ha", "right", "sahi", "theek", "correct", "ok", "okay", "yes right"}
+ONE_OFF = re.compile(r"\bin\s+\d+\s+(?:minutes?|mins?|hours?)\b|\b\d+\s+minutes?\s+baad\b|\btomorrow\b"
+                     r"|\bkal\b|\bin an hour\b", re.I)
+MED_NAME_WORDS = re.compile(r"\b(?:medicines?|dawai|dawaiyan|dawa|goli|goliyan|tablets?|pills?|reminder)\b", re.I)
+ADD_START = re.compile(r"(?:add|set)\s+(?:a\s+|an\s+)?(?:medicine|dawai)(?:\s+reminder)?(?P<rest>(?:\s+.+)?)", re.I)
+YAAD_START = re.compile(r"(?:(?P<who>.+?)\s+(?:ki|ka)\s+)?(?:meri|mera|my)?\s*(?:dawai|dawaiyan|medicines?)\s+yaad\s+"
+                        r"(?:rakho|rakhna|rakhiye|dilao)(?P<rest>(?:\s+.+)?)", re.I)
+TAKE_START = re.compile(r"remind me to take\s+(?P<rest>.+)", re.I)
+WHEN_WORDS = re.compile(r"\d|abhi|nahi|not taken|skip|baje|बजे|अभी|नहीं", re.I)
+WHEN_WINDOW = 120                                # the missed-dose time answer counts this long after it was asked
+FOLLOW_Q = "Shall I follow up after each reminder, or only if you miss it?"
+
 NAME_Q = "Please tell me the name of the medicine and what you take it for."
 REASON_Q = "What is it for? Say skip to leave it out."
 TIME_Q = "What time should I remind you? For example 9 am, or 9 am and 9 pm."
 
 
+def _join(items):
+    items = list(items)
+    return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1]
+
+
+def _follow_text(follow):
+    return "follow up only if you miss it" if follow == "missed" else "follow up after each reminder"
+
+
 def _readback(change):
     who = change.person or "you"
     for_reason = f" for {change.reason}" if change.reason else ""
-    return f"Add {change.medicine} for {who} at {_times_text(change.times)}{for_reason}? Yes or no. {ALARM}"
+    labels = change.labels or tuple(_hm(*map(int, t.split(":"))) for t in change.times)
+    return (f"Add {change.medicine} for {who} at {_join(labels)}{for_reason}, {_follow_text(change.follow)}? "
+            f"Yes or no. {ALARM}")
+
+
+def _meal_slot(part, count, when, meal):
+    clock = SCHEDULE[(when, meal)]
+    said = (f"{part} {count}, " if count else "") + f"{when} {meal}"
+    return (clock, f"{said}, {_hm(*map(int, clock.split(':')))}", True)
+
+
+def _slots_from(text):
+    """(slots, pending, bad) for the words of a time answer: exact clock times, approximate parts (morning, night,
+    ...) with an explicit meal ("after breakfast") or waiting for one, and counts ("morning 1", "1-0-1")."""
+    clean = _clean(text).casefold()
+    found = _split(clean)
+    if found[2]:
+        return [(t, _hm(*map(int, t.split(":"))), False) for t in found[2]], [], found[3]
+    triple = re.fullmatch(r"(\d)\s*-\s*(\d)\s*-\s*(\d)", clean)
+    if triple:
+        parts = [("morning", triple.group(1)), ("afternoon", triple.group(2)), ("night", triple.group(3))]
+    else:
+        parts = []
+        for match in PART_WORD.finditer(clean):
+            word = (match.group(1) or match.group(3) or "").casefold()
+            parts.append((PART_OF_WORD[word], match.group(2) or match.group(4)))
+    meals = [(match.group(1), MEAL_OF_WORD[match.group(2)]) for match in MEAL_WORD.finditer(clean)]
+    slots, pending = [], []
+    for index, (part, count) in enumerate(parts):
+        if count == "0":
+            continue                                        # "1-0-1": no afternoon dose
+        if index < len(meals):
+            when, meal = meals[index]
+            slots.append(_meal_slot(part, count, WHEN_OF_WORD[when], meal))
+        else:
+            pending.append((part, count))
+    return slots, pending, False
 
 
 def _advance(intake):
-    """The next question of a registration, or the read-back (Yes or No) when all four parts are known."""
+    """The next question of a registration, or the read-back (Yes or No) when every part is known."""
     if intake.name is None:
         return Reply(NAME_Q, wait=replace(intake, step="name"))
     if intake.reason is None:
         return Reply(REASON_Q, wait=replace(intake, step="reason"))
-    if not intake.times:
+    if intake.pending:
+        part, _count = intake.pending[0]
+        return Reply(f"Before or after {MEAL_OF_PART[part]}?", wait=replace(intake, step="meal"))
+    if not intake.slots:
         return Reply(TIME_Q, wait=replace(intake, step="time"))
-    change = Change(intake.kind, intake.person, intake.name, tuple(intake.times), intake.reason)
+    if any(approx for _t, _l, approx in intake.slots) and not intake.confirmed:
+        return Reply(confirm_text(intake), wait=replace(intake, step="confirm"))
+    if intake.follow is None:
+        return Reply(FOLLOW_Q, wait=replace(intake, step="follow"))
+    change = Change(intake.kind, intake.person, intake.name, intake.times, intake.reason, intake.follow,
+                    tuple(label for _t, label, _approx in intake.slots))
     return Reply(_readback(change), confirm=change)
 
 
+def confirm_text(intake):
+    clocks = _join(_hm(*map(int, t.split(":"))) for t in intake.times)
+    return f"I'll remind at {clocks}. Is that right, or tell me another time?"
+
+
 def answer(intake, text, now=None):
-    """The answer to a registration question: "cancel" or "no" drops it; "skip" leaves the reason out; anything else
-    is the answer to the question asked. Returns the next question or the read-back."""
+    """The answer to a registration question: "cancel" or "no" drops it; anything else answers the question asked."""
     word = _clean(text).casefold()
     if word in ("cancel", "no"):
         return Reply("Not added.")
@@ -727,10 +978,62 @@ def answer(intake, text, now=None):
         return _advance(replace(intake, name=name)) if name else Reply(NAME_Q, wait=intake)
     if intake.step == "reason":
         return _advance(replace(intake, reason="" if word == "skip" else _clean(text)))
-    found = _split(text)                              # the time step: the times of the answer, refused if bad
-    if found[2] and not found[3]:
-        return _advance(replace(intake, times=tuple(found[2])))
+    if intake.step == "meal":
+        when = re.search(r"\b(before|after|pehle|baad)\b", word)
+        if when is None:
+            return Reply(f"Before or after {MEAL_OF_PART[intake.pending[0][0]]}?", wait=intake)
+        part, count = intake.pending[0]
+        slot = _meal_slot(part, count, WHEN_OF_WORD[when.group(1)], MEAL_OF_PART[part])
+        return _advance(replace(intake, slots=intake.slots + (slot,), pending=intake.pending[1:]))
+    if intake.step == "confirm":
+        if word in YES_WORDS:
+            return _advance(replace(intake, confirmed=True))
+        slots, pending, _bad = _slots_from(text)           # a said time replaces the confirmed one
+        if slots or pending:
+            return _advance(replace(intake, slots=tuple(slots), pending=tuple(pending), confirmed=False))
+        return Reply(confirm_text(intake), wait=intake)
+    if intake.step == "follow":
+        return _advance(replace(intake, follow="missed" if "miss" in word else "each"))
+    slots, pending, _bad = _slots_from(text)                # the time step
+    if slots or pending:
+        return _advance(replace(intake, slots=tuple(slots), pending=tuple(pending), confirmed=False))
     return Reply(TIME_Q, wait=replace(intake, step="time"))
+
+
+def trigger_intake(rest, who=None):
+    """The registration a trigger sentence starts: the name (medicine words removed), the reason, the exact times."""
+    name, for_who, times, bad, reason = _split(rest or "")
+    name = " ".join(MED_NAME_WORDS.sub(" ", name).split())
+    slots = () if bad else tuple((t, _hm(*map(int, t.split(":"))), False) for t in times)
+    person = _name(for_who) if for_who else (who if who is not None else OWNER)
+    return Intake("add", person, name or None, reason or None, "", slots)
+
+
+def intake_from_change(change):
+    slots = tuple((t, _hm(*map(int, t.split(":"))), False) for t in change.times)
+    return Intake("add", change.person, change.medicine or None, change.reason or None, "", slots)
+
+
+def start(raw):
+    """The Reply that starts a registration (an add form, or a trigger sentence), or None. Reads no file."""
+    if ONE_OFF.search(raw):
+        return None                                   # "in 20 minutes", "tomorrow": an ordinary reminder
+    clean = _clean(raw)
+    match = YAAD_START.fullmatch(clean)                # before the add forms: "meri dawai" + "yaad rakho" is no name
+    if match:
+        return _advance(trigger_intake(match.group("rest"), _name(match.group("who")) if match.group("who") else None))
+    request = _parse_request(raw)
+    if request is not None and request[0] == "add":
+        return _advance(intake_from_change(request[1]))
+    if request is not None and request[0] == "add_bad":
+        return Reply(REFUSED)
+    match = ADD_START.fullmatch(clean)
+    if match:
+        return _advance(trigger_intake(match.group("rest")))
+    match = TAKE_START.fullmatch(clean)
+    if match and (MED_WORD.search(match.group("rest")) or TABLET.search(match.group("rest"))):
+        return _advance(trigger_intake(match.group("rest")))
+    return None
 
 
 def is_echo(text, spoken):
@@ -775,10 +1078,13 @@ def confirm(change, now=None):
             same[0]["times"] = list(change.times)
             same[0]["added"] = now
             same[0]["reason"] = change.reason
+            same[0]["follow"] = change.follow
+            same[0]["labels"] = list(change.labels)
         else:
             data["medicines"].append({"id": uuid.uuid4().hex, "person": key, "who": change.person,
                                       "name": change.medicine, "times": list(change.times), "added": now,
-                                      "active": True, "reason": change.reason})
+                                      "active": True, "reason": change.reason, "follow": change.follow,
+                                      "labels": list(change.labels)})
         text = f"Added {change.medicine} for {who} at {_times_text(change.times)}."
         if key != OWNER and key not in data["noted"]:
             data["noted"].append(key)
@@ -809,6 +1115,14 @@ def handle(text, now, spoken_over=False):
     """The Reply for a medicine sentence, or None when the text is not one. spoken_over: the turn arrived while Friday
     was speaking, so an answer records nothing and returns None."""
     raw = text or ""
+    if spoken_over and (is_answer(raw) or WHEN_WORDS.search(raw)):
+        return None                                   # her own question heard back: nothing recorded
+    when = _when_answer(raw, now)
+    if when is not None:
+        return when
+    begun = None if spoken_over else start(raw)
+    if begun is not None:
+        return begun
     if REMIND.search(raw):
         return None
     answer = _answer_parts(raw)

@@ -23,8 +23,8 @@ def at(hour, minute=0, day=31):
 
 def add_and_confirm(text, now):
     reply = medicines.handle(text, now)
-    if reply.wait is not None:                       # no reason given: "skip" (the reason question is tested apart)
-        reply = medicines.answer(reply.wait, "skip", now)
+    while reply.wait is not None:                    # a reason and the follow-up are skipped here (tested apart)
+        reply = medicines.answer(reply.wait, "skip" if reply.wait.step == "reason" else "each", now)
     assert reply is not None and reply.confirm is not None
     return medicines.confirm(reply.confirm, now)
 
@@ -172,7 +172,6 @@ def test_spoken_over_records_nothing():
 
 @pytest.mark.parametrize("text", [
     "remind me to call Papa at 9",
-    "remind me to take BP medicine at 9",
     "yaad dilana Papa ko dawai ka",
     "what is paracetamol made of",
     "hello Friday",
@@ -230,7 +229,7 @@ def test_damaged_file_raises_and_is_left_unchanged():
     medicines.PATH.write_bytes(b"not a store")
     before = medicines.PATH.read_bytes()
     with pytest.raises(StoreError):
-        medicines.handle("add medicine iron at 9 am", at(8))
+        medicines.handle("Papa ki dawai ka record", at(8))
     assert medicines.PATH.read_bytes() == before
     assert medicines.is_request("Papa ne dawai le li") is True          # never raises on a damaged file
 
@@ -276,7 +275,10 @@ def test_missed_at_three_hours_and_never_asked_after():
         ask = medicines.next_ask(at(hour))
         medicines.asked(ask.dose_ids, at(hour))
     assert medicines.next_ask(at(11, 59)) is None
-    assert medicines.next_ask(at(12)) is None
+    ask = medicines.next_ask(at(12))
+    assert ask.kind == "when"                          # missed at T+3h, then the time is asked once
+    medicines.when_asked(ask.dose_ids, at(12))
+    assert medicines.next_ask(at(12, 1)) is None
     assert medicines.load()["doses"][0]["state"] == "missed"
 
 
@@ -344,8 +346,9 @@ def test_no_dose_is_made_for_a_time_before_the_medicine_was_added():
 
 def test_asleep_from_eight_to_two_gives_no_burst_and_one_missed_record_and_message():
     add_and_confirm("my medicine iron at 9 am", at(7))
-    assert medicines.next_ask(at(14)) is None
-    news = medicines.owner_news(at(14))
+    assert medicines.next_ask(at(14)).kind == "when"
+    assert medicines.owner_news(at(14)) == []           # the rest of the day is not over yet
+    news = medicines.owner_news(at(23))
     assert news == [("You did not confirm the 9:00 am medicine. I couldn't ask.", news[0][1])]
     assert len(news[0][1]) == 1
     medicines.news_told(news[0][1])
@@ -356,7 +359,9 @@ def test_asleep_from_eight_to_two_gives_no_burst_and_one_missed_record_and_messa
 def test_missed_news_names_the_person_and_not_the_medicine():
     add_and_confirm(PAPA_BP, at(7))
     medicines.asked(medicines.next_ask(at(9)).dose_ids, at(9))
-    news = medicines.owner_news(at(12))
+    medicines.when_asked(medicines.next_ask(at(12)).dose_ids, at(12))
+    medicines.handle("nahi li", at(12) + 10)
+    news = medicines.owner_news(at(12) + 20)
     assert news == [("Papa did not confirm the 9:00 am medicine.", news[0][1])]
     assert "BP ki goli" not in news[0][0]
 
@@ -364,7 +369,9 @@ def test_missed_news_names_the_person_and_not_the_medicine():
 def test_several_misses_of_one_person_at_one_time_are_one_message():
     add_and_confirm("Papa ki dawai, BP ki goli, subah 9 baje", at(7))
     add_and_confirm("Papa ki dawai, vitamin D, subah 9 baje", at(7))
-    news = medicines.owner_news(at(12))
+    medicines.when_asked(medicines.next_ask(at(12)).dose_ids, at(12))
+    medicines.handle("nahi li", at(12) + 10)
+    news = medicines.owner_news(at(12) + 20)
     assert len(news) == 1 and len(news[0][1]) == 2
 
 
@@ -541,7 +548,8 @@ def test_a_common_medicine_without_a_take_word_is_ordinary_chat(text):
 # ---------------------------------------------------------------------------
 def test_english_for_person_for_reason_sets_the_reason():
     reply = medicines.handle("add medicine BP ki goli for Papa for BP at 9 am", at(8))
-    assert reply.confirm == Change("add", "Papa", "BP ki goli", ("09:00",), "BP")
+    reply = medicines.answer(reply.wait, "each", at(8))
+    assert (reply.confirm.person, reply.confirm.medicine, reply.confirm.times, reply.confirm.reason) == ("Papa", "BP ki goli", ("09:00",), "BP")
     assert "for BP" in reply.text and reply.wait is None
 
 
@@ -554,22 +562,25 @@ def test_a_single_english_for_is_still_the_person_and_the_reason_is_asked():
 
 def test_hinglish_name_reason_ke_liye_sets_the_reason():
     reply = medicines.handle("Papa ki dawai, vitamin D BP ke liye, subah 9 baje", at(8))
-    assert reply.confirm == Change("add", "Papa", "vitamin D", ("09:00",), "BP")
+    reply = medicines.answer(reply.wait, "each", at(8))
+    assert (reply.confirm.person, reply.confirm.medicine, reply.confirm.times, reply.confirm.reason) == ("Papa", "vitamin D", ("09:00",), "BP")
 
 
 def test_an_add_without_a_reason_asks_for_it_and_stores_nothing():
     reply = medicines.handle(PAPA_BP, at(8))
     assert reply.confirm is None and reply.text == "What is it for? Say skip to leave it out."
-    assert reply.wait == medicines.Intake("add", "Papa", "BP ki goli", None, ("09:00",), "reason")
+    assert reply.wait.person == "Papa" and reply.wait.step == "reason" and reply.wait.times == ("09:00",)
     assert medicines.load()["medicines"] == []
 
 
 def test_the_answer_to_the_reason_is_the_reason_and_skip_leaves_it_out():
     wait = medicines.handle(PAPA_BP, at(8)).wait
     reply = medicines.answer(wait, "BP", at(8))
-    assert reply.confirm == Change("add", "Papa", "BP ki goli", ("09:00",), "BP")
+    reply = medicines.answer(reply.wait, "each", at(8))
+    assert (reply.confirm.person, reply.confirm.medicine, reply.confirm.times, reply.confirm.reason) == ("Papa", "BP ki goli", ("09:00",), "BP")
     assert "for BP" in reply.text and reply.text.endswith("Yes or no. " + ALARM)
-    assert medicines.answer(wait, "skip", at(8)).confirm == Change("add", "Papa", "BP ki goli", ("09:00",), "")
+    skipped = medicines.answer(medicines.answer(wait, "skip", at(8)).wait, "each", at(8))
+    assert (skipped.confirm.person, skipped.confirm.medicine, skipped.confirm.times, skipped.confirm.reason) == ("Papa", "BP ki goli", ("09:00",), "")
 
 
 @pytest.mark.parametrize("word", ["cancel", "no"])
@@ -586,7 +597,9 @@ def test_the_reason_is_stored_listed_and_kept_out_of_the_dose_lines():
     medicines.tick(at(9))
     assert medicines.next_ask(at(9)).text == "Papa, dawai le li?"
     medicines.tick(at(12, 30))
-    assert medicines.owner_news(at(12, 30))[0][0] == "Papa did not confirm the 9:00 am medicine. I couldn't ask."
+    medicines.when_asked(medicines.next_ask(at(12, 30)).dose_ids, at(12, 30))
+    medicines.handle("nahi li", at(12, 40))
+    assert medicines.owner_news(at(12, 50))[0][0] == "Papa did not confirm the 9:00 am medicine."
 
 
 def test_a_sentence_that_is_a_command_or_a_question_or_long_ends_the_wait():
@@ -594,3 +607,226 @@ def test_a_sentence_that_is_a_command_or_a_question_or_long_ends_the_wait():
         assert medicines.ends_wait(text) is True, text
     for text in ("BP", "fever", "skip", "no", "cancel"):
         assert medicines.ends_wait(text) is False, text
+
+
+# ---------------------------------------------------------------------------
+# Registration dialog: triggers, the questions in order, approximate times, the follow-up choice, the read-back
+# ---------------------------------------------------------------------------
+FOLLOW_Q = "Shall I follow up after each reminder, or only if you miss it?"
+REASON_Q = medicines.REASON_Q
+
+
+def start_dialog(text, now=None):
+    reply = medicines.handle(text, now or at(8))
+    assert reply is not None and reply.wait is not None, text
+    return reply
+
+
+@pytest.mark.parametrize("text", ["add medicine", "set a medicine reminder", "meri dawai yaad rakho",
+                                  "add a medicine"])
+def test_a_trigger_without_a_name_asks_for_the_name_and_the_reason(text):
+    reply = start_dialog(text)
+    assert reply.text == medicines.NAME_Q and reply.wait.step == "name" and reply.wait.person == ""
+
+
+def test_remind_me_to_take_a_medicine_at_a_clock_time_asks_the_reason_only():
+    reply = start_dialog("remind me to take BP medicine at 9 am")
+    assert reply.text == REASON_Q and reply.wait.name == "BP" and reply.wait.times == ("09:00",)
+
+
+def test_remind_me_to_take_a_medicine_without_a_time_asks_the_time_after_the_reason():
+    wait = start_dialog("remind me to take BP medicine").wait
+    reply = medicines.answer(wait, "skip", at(8))
+    assert reply.text == medicines.TIME_Q
+    reply = medicines.answer(reply.wait, "9 pm", at(8))
+    assert reply.text == FOLLOW_Q
+
+
+@pytest.mark.parametrize("text", ["remind me to take BP medicine in 20 minutes",
+                                  "remind me to take BP medicine tomorrow at 9 am",
+                                  "remind me to buy medicine"])
+def test_one_off_and_buy_reminders_stay_ordinary_reminders(text):
+    assert medicines.handle(text, at(8)) is None
+    assert medicines.is_request(text) is False
+
+
+def test_the_whole_dialog_reads_back_the_follow_up_choice():
+    reply = start_dialog("add medicine")
+    reply = medicines.answer(reply.wait, "BP ki goli", at(8))
+    assert reply.text == REASON_Q
+    reply = medicines.answer(reply.wait, "BP", at(8))
+    assert reply.text == medicines.TIME_Q
+    reply = medicines.answer(reply.wait, "9 am", at(8))
+    assert reply.text == FOLLOW_Q
+    reply = medicines.answer(reply.wait, "only if I miss it", at(8))
+    assert reply.confirm.follow == "missed"
+    assert reply.text.startswith("Add BP ki goli for you at 9 am for BP, follow up only if you miss it? Yes or no.")
+
+
+def test_morning_asks_before_or_after_breakfast_then_confirms_the_exact_time():
+    wait = start_dialog("add medicine BP ki goli for Papa for BP").wait
+    reply = medicines.answer(wait, "morning", at(8))
+    assert reply.text == "Before or after breakfast?"
+    reply = medicines.answer(reply.wait, "after", at(8))
+    assert reply.text == "I'll remind at 9 am. Is that right, or tell me another time?"
+    reply = medicines.answer(reply.wait, "yes", at(8))
+    assert reply.text == FOLLOW_Q
+
+
+def test_an_explicit_meal_is_not_asked_again_and_the_read_back_shows_the_words():
+    wait = start_dialog("add medicine BP ki goli for Papa for BP").wait
+    reply = medicines.answer(wait, "morning after breakfast", at(8))
+    assert reply.text == "I'll remind at 9 am. Is that right, or tell me another time?"
+    reply = medicines.answer(reply.wait, "yes", at(8))
+    reply = medicines.answer(reply.wait, "skip", at(8))
+    assert reply.confirm.labels == ("after breakfast, 9 am",)
+    assert "after breakfast, 9 am" in reply.text
+
+
+def test_several_parts_are_asked_one_after_another_and_confirmed_together():
+    wait = start_dialog("add medicine BP ki goli for Papa for BP").wait
+    reply = medicines.answer(wait, "morning and night", at(8))
+    assert reply.text == "Before or after breakfast?"
+    reply = medicines.answer(reply.wait, "before", at(8))
+    assert reply.text == "Before or after dinner?"
+    reply = medicines.answer(reply.wait, "after", at(8))
+    assert reply.text == "I'll remind at 8 am and 9 pm. Is that right, or tell me another time?"
+
+
+def test_a_said_time_replaces_the_confirmed_one():
+    wait = start_dialog("add medicine BP ki goli for Papa for BP").wait
+    reply = medicines.answer(wait, "morning", at(8))
+    reply = medicines.answer(reply.wait, "after", at(8))
+    reply = medicines.answer(reply.wait, "10 pm", at(8))
+    assert reply.text == FOLLOW_Q
+    assert medicines.answer(reply.wait, "each", at(8)).text.startswith("Add BP ki goli for Papa at 10 pm")
+
+
+def test_counts_are_stored_and_shown_as_said_and_one_zero_one_drops_the_afternoon():
+    wait = start_dialog("add medicine BP ki goli for Papa for BP").wait
+    reply = medicines.answer(wait, "1-0-1", at(8))
+    assert reply.text == "Before or after breakfast?"
+    reply = medicines.answer(reply.wait, "after", at(8))
+    reply = medicines.answer(reply.wait, "after", at(8))
+    assert reply.text == "I'll remind at 9 am and 9 pm. Is that right, or tell me another time?"
+    reply = medicines.answer(reply.wait, "yes", at(8))
+    reply = medicines.answer(reply.wait, "skip", at(8))
+    assert "morning 1, after breakfast, 9 am" in reply.text and "night 1, after dinner, 9 pm" in reply.text
+    assert "afternoon" not in reply.text
+
+
+def test_a_missing_follow_up_answer_is_each_and_cancel_drops_the_dialog():
+    wait = start_dialog("remind me to take BP medicine at 9 am").wait
+    reply = medicines.answer(wait, "skip", at(8))
+    assert reply.text == FOLLOW_Q
+    assert medicines.answer(reply.wait, "maybe", at(8)).confirm.follow == "each"
+    assert medicines.answer(wait, "cancel", at(8)).text == "Not added."
+
+
+def test_the_confirmed_record_keeps_the_labels_and_the_follow_up_choice():
+    wait = start_dialog("add medicine BP ki goli for Papa for BP").wait
+    reply = medicines.answer(wait, "morning after breakfast", at(8))
+    reply = medicines.answer(reply.wait, "yes", at(8))
+    reply = medicines.answer(reply.wait, "only if I miss it", at(8))
+    medicines.confirm(reply.confirm, at(8))
+    stored = medicines.load()["medicines"][0]
+    assert stored["labels"] == ["after breakfast, 9 am"] and stored["follow"] == "missed"
+    assert "after breakfast, 9 am" in medicines.records("Papa", at(9))
+
+
+# ---------------------------------------------------------------------------
+# Follow-up modes and the missed-dose time question
+# ---------------------------------------------------------------------------
+def missed_mode(person="Papa", who="Papa", name="BP ki goli", clock="9 am", hour=9):
+    change = Change(kind="add", person=person, medicine=name, times=(f"{hour:02d}:00",), reason="BP",
+                    follow="missed", labels=(clock,))
+    return medicines.confirm(change, at(8))
+
+
+def test_missed_mode_reminds_at_the_time_then_asks_once_at_two_hours():
+    missed_mode()
+    medicines.tick(at(9))
+    ask = medicines.next_ask(at(9))
+    assert (ask.kind, ask.text) == ("remind", "Papa, dawai ka time ho gaya.")
+    medicines.reminded(ask.dose_ids, at(9))
+    assert medicines.next_ask(at(9)) is None and medicines.next_ask(at(10, 30)) is None
+    ask = medicines.next_ask(at(11))
+    assert (ask.kind, ask.text) == ("ask", "Papa, dawai le li?")
+    medicines.asked(ask.dose_ids, at(11))
+    assert medicines.next_ask(at(11, 30)) is None
+
+
+def test_the_owner_reminder_never_names_the_medicine():
+    missed_mode(person="", who="", name="BP ki goli")
+    medicines.tick(at(9))
+    assert medicines.next_ask(at(9)).text == "Dawai ka time ho gaya."
+
+
+def test_a_missed_mode_dose_taken_before_two_hours_is_not_asked():
+    missed_mode()
+    medicines.tick(at(9))
+    ask = medicines.next_ask(at(9))
+    medicines.reminded(ask.dose_ids, at(9))
+    medicines.handle("Papa ne dawai le li", at(10, 15), spoken_over=False)
+    assert medicines.load()["doses"][0]["state"] == "taken"
+    assert medicines.next_ask(at(11)) is None
+
+
+def test_after_three_hours_with_nothing_recorded_the_time_is_asked_once():
+    add_and_confirm(PAPA_BP, at(8))
+    medicines.tick(at(12))
+    ask = medicines.next_ask(at(12))
+    assert (ask.kind, ask.text) == ("when", "Papa, dawai kitne baje li?")
+    medicines.when_asked(ask.dose_ids, at(12))
+    assert medicines.next_ask(at(12, 0)) is None
+
+
+def test_a_time_answer_records_the_dose_taken_at_that_time():
+    add_and_confirm(PAPA_BP, at(8))
+    medicines.tick(at(12))
+    medicines.when_asked(medicines.next_ask(at(12)).dose_ids, at(12))
+    reply = medicines.handle("9:30", at(12) + 30)
+    dose = medicines.load()["doses"][0]
+    assert dose["state"] == "taken" and dose["taken_at"] == at(9, 30)
+    assert reply.text == "Noted. Papa took the medicine at 9:30 am."
+
+
+def test_abhi_li_records_taken_now():
+    add_and_confirm(PAPA_BP, at(8))
+    medicines.tick(at(12))
+    medicines.when_asked(medicines.next_ask(at(12)).dose_ids, at(12))
+    medicines.handle("abhi li", at(12) + 30)
+    dose = medicines.load()["doses"][0]
+    assert dose["state"] == "taken" and dose["taken_at"] == at(12) + 30
+
+
+def test_nahi_li_keeps_it_missed_and_the_news_is_said():
+    add_and_confirm(PAPA_BP, at(8))
+    medicines.tick(at(12))
+    medicines.when_asked(medicines.next_ask(at(12)).dose_ids, at(12))
+    medicines.handle("nahi li", at(12) + 30)
+    assert medicines.load()["doses"][0]["state"] == "missed"
+    assert medicines.owner_news(at(12) + 40)[0][0] == "Papa did not confirm the 9:00 am medicine."
+
+
+def test_no_answer_within_two_minutes_is_the_news_without_couldnt_ask():
+    add_and_confirm(PAPA_BP, at(8))
+    medicines.tick(at(12))
+    medicines.when_asked(medicines.next_ask(at(12)).dose_ids, at(12))
+    assert medicines.owner_news(at(12) + 60) == []
+    assert medicines.owner_news(at(12) + 130)[0][0] == "Papa did not confirm the 9:00 am medicine."
+
+
+def test_a_time_given_means_no_news():
+    add_and_confirm(PAPA_BP, at(8))
+    medicines.tick(at(12))
+    medicines.when_asked(medicines.next_ask(at(12)).dose_ids, at(12))
+    medicines.handle("9:30", at(12) + 30)
+    assert medicines.owner_news(at(12) + 200) == []
+
+
+def test_a_dose_never_asked_by_the_end_of_the_day_says_i_couldnt_ask():
+    add_and_confirm(PAPA_BP, at(8))
+    medicines.tick(at(23, 59))
+    assert medicines.owner_news(at(23, 59))[0][0] == \
+        "Papa did not confirm the 9:00 am medicine. I couldn't ask."
