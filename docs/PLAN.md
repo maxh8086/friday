@@ -104,7 +104,7 @@ The automated tests fake Google, the brokers, the microphone and the models, so 
 | 3.2 | M5b: summaries for 7, 30, 90, 180 and 365 days. Daily counts are already written | memory §4.10 | approved, not built | 3.1 | | M |
 | 3.3 | M6: calendar linked to people and projects | memory §4.7 | built, not yet released | | | M |
 | 5.1 | M7: suggested types and links; Claude commands for memory | memory §4.2, §4.8 | built, not yet released | | | M |
-| 1.3 | Check first: "I last checked your mail 40 minutes ago. Shall I check now?" | [check first](design/2026-12-29-check-first-offer-design.md) | **approved** 31 December, not built; the draft is unreviewed | | | M |
+| 1.3 | Check first: "I last checked your mail 40 minutes ago. Shall I check now?" | [check first](design/2026-12-29-check-first-offer-design.md) | **built**; the design is unreviewed | | | M |
 | 4.2 | Learn from Chrome searches | [browsing](design/2026-12-29-friday-browsing-learning-design.md) | approved, not built, unreviewed | a design review | a yes to run the review | M |
 | 6.1 | Memory panel: see on screen what Friday remembers | [memory panel](design/2026-12-30-memory-panel-design.md) | approved, not built, unreviewed | best after 6.2 | | S |
 | 6.3 | Encrypt private items (only if chosen); save facts from a mail that was read | [explain one mail](design/2026-12-29-mail-explain-design.md) stages 3 and 4 | **not now** (the owner, 31 December) | | | M |
@@ -144,7 +144,8 @@ None open. G.1 to G.3 are fixed.
 | [timing, sounds, one-breath](design/2026-12-28-timing-sounds-one-breath.md) | built v0.2.9 to v0.2.11 |
 | [next improvements](design/2026-12-28-next-improvements-plan.md) | kept for history; open 1.6, 5.2 |
 | [improvement notes](notes/2026-12-28-improvement-notes.md) | kept for history; open 5.6 to 5.8, 5.10 |
-| [check first](design/2026-12-29-check-first-offer-design.md) | approved, not built (1.3) |
+| [check first](design/2026-12-29-check-first-offer-design.md) | built (1.3) |
+| [check first plan](design/2026-12-31-check-first-offer-plan.md) | built |
 | [browsing learning](design/2026-12-29-friday-browsing-learning-design.md) | approved, not built (4.2) |
 | [ChatGPT engine](design/2026-12-29-friday-chatgpt-engine-design.md) | built v0.2.38, unreviewed |
 | [device sync and profiles](design/2026-12-29-friday-device-sync-design.md) | profiles and calendar reminders built; open 2.1, 2.2, 4.1 |

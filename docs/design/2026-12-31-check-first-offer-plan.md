@@ -2,7 +2,7 @@
 
 > **For agentic workers:** use superpowers:executing-plans or superpowers:subagent-driven-development to run this plan task by task. Steps use checkbox (`- [ ]`) syntax.
 
-**Status:** waiting for the owner's approval. No code written.
+**Status:** approved by the owner and built.
 
 **Goal:** An unclear mail or calendar question gets "I last checked your mail 40 minutes ago. Shall I check now?" with Yes and No, instead of going to a model that cannot see the mail.
 

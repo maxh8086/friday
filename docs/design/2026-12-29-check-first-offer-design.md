@@ -1,6 +1,8 @@
 # Check first: offer to look instead of guessing
 
-**Status:** draft, not reviewed. Approved by the owner on 31 December 2026; not built (plan item 1.3). All examples are made up.
+**Status:** built (plan item 1.3). Approved by the owner on 31 December 2026; not reviewed by a design review. Where the code
+differs from this text, the [build plan](2026-12-31-check-first-offer-plan.md) is right: the offer comes before the model
+picker, Hindi and Hinglish questions get Hindi lines, and a work computer gets no offer. All examples are made up.
 
 ## Why
 
