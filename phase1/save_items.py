@@ -22,9 +22,7 @@ _SOURCES = re.compile(r"(?:^|\s)[*#]*\s*sources?\s*:\s*(?=\n|$|https?://|www\.|[
                       re.IGNORECASE | re.MULTILINE)
 _MD_LINK = re.compile(r"\[([^\]]*)\]\([^)]*\)")
 _URL = re.compile(r"https?://[^\s)\]>]+|www\.[^\s)\]>]+", re.IGNORECASE)
-_BARE_DOMAIN = re.compile(r"\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:com|org|net|in|io|gov|edu|co|info|dev|ai)\b(?:/\S*)?",
-                          re.IGNORECASE)
-_ADDRESS = re.compile(_URL.pattern + "|" + _BARE_DOMAIN.pattern, re.IGNORECASE)
+_ADDRESS = _URL    # a real address only (http, https, www); a bare name such as ASP.NET is kept
 _MD_MARKS = re.compile(r"[*`#]+")
 _BULLET = re.compile(r"^\s*(?:[-•]|\d+[.)])\s+", re.MULTILINE)
 _SENTENCE_END = re.compile(r"(?<=[.!?।])\s+")
@@ -148,8 +146,9 @@ def web_note(reply):
 _REFUSE = [
     (re.compile(r"(?:\bpassword\b|\bpasswd\b|\bpasscode\b|पासवर्ड)\s*(?:is|was|hai|है|:|=)\s*\S+", re.IGNORECASE),
      "a password"),
-    (re.compile(r"(?:\bpin\b|पिन)\s*(?:is|was|hai|hain|number|no\.?|code|:|=|है)\s*\d{4,6}\b", re.IGNORECASE),
-     "a PIN"),
+    (re.compile(r"(?:\bpin\b|पिन)\s*(?:code\s*)?(?:is|was|hai|hain|number|no\.?|code|:|=|है)\s*\d{4,6}\b",
+                re.IGNORECASE), "a PIN"),
+    (re.compile(r"\b(?:atm|debit card|card)\s+pin\b\s*\d{4,6}\b", re.IGNORECASE), "a PIN"),
     (re.compile(r"(?:\bpin\b|पिन)\s+\d{4,6}\s+(?:hai|hain|है)(?=\s|$)", re.IGNORECASE), "a PIN"),
     (re.compile(r"(?:\botp\b|ओटीपी|\bone[- ]time (?:password|code|pin)\b)\D{0,15}\d{4,8}\b", re.IGNORECASE),
      "a one-time code"),
@@ -180,15 +179,23 @@ _PRIVATE = [
 ]
 
 
+# An Indian PIN code (6 digits) is a postal code: not a PIN. Only the user's own is private (a home address).
+_POSTAL_PIN = re.compile(r"\bpin\s?code\b\s*(?:is|was|hai|hain|:|=|है)?\s*\d{6}(?!\d)", re.IGNORECASE)
+_OWN_POSTAL_PIN = re.compile(r"\b(?:my|mera|meri|mere)\s+pin\s?code\b", re.IGNORECASE)
+
+
 def confidential(text):
     """("refuse" | "private" | "", reason). Refuse wins over private. Pattern check only."""
     text = str(text or "")
+    checked = _POSTAL_PIN.sub(" ", text)
     for pattern, reason in _REFUSE:
-        if pattern.search(text):
+        if pattern.search(checked):
             return "refuse", reason
     for pattern, reason in _PRIVATE:
-        if pattern.search(text):
+        if pattern.search(checked):
             return "private", reason
+    if _POSTAL_PIN.search(text) and _OWN_POSTAL_PIN.search(text):
+        return "private", "a home address"
     return "", ""
 
 

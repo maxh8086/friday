@@ -296,3 +296,21 @@ def test_last_is_private_looks_at_the_newest_exchange_only():
     assert not save_items.last_is_private([user("a", private=True), reply("ok", engine="local"),
                                            user("b"), reply("ok", engine="local")])
     assert not save_items.last_is_private([user("hi"), reply("hello", engine="local")])
+
+
+def test_web_note_keeps_a_sentence_with_a_bare_name_that_looks_like_a_domain():
+    assert save_items.web_note("ASP.NET is a framework from Microsoft.") == "ASP.NET is a framework from Microsoft."
+
+
+def test_web_note_drops_a_sentence_that_has_a_real_address():
+    assert save_items.web_note("The GQ-7 is made by Example Labs. See www.example.com/a for more.") == \
+        "The GQ-7 is made by Example Labs."
+
+
+def test_pin_code_is_a_postal_code_not_a_pin():
+    assert save_items.confidential("The PIN code 411001 is for Pune") == ("", "")
+    assert save_items.confidential("my pin code is 411001") == ("private", "a home address")
+    assert save_items.confidential("mera pincode 411001") == ("private", "a home address")
+    assert save_items.confidential("PIN code is 4321") == ("refuse", "a PIN")
+    assert save_items.confidential("ATM pin 123456") == ("refuse", "a PIN")
+    assert save_items.confidential("my PIN is 4321") == ("refuse", "a PIN")
