@@ -1,5 +1,7 @@
 # Voice Measurement (Stage 2) Implementation Plan
 
+**Status:** Tasks 1 and 2 built (v0.2.82). Task 3 is partly done: one run scored the owner only; another person and the TV are not scored, and no thresholds are set (plan item V.2). Checked against the code on 31 December 2026. Ticked boxes mean the deliverable is in the merged code; the steps about seeing a test fail first cannot be checked afterwards.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Find out whether the owner's voice can be told apart from other people and the TV on this laptop, and
@@ -51,7 +53,7 @@ model and changes nothing in Friday's running code.
   - `thresholds(trials: list[Trial]) -> tuple[float, float] | None` (lower, upper)
   - `passed(trials: list[Trial]) -> bool`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```python
 def test_score_is_cosine_against_the_average():
@@ -81,16 +83,16 @@ def test_pass_needs_other_people_and_the_tv():
 
 `t(group, score)` builds a `Trial("r", group, "en", "quiet", 3.0, score)`.
 
-- [ ] **Step 2: Run** `.venv\Scripts\python.exe -m pytest tests\test_voice_measure.py -q -p no:cacheprovider`.
+- [x] **Step 2: Run** `.venv\Scripts\python.exe -m pytest tests\test_voice_measure.py -q -p no:cacheprovider`.
   Expected: FAIL, module not found.
 
-- [ ] **Step 3: Implement the functions.** `upper` = highest non-owner score + 0.02; `lower` = the smaller of
+- [x] **Step 3: Implement the functions.** `upper` = highest non-owner score + 0.02; `lower` = the smaller of
   `upper` and (lowest owner score - 0.02). Unscored trials are ignored by `thresholds` and count as not-owner tries
   in `passed`. `passed` also needs at least one `other` and one `tv` trial.
 
-- [ ] **Step 4: Run the tests.** Expected: PASS.
+- [x] **Step 4: Run the tests.** Expected: PASS.
 
-- [ ] **Step 5: Commit** `feat: score voice trials and propose thresholds`
+- [x] **Step 5: Commit** `feat: score voice trials and propose thresholds`
 
 ### Task 2: The guided run
 
@@ -110,7 +112,7 @@ def test_pass_needs_other_people_and_the_tv():
 The run: five enrolment sentences (mixed English and Hindi, 6 s each); then these blocks, each of 10 trials of 4 s,
 each block skippable with `s`: owner × {en, hi} × {quiet, noisy}, other person, TV. Enter starts each recording.
 
-- [ ] **Step 1: Write the failing tests**, with a fake `record` returning queued arrays and a fake `embed` returning a
+- [x] **Step 1: Write the failing tests**, with a fake `record` returning queued arrays and a fake `embed` returning a
   vector by the array's first value:
   - `test_short_enrolment_sentence_is_asked_again`: a 1 s first clip, then five good ones: `record` is called 6 times
     for enrolment.
@@ -123,11 +125,11 @@ each block skippable with `s`: owner × {en, hi} × {quiet, noisy}, other person
   - `test_each_run_has_its_own_id`: two runs into one file give two different `run` values.
   - `test_missing_model_stops_before_recording`: `load_embedder` returns None: `main()` returns 1.
 
-- [ ] **Step 2: Run the tests.** Expected: FAIL, `run` not defined.
-- [ ] **Step 3: Implement `run`, `summary`, `main`.** Append each row as soon as it is scored. The summary shows, per
+- [x] **Step 2: Run the tests.** Expected: FAIL, `run` not defined.
+- [x] **Step 3: Implement `run`, `summary`, `main`.** Append each row as soon as it is scored. The summary shows, per
   block, the count, lowest, middle and highest score, then the thresholds and pass or fail, for this run only.
-- [ ] **Step 4: Run the whole suite.** Expected: all pass.
-- [ ] **Step 5: Commit** `feat: guided voice measurement spike`
+- [x] **Step 4: Run the whole suite.** Expected: all pass.
+- [x] **Step 5: Commit** `feat: guided voice measurement spike`
 
 ### Task 3: Measure (by hand, with the owner)
 

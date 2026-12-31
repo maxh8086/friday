@@ -1,6 +1,6 @@
 # Friday hearing itself (PLAN item V.5)
 
-**Status:** written 30 December 2026, not reviewed. **Step 1 is built** (v0.2.59) and **step 2 is built** (v0.2.60), both at the user's request. Step 3 is not approved.
+**Status:** written 30 December 2026, not reviewed. **Step 1 is built** (v0.2.59) and **step 2 is built** (v0.2.60), both at the user's request. Step 3 is not approved. No result is recorded for the pass mark below (plan item V.5). Resuming after a spoken "wait" (v0.2.98) is a different feature from step 3. Checked against the code on 31 December 2026.
 
 ## Problem
 

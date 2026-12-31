@@ -1,7 +1,7 @@
 # Private portfolio tracker: design
 
 * **Date:** 2026-12-30
-* **Status:** Approved by the user on 2026-12-30. Nothing is built.
+* **Status:** Approved by the user on 2026-12-30. Stages 1 and 2 (v0.2.64 to v0.2.99) and broker sync (v0.2.100) are built; stages 3 to 5 are not (plan items P.2 to P.4). Watch levels are stored, but nothing raises an alert yet, although the read-back says "alert if it falls". Checked against the code on 31 December 2026.
 * **Background:** [EGM concepts brief](2026-12-30-portfolio-tracker-concepts-brief.md). Where the two differ, this document wins.
 
 ## Intent
@@ -173,12 +173,12 @@ This applies to everything Friday raises by itself: price alerts, the closing li
 
 Each stage ships and is usable on its own.
 
-0. **Spike:** `drive.file` sheet create and read; `NSE:BEL`, `NSE:RELIANCE`, Nifty 50, Sensex; an ETF; the securities list download; a few real mails parsed offline. Results can change later stages.
-1. Quotes, ticker confirmation, market status, routing.
-2. Typed holdings and levels, portfolio questions, reply checks, backup.
-3. CDSL import.
-4. Alerts, ask-first announcing and daily line.
-5. News summary and corporate announcements. Stage 0 also tries the feeds.
+0. **Spike (done 30 December 2026):** `drive.file` sheet create and read; `NSE:BEL`, `NSE:RELIANCE`, Nifty 50, Sensex; an ETF; the securities list download; a few real mails parsed offline. Results can change later stages.
+1. **(v0.2.64)** Quotes, ticker confirmation, market status, routing.
+2. **(v0.2.99)** Typed holdings and levels, portfolio questions, reply checks, backup.
+3. **(not built; now only to follow companies)** CDSL import.
+4. **(not built)** Alerts, ask-first announcing and daily line.
+5. **(not built)** News summary and corporate announcements. Stage 0 also tries the feeds.
 
 ## Later (documented, not built)
 

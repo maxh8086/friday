@@ -1,6 +1,6 @@
 # Friday: turn log, listening sounds, one-breath commands
 
-Status: reviewed by six Haiku reviewers, revised, **approved by the owner**. Date: 2026-12-28. Built in v0.2.9 to v0.2.11.
+Status: reviewed by six Haiku reviewers, revised, **approved by the owner**. Date: 2026-12-28. **Built:** T1 turn log (v0.2.9), T2 sounds (v0.2.10), T3 one-breath (v0.2.11). No result is recorded for the checks in section 9. Checked against the code on 31 December 2026.
 Base: `main` at v0.2.2 (`55b5235`). `CHANGELOG.md`, `README.md` and `docs/` are at the repo root; all other paths are under `phase1/`. Line numbers are approximate and refer to the base commit.
 
 Terms: **Gemma** hears English and Hindi through llama-server. **Whisper** (small.en) does wake checks, and hears requests when Gemma cannot. A **listening round** is one stretch of microphone recording that ends in one transcript. A **turn** is a listening round or a typed request, and everything Friday does because of it.

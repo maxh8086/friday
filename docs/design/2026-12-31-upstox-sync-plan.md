@@ -8,7 +8,7 @@
 
 **Spec:** 2026-12-31-broker-holdings-design.md (approved by the owner 31 December 2026).
 
-Status: built for Upstox and Zerodha (see the last section). Not yet run live. Privacy wording approved by the owner on 31 December 2026.
+Status: **built in v0.2.100** for Upstox and Zerodha (see the last section). Not yet run live (plan item 0.7). Privacy wording approved by the owner on 31 December 2026.
 
 ## Global constraints
 

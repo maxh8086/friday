@@ -1,6 +1,6 @@
 # Holdings from a broker: Upstox first
 
-Date: 31 December 2026. Status: approved by the owner on 31 December 2026. Build plan: 2026-12-31-upstox-sync-plan.md.
+Date: 31 December 2026. Status: approved by the owner on 31 December 2026. Build plan: 2026-12-31-upstox-sync-plan.md. **Built in v0.2.100** for Upstox and Zerodha; not yet run live.
 
 ## Intent
 
@@ -30,9 +30,9 @@ Read holdings from the broker instead of typing them or parsing mail, where a br
 
 ## Later, not in this design
 
-* Zerodha and Groww, each with its own connection test first. Groww asks for a client secret.
+* ~~Zerodha~~ (built in v0.2.100). Groww: not feasible for now (it asks for a client secret).
 * CDSL mail (stage 3 plan) only to follow companies for news and price alerts, never for quantities or portfolio status (owner, 31 December 2026).
 
 ## Before ship
 
-Privacy page wording for the broker connection, published only after the owner's yes.
+Done: the privacy page wording for the broker connection is published (`gh-pages` commit `5433556`).

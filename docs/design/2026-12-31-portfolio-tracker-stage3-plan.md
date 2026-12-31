@@ -12,7 +12,7 @@
 
 CDSL mail is used only to learn which companies to follow, for news, updates and price alerts. It counts no quantities and gives no portfolio status: a transaction mail has no opening balance and no price. So task 1 keeps only applied mail ids and followed companies (ISIN, name, symbol), task 3 asks, for each new company, "watchlist or portfolio?" instead of reviewing holdings. Watchlist: followed for news and price alerts, no quantity. Portfolio: the owner then says the quantity, account and buy price (the stage 2 change flow), saved on yes; the mail's quantity is never counted by itself. Neither: not followed, and not asked again. A debit does not stop following. This plan is to be rewritten on that scope before stage 3 is built.
 
-Status: proposed, not approved. No code until the owner approves. Branch `feat/portfolio-cdsl-import` from v0.2.99.
+Status: **not built.** The task text below was written before the owner's change above and is to be rewritten; [the master plan](../PLAN.md) records the narrowed goal as approved (item P.2). Branch `feat/portfolio-cdsl-import` from v0.2.99.
 
 ## Global constraints
 
@@ -81,6 +81,8 @@ Tests: `test_daily_scan_only_when_allowed`, `test_notice_names_nothing_and_is_pr
 Change the mail-explain design rule (CDSL mails are read by code, after permission); propose privacy page wording (CDSL mails read; applied mail ids and pending rows kept on the PC and in the backup); add the changelog note. Show the owner the wording; publish only after yes.
 
 ## Added by the owner, proposed: broker connections, besides CDSL mail
+
+*Kept for history. Upstox and Zerodha are built (v0.2.100); Groww and Angel One are not feasible for now.*
 
 The owner wants at most three brokers, the largest by active clients, in addition to CDSL: Groww, Angel One, Zerodha (third-party trackers citing NSE, November 2026), and then asked for Upstox too. Not approved; no code.
 

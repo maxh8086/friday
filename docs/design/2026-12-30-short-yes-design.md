@@ -1,6 +1,6 @@
 # A short "yes" from another voice must not confirm (v0.2.68)
 
-**Status:** approved by the owner on 30 December 2026, **not reviewed** (no EGM review). The gap was found by reading
+**Status:** approved by the owner on 30 December 2026, **not reviewed** (no EGM review). **Built in v0.2.68.** Checked against the code on 31 December 2026. The gap was found by reading
 the code and has not been reproduced by voice.
 
 ## The gap

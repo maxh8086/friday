@@ -1,5 +1,30 @@
 # Friday: what could be done better
 
+**State of each item** (Checked against the code on 31 December 2026):
+
+| Items | State |
+|---|---|
+| 1 | v0.2.12 |
+| 2 | v0.2.17 for chat; background tasks still load your settings |
+| 3 | v0.2.16 |
+| 4 | open for `/` (plan item 1.6); `/next` uses system fonts |
+| 5 | v0.2.19 |
+| 6 | v0.2.20, v0.2.21 |
+| 7 | no measurement recorded |
+| 8 | v0.2.9 |
+| 9 | v0.2.10, v0.2.11 |
+| 10 | scorer in v0.2.18; no result recorded (plan item 0.6) |
+| 11 | false wakes counted since v0.2.9; a wake-word model is plan item 5.6 |
+| 12, 15 | open (plan item 5.7) |
+| 13 | v0.2.29 to v0.2.32 |
+| 14 | open (plan item 5.10) |
+| 16, 17 | v0.2.15 |
+| 18 to 22 | v0.2.14 (some names in the code still say `ollama`) |
+| 23, 24 | v0.2.13 |
+| 25 | open (plan item 5.8) |
+| 26 | tray v0.2.26; still Windows only |
+
+
 **Out of date (kept for history).** Most of this was built later, with other version numbers. For current state and order see [the master plan](../PLAN.md).
 
 Date: 2026-12-28. Base: `main` (`55b5235`, v0.2.2). Notes only, nothing has been fixed.

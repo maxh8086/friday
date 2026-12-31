@@ -1,6 +1,6 @@
 # Design: CI assigns the version after merge
 
-Status: approach approved by the owner on 30 December 2026 ("CI releases on merge"). Unreviewed (small change, no EGM).
+Status: approach approved by the owner on 30 December 2026 ("CI releases on merge"). Unreviewed (small change, no EGM). **Built in v0.2.93.** Checked against the code on 31 December 2026.
 
 ## Why
 

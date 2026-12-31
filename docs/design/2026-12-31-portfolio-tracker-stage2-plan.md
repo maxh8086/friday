@@ -12,6 +12,8 @@
 
 **Status:** Approved by the user on 2026-12-31, with the seven decisions below. Starts after `feat/voice-mute` is merged; Task 1 fixes the pause leak if it is still there.
 
+**Built in v0.2.99.** Checked against the code on 31 December 2026. Ticked boxes mean the deliverable is in the merged code; the steps about seeing a test fail first cannot be checked afterwards. Task 9 (BSE list) was dropped for the sheet lookup. The other open boxes have no record: enabling the Drive API and a live backup and restore (plan item 0.8).
+
 ## Checked against the code (2026-12-31)
 
 Read on `feat/voice-mute` at `1df9e58`, not merged yet.
@@ -72,9 +74,9 @@ Read on `feat/voice-mute` at `1df9e58`, not merged yet.
 
 ### Task 0: Before code (no subagent)
 
-- [ ] `feat/voice-mute` is merged into `origin/main`. Stop if not.
-- [ ] Recheck the "Checked against the code" table and every name used below against merged `main`; fix the plan and drop Task 1 if already fixed.
-- [ ] Create the worktree and branch with superpowers:using-git-worktrees; copy this plan into it.
+- [x] `feat/voice-mute` is merged into `origin/main`. Stop if not.
+- [x] Recheck the "Checked against the code" table and every name used below against merged `main`; fix the plan and drop Task 1 if already fixed.
+- [x] Create the worktree and branch with superpowers:using-git-worktrees; copy this plan into it.
 - [ ] Run the full suite for a baseline. Record the pass count.
 - [ ] User enables the Drive API: open https://console.developers.google.com/apis/api/drive.googleapis.com/overview?project=335724510840 with the account that owns the project, press **Enable**, wait a few minutes. No reconnect needed. Only Task 10 needs it.
 
@@ -84,10 +86,10 @@ Read on `feat/voice-mute` at `1df9e58`, not merged yet.
 
 **Interfaces:** Produces `Friday._reply_private: bool`, false at the start of each turn, true when the turn is `private` or `keep_private`.
 
-- [ ] **Step 1: Failing test** `test_a_paused_private_reply_is_not_saved_again`: set `j.pause_hold = True`, `j._reply_private = True`, `j._reply_question = "BEL ka haal"`, `j._reply_taken = ["BEL 450"]`, `j._reply_done = 1`; call `j._keep_pause()`, then `j._keep_interrupted(j.kept)` with `conversations.append` recorded. Assert nothing was appended. A second case with `_reply_private = False` still appends both turns.
-- [ ] **Step 2:** Run; expect FAIL (two turns appended).
-- [ ] **Step 3:** `_keep_pause` passes empty `question` and `spoken` to `Kept` when `_reply_private`; keep the unspoken sentences. Set the flag in `handle`.
-- [ ] **Step 4:** Run `test_pause_*.py`; expect PASS. **Commit** `fix: a paused private reply is never saved as an ordinary turn`.
+- [x] **Step 1: Failing test** `test_a_paused_private_reply_is_not_saved_again`: set `j.pause_hold = True`, `j._reply_private = True`, `j._reply_question = "BEL ka haal"`, `j._reply_taken = ["BEL 450"]`, `j._reply_done = 1`; call `j._keep_pause()`, then `j._keep_interrupted(j.kept)` with `conversations.append` recorded. Assert nothing was appended. A second case with `_reply_private = False` still appends both turns.
+- [x] **Step 2:** Run; expect FAIL (two turns appended).
+- [x] **Step 3:** `_keep_pause` passes empty `question` and `spoken` to `Kept` when `_reply_private`; keep the unspoken sentences. Set the flag in `handle`.
+- [x] **Step 4:** Run `test_pause_*.py`; expect PASS. **Commit** `fix: a paused private reply is never saved as an ordinary turn`.
 
 ### Task 2: Store
 
@@ -103,7 +105,7 @@ Read on `feat/voice-mute` at `1df9e58`, not merged yet.
 
 `VERSION = 2`. Holdings are keyed by account and ISIN (symbol when the ISIN is empty). Quantities are stored as strings. Every change to exported content adds 1 to `revision`, including `confirm`. Each setter also records the company in `instruments`. `export` leaves out `backup_revision`. `restore` validates the shape, copies the old file to `portfolio.bin.before-restore`, keeps a local `sheet_id` when there is one, and sets `backup_revision` to the restored `revision`.
 
-- [ ] **Step 1: Failing tests** (with `BEL` an `Instrument` as in the existing file):
+- [x] **Step 1: Failing tests** (with `BEL` an `Instrument` as in the existing file):
   - `test_a_version_1_file_loads_with_no_holdings`: save `{"version":1,"sheet_id":"s","instruments":{}}`; `holdings() == []`, `levels() == {}`, `revision() == 0`.
   - `test_same_account_and_isin_is_corrected_not_added`: set 50 then `Decimal("12.5")`; one holding, quantity `Decimal("12.5")`.
   - `test_two_accounts_hold_the_same_company`: two holdings.
@@ -111,7 +113,7 @@ Read on `feat/voice-mute` at `1df9e58`, not merged yet.
   - `test_set_levels_keeps_the_other_level`: set sell 450, then buy 300; both present.
   - `test_every_change_raises_the_revision`.
   - `test_export_restore_round_trip`, `test_restore_refuses_a_bad_shape_and_changes_nothing` (`{"holdings": "x"}` raises `StoreError`).
-- [ ] Steps 2 to 4: see them fail, implement, see them pass. **Commit** `feat: store holdings, levels and watches`.
+- [x] Steps 2 to 4: see them fail, implement, see them pass. **Commit** `feat: store holdings, levels and watches`.
 
 ### Task 3: Drive calls and backup
 
@@ -125,10 +127,10 @@ Read on `feat/voice-mute` at `1df9e58`, not merged yet.
 
 Upload is `uploadType=multipart` with metadata `name`, `mimeType: application/json`, `appProperties: {"revision": "<n>"}`; update is `PATCH`. The Drive helper uses `_send` directly (as `_sheet_change` does), so a 403 keeps its reason: `accessNotConfigured` becomes "The Google Drive API is off in your Cloud project. Enable it in Google Cloud Console, then try again." The rules of `_sheets_ready` apply (personal mode, `drive.file`, `SHEET_ID` pattern), with a backup wording.
 
-- [ ] **Step 1: Failing tests** with `google_fakes.install` and `google_fakes.connect`:
+- [x] **Step 1: Failing tests** with `google_fakes.install` and `google_fakes.connect`:
   - `test_create_sends_name_and_revision`, `test_find_escapes_the_name_and_skips_trash` (`trashed=false` in the URL), `test_bad_file_id_is_refused_before_any_call`, `test_drive_off_says_so`.
   - `test_first_backup_creates_the_file`, `test_next_backup_updates_it`, `test_newer_remote_is_never_written` (remote revision 7, `backup_revision` 0: status `newer`, no POST or PATCH), `test_failure_is_returned_not_raised`, `test_restore_brings_back_holdings`.
-- [ ] Steps 2 to 4. `backup()` returns `newer` when `remote["revision"] > portfolio_store.backup_revision()`. **Commit** `feat: back up the portfolio to a Drive file`.
+- [x] Steps 2 to 4. `backup()` returns `newer` when `remote["revision"] > portfolio_store.backup_revision()`. **Commit** `feat: back up the portfolio to a Drive file`.
 
 ### Task 4: Change proposals
 
@@ -144,7 +146,7 @@ Upload is `uploadType=multipart` with metadata `name`, `mimeType: application/js
 
 Rules: every number in `args` must appear in `said` (commas removed, Devanagari digits converted). Quantity is 0 or more with at most 4 decimals; prices are above 0; drop is above 0 and below 100, default 10. An account the user did not say is used only when exactly one account is stored; otherwise `account` stays "" for the server to ask. A watch needs a `fresh` or `closed` quote; its price is the reference.
 
-- [ ] **Step 1: Failing tests:**
+- [x] **Step 1: Failing tests:**
   - `test_readback_shows_old_and_new_quantity`: held 50, propose 60: reply contains "50" and "60".
   - `test_a_number_the_user_did_not_say_is_refused`: args quantity 10, said "BEL add karo".
   - `test_devanagari_and_comma_numbers_are_accepted` ("२,८५०" for 2850).
@@ -153,7 +155,7 @@ Rules: every number in `args` must appear in `said` (commas removed, Devanagari 
   - `test_watch_on_unavailable_quote_is_refused`.
   - `test_propose_writes_nothing`, `test_apply_writes_all`.
   - `test_command_takes_only_the_whole_sentence`.
-- [ ] Steps 2 to 4. **Commit** `feat: portfolio changes are proposed and read back`.
+- [x] Steps 2 to 4. **Commit** `feat: portfolio changes are proposed and read back`.
 
 ### Task 5: Positions, totals and sentences
 
@@ -167,8 +169,8 @@ Rules: every number in `args` must appear in `said` (commas removed, Devanagari 
 
 Day change per holding is `quantity * price * c / (100 + c)`. Gain covers only holdings with a buy price, and the text says "N of M" when not all have one. `time` is the oldest quote time used.
 
-- [ ] **Step 1: Failing tests:** `position(449, 450, "sell")[0] == "near"`, `(450, 450, "sell")` `above`, `(440, 450, "sell")` `below`, `(305, 300, "buy")` `near`, `(330, 300, "buy")` `above`; a two-stock summary with exact value, day change and gain; `test_unavailable_stock_is_named_and_not_counted`; `test_all_unavailable_gives_no_total`; `test_no_buy_price_gives_no_gain`; Hindi text contains Devanagari and the same numbers as English.
-- [ ] Steps 2 to 4. **Commit** `feat: portfolio totals and level positions`.
+- [x] **Step 1: Failing tests:** `position(449, 450, "sell")[0] == "near"`, `(450, 450, "sell")` `above`, `(440, 450, "sell")` `below`, `(305, 300, "buy")` `near`, `(330, 300, "buy")` `above`; a two-stock summary with exact value, day change and gain; `test_unavailable_stock_is_named_and_not_counted`; `test_all_unavailable_gives_no_total`; `test_no_buy_price_gives_no_gain`; Hindi text contains Devanagari and the same numbers as English.
+- [x] Steps 2 to 4. **Commit** `feat: portfolio totals and level positions`.
 
 ### Task 6: Routing, names and per-stock check
 
@@ -181,8 +183,8 @@ Day change per holding is `quantity * price * c / (100 + c)`. Gain covers only h
 
 `change_request` covers, with no company list: "sell target", "buy price", "average price/cost", "watchlist", a number before "share(s)/unit(s)/शेयर", "mere paas <number>", "account <4 digits>", "track kar…", a percent with "niche/neeche/below/down/गिर/नीचे", and "<number> pe/par/पर aaye/aa jaye/आए".
 
-- [ ] **Step 1: Failing tests:** parametrised `match(text, [], [], False) == "strong"` for "Reliance ko daily track karoge? 10% niche aye to bata dena", "mere paas 50 BEL hai", "BEL ka sell target 450 rakho", "add 50 BEL to account 1234", "BEL 450 pe aaye to yaad dilana"; `match("what time is it", [], [], False) is None`; "Mahindra and Mahindra" picks `NSE:M&M` alone from a list that also has "Mahindra & Mahindra Financial Services Limited"; `check_reply_bound` rejects BEL's price written beside "RELIANCE", and a numbered sentence naming no stock when two are shown.
-- [ ] Steps 2 to 4. `check_reply_bound` splits on sentence ends and newlines; a sentence with a number must name exactly one label (or only one is shown) and pass `check_reply` against that fact. Used when two or more are shown. **Commit** `feat: change requests stay local; names and numbers bound to one company`.
+- [x] **Step 1: Failing tests:** parametrised `match(text, [], [], False) == "strong"` for "Reliance ko daily track karoge? 10% niche aye to bata dena", "mere paas 50 BEL hai", "BEL ka sell target 450 rakho", "add 50 BEL to account 1234", "BEL 450 pe aaye to yaad dilana"; `match("what time is it", [], [], False) is None`; "Mahindra and Mahindra" picks `NSE:M&M` alone from a list that also has "Mahindra & Mahindra Financial Services Limited"; `check_reply_bound` rejects BEL's price written beside "RELIANCE", and a numbered sentence naming no stock when two are shown.
+- [x] Steps 2 to 4. `check_reply_bound` splits on sentence ends and newlines; a sentence with a number must name exactly one label (or only one is shown) and pass `check_reply` against that fact. Used when two or more are shown. **Commit** `feat: change requests stay local; names and numbers bound to one company`.
 
 ### Task 7: Tools in the local loop
 
@@ -195,8 +197,8 @@ Day change per holding is `quantity * price * c / (100 + c)`. Gain covers only h
 
 All change calls in one turn are collected into one read-back. Change tools and `portfolio_summary` are offered only when unlocked; `private_question` is true for a change request. When the summary tool ran, or a company shown has a holding or level, the reply comes from `portfolio_report` and the model's words are dropped. Remove the `HOLDINGS` line. Give every fixed string (`NOT_READY`, `ASK_NAME`, which one, do you mean, not on the list, unavailable) an English and a Devanagari form, chosen by `hinglish`.
 
-- [ ] **Step 1: Failing tests** with the existing `model_says` fixture (extend it if a test needs two different tool calls): the summary tool gives code text with the computed total; a model sentence "BEL is above your sell price" for a price below it never appears; two change calls give one `changes` list and write nothing; a locked change request returns `ask == "unlock"` and calls no model; a missing account with two stored gives `ask == "account"`; a Hindi question gives a Devanagari unavailable line; an unconfirmed company in a change asks "Do you mean X?" first.
-- [ ] Steps 2 to 4. Update the existing tests that expect the `HOLDINGS` line. **Commit** `feat: portfolio summary and change tools for the local model`.
+- [x] **Step 1: Failing tests** with the existing `model_says` fixture (extend it if a test needs two different tool calls): the summary tool gives code text with the computed total; a model sentence "BEL is above your sell price" for a price below it never appears; two change calls give one `changes` list and write nothing; a locked change request returns `ask == "unlock"` and calls no model; a missing account with two stored gives `ask == "account"`; a Hindi question gives a Devanagari unavailable line; an unconfirmed company in a change asks "Do you mean X?" first.
+- [x] Steps 2 to 4. Update the existing tests that expect the `HOLDINGS` line. **Commit** `feat: portfolio summary and change tools for the local model`.
 
 ### Task 8: Server
 
@@ -208,8 +210,8 @@ All change calls in one turn are collected into one read-back. Change tools and 
 
 Behaviour: a `change_request` turns `memory_here` off and skips the reminder branch. A pending account is read before other branches; anything else drops it. Yes to `portfolio_change` also accepts "save", "save karo", "सेव करो" (in `_answers_yes` and in `handle`, as `unlock_yes` is). After `apply`, run `backup()` in a worker thread; `failed` or `newer` adds one line to "Saved on this PC.". Restore needs unlock and a yes. A portfolio question with no local file and a remote backup offers restore first. All these turns are stored private.
 
-- [ ] **Step 1: Failing tests** with the existing `portfolio`, `locked`, `env` and `ask` fixtures: yes saves and backs up; no, another request, and a 61-second-old account answer save nothing; "1234" after the account question opens the read-back; "remember that I have 50 BEL shares" opens a change, not a memory; with `settings.engine` claude, each change phrase builds no Claude or ChatGPT call; "ask Claude" about "mere paas 50 BEL hai" is refused; restore runs only on yes; no conversation turn lacks `private`; nothing is logged.
-- [ ] Steps 2 to 4, then the full suite. **Commit** `feat: add and correct holdings by voice or typing`.
+- [x] **Step 1: Failing tests** with the existing `portfolio`, `locked`, `env` and `ask` fixtures: yes saves and backs up; no, another request, and a 61-second-old account answer save nothing; "1234" after the account question opens the read-back; "remember that I have 50 BEL shares" opens a change, not a memory; with `settings.engine` claude, each change phrase builds no Claude or ChatGPT call; "ask Claude" about "mere paas 50 BEL hai" is refused; restore runs only on yes; no conversation turn lacks `private`; nothing is logged.
+- [x] Steps 2 to 4, then the full suite. **Commit** `feat: add and correct holdings by voice or typing`.
 
 ### Task 9: BSE fallback (asks before downloading)
 
@@ -221,11 +223,11 @@ Behaviour: a `change_request` turns `memory_here` off and skips the reminder bra
 
 ### Task 10: Docs, live check, finish
 
-- [ ] `changelog.d/feat-portfolio-holdings.md`: one bullet each for holdings and levels, portfolio questions, Drive backup, BSE companies (only if Task 9 landed).
-- [ ] Update the design: code writes holding and level replies; a newer backup is restore-only.
-- [ ] Show the privacy wording (backup file, its contents, how to delete it). Publish to `gh-pages` only after a yes.
+- [x] `changelog.d/feat-portfolio-holdings.md`: one bullet each for holdings and levels, portfolio questions, Drive backup, BSE companies (only if Task 9 landed).
+- [x] Update the design: code writes holding and level replies; a newer backup is restore-only.
+- [x] Show the privacy wording (backup file, its contents, how to delete it). Publish to `gh-pages` only after a yes.
 - [ ] With the Drive API enabled, one live backup and restore with invented holdings, using a temporary data folder, not the real `portfolio.bin`. Ask first; delete the test file from Drive afterwards only with a yes.
-- [ ] superpowers:verification-before-completion, then superpowers:finishing-a-development-branch: open a PR only.
+- [x] superpowers:verification-before-completion, then superpowers:finishing-a-development-branch: open a PR only.
 
 ## Fit with the owner's voice
 

@@ -1,6 +1,6 @@
 # Friday: conversation history, caller voice lock, Hindi and Hinglish
 
-Status: approved by the owner on 2026-12-27. Paths are under `phase1\`. Built.
+Status: approved by the owner on 2026-12-27. **Built in v0.2.0.** Still open: the voice lock values (0.30 and 0.50 in `voicelock.py`) are the untuned starting values (plan item V.8), and no result is recorded for the Hindi pass mark in section 6 (plan item 0.6). Paths are under `phase1\`. Checked against the code on 31 December 2026.
 
 ## Problems
 
@@ -80,14 +80,14 @@ An allow-list, not a block-list: `brain.py` sets `tools=[...]` and `strict_mcp_c
 
 ## Build order
 
-| Step | Content | Depends on |
-|---|---|---|
-| 1 | Block outside tools | none |
-| 2 | `conversations.py`, sweep, import | none |
-| 3 | Engines use the store | 2 |
-| 4 | Commands and Sessions tab | 3 |
-| 5 | Voice lock | none |
-| 6 | Hindi hearing, prompt and commands | none |
+| Step | Content | Depends on | Shipped |
+|---|---|---|---|
+| 1 | Block outside tools | none | v0.2.0 |
+| 2 | `conversations.py`, sweep, import | none | v0.2.0 |
+| 3 | Engines use the store | 2 | v0.2.0 |
+| 4 | Commands and Sessions tab | 3 | v0.2.0 |
+| 5 | Voice lock | none | v0.2.0; values not tuned |
+| 6 | Hindi hearing, prompt and commands | none | v0.2.0 |
 
 Each step has tests with fake audio, fake models and a temporary data folder. The tests cannot be run by the build session here; the owner runs `.venv\Scripts\python.exe -m pytest -q`. Each step is also checked in the test copy (`tests\hud_harness.py`).
 

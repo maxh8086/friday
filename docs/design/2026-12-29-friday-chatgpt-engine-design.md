@@ -1,6 +1,6 @@
 # ChatGPT as an engine, on the user's ChatGPT plan (design outline)
 
-Status: **approved for building with the `openai-codex` package (2026-12-29), unreviewed.** Built in v0.2.38.
+Status: **approved for building with the `openai-codex` package (2026-12-29), unreviewed.** **Built in v0.2.38.** Checked against the code on 31 December 2026.
 
 **Not in the first version** (the text below still describes the full idea):
 

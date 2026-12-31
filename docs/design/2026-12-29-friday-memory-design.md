@@ -1,8 +1,8 @@
 # Friday's memory: design and definitions
 
-Date: 2026-12-29. Status: **approved**, with "yes" to D1 to D5 (all steps, in the order of section 9). M1 (v0.2.33), M2 (v0.2.35) and M3 (v0.2.37) are built; the other steps are not. Six reviewers checked it and it was revised before approval.
+Date: 2026-12-29. Status: **approved**, with "yes" to D1 to D5 (all steps, in the order of section 9). M1 (v0.2.33), M2 (v0.2.35), M3 (v0.2.37), M4 and M6b (v0.2.101) are built; M5, M5b, M6 and M7 are not. Six reviewers checked it and it was revised before approval.
 
-**Built:** M1 to M4 (v0.2.32 to v0.2.37). **Open:** M5 to M7. State and order: [the master plan](../PLAN.md).
+**Built:** M0 to M4 (v0.2.29 to v0.2.37) and M6b (v0.2.101). **Open:** M5, M5b, M6, M7. M8 is replaced by the device-sync design. Checked against the code on 31 December 2026. State and order: [the master plan](../PLAN.md).
 
 ## 1. What this is for
 
@@ -320,19 +320,19 @@ Each real mistake you report becomes a new test.
 
 One pull request per step, tested and merged before the next. Versions are taken at build time.
 
-| Step | What you get | Main files (`phase1\`) | Must not change |
-|---|---|---|---|
-| M0 | Read today's mail and calendar (T10, built in v0.2.29) | `google_auth.py`, `mail.py`, `calendar_read.py` | no mail changed |
-| M1 | Remember, forget, correct, why, find by word | new `kb_store.py`, `kb_ontology.py`, `kb_commands.py`, `kb_search.py`; `server.py`, `local_chat.py`, `hindi.py`, `tests\conftest.py` | tasks, study files, chat history |
-| M2 | Friday counts what you do with mail | new `mail_habits.py`; `mail.py`, `hud\index.html` | read requests only; no rules yet |
-| M3 | Meaning search | new `kb_embed.py`; `kb_search.py`, `requirements.txt` | Gemma stays loaded |
-| M4 | Archive, Trash with preview, undo, daily summary (T11) | `mail.py`, new `daily.py`, `google_auth.py` | nothing permanently deleted |
-| M5 | Habits become rules | `mail_habits.py`, HUD | the kept list in 4.6 |
-| M5b | Habit summaries for 7, 30, 90, 180 and 365 days (4.10) | new `kb_summaries.py`; `kb_store.py`, `server.py` | numbers come from your actions only |
-| M6 | Calendar linked to people and projects | `calendar_read.py`, `kb_store.py` | Friday's replies are not a source |
-| M6b | "Remember that" after a web search (4.11) | `kb_commands.py`, `server.py` | nothing saved without your yes |
-| M7 | Suggested types and links; Claude commands | `kb_ontology.py`, new `kb_mcp.py`, `brain.py` | core ontology |
-| M8 | Drive backup and restore (**replaced by the device-sync design**) | new `kb_backup.py`; HUD, `requirements.txt` | live file never uploaded |
+| Step | What you get | Main files (`phase1\`) | Must not change | State |
+|---|---|---|---|---|
+| M0 | Read today's mail and calendar (T10, built in v0.2.29) | `google_auth.py`, `mail.py`, `calendar_read.py` | no mail changed | v0.2.29 |
+| M1 | Remember, forget, correct, why, find by word | new `kb_store.py`, `kb_ontology.py`, `kb_commands.py`, `kb_search.py`; `server.py`, `local_chat.py`, `hindi.py`, `tests\conftest.py` | tasks, study files, chat history | v0.2.33 |
+| M2 | Friday counts what you do with mail | new `mail_habits.py`; `mail.py`, `hud\index.html` | read requests only; no rules yet | v0.2.35 |
+| M3 | Meaning search | new `kb_embed.py`; `kb_search.py`, `requirements.txt` | Gemma stays loaded | v0.2.37 |
+| M4 | Archive, Trash with preview, undo, daily summary (T11) | `mail.py`, new `daily.py`, `google_auth.py` | nothing permanently deleted | v0.2.32 |
+| M5 | Habits become rules | `mail_habits.py`, HUD | the kept list in 4.6 | open (plan 3.1) |
+| M5b | Habit summaries for 7, 30, 90, 180 and 365 days (4.10) | new `kb_summaries.py`; `kb_store.py`, `server.py` | numbers come from your actions only | open (plan 3.2); daily counts are already written |
+| M6 | Calendar linked to people and projects | `calendar_read.py`, `kb_store.py` | Friday's replies are not a source | open (plan 3.3) |
+| M6b | "Remember that" after a web search (4.11) | `kb_commands.py`, `server.py` | nothing saved without your yes | v0.2.101 |
+| M7 | Suggested types and links; Claude commands | `kb_ontology.py`, new `kb_mcp.py`, `brain.py` | core ontology | open (plan 5.1) |
+| M8 | Drive backup and restore (**replaced by the device-sync design**) | new `kb_backup.py`; HUD, `requirements.txt` | live file never uploaded | replaced (plan 2.2) |
 
 M2 comes early so your habits start being counted while the rest is built.
 

@@ -1,5 +1,7 @@
 # Portfolio tracker: stage 0 and 1 implementation plan
 
+**Status:** built in v0.2.64. The exchange list download (Task 4) was later replaced by the sheet lookup (v0.2.99). Checked against the code on 31 December 2026. Ticked boxes mean the deliverable is in the merged code; the steps about seeing a test fail first cannot be checked afterwards. The box left open is a live check with no recorded result.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Ask Friday "market ka kya status hai?" or "BEL ka kya haal hai?" and hear a price with its quote time, read from a Google Sheet, answered by the local model only.
@@ -59,7 +61,7 @@
 **Interfaces:**
 - Produces: `can_use_sheets() -> bool`; `sheet_create(title: str) -> str`; `sheet_write(sheet_id: str, rows: list[list[str]]) -> None`; `sheet_read(sheet_id: str, count: int) -> list[list]`; constant `SYMBOL = re.compile(r"(NSE|BOM|INDEXNSE|INDEXBOM):[A-Z0-9&_-]{1,20}")`.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```python
 import pytest, google_auth, google_fakes
@@ -93,13 +95,13 @@ def test_sign_in_without_scopes_cannot_use_sheets(monkeypatch):
     assert not google_auth.can_use_sheets()
 ```
 
-- [ ] **Step 2: Run** `pytest tests/test_google_sheets.py -q`. Expected: FAIL, `SHEETS_URL` not defined.
+- [x] **Step 2: Run** `pytest tests/test_google_sheets.py -q`. Expected: FAIL, `SHEETS_URL` not defined.
 
-- [ ] **Step 3: Implement.** Add `sheets.googleapis.com` to `API_HOSTS`, `DRIVE_FILE_SCOPE`, `SHEETS_URL = "https://sheets.googleapis.com/v4/spreadsheets"`. Sheet ids must fullmatch `[A-Za-z0-9_-]+`. `sheet_write` takes rows of one symbol each, builds the row formulas itself, clears `A2:E500`, then PUTs from `A2` with `valueInputOption=USER_ENTERED`. Columns: A symbol, B `price`, C `changepct`, D `name`, E `tradetime`, each `=IFERROR(GOOGLEFINANCE(An,"..."),"")`. `sheet_read` GETs `A2:E{count+1}` with `valueRenderOption=UNFORMATTED_VALUE` and `dateTimeRenderOption=SERIAL_NUMBER`. POST and PUT share one private helper that retries a 401 once, as `post()` does.
+- [x] **Step 3: Implement.** Add `sheets.googleapis.com` to `API_HOSTS`, `DRIVE_FILE_SCOPE`, `SHEETS_URL = "https://sheets.googleapis.com/v4/spreadsheets"`. Sheet ids must fullmatch `[A-Za-z0-9_-]+`. `sheet_write` takes rows of one symbol each, builds the row formulas itself, clears `A2:E500`, then PUTs from `A2` with `valueInputOption=USER_ENTERED`. Columns: A symbol, B `price`, C `changepct`, D `name`, E `tradetime`, each `=IFERROR(GOOGLEFINANCE(An,"..."),"")`. `sheet_read` GETs `A2:E{count+1}` with `valueRenderOption=UNFORMATTED_VALUE` and `dateTimeRenderOption=SERIAL_NUMBER`. POST and PUT share one private helper that retries a 401 once, as `post()` does.
 
-- [ ] **Step 4: Run** the same tests. Expected: PASS. Then the full suite, to catch a changed host list assertion.
+- [x] **Step 4: Run** the same tests. Expected: PASS. Then the full suite, to catch a changed host list assertion.
 
-- [ ] **Step 5: Commit** `feat: Sheets calls for Friday's own quote sheet`
+- [x] **Step 5: Commit** `feat: Sheets calls for Friday's own quote sheet`
 
 ### Task 2: quotes
 
@@ -116,7 +118,7 @@ def test_sign_in_without_scopes_cannot_use_sheets(monkeypatch):
   - `status_for(time: datetime | None, now: datetime, market_open: bool) -> str`
   - `market_open(now: datetime, nifty_time: datetime | None) -> bool`
 
-- [ ] **Step 1: Write the failing tests** (times are IST, 2026-12-30 is a Wednesday)
+- [x] **Step 1: Write the failing tests** (times are IST, 2026-12-30 is a Wednesday)
 
 ```python
 def test_status():
@@ -149,10 +151,10 @@ def test_serial_date():
 
 `fake_sheet(monkeypatch, rows)` is a test helper that replaces `google_auth.sheet_read` and `sheet_write`.
 
-- [ ] **Step 2: Run** `pytest tests/test_quotes.py -q`. Expected: FAIL, no module `quotes`.
-- [ ] **Step 3: Implement** the signatures above plus `from_serial(value: float) -> datetime`. Weekends and before 09:15 or after 15:30 are closed. Use a fixed UTC+05:30 offset.
-- [ ] **Step 4: Run** the tests. Expected: PASS.
-- [ ] **Step 5: Commit** `feat: quotes from the sheet with their status`
+- [x] **Step 2: Run** `pytest tests/test_quotes.py -q`. Expected: FAIL, no module `quotes`.
+- [x] **Step 3: Implement** the signatures above plus `from_serial(value: float) -> datetime`. Weekends and before 09:15 or after 15:30 are closed. Use a fixed UTC+05:30 offset.
+- [x] **Step 4: Run** the tests. Expected: PASS.
+- [x] **Step 5: Commit** `feat: quotes from the sheet with their status`
 
 ### Task 3: Live spike (stage 0)
 
@@ -162,11 +164,11 @@ Needs the user: a connected Google account and approval to download the securiti
 - Create: `phase1/spikes/portfolio_spike.py`
 - Modify: the spec, a short "Spike results" section
 
-- [ ] **Step 1: Write the script.** It creates a sheet titled `Friday quotes spike`, writes `NSE:BEL`, `NSE:RELIANCE`, `NSE:LIQUIDBEES`, `NSE:M&M`, `INDEXNSE:NIFTY_50`, `INDEXBOM:SENSEX`, reads them, and prints symbol, price, change, name and quote time. No holdings.
-- [ ] **Step 2: Run** it three times, ten minutes apart, in market hours. Expected: no scope or 403 error, a price and a time for each. Record delays and empty cells.
-- [ ] **Step 3: Ask before downloading** `https://nsearchives.nseindia.com/content/equities/EQUITY_L.csv`. Confirm it downloads, and that it has symbol, company name and ISIN columns. Record the real header names and size. Look for the BSE equivalent and the ETF list.
-- [ ] **Step 4: Check** `llama-server` lists the selected local model with tools (`local_chat.supports_tools`).
-- [ ] **Step 5: Record** the results in the spec and commit `docs: portfolio spike results`.
+- [x] **Step 1: Write the script.** It creates a sheet titled `Friday quotes spike`, writes `NSE:BEL`, `NSE:RELIANCE`, `NSE:LIQUIDBEES`, `NSE:M&M`, `INDEXNSE:NIFTY_50`, `INDEXBOM:SENSEX`, reads them, and prints symbol, price, change, name and quote time. No holdings.
+- [x] **Step 2: Run** it three times, ten minutes apart, in market hours. Expected: no scope or 403 error, a price and a time for each. Record delays and empty cells.
+- [x] **Step 3: Ask before downloading** `https://nsearchives.nseindia.com/content/equities/EQUITY_L.csv`. Confirm it downloads, and that it has symbol, company name and ISIN columns. Record the real header names and size. Look for the BSE equivalent and the ETF list.
+- [x] **Step 4: Check** `llama-server` lists the selected local model with tools (`local_chat.supports_tools`).
+- [x] **Step 5: Record** the results in the spec and commit `docs: portfolio spike results`.
 
 The CDSL mail check belongs to the stage 3 plan and the news feed check to stage 5.
 
@@ -179,7 +181,7 @@ The CDSL mail check belongs to the stage 3 plan and the news feed check to stage
 **Interfaces:**
 - Produces: `Instrument(isin: str, symbol: str, name: str)` (symbol like `NSE:BEL`); `parse(csv_text: str) -> list[Instrument]`; `match(spoken: str, items: list[Instrument]) -> list[Instrument]` (at most 3, exact symbol or name first); `listed(now: datetime | None = None) -> list[Instrument]` (cached in `data\instruments.csv`, refreshed after 30 days, the old copy kept when a download fails); `LIST_URL`.
 
-- [ ] **Step 1: Write the failing tests**, with invented ISINs and header names as the spike recorded them
+- [x] **Step 1: Write the failing tests**, with invented ISINs and header names as the spike recorded them
 
 ```python
 CSV = ("SYMBOL,NAME OF COMPANY, ISIN NUMBER\n"
@@ -203,10 +205,10 @@ def test_unknown_name():
 
 "RELIANCE" as an exact symbol must not hide the other Reliance companies: a word that also starts another company's name returns all of them.
 
-- [ ] **Step 2: Run** `pytest tests/test_instruments.py -q`. Expected: FAIL.
-- [ ] **Step 3: Implement** with `csv`, `difflib` and `urllib.request` (10 s timeout). No new packages.
-- [ ] **Step 4: Run** the tests. Expected: PASS.
-- [ ] **Step 5: Commit** `feat: securities list and company name matching`
+- [x] **Step 2: Run** `pytest tests/test_instruments.py -q`. Expected: FAIL.
+- [x] **Step 3: Implement** with `csv`, `difflib` and `urllib.request` (10 s timeout). No new packages.
+- [x] **Step 4: Run** the tests. Expected: PASS.
+- [x] **Step 5: Commit** `feat: securities list and company name matching`
 
 ### Task 5: portfolio_store
 
@@ -218,7 +220,7 @@ def test_unknown_name():
 **Interfaces:**
 - Produces: `FILE`; `load() -> dict` (`{"version": 1, "sheet_id": "", "instruments": {}}` when missing); `save(data: dict) -> None`; `known() -> list[Instrument]`; `confirm(item: Instrument) -> None`; `sheet_id() -> str` (creates the sheet once); `class StoreError(Exception)`.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```python
 def test_confirm_is_kept_and_encrypted():
@@ -240,10 +242,10 @@ def test_sheet_is_created_once(monkeypatch):
     assert calls == ["Friday quotes"]
 ```
 
-- [ ] **Step 2: Run** `pytest tests/test_portfolio_store.py -q`. Expected: FAIL.
-- [ ] **Step 3: Implement** with `google_auth.protect`/`unprotect`, writing to a `.tmp` file then `os.replace`. `FILE = google_auth.DATA / "portfolio.bin"`.
-- [ ] **Step 4: Run** the tests. Expected: PASS.
-- [ ] **Step 5: Commit** `feat: protected store for confirmed companies`
+- [x] **Step 2: Run** `pytest tests/test_portfolio_store.py -q`. Expected: FAIL.
+- [x] **Step 3: Implement** with `google_auth.protect`/`unprotect`, writing to a `.tmp` file then `os.replace`. `FILE = google_auth.DATA / "portfolio.bin"`.
+- [x] **Step 4: Run** the tests. Expected: PASS.
+- [x] **Step 5: Commit** `feat: protected store for confirmed companies`
 
 ### Task 6: portfolio_chat
 
@@ -262,7 +264,7 @@ def test_sheet_is_created_once(monkeypatch):
 
 Strong words: `portfolio`, `holding`, `holdings`, `demat`, `sell price`, `buy price`, `पोर्टफोलियो`, plus any known company's name or symbol. Weak: `market`, `share`, `shares`, `stock`, `nifty`, `sensex`, `शेयर`, `बाज़ार`, or a listed company's name. `recent=True` (a portfolio turn under 2 minutes ago) makes any match at least `strong`.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```python
 def test_levels():
@@ -312,10 +314,10 @@ def test_no_web_tool_is_offered(model_says):
 
 `model_says` and `quotes_say` are fixtures in the test file that replace `local_chat.request` and `quotes.get`.
 
-- [ ] **Step 2: Run** `pytest tests/test_portfolio_chat.py -q`. Expected: FAIL.
-- [ ] **Step 3: Implement.** At most 3 model rounds. A name not yet confirmed returns a `Result` with `confirm` (one candidate) or `choices` (several), before any price is read. `table` is built from the `Quote` objects, not from the model. Append "as of HH:MM" in code; a company whose sheet name does not share the confirmed company's first word is unavailable. When the model does not support tools or is not loaded, a strong match returns a plain "local model is not ready" reply. In stage 1, `portfolio` questions answer that holdings are not set up yet.
-- [ ] **Step 4: Run** the tests. Expected: PASS.
-- [ ] **Step 5: Commit** `feat: portfolio questions on the local model with checked replies`
+- [x] **Step 2: Run** `pytest tests/test_portfolio_chat.py -q`. Expected: FAIL.
+- [x] **Step 3: Implement.** At most 3 model rounds. A name not yet confirmed returns a `Result` with `confirm` (one candidate) or `choices` (several), before any price is read. `table` is built from the `Quote` objects, not from the model. Append "as of HH:MM" in code; a company whose sheet name does not share the confirmed company's first word is unavailable. When the model does not support tools or is not loaded, a strong match returns a plain "local model is not ready" reply. In stage 1, `portfolio` questions answer that holdings are not set up yet.
+- [x] **Step 4: Run** the tests. Expected: PASS.
+- [x] **Step 5: Commit** `feat: portfolio questions on the local model with checked replies`
 
 ### Task 7: server routing and the confirm question
 
@@ -327,25 +329,25 @@ def test_no_web_tool_is_offered(model_says):
 - Consumes: `portfolio_chat.match`/`run`, `portfolio_store.confirm`, `self.asks.open`.
 - Produces: ask kinds `portfolio_confirm` (yes saves `asked["instrument"]` and answers the stored text) and `self.last_portfolio_at`.
 
-- [ ] **Step 1: Write the failing tests**, on the same server harness `test_mail_groups_server.py` uses:
+- [x] **Step 1: Write the failing tests**, on the same server harness `test_mail_groups_server.py` uses:
   - `test_strong_match_never_reaches_claude`: engine `claude`, "BEL ka haal" with BEL confirmed; `_ask_claude`, `_ask_local` and `chatgpt.ask` are never called.
   - `test_local_failure_does_not_fall_back`: `run` raises `local_chat.LocalError`; reply is the error text; no other engine called.
   - `test_turn_is_private_and_not_logged`: both saved turns have `private`; `self.log` not called.
   - `test_ask_claude_about_portfolio_is_refused`: "ask Claude about my portfolio" opens no send question.
   - `test_yes_saves_no_drops`: after a confirm question, "yes" saves the company; "no" does not; an unrelated request drops it and saves nothing.
   - `test_weak_without_tool_goes_to_engine`: `run` returns `None`; the selected engine answers once.
-- [ ] **Step 2: Run** `pytest tests/test_portfolio_server.py -q`. Expected: FAIL.
-- [ ] **Step 3: Implement** one branch: `match` first, then `run` in a thread. Set `private = True` and append both turns with `private: True` through `conversations.append`. Spoken text is `reply`; `shown` is reply plus table.
-- [ ] **Step 4: Run** the full suite. Expected: PASS.
-- [ ] **Step 5: Commit** `feat: route portfolio questions to the local model`
+- [x] **Step 2: Run** `pytest tests/test_portfolio_server.py -q`. Expected: FAIL.
+- [x] **Step 3: Implement** one branch: `match` first, then `run` in a thread. Set `private = True` and append both turns with `private: True` through `conversations.append`. Spoken text is `reply`; `shown` is reply plus table.
+- [x] **Step 4: Run** the full suite. Expected: PASS.
+- [x] **Step 5: Commit** `feat: route portfolio questions to the local model`
 
 ### Task 8: version, documents, live check
 
 **Files:**
 - Modify: `phase1/turnlog.py:31`, the three version asserts (`test_one_breath.py`, `test_profile.py`, `test_turnlog.py`), `CHANGELOG.md`, `README.md`, `docs/PLAN.md`, the privacy page on the `gh-pages` branch
 
-- [ ] **Step 1:** Set `0.2.64` (one above the highest) and add `## v0.2.64 (branch `feat/v0.2.61-portfolio-quotes`)` to the top of `CHANGELOG.md`.
-- [ ] **Step 2:** Privacy page: tickers go to a Google Sheet that Friday creates; a securities list is downloaded from NSE. Publishing it needs the user's yes.
-- [ ] **Step 3:** Run the full suite. Expected: PASS.
+- [x] **Step 1:** Set `0.2.64` (one above the highest) and add `## v0.2.64 (branch `feat/v0.2.61-portfolio-quotes`)` to the top of `CHANGELOG.md`.
+- [x] **Step 2:** Privacy page: tickers go to a Google Sheet that Friday creates; a securities list is downloaded from NSE. Publishing it needs the user's yes.
+- [x] **Step 3:** Run the full suite. Expected: PASS.
 - [ ] **Step 4:** Live, with the user: with engine set to Claude, say "market ka kya status hai?" and "BEL ka kya haal hai?". Expected: confirm question for BEL, then a price with its time, and the local model label on the reply.
-- [ ] **Step 5: Commit** `docs: v0.2.64 portfolio quotes`
+- [x] **Step 5: Commit** `docs: v0.2.64 portfolio quotes`

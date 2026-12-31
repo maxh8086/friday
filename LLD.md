@@ -1,6 +1,6 @@
 # Friday: low-level design notes
 
-Proposed voice and model techniques, compared with what Friday does today. Written 2026-12-28 against v0.2.23.
+Proposed voice and model techniques, compared with what Friday does today. Written 2026-12-28 against v0.2.23; the rows about replies, delegation and reminders were rechecked on 31 December 2026 (v0.2.101), the rest were not.
 
 **How to read it:** "Yes", "Partly" and "No" are from reading the code and the running llama-server setup. Effects on speed, memory or quality are **not measured** unless a number says so. Claims about outside products come from their published pages.
 
@@ -23,13 +23,13 @@ Proposed voice and model techniques, compared with what Friday does today. Writt
 | Full-duplex parallel audio and video | No | Listens while speaking only to catch an interruption. No video or screen input. | Not now. It needs a speech-to-speech model; local text models here do not do that. |
 | Configurable reasoning depth | No | Thinking is off in every local call (`enable_thinking: false`). | Allow it only for background work (research refine), with a `max_tokens` cap. Small. |
 | Asynchronous tool calling | Partly | Background tasks and research run beside the conversation. The Local engine's `web_search` blocks the turn. | Say a short "checking" line first (already done for yes/no searches). Small. |
-| Proactive audio or video | Partly | Speaks on its own for the sign-in greeting and finished tasks or research. | Reminders (planned) add the main everyday case. |
+| Proactive audio or video | Partly | Speaks on its own for the sign-in greeting and finished tasks or research. | Reminders (v0.2.25) add the main everyday case. |
 | SynthID watermarking | No | Kokoro output is not watermarked. | Not needed for a private assistant. |
-| Cap on reply length | No | No `max_tokens` on any call; only a 180 s time limit. | Add a cap. Small. |
+| Cap on reply length | No | No `max_tokens` on the chat reply; only a time limit. The short action-picking call (`intent.py`) is capped. | Add a cap. Small. |
 | Keep thought blocks out of history | Yes | `reasoning_content` is never read; only the final answer is stored. | Keep as is. |
 | llama.cpp build at or after b8738 | Yes | b11712. | Nothing to do. |
 | KV cache in `q8_0` | Yes | See below. | Nothing to do. |
-| Delegation from model A to model B as a tool | Partly | "Ask Claude" hands a question over when you say so. Research passes a draft from one local model to another. The local model cannot decide to delegate. | Possible as a second local tool, asked for like web search. Medium. |
+| Delegation from model A to model B as a tool | Partly | "Ask Claude" hands a question over when you say so. Research passes a draft from one local model to another. Since v0.2.98 the local model can offer it itself (`ask_claude`), and Friday asks first. | Built. |
 | Orchestrator alternating two local endpoints | No | Not needed by any current feature. | No. |
 | Shared state store with compact diffs | Partly | Conversations are JSON files; the last 20 exchanges are sent as text. | Only worth it with two cooperating models. A rolling summary of old turns would cut prefill (not measured). |
 | `thinking=False` for hearing and simple replies | Yes | `hearing.py`, `local_chat.py`. | Keep. |
@@ -77,5 +77,5 @@ Using any of them sends your voice to Google, which breaks Friday's promise that
 1. `max_tokens` cap on local calls (small).
 2. Better end-of-turn detection (medium). It would let the quiet wait be short without cutting off a thinking pause.
 3. Thinking for research refine, capped, and measured before keeping it (small).
-4. Delegation tool for the local model (medium).
+4. Delegation tool for the local model (built, v0.2.98).
 5. LiveKit, only together with the phone app.
