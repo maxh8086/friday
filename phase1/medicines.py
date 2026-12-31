@@ -1065,10 +1065,21 @@ PART_OF_WORD = {"morning": "morning", "subah": "morning", "savere": "morning", "
                 "afternoon": "afternoon", "dopahar": "afternoon", "दोपहर": "afternoon",
                 "evening": "evening", "shaam": "evening", "शाम": "evening",
                 "night": "night", "raat": "night", "रात": "night"}
-MEAL_WORD = re.compile(r"\b(before|after|pehle|baad)\s+(breakfast|nashta|lunch|dinner|evening tea|chai)\b", re.I)
-MEAL_OF_WORD = {"breakfast": "breakfast", "nashta": "breakfast", "lunch": "lunch", "dinner": "dinner",
-                "evening tea": "evening tea", "chai": "evening tea"}
-WHEN_OF_WORD = {"before": "before", "pehle": "before", "after": "after", "baad": "after"}
+WHEN_TOKEN = r"before|after|pehle|baad|पहले|बाद"
+MEAL_TOKEN = r"evening tea|breakfast|nashta|nashte|नाश्ते|नाश्ता|lunch|लंच|dinner|डिनर|chai|चाय|khane|khana|खाने|खाना"
+MEAL_FIRST = re.compile(rf"(?<!\w)(?P<when>{WHEN_TOKEN})(?!\w)\s+(?:(?:ke|se|के|से)\s+)?(?P<meal>{MEAL_TOKEN})(?!\w)", re.I)
+MEAL_LAST = re.compile(rf"(?<!\w)(?P<meal>{MEAL_TOKEN})(?!\w)(?:\s+(?:ke|k|ka|के|का|की))?\s*(?:se\s+|से\s+)?"
+                       rf"(?P<when>{WHEN_TOKEN})(?!\w)", re.I)
+# a meal word's part of the day; None for the generic "khana", which takes the part said with it
+MEAL_KEY = {"breakfast": "breakfast", "nashta": "breakfast", "nashte": "breakfast", "नाश्ते": "breakfast",
+            "नाश्ता": "breakfast", "lunch": "lunch", "लंच": "lunch", "dinner": "dinner", "डिनर": "dinner",
+            "evening tea": "evening tea", "chai": "evening tea", "चाय": "evening tea",
+            "khane": None, "khana": None, "खाने": None, "खाना": None}
+WHEN_OF_WORD = {"before": "before", "pehle": "before", "पहले": "before", "after": "after", "baad": "after",
+                "बाद": "after"}
+PART_OF_MEAL = {"breakfast": "morning", "lunch": "afternoon", "evening tea": "evening", "dinner": "night"}
+NAME_FOR = re.compile(r"(?P<name>.+?)\s*,?\s+for\s+(?P<reason>.+)", re.I)
+NAME_KE = re.compile(r"(?P<name>.+?)\s*,?\s+(?P<reason>.+?)\s+(?:ke\s+liye|के\s+लिए)", re.I)
 YES_WORDS = {"yes", "haan", "ha", "right", "sahi", "theek", "correct", "ok", "okay", "yes right"}
 ONE_OFF = re.compile(r"\bin\s+\d+\s+(?:minutes?|mins?|hours?)\b|\b\d+\s+minutes?\s+baad\b|\btomorrow\b"
                      r"|\bkal\b|\bin an hour\b", re.I)
@@ -1120,31 +1131,50 @@ def _meal_slot(part, count, when, meal):
     return (clock, f"{said}, {_hm(*map(int, clock.split(':')))}", True)
 
 
+def _meal_matches(clean):
+    """(position, when, meal) for each meal said with its before or after word, in either order ("after breakfast",
+    "nashte ke baad", "रात के खाने से पहले"); meal is None for the generic "khana"."""
+    found = {}
+    for pattern in (MEAL_FIRST, MEAL_LAST):
+        for match in pattern.finditer(clean):
+            found.setdefault(match.start("meal"), (WHEN_OF_WORD[match.group("when").casefold()],
+                                                   MEAL_KEY[match.group("meal").casefold()]))
+    return [(position, when, meal) for position, (when, meal) in sorted(found.items())]
+
+
+def _pair(parts, meals):
+    """(pairs, pending): a meal takes the nearest part of its own part of the day; a meal with no part is a part of its
+    own ("after breakfast" is morning); a part with no meal stays pending, to be asked. Parts are (position, part, count)."""
+    free = list(parts)
+    pairs = []
+    for position, when, meal in meals:
+        options = [item for item in free if meal is None or MEAL_OF_PART[item[1]] == meal]
+        if options:
+            item = min(options, key=lambda option: abs(option[0] - position))
+            free.remove(item)
+            pairs.append((item[0], item[1], item[2], when, meal or MEAL_OF_PART[item[1]]))
+        elif meal is not None:
+            pairs.append((position, PART_OF_MEAL[meal], None, when, meal))
+    return sorted(pairs), [(part, count) for _position, part, count in sorted(free)]
+
+
 def _slots_from(text):
     """(slots, pending, bad) for the words of a time answer: exact clock times, approximate parts (morning, night,
-    ...) with an explicit meal ("after breakfast") or waiting for one, and counts ("morning 1", "1-0-1")."""
+    ...) with a meal ("after breakfast", or the meal alone), waiting for a meal when none is said, and counts ("morning
+    1", "1-0-1")."""
     clean = _clean(text).casefold()
     found = _split(clean)
     if found[2]:
         return [(t, _hm(*map(int, t.split(":"))), False) for t in found[2]], [], found[3]
     triple = re.fullmatch(r"(\d)\s*-\s*(\d)\s*-\s*(\d)", clean)
     if triple:
-        parts = [("morning", triple.group(1)), ("afternoon", triple.group(2)), ("night", triple.group(3))]
+        parts = [(0, "morning", triple.group(1)), (1, "afternoon", triple.group(2)), (2, "night", triple.group(3))]
     else:
-        parts = []
-        for match in PART_WORD.finditer(clean):
-            word = (match.group(1) or match.group(3) or "").casefold()
-            parts.append((PART_OF_WORD[word], match.group(2) or match.group(4)))
-    meals = [(match.group(1), MEAL_OF_WORD[match.group(2)]) for match in MEAL_WORD.finditer(clean)]
-    slots, pending = [], []
-    for index, (part, count) in enumerate(parts):
-        if count == "0":
-            continue                                        # "1-0-1": no afternoon dose
-        if index < len(meals):
-            when, meal = meals[index]
-            slots.append(_meal_slot(part, count, WHEN_OF_WORD[when], meal))
-        else:
-            pending.append((part, count))
+        parts = [(match.start(), PART_OF_WORD[(match.group(1) or match.group(3) or "").casefold()],
+                  match.group(2) or match.group(4)) for match in PART_WORD.finditer(clean)]
+    parts = [item for item in parts if item[2] != "0"]      # "1-0-1": no afternoon dose
+    pairs, pending = _pair(parts, _meal_matches(clean))
+    slots = [_meal_slot(part, count, when, meal) for _position, part, count, when, meal in pairs]
     return slots, pending, False
 
 
@@ -1173,6 +1203,16 @@ def _advance(intake):
 def confirm_text(intake):
     clocks = _join(_hm(*map(int, t.split(":"))) for t in intake.times)
     return tx("confirm_time", intake.lang, clocks=clocks)
+def _name_and_reason(text):
+    """(name, reason): "Testol for sugar", "Testol, sugar ke liye" and "Testol sugar के लिए" give the reason; (name, None)
+    when no reason is said."""
+    clean = _clean(text)
+    named = NAME_FOR.fullmatch(clean) or NAME_KE.fullmatch(clean)
+    if named:
+        return named.group("name").strip(), named.group("reason").strip()
+    return clean, None
+
+
 def answer(intake, text, now=None):
     """The answer to a registration question: "cancel" or "no" drops it; anything else answers the question asked. The
     replies are in the language the registration started in."""
@@ -1181,17 +1221,19 @@ def answer(intake, text, now=None):
     if word in ("cancel", "no"):
         return Reply(tx("not_added", lang))
     if intake.step == "name":
-        name = _clean(text)
-        return _advance(replace(intake, name=name)) if name else Reply(tx("name_q", lang), wait=intake)
+        name, reason = _name_and_reason(text)
+        if not name:
+            return Reply(tx("name_q", lang), wait=intake)
+        return _advance(replace(intake, name=name, reason=intake.reason if reason is None else reason))
     if intake.step == "reason":
         return _advance(replace(intake, reason="" if word == "skip" else _clean(text)))
     if intake.step == "meal":
-        when = re.search(r"\b(before|after|pehle|baad|पहले|बाद)\b", word)
+        when = re.search(rf"(?<!\w)({WHEN_TOKEN})(?!\w)", word)
         if when is None:
             meal = MEALS[MEAL_OF_PART[intake.pending[0][0]]][LANG_INDEX[lang]]
             return Reply(tx("meal_q", lang, meal=meal), wait=intake)
         part, count = intake.pending[0]
-        slot = _meal_slot(part, count, WHEN_OF_WORD[when.group(1)], MEAL_OF_PART[part])
+        slot = _meal_slot(part, count, WHEN_OF_WORD[when.group(1).casefold()], MEAL_OF_PART[part])
         return _advance(replace(intake, slots=intake.slots + (slot,), pending=intake.pending[1:]))
     if intake.step == "confirm":
         if word in YES_WORDS:

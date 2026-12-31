@@ -1127,3 +1127,61 @@ def test_the_read_back_says_the_name_when_the_name_is_chosen():
     reply = medicines.answer(reply.wait, "each", at(8))
     reply = medicines.answer(reply.wait, "name", at(8))
     assert "and say 'Testol'" in reply.text
+
+
+# ---------------------------------------------------------------------------
+# Registration answers: a meal alone, meal words in Hinglish and Hindi order, the meal's connecting word, the name step
+# ---------------------------------------------------------------------------
+def time_step(text="add medicine Testol for Papa", reason="skip"):
+    wait = medicines.handle(text, at(8)).wait
+    if wait.step == "reason":
+        wait = medicines.answer(wait, reason, at(8)).wait
+    return wait
+
+
+@pytest.mark.parametrize("answer, clocks", [
+    ("after breakfast", ["09:00"]), ("before dinner", ["20:00"]), ("after lunch", ["14:00"]),
+    ("before evening tea", ["17:00"]), ("chai ke baad", ["18:00"]), ("nashte ke baad", ["09:00"]),
+    ("dinner ke pehle", ["20:00"]), ("नाश्ते के बाद", ["09:00"]), ("रात के खाने से पहले", ["20:00"]),
+    ("morning after breakfast", ["09:00"]), ("subah nashta baad", ["09:00"]),
+])
+def test_a_meal_alone_or_in_hindi_word_order_gives_one_slot(answer, clocks):
+    reply = medicines.answer(time_step(), answer, at(8))
+    assert reply.wait.step == "confirm"
+    assert [slot[0] for slot in reply.wait.slots] == clocks
+
+
+@pytest.mark.parametrize("word, clock", [
+    ("before", "08:00"), ("pehle", "08:00"), ("पहले", "08:00"),
+    ("after", "09:00"), ("baad", "09:00"), ("बाद", "09:00"),
+])
+def test_every_meal_step_word_the_question_accepts_is_understood(word, clock):
+    wait = time_step()
+    reply = medicines.answer(medicines.answer(wait, "morning", at(8)).wait, word, at(8))
+    assert reply.wait.step == "confirm" and reply.wait.slots[0][0] == clock
+
+
+@pytest.mark.parametrize("answer", ["Testol for sugar", "Testol, sugar ke liye", "Testol sugar के लिए"])
+def test_at_the_name_step_for_or_ke_liye_is_the_reason(answer):
+    wait = medicines.handle("add medicine", at(8)).wait
+    assert wait.step == "name"
+    reply = medicines.answer(wait, answer, at(8))
+    assert reply.wait.step == "time"
+    assert (reply.wait.name, reply.wait.reason) == ("Testol", "sugar")
+
+
+def test_the_whole_dialog_walks_in_english_hinglish_and_hindi():
+    walks = [
+        ("add medicine", [("name", "Testol for sugar"), ("time", "morning after breakfast"),
+                          ("confirm", "yes"), ("follow", "each"), ("say", "name")]),
+        ("Papa ki dawai yaad rakho", [("name", "Testol sugar ke liye"), ("time", "nashte ke baad"),
+                                      ("confirm", "haan"), ("follow", "sirf tab jab miss karun"), ("say", "naam")]),
+        ("पापा की दवाई, बीपी की गोली, सुबह 9 बजे", [("reason", "skip"), ("follow", "हर बार"), ("say", "नाम")]),
+    ]
+    for start, steps in walks:
+        reply = medicines.handle(start, at(8))
+        for expected, answer in steps:
+            assert reply is not None and reply.wait is not None and reply.wait.step == expected, (start, expected)
+            reply = medicines.answer(reply.wait, answer, at(8))
+        assert reply.confirm is not None, start
+        assert reply.wait is None
