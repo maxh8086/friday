@@ -1,0 +1,3 @@
+- Friday can keep medicines for you and for elders at home: add, stop and list them by voice or typing. She asks "dawai le li?" at each time, again after one and two hours, records it as missed after three, and tells you.
+- Say "Papa ki dawai ka record" for one person's records; everyone's need Windows Hello. She never advises on a dose.
+- Medicine data is encrypted on this PC and is not logged or sent to any model or cloud service. A reminder that names a medicine is no longer copied to Google Calendar.

@@ -1,6 +1,6 @@
 # Medicines and digital wellbeing
 
-*30 December 2026. Asked for by the owner. Not reviewed or built. Stage 1 approved by the owner on 31 December 2026; stages 2 to 4 not approved (plan item 6.4).*
+*30 December 2026. Asked for by the owner. Not reviewed. Stage 1 approved by the owner on 31 December 2026 and built the same day (see Stage 1 as built); stages 2 to 4 not approved (plan item 6.4).*
 
 ## Goal
 
@@ -58,6 +58,15 @@ longest stretch and late nights, with one suggestion.
 3. Screen time and break suggestions.
 4. Habit suggestions.
 
-## Open questions
+## Stage 1 as built
 
-- Should an elder's records be shown to that elder when they ask?
+[Plan](../superpowers/plans/2026-12-31-medicines-stage1.md). Settled by the owner on 31 December 2026:
+
+- An elder sees their own records when they ask by name. Friday cannot tell voices apart.
+- Everyone's records, and "list medicines", need Windows Hello. "My records" means the owner's.
+- A plain reminder that names a medicine (or says tablet, goli, dawai) is not copied to Google Calendar.
+- Someone is here means keyboard, mouse or a request to Friday in the last 5 minutes.
+- A dose that passed while Friday was off is recorded as missed, "I couldn't ask" (up to 7 days back).
+- Records are kept 90 days; a records answer covers the last 7 days.
+- The question never names the medicine, so the guest rule needs no guest detection.
+- Fixed wordings only: no model reads medicine sentences. Friday's replies are in English or Hinglish.

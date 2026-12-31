@@ -104,7 +104,7 @@ The automated tests fake Google, the brokers, the microphone and the models, so 
 | 4.2 | Learn from Chrome searches | [browsing](design/2026-12-29-friday-browsing-learning-design.md) | approved, not built, unreviewed | a design review | a yes to run the review | M |
 | 6.1 | Memory panel: see on screen what Friday remembers | [memory panel](design/2026-12-30-memory-panel-design.md) | approved, not built, unreviewed | best after 6.2 | | S |
 | 6.3 | Encrypt private items (only if chosen); save facts from a mail that was read | [explain one mail](design/2026-12-29-mail-explain-design.md) stages 3 and 4 | **not now** (the owner, 31 December) | | | M |
-| 6.4 | Medicine reminders, weekly summary, screen-time and habit nudges | [wellbeing](design/2026-12-30-wellbeing-design.md) | stage 1 (medicines per person, follow-up and records) **approved** 31 December, not built, unreviewed; stages 2 to 4 not approved | | the open question in it; approval of stages 2 to 4 | L |
+| 6.4 | Medicine reminders, weekly summary, screen-time and habit nudges | [wellbeing](design/2026-12-30-wellbeing-design.md) | stage 1 (medicines per person, follow-up and records) built 31 December, unreviewed, not tried by voice; stages 2 to 4 not approved | | try stage 1; approval of stages 2 to 4 | L |
 | 6.6 | Keep the mail list after a request Friday treats as chat, so "explain it" still works | needs none | **approved** 31 December, not built | | | S |
 | 5.2 | Meeting recording, transcript and notes to OneNote | next improvements, stage 2; [later-phase notes](notes/2026-12-30-later-phase-discussion.md) | outline, not reviewed | 4.1 planning | a design approval | L |
 | 5.3 | A length cap on local chat replies | [low-level notes](../LLD.md) | not to be built: Friday has no length limit on answers, by a rule with its own test (`tests/test_reply_length.py`) | | nothing, unless you want to change that rule | S |
@@ -169,7 +169,7 @@ is approved for work yet.
 | [portfolio stage 1 plan](design/2026-12-30-portfolio-tracker-stage1-plan.md) | built v0.2.64 |
 | [self-hearing](design/2026-12-30-self-hearing-design.md) | steps 1 and 2 built; open V.5 |
 | [short yes](design/2026-12-30-short-yes-design.md) | built v0.2.68 |
-| [wellbeing](design/2026-12-30-wellbeing-design.md) | stage 1 approved, not built (6.4) |
+| [wellbeing](design/2026-12-30-wellbeing-design.md) | stage 1 built (6.4) |
 | [broker holdings](design/2026-12-31-broker-holdings-design.md) | built v0.2.100; open 0.7 |
 | [sheet lookup](design/2026-12-31-portfolio-sheet-lookup-design.md) | built v0.2.99 |
 | [portfolio stage 2 plan](design/2026-12-31-portfolio-tracker-stage2-plan.md) | built v0.2.99 (BSE list dropped); open 0.8 |

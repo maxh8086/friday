@@ -185,6 +185,7 @@ A large model can evict Gemma from GPU memory; the next listen reloads it, and a
 | --- | --- | --- |
 | `data\conversations\` | one file per conversation (Claude and Local turns) | archived after 3 days unused, deleted 7 days after archiving |
 | `data\claude_session.json` | the old Claude session id, read once by the first-start import | legacy; no longer written |
+| `data\medicines.bin` | medicines per person and whether each dose was taken (**encrypted** for your Windows user) | 90 days for records |
 | `data\preferences.json` | settings: engine, models, voice, web search, follow-up | forever; never holds a key |
 | `data\usage\usage-YYYY-MM-DD.jsonl` | calls, tokens, audio seconds, error codes (no text, no keys) | 90 days |
 | `data\log.jsonl`, `data\friday.log` | request log for the panels; the run log | kept |
@@ -297,6 +298,20 @@ Say or type, for example:
   picks the action when no fixed phrase matches. "Understand other wordings" in Settings turns it off.
 
 Friday reads back each new reminder and asks yes or no; it keeps the reminder only after yes. A time with no am or pm is the next time the clock shows it. A reminder request the fixed wordings cannot read may go to the local model, which reads its words and time. When it cannot be understood, Friday says so and gives these forms. When a reminder is due, Friday shows it, plays the ready sound if sounds are on, and says it, once. More than two minutes late, it says "You missed a reminder at 3 pm: ..." instead. Reminders are kept in `data\reminders.json` by the HUD only; the terminal version says "Reminders work in the HUD."
+
+### Medicines
+
+Friday keeps each person's medicines, asks whether each dose was taken, and records the answer. She reminds and records only: she never advises on a dose or a medicine. Say or type, in English, Hinglish or Hindi:
+
+- "add medicine BP ki goli for Papa at 9 am", "Papa ki dawai, BP ki goli, subah 9 baje", "my medicine vitamin D at 9 am and 9 pm" (read back, saved only on yes)
+- "stop medicine BP ki goli for Papa", "Papa ki BP ki goli band karo" (on yes)
+- "Papa ki dawaiyan", "what medicines does Papa take", "Papa ki dawai ka record", "did Papa take the medicine", "meri dawai ka record"
+- "list medicines", "medicine records": everyone's, after Windows Hello
+- When asked: "haan", "le li", "baad mein", "skip", with a name if you like ("Papa, haan")
+
+At the medicine's time Friday asks "Papa, dawai le li?" (never the medicine's name), again after one and two hours, and at three hours records it as missed and tells you. She asks only while someone is at the computer (keyboard, mouse or a request in the last five minutes), and only while this PC is on and Friday is running: for anything important, set a phone alarm too.
+
+An elder can ask for their own records by name. Friday cannot tell voices apart, so anyone at the PC can ask by a name. Everything stays on this PC: medicine sentences use fixed wordings, reach no model, and are not logged or stored in the conversation. A plain reminder that names a medicine is not copied to Google Calendar. The terminal version says "Medicines work in the HUD."
 
 ## Background research
 
