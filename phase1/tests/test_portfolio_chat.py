@@ -143,6 +143,21 @@ def test_invented_number_is_replaced(model_says, quotes_say):
     assert "2999" not in result.reply and "2,850" in result.reply and "11:00" in result.reply
 
 
+def test_a_stock_read_uses_the_zerodha_price_when_chosen(model_says, quotes_say, monkeypatch):
+    import brokers
+    import settings
+    from datetime import timedelta
+    portfolio_store.confirm(BEL_ITEM)
+    quotes_say("NSE:BEL", 2850.0, at="11:00")
+    monkeypatch.setattr(settings, "price_broker", lambda: "zerodha")
+    monkeypatch.setitem(brokers._TOKENS, "Zerodha", "TOKEN-Z")
+    traded = datetime.now(IST) - timedelta(minutes=1)
+    monkeypatch.setattr(brokers, "fetch_quotes", lambda key, symbols, transport=None: {"NSE:BEL": (406.3, 1.0, traded)})
+    model_says(calls=[("stock_status", {"name": "BEL"})], then="BEL 2999 par hai")
+    result = portfolio_chat.run("BEL ka haal", "strong", MODEL, True, True)
+    assert "406" in result.reply and "2,850" not in result.reply
+
+
 def test_new_company_is_looked_up_by_the_models_symbol_and_asks_first(model_says, quotes_say):
     quotes_say("NSE:BEL", 2850.0)
     model_says(calls=[("stock_status", {"name": "Bharat Electronics", "symbol": "NSE:BEL"})], then="")
