@@ -29,6 +29,9 @@ OWNER = ""                                       # the owner's person key
 KEEP_SECONDS = 90 * 86400                        # records older than this are dropped on save
 ASK_WINDOW = 120                                 # a bare yes or no counts this long after the person was asked
 MISSED_AFTER = 3 * 3600                          # a dose with no yes by T+3h is missed
+ASK_EVERY = 3600                                 # asks come at T, T+1h, T+2h
+ASK_GAP = 120                                    # two asks (to anyone) are at least this far apart
+MAX_ASKS = 3
 STATES = ("open", "taken", "skipped", "missed")
 _lock = threading.RLock()
 
@@ -53,6 +56,14 @@ class Change:
     person: str
     medicine: str
     times: tuple = ()
+
+
+@dataclass(frozen=True)
+class Ask:
+    """A yes or no question for one person's doses due at one time. person is "" for the owner."""
+    person: str
+    text: str
+    dose_ids: tuple
 
 
 @dataclass(frozen=True)
@@ -192,6 +203,13 @@ def _hm(hour, minute):
 def _clock(ts):
     moment = datetime.fromtimestamp(ts)
     return _hm(moment.hour, moment.minute)
+
+
+def _clock_full(ts):
+    """'9:00 am': the form used in the missed news."""
+    moment = datetime.fromtimestamp(ts)
+    ampm = "am" if moment.hour < 12 else "pm"
+    return f"{moment.hour % 12 or 12}:{moment.minute:02d} {ampm}"
 
 
 def _times_text(times):
@@ -463,6 +481,69 @@ def _apply_answer(data, now, name, kind, bare):
             dose["state"] = "skipped"
         return Reply("Okay, skipped it."), True
     return Reply("Okay, I'll ask again later."), False
+
+
+def next_ask(now=None):
+    """The next question to ask, or None. One question at a time (ASK_GAP apart). A dose is asked at its time and
+    again at each hour after, until a yes, a skip, or the missed mark at T+3h. The caller asks only while someone is
+    at the computer."""
+    now = time.time() if now is None else now
+    with _lock:
+        data = load()
+        if _sync(data, now):
+            save(data, now)
+        last = data["last_ask"]
+        if last and 0 <= now - last["at"] < ASK_GAP:
+            return None
+        for dose in sorted(data["doses"], key=lambda item: item["due"]):
+            if dose["state"] != "open" or dose["due"] > now or dose["asks"] >= MAX_ASKS:
+                continue
+            if now < dose["due"] + dose["asks"] * ASK_EVERY:
+                continue
+            ids = tuple(other["id"] for other in data["doses"]
+                        if other["person"] == dose["person"] and other["state"] == "open"
+                        and other["due"] == dose["due"])
+            if dose["person"] == OWNER:
+                return Ask("", "Dawai le li?", ids)
+            name = _display(data, dose["person"])
+            return Ask(name, f"{name}, dawai le li?", ids)
+        return None
+
+
+def owner_news(now=None):
+    """(message, dose_ids) for each missed dose the owner has not been told about. Several misses of one person at one
+    time are one message. Call news_told(dose_ids) once it is said."""
+    now = time.time() if now is None else now
+    with _lock:
+        data = load()
+        if _sync(data, now):
+            save(data, now)
+        groups = {}
+        for dose in sorted(data["doses"], key=lambda item: item["due"]):
+            if dose["state"] == "missed" and not dose["told"]:
+                groups.setdefault((dose["person"], dose["due"]), []).append(dose)
+        news = []
+        for (person, due), doses in groups.items():
+            who = "You" if person == OWNER else _display(data, person)
+            message = f"{who} did not confirm the {_clock_full(due)} medicine."
+            if all(dose["asks"] == 0 for dose in doses):
+                message += " I couldn't ask."
+            news.append((message, tuple(dose["id"] for dose in doses)))
+        return news
+
+
+def news_told(dose_ids):
+    """Marks these missed doses as told, so the owner is not told again."""
+    ids = set(dose_ids)
+    with _lock:
+        data = load()
+        changed = False
+        for dose in data["doses"]:
+            if dose["id"] in ids and not dose["told"]:
+                dose["told"] = True
+                changed = True
+        if changed:
+            save(data)
 
 
 # ---------------------------------------------------------------------------
