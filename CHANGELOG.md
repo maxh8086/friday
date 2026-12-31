@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.2.112 (branch `feat/check-first-offer`)
+
+- When a question about your mail or calendar is not one of the fixed commands ("anything from the bank?", "am I busy at 4?"), Friday now says when she last checked and asks whether to check now, with Yes and No. Hindi and Hinglish questions get Hindi lines.
+
 ## v0.2.111 (branch `feat/memory-panel`)
 
 - A Memory button on both screens shows what Friday remembers, newest first, with a search box.
