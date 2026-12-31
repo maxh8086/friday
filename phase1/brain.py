@@ -28,6 +28,7 @@ import askclaude
 import commandapproval
 import conversations
 import hindi
+import kb_mcp
 import settings
 import usage_log
 import websearch
@@ -342,8 +343,9 @@ class Brain:
         return "deny"
 
     def _tools(self, background=False):
-        """The only tools a turn may use (the SDK's tools list). Chat: read-only tools, plus WebSearch when
-        search is on. Background tasks: read, edit, write and Bash. No MCP servers, messaging or scheduling."""
+        """The only built-in tools a turn may use (the SDK's tools list). Chat: read-only tools, plus WebSearch when
+        search is on. Background tasks: read, edit, write and Bash. Chat turns also get the memory's ask_memory
+        (MCP, see _options and _hook_output). No other MCP servers, messaging or scheduling."""
         if background:
             return list(BACKGROUND_TOOLS)
         return list(CHAT_TOOLS) + (list(WEB_TOOLS) if self.web_mode != "off" else [])
@@ -353,6 +355,9 @@ class Brain:
         allow-list is denied, and web calls follow the web search policy."""
         data = hook_input or {}
         tool = data.get("tool_name", "")
+        if tool == kb_mcp.TOOL and not background:          # the memory's open facts (kb_mcp.py); nothing else from MCP
+            return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "allow",
+                                           "permissionDecisionReason": "Friday's memory, open facts only."}}
         if tool not in self._tools(background):
             return {"hookSpecificOutput": {"hookEventName": "PreToolUse",
                                            "permissionDecision": "deny",
@@ -417,6 +422,9 @@ class Brain:
             "hooks": {"PreToolUse": [matcher]},
             "include_partial_messages": stream,   # text deltas for a reply spoken while it is written
         }
+        if not background:                       # chat turns only: the memory's ask_memory tool (kb_mcp.py)
+            kwargs["mcp_servers"] = {kb_mcp.NAME: kb_mcp.server()}
+            kwargs["allowed_tools"] = [kb_mcp.TOOL, *kwargs["allowed_tools"]]
         if can_use:
             kwargs["can_use_tool"] = self._can_use_tool
         append = "\n\n".join(part for part in (

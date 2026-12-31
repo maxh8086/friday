@@ -75,6 +75,10 @@ SCHEMA = [
     "CREATE TABLE IF NOT EXISTS calendar_item (key TEXT PRIMARY KEY, starts REAL, ends REAL, counted REAL)",
     # SHA-256 of the source_ref of a calendar link you forgot or corrected: the same link is never written again.
     "CREATE TABLE IF NOT EXISTS calendar_forgotten (key TEXT PRIMARY KEY)",
+    # The grown ontology (M7): a new type or link Gemma suggested. status: suggested, confirmed or refused. Only
+    # confirmed rows are offered to the model; from_types and to_types are comma-separated text (links only).
+    "CREATE TABLE IF NOT EXISTS type_def (name TEXT, kind TEXT, from_types TEXT, to_types TEXT, description TEXT, "
+    "status TEXT, created_at REAL, UNIQUE(name, kind))",
 ]
 DAY = 86400
 SUBJECT_DAYS = 90            # subjects of older mail are blanked
@@ -961,3 +965,132 @@ def apply_calendar(events, start, end, now):
             _apply_event(conn, event, links.get(key, []), now)
         _count_meetings(conn, now)
         _prune_calendar(conn, now)
+
+
+# ---------------------------------------------------------------------------
+# Grown ontology (M7). Gemma's suggestions are kept in type_def; only confirmed ones are offered to the model.
+# ---------------------------------------------------------------------------
+def _split(text):
+    return tuple(part for part in str(text or "").split(",") if part)
+
+
+def defined_names(kind):
+    """Every name of this kind ('type' or 'link') in type_def, whatever its status, in the order written."""
+    with _db() as conn:
+        return [r[0] for r in conn.execute("SELECT name FROM type_def WHERE kind = ? ORDER BY rowid", (kind,))]
+
+
+def grown():
+    """The confirmed types and links: {"types": [name], "links": {name: (from_types, to_types)}}. Suggested and
+    refused ones are left out."""
+    types, links = [], {}
+    with _db() as conn:
+        for name, kind, from_types, to_types in conn.execute(
+                "SELECT name, kind, from_types, to_types FROM type_def WHERE status = 'confirmed' ORDER BY rowid"):
+            if kind == "type":
+                types.append(name)
+            else:
+                links[name] = (_split(from_types), _split(to_types))
+    return {"types": types, "links": links}
+
+
+def suggest(suggestion, from_types=(), to_types=()):
+    """Stores a new type or link as suggested. suggestion is {kind, name, description}. Returns True when a row was
+    added; an existing row (suggested, confirmed or refused) is left as it is and gives False."""
+    now = time.time()
+    with _db() as conn:
+        cur = conn.execute(
+            "INSERT OR IGNORE INTO type_def (name, kind, from_types, to_types, description, status, created_at) "
+            "VALUES (?, ?, ?, ?, ?, 'suggested', ?)",
+            (_clean(suggestion["name"]), suggestion["kind"], ",".join(from_types), ",".join(to_types),
+             _clean(suggestion["description"]), now))
+        return cur.rowcount == 1
+
+
+# ---------------------------------------------------------------------------
+# What Friday asks (M7): a new type or link, then "is this the same person?" (calendar guest with a known name).
+# Only suggested rows are asked about; a yes or no is written here, once.
+# ---------------------------------------------------------------------------
+def next_suggestion():
+    """The next question, or None. A new type or link (oldest first) comes before a same-person question:
+    {"kind": "type"|"link", "id", "name", "description"} or {"kind": "person", "id", "address", "calendar_id",
+    "calendar_name", "existing_id", "existing_name"}. A same-person row that is stale (its address no thing holds any
+    more, its two things are the same, or its target is gone) is deleted and the next one is taken."""
+    with _db() as conn:
+        row = conn.execute("SELECT rowid, name, kind, description FROM type_def WHERE status = 'suggested' "
+                           "ORDER BY rowid LIMIT 1").fetchone()
+        if row is not None:
+            return {"kind": row[2], "id": row[0], "name": row[1], "description": row[3]}
+        while True:
+            row = conn.execute("SELECT id, thing_id, text FROM alias WHERE status = 'suggested' "
+                               "ORDER BY id LIMIT 1").fetchone()
+            if row is None:
+                return None
+            item = _same_person(conn, row[0], row[1], row[2])
+            if item is not None:
+                return item
+            conn.execute("DELETE FROM alias WHERE id = ?", (row[0],))
+
+
+def _same_person(conn, alias_id, existing_id, address):
+    """The question for one suggested alias, or None when it is stale."""
+    target = conn.execute("SELECT name, type FROM thing WHERE id = ?", (existing_id,)).fetchone()
+    if target is None or target[1] != "Person":
+        return None
+    cal = conn.execute("SELECT t.id, t.name FROM alias a JOIN thing t ON t.id = a.thing_id "
+                       "WHERE a.status = 'confirmed' AND lower(a.text) = lower(?) AND t.type = 'Person' "
+                       "AND t.source_kind = 'calendar' ORDER BY a.id LIMIT 1", (address,)).fetchone()
+    if cal is None or cal[0] == existing_id:
+        return None
+    return {"kind": "person", "id": alias_id, "address": address, "calendar_id": cal[0],
+            "calendar_name": cal[1], "existing_id": existing_id, "existing_name": target[0]}
+
+
+def _move_counts(conn, src, dst):
+    """Daily counts of thing src move to dst; a day and kind both have already is added to, not repeated."""
+    for rid, day, what, category, sender_id, count in conn.execute(
+            "SELECT rowid, day, what, category, sender_id, count FROM daily_count WHERE thing_id = ?",
+            (src,)).fetchall():
+        added = conn.execute("UPDATE daily_count SET count = count + ? WHERE day = ? AND what = ? "
+                             "AND category IS ? AND sender_id IS ? AND thing_id = ?",
+                             (count, day, what, category, sender_id, dst)).rowcount
+        if added:
+            conn.execute("DELETE FROM daily_count WHERE rowid = ?", (rid,))
+        else:
+            conn.execute("UPDATE daily_count SET thing_id = ? WHERE rowid = ?", (dst, rid))
+
+
+def answer_suggestion(item, yes):
+    """Writes a yes or no to a question from next_suggestion, in one transaction. A type or link becomes confirmed or
+    refused. A same-person yes moves the calendar person's links (current and ended), its confirmed address alias
+    (still private) and its daily counts to the known person, deletes the other suggested rows for that address, and
+    deletes the calendar person when nothing uses it. Its privacy does not change. A no refuses that one row."""
+    with _db() as conn:
+        if item["kind"] in ("type", "link"):
+            conn.execute("UPDATE type_def SET status = ? WHERE rowid = ?",
+                         ("confirmed" if yes else "refused", int(item["id"])))
+            return
+        if item["kind"] != "person":
+            raise ValueError("unknown question kind")
+        if not yes:
+            conn.execute("UPDATE alias SET status = 'refused' WHERE id = ?", (int(item["id"]),))
+            return
+        known, cal = int(item["existing_id"]), int(item["calendar_id"])
+        address = str(item["address"]).lower()
+        still = conn.execute("SELECT 1 FROM alias a JOIN thing t ON t.id = a.thing_id WHERE a.status = 'confirmed' "
+                             "AND lower(a.text) = ? AND a.thing_id = ? AND t.type = 'Person' "
+                             "AND EXISTS (SELECT 1 FROM thing k WHERE k.id = ? AND k.type = 'Person')",
+                             (address, cal, known)).fetchone()
+        if still is None or cal == known:
+            return                      # the question is no longer true: nothing is moved
+        conn.execute("UPDATE link SET src = ? WHERE src = ?", (known, cal))
+        conn.execute("UPDATE link SET dst = ? WHERE dst = ?", (known, cal))
+        conn.execute("UPDATE alias SET thing_id = ? WHERE thing_id = ? AND status = 'confirmed' "
+                     "AND lower(text) = ?", (known, cal, address))
+        _move_counts(conn, cal, known)
+        conn.execute("DELETE FROM alias WHERE status = 'suggested' AND lower(text) = ?", (address,))
+        used = conn.execute("SELECT 1 FROM link WHERE src = ? OR dst = ? UNION ALL "
+                            "SELECT 1 FROM daily_count WHERE thing_id = ? LIMIT 1", (cal, cal, cal)).fetchone()
+        if used is None:
+            conn.execute("DELETE FROM alias WHERE thing_id = ?", (cal,))
+            conn.execute("DELETE FROM thing WHERE id = ?", (cal,))

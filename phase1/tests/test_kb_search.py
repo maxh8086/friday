@@ -293,3 +293,33 @@ def test_open_only_leaves_out_calendar_text():
     text = kb_search.known_facts("Lantern review Quill Harbour", open_only=True)
     assert text == ""
     assert "Quill" not in kb_search.known_facts("Ravi SVM", open_only=True)
+
+
+# ---------------------------------------------------------------------------
+# existing_name (M7): the same name ignoring case and underscores, else a close meaning when the embedder is up
+# ---------------------------------------------------------------------------
+def test_same_name_ignoring_case_and_underscores_needs_no_embedder(monkeypatch):
+    monkeypatch.setattr(kb_embed, "ready", lambda: False)
+    assert kb_search.existing_name("hobby", "x", ["Hobby"]) == "Hobby"
+    assert kb_search.existing_name("side project", "x", ["Side_Project"]) == "Side_Project"
+
+
+def test_without_the_embedder_only_the_name_counts(monkeypatch):
+    monkeypatch.setattr(kb_embed, "ready", lambda: False)
+    assert kb_search.existing_name("Pastime", "a regular fun activity", ["Hobby"]) is None
+
+
+def test_a_close_meaning_needs_similarity_of_0_85(monkeypatch):
+    vectors = {"Pastime: a fun activity": [1.0, 0.0], "Hobby": [0.9, 0.1], "Event": [0.0, 1.0]}
+    monkeypatch.setattr(kb_embed, "ready", lambda: True)
+    monkeypatch.setattr(kb_embed, "embed", lambda texts, kind="query", timeout=0.4: [vectors[t] for t in texts])
+    assert kb_search.existing_name("Pastime", "a fun activity", ["Hobby"]) == "Hobby"
+    assert kb_search.existing_name("Pastime", "a fun activity", ["Event"]) is None
+
+
+def test_existing_name_never_raises(monkeypatch):
+    def broken(texts, kind="query", timeout=0.4):
+        raise RuntimeError("server gone")
+    monkeypatch.setattr(kb_embed, "ready", lambda: True)
+    monkeypatch.setattr(kb_embed, "embed", broken)
+    assert kb_search.existing_name("Pastime", "a fun activity", ["Hobby"]) is None

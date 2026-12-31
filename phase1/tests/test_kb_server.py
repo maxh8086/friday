@@ -316,3 +316,19 @@ def test_local_reply_using_a_calendar_fact_is_stored_private(env, monkeypatch):
     assert friday_turns and CAL_TITLE in friday_turns[-1]["text"]
     assert friday_turns[-1]["private"] is True
     assert CAL_TITLE not in brain.catch_up(turns, 0)
+
+
+def test_what_did_you_want_to_ask_me_is_answered_by_the_memory(env, local_engine, facts):
+    ask(env, "what did you want to ask me")
+    assert friday_lines(env)[-1] == "I have nothing to ask you."
+    assert local_engine["calls"] == 0
+
+
+def test_a_yes_to_a_new_type_question_is_answered_by_the_memory(env, local_engine, facts):
+    kb_store.suggest({"kind": "type", "name": "Hobby", "description": "A regular activity done for fun."})
+    ask(env, "what did you want to ask me")
+    assert friday_lines(env)[-1] == 'Should I add a new kind of thing, "Hobby": A regular activity done for fun? ' \
+                                    'Say yes or no.'
+    ask(env, "yes")
+    assert friday_lines(env)[-1] == "Added."
+    assert local_engine["calls"] == 0

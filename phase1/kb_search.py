@@ -158,3 +158,45 @@ def known_facts(text, open_only=False, budget=2400):
             break
         said, web, calendar = grown_said, grown_web, grown_calendar
     return _render(said, web, calendar)
+
+
+# ---------------------------------------------------------------------------
+# Name check (M7): is a suggested type or link already known under another name?
+# ---------------------------------------------------------------------------
+SIMILAR = 0.85               # a close meaning: cosine similarity of at least this
+
+
+def _plain(name):
+    return " ".join(str(name or "").replace("_", " ").casefold().split())
+
+
+def _cosine(a, b):
+    dot = sum(x * y for x, y in zip(a, b))
+    norm = (sum(x * x for x in a) * sum(y * y for y in b)) ** 0.5
+    return dot / norm if norm else 0.0
+
+
+def existing_name(name, description, names):
+    """The name in names that this suggestion means (the same name ignoring case and underscores, or a close meaning
+    when the embedding server is up), else None. Never raises: any failure gives None after the name check."""
+    try:
+        wanted = _plain(name)
+        for other in names:
+            if _plain(other) == wanted:
+                return other
+        candidates = [n for n in names if n]
+        if not candidates or not kb_embed.ready():
+            return None
+        texts = [f"{name.replace('_', ' ')}: {description}"] + [n.replace("_", " ") for n in candidates]
+        vectors = kb_embed.embed(texts, "query", QUERY_TIMEOUT)
+        if not vectors or len(vectors) != len(texts):
+            return None
+        best, best_score = None, SIMILAR
+        for candidate, vector in zip(candidates, vectors[1:]):
+            score = _cosine(vectors[0], vector)
+            if score >= best_score:
+                best, best_score = candidate, score
+        return best
+    except Exception as error:
+        log.warning("Name check skipped (%s)", type(error).__name__)
+        return None
