@@ -147,3 +147,86 @@ def spoken(result, hindi=False):
         detail = ", " + parts[0] + "".join(f", and {part}" for part in parts[1:])
     names = "Its name is on the screen." if len(events) == 1 and not more else "Their names are on the screen."
     return f"You have {count} today{detail}. {names}"
+
+
+# ---------------------------------------------------------------------------
+# A range of events for memory (between): every page, people by address, one item per series
+# ---------------------------------------------------------------------------
+PAGE_SIZE = 250
+
+
+def _moment(part):
+    """POSIX timestamp of a Google start or end: a time, or local midnight of a date. None if neither."""
+    if not isinstance(part, dict):
+        return None
+    if "dateTime" in part:
+        moment = _local(part["dateTime"])
+        return moment.timestamp() if moment else None
+    if "date" in part:
+        try:
+            return datetime.strptime(part["date"], "%Y-%m-%d").timestamp()
+        except (TypeError, ValueError):
+            return None
+    return None
+
+
+def _people(item):
+    people = []
+    for guest in item.get("attendees") or []:
+        if not isinstance(guest, dict) or guest.get("resource"):
+            continue
+        address = _text(guest.get("email"), 320).lower()
+        if "@" not in address:
+            continue
+        people.append({"address": address, "name": _text(guest.get("displayName"), 80),
+                       "me": bool(guest.get("self"))})
+    return people
+
+
+def _instance(item):
+    """One event as memory sees it, or None when it is cancelled, declined, or has no start or key."""
+    if not isinstance(item, dict) or item.get("status") == "cancelled" or _declined(item):
+        return None
+    key = item.get("recurringEventId") or item.get("id")
+    starts = _moment(item.get("start"))
+    if not isinstance(key, str) or not key or starts is None:
+        return None
+    ends = _moment(item.get("end"))
+    if ends is None or ends < starts:
+        ends = starts
+    return {"key": key, "title": _text(item.get("summary"), 200) or "(no title)",
+            "starts": starts, "ends": ends, "people": _people(item)}
+
+
+def _series_pick(instances, now):
+    """The next instance not yet ended, else the latest past one."""
+    upcoming = [i for i in instances if i["ends"] > now]
+    if upcoming:
+        return min(upcoming, key=lambda i: i["starts"])
+    return max(instances, key=lambda i: i["starts"])
+
+
+def between(start, end, now=None):
+    """Events from start to end (local, naive or aware), one per series, sorted by starts. Read-only: GET only.
+    Raises google_auth.GoogleError if any page fails; never returns a partial list."""
+    now_stamp = (google_auth.naive_local(now) if now is not None else datetime.now()).timestamp()
+    base = [("timeMin", google_auth.naive_local(start).astimezone().isoformat()),
+            ("timeMax", google_auth.naive_local(end).astimezone().isoformat()),
+            ("singleEvents", "true"), ("orderBy", "startTime"), ("maxResults", str(PAGE_SIZE))]
+    instances = []
+    token = None
+    while True:
+        params = base + ([("pageToken", token)] if token else [])
+        data = google_auth.api(CALENDAR_URL, params)
+        for item in data.get("items") or []:
+            instance = _instance(item)
+            if instance is not None:
+                instances.append(instance)
+        token = data.get("nextPageToken")
+        if not token:
+            break
+    series = {}
+    for instance in instances:
+        series.setdefault(instance["key"], []).append(instance)
+    chosen = [_series_pick(group, now_stamp) for group in series.values()]
+    return sorted(chosen, key=lambda i: i["starts"])
