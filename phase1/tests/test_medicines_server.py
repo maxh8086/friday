@@ -32,7 +32,7 @@ from test_google_server import ask, friday_lines, every_file_text   # noqa: F401
 
 MORNING = datetime(2026, 12, 31, 8, 0).timestamp()
 NINE = datetime(2026, 12, 31, 9, 0).timestamp()
-PAPA = "Papa ki dawai, BP ki goli, subah 9 baje"
+PAPA = "add medicine BP ki goli for Papa at 9 am"
 ADVICE = medicines.ADVICE
 ALARM = medicines.ALARM
 UNREADABLE = "I couldn't read the medicines file."
@@ -243,7 +243,7 @@ def test_a_store_error_is_the_reply_and_the_loop_carries_on(env, clock, folders,
     medicines.PATH.parent.mkdir(parents=True, exist_ok=True)
     medicines.PATH.write_bytes(b"not a medicines file")
     ask(env, "Papa ki dawai ka record")
-    assert friday_lines(env)[-1] == UNREADABLE
+    assert friday_lines(env)[-1] == medicines.unreadable("hinglish")   # the sentence is Hinglish: the reply is too
     assert medicines.PATH.read_bytes() == b"not a medicines file"   # never overwritten
     ask(env, "remind me to call the bank in 20 minutes")
     assert env.j.asks.current()["kind"] == "reminder"

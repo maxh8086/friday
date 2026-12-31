@@ -14,7 +14,8 @@ ALARM = "I can only remind while this computer is on. If it matters, set a phone
 ADVICE = ("I only remind and record medicines. For anything about the medicine or dose, "
           "ask your doctor or pharmacist.")
 ELDER_NOTE = "Papa, your medicine records are kept here, and you can ask for your own."
-PAPA_BP = "Papa ki dawai, BP ki goli, subah 9 baje"
+ELDER_NOTE_HG = medicines.tx("elder", "hinglish", name="Papa")
+PAPA_BP = "add medicine BP ki goli for Papa at 9 am"
 
 
 def at(hour, minute=0, day=31):
@@ -188,7 +189,7 @@ def test_reminders_and_ordinary_chat_are_not_medicine_requests(text):
 ])
 def test_advice_questions_get_the_fixed_line(text):
     assert medicines.is_request(text) is True
-    assert medicines.handle(text, at(8)).text.startswith(ADVICE)
+    assert medicines.handle(text, at(8)).text.startswith(medicines.tx("advice", medicines.lang_of(text)))
 
 
 @pytest.mark.parametrize("text", [
@@ -367,8 +368,8 @@ def test_missed_news_names_the_person_and_not_the_medicine():
 
 
 def test_several_misses_of_one_person_at_one_time_are_one_message():
-    add_and_confirm("Papa ki dawai, BP ki goli, subah 9 baje", at(7))
-    add_and_confirm("Papa ki dawai, vitamin D, subah 9 baje", at(7))
+    add_and_confirm("add medicine BP ki goli for Papa at 9 am", at(7))
+    add_and_confirm("add medicine vitamin D for Papa at 9 am", at(7))
     medicines.when_asked(medicines.next_ask(at(12)).dose_ids, at(12))
     medicines.handle("nahi li", at(12) + 10)
     news = medicines.owner_news(at(12) + 20)
@@ -432,7 +433,7 @@ def test_questions_that_are_not_about_medicine_get_no_reply(text):
 @pytest.mark.parametrize("text", ["should I take a tablet?", "tablet lena hai?", "dawai bhool gaye to kya karein"])
 def test_tablet_with_a_take_word_or_a_medicine_word_gets_the_fixed_line(text):
     assert medicines.is_request(text) is True
-    assert medicines.handle(text, at(8)).text.startswith(ADVICE)
+    assert medicines.handle(text, at(8)).text.startswith(medicines.tx("advice", medicines.lang_of(text)))
 
 
 def test_a_stored_medicine_name_with_a_question_gets_the_fixed_line():
@@ -527,7 +528,7 @@ def test_an_unknown_name_in_a_records_request_gets_the_advice_line():
 ])
 def test_a_common_medicine_with_a_take_word_gets_the_fixed_advice(text):
     reply = medicines.handle(text, at(8))
-    assert reply is not None and reply.text.startswith(ADVICE)
+    assert reply is not None and reply.text.startswith(medicines.tx("advice", medicines.lang_of(text)))
     assert reply.confirm is None
     assert medicines.is_request(text) is True
 
@@ -591,7 +592,7 @@ def test_cancel_or_no_drops_the_reason_wait(word):
 
 
 def test_the_reason_is_stored_listed_and_kept_out_of_the_dose_lines():
-    add_and_confirm("Papa ki dawai, vitamin D BP ke liye, subah 9 baje", at(8))
+    add_and_confirm("add medicine vitamin D for Papa for BP at 9 am", at(8))
     assert medicines.load()["medicines"][0]["reason"] == "BP"
     assert "vitamin D at 9 am (for BP)" in medicines.records("Papa", at(9))
     medicines.tick(at(9))
@@ -626,7 +627,8 @@ def start_dialog(text, now=None):
                                   "add a medicine"])
 def test_a_trigger_without_a_name_asks_for_the_name_and_the_reason(text):
     reply = start_dialog(text)
-    assert reply.text == medicines.NAME_Q and reply.wait.step == "name" and reply.wait.person == ""
+    assert reply.text == medicines.tx("name_q", medicines.lang_of(text))
+    assert reply.wait.step == "name" and reply.wait.person == ""
 
 
 def test_remind_me_to_take_a_medicine_at_a_clock_time_asks_the_reason_only():
@@ -830,3 +832,75 @@ def test_a_dose_never_asked_by_the_end_of_the_day_says_i_couldnt_ask():
     medicines.tick(at(23, 59))
     assert medicines.owner_news(at(23, 59))[0][0] == \
         "Papa did not confirm the 9:00 am medicine. I couldn't ask."
+
+
+# ---------------------------------------------------------------------------
+# Languages: a reply follows the language of the sentence; an unprompted line follows the medicine's language
+# ---------------------------------------------------------------------------
+@pytest.mark.parametrize("text, lang", [
+    ("add medicine BP ki goli for Papa at 9 am", "en"),
+    ("Papa ki dawai, BP ki goli, subah 9 baje", "hinglish"),
+    ("पापा की दवाई, बीपी की गोली, सुबह 9 बजे", "hi"),
+    ("should I take the bus?", "en"),
+])
+def test_the_language_of_a_sentence(text, lang):
+    assert medicines.lang_of(text) == lang
+
+
+def test_a_hinglish_add_gets_hinglish_questions_and_read_back():
+    reply = medicines.handle("Papa ki dawai, BP ki goli, subah 9 baje", at(8))
+    assert reply.text == medicines.tx("reason_q", "hinglish")
+    reply = medicines.answer(reply.wait, "skip", at(8))
+    assert reply.text == medicines.tx("follow_q", "hinglish")
+    reply = medicines.answer(reply.wait, "each", at(8))
+    assert reply.text.startswith("Add BP ki goli Papa ke liye at 9 am, har reminder ke baad follow up? Haan ya nahi.")
+
+
+def test_a_devanagari_add_gets_hindi_replies_and_the_hindi_confirmation():
+    reply = medicines.handle("पापा की दवाई, बीपी की गोली, सुबह 9 बजे", at(8))
+    assert reply.text == medicines.tx("reason_q", "hi")
+    reply = medicines.answer(reply.wait, "skip", at(8))
+    assert medicines.answer(reply.wait, "cancel", at(8)).text == medicines.tx("not_added", "hi")
+    reply = medicines.answer(reply.wait, "each", at(8))
+    assert reply.text.startswith("बीपी की गोली जोड़ूँ? पापा के लिए 9 am पर")
+
+
+def test_the_confirmation_and_the_news_follow_the_language_the_medicine_was_added_in():
+    add_and_confirm("Papa ki dawai, BP ki goli, subah 9 baje", at(8))
+    assert medicines.load()["medicines"][0]["lang"] == "hinglish"
+    medicines.tick(at(9))
+    assert medicines.next_ask(at(9)).text == "Papa, dawai le li?"              # the question stays as it is
+    medicines.tick(at(12, 30))
+    medicines.when_asked(medicines.next_ask(at(12, 30)).dose_ids, at(12, 30))
+    medicines.handle("nahi li", at(12, 40))
+    assert medicines.owner_news(at(12, 50))[0][0] == "Papa ne 9:00 am wali dawai confirm nahi ki."
+
+
+def test_a_devanagari_medicine_gets_the_hindi_question_and_news():
+    add_and_confirm("पापा की दवाई, बीपी की गोली, सुबह 9 बजे", at(8))
+    medicines.tick(at(9))
+    assert medicines.next_ask(at(9)).text == "पापा, दवा ली?"
+    medicines.tick(at(12, 30))
+    medicines.when_asked(medicines.next_ask(at(12, 30)).dose_ids, at(12, 30))
+    medicines.handle("nahi li", at(12, 40))
+    assert medicines.owner_news(at(12, 50))[0][0] == "पापा ने 9:00 am की दवा की पुष्टि नहीं की।"
+
+
+def test_a_bare_haan_is_answered_in_the_language_of_the_question():
+    add_and_confirm("Papa ki dawai, BP ki goli, subah 9 baje", at(8))
+    medicines.tick(at(9))
+    medicines.asked(medicines.next_ask(at(9)).dose_ids, at(9))
+    reply = medicines.handle("haan", at(9, 1))
+    assert reply.text.startswith("Note kiya.")
+
+
+def test_records_follow_the_language_of_the_request():
+    add_and_confirm("Papa ki dawai, BP ki goli, subah 9 baje", at(8))
+    assert medicines.records("Papa", at(9), "hinglish").startswith("Papa ki dawaiyan:")
+    assert medicines.records("Papa", at(9), "en").startswith("Papa's medicines:")
+
+
+def test_the_unreadable_message_in_each_language():
+    assert medicines.unreadable("hinglish") == "Main dawai wali file nahi padh saki."
+    assert medicines.unreadable("hi") == "मैं दवाई वाली फ़ाइल नहीं पढ़ सकी।"
+    assert medicines.unreadable() == "I couldn't read the medicines file."

@@ -43,6 +43,120 @@ FORMS = ("Try: 'add medicine BP ki goli for Papa at 9 am', 'Papa ki dawai, BP ki
 REFUSED = "I couldn't set that. Give a time with am, pm, subah or raat. " + FORMS
 UNREADABLE = "I couldn't read the medicines file."
 
+# Replies in the language of the sentence: "en" (English), "hinglish" (Hindi words in Latin script), "hi" (Devanagari).
+# The English strings are the ones above; a name or a medicine is kept as typed. Times are shown as "9 am" in all three.
+LANG_INDEX = {"en": 0, "hinglish": 1, "hi": 2}
+DEVANAGARI = re.compile(r"[\u0900-\u097F]")
+HINGLISH_WORDS = re.compile(r"\b(?:ki|ka|ke|liye|le|lun|hai|hain|li|ne|ka|kya|main|meri|mera)\b", re.I)   # 2+ of these
+HINGLISH_STRONG = re.compile(r"\b(?:subah|savere|raat|shaam|dopahar|baje|kitne|nahi|mein|karo|karein|rakho|mujhe|pehle|"
+                             r"baad|haan|bhool|kaise|lun)\b", re.I)   # one of these is enough
+T = {
+    "advice": (ADVICE, "Main dawai sirf yaad dilati aur record karti hoon. Dawai ya dose ke baare mein doctor ya "
+               "pharmacist se poochhein.", "मैं दवा केवल याद दिलाती और दर्ज करती हूँ। दवा या खुराक के बारे में डॉक्टर या "
+               "फ़ार्मासिस्ट से पूछें।"),
+    "alarm": (ALARM, "Main sirf tab yaad dila sakti hoon jab yeh computer chalu ho. Zaroori ho to phone mein bhi alarm "
+              "laga lein.", "मैं केवल तब याद दिला सकती हूँ जब यह कंप्यूटर चालू हो। ज़रूरी हो तो फ़ोन में भी अलार्म लगा लें।"),
+    "name_q": ("Please tell me the name of the medicine and what you take it for.", "Dawai ka naam batayein, aur woh kis liye lete hain.",
+               "कृपया दवा का नाम बताएँ और वह किस लिए ली जाती है।"),
+    "reason_q": ("What is it for? Say skip to leave it out.", "Kis liye hai? Chhodne ke liye 'skip' kahein.", "यह किस लिए है? छोड़ने के लिए 'skip' कहें।"),
+    "time_q": ("What time should I remind you? For example 9 am, or 9 am and 9 pm.", "Kis samay yaad dilaun? Jaise 9 am, ya 9 am aur 9 pm.",
+               "किस समय याद दिलाऊँ? जैसे 9 am, या 9 am और 9 pm।"),
+    "follow_q": ("Shall I follow up after each reminder, or only if you miss it?", "Har reminder ke baad poochhun, ya sirf tab jab aap miss karein?",
+                 "हर याद दिलाने के बाद पूछूँ, या सिर्फ़ तब जब आप छूट जाएँ?"),
+    "meal_q": ("Before or after {meal}?", "{meal} se pehle ya baad mein?", "{meal} से पहले या बाद में?"),
+    "confirm_time": ("I'll remind at {clocks}. Is that right, or tell me another time?",
+                     "Main {clocks} par yaad dilaungi. Sahi hai, ya koi aur samay batayein?",
+                     "मैं {clocks} पर याद दिलाऊँगी। सही है, या कोई और समय बताएँ?"),
+    "readback": ("Add {m} {who} at {at}{reason}, {follow}? Yes or no. {alarm}",
+                 "Add {m} {who} at {at}{reason}, {follow}? Haan ya nahi. {alarm}",
+                 "{m} जोड़ूँ? {who} {at} पर{reason}, {follow}? हाँ या नहीं। {alarm}"),
+    "who_you": ("for you", "aapke liye", "आपके लिए"),
+    "who_for": ("for {name}", "{name} ke liye", "{name} के लिए"),
+    "reason_for": (" for {r}", " {r} ke liye", " {r} के लिए"),
+    "follow_each": ("follow up after each reminder", "har reminder ke baad follow up", "हर याद दिलाने के बाद फ़ॉलो-अप"),
+    "follow_missed": ("follow up only if you miss it", "sirf miss hone par follow up", "सिर्फ़ छूटने पर फ़ॉलो-अप"),
+    "added": ("Added {m} {who} at {at}.", "{m} add ho gayi, {who} {at} par.", "{m} जोड़ दी, {who} {at} पर।"),
+    "elder": ("{name}, your medicine records are kept here, and you can ask for your own.",
+              "{name}, aapka dawai record yahan rakha hai, aur aap apna record maang sakte hain.",
+              "{name}, आपका दवा-रिकॉर्ड यहाँ रखा है, और आप अपना रिकॉर्ड माँग सकते हैं।"),
+    "stopped": ("Stopped {m} {who}.", "{m} band ho gayi, {who}.", "{m} बंद कर दी, {who}।"),
+    "stop_q": ("Stop {m} {who}? Yes or no.", "{m} band karun, {who}? Haan ya nahi.", "{m} बंद करूँ, {who}? हाँ या नहीं।"),
+    "dont_have": ("I don't have {m} {who}.", "Mere paas {m} {who} nahi hai.", "मेरे पास {m} {who} नहीं है।"),
+    "not_added": ("Not added.", "Nahi joda.", "नहीं जोड़ा।"),
+    "not_changed": ("Not changed.", "Kuch nahi badla.", "कुछ नहीं बदला।"),
+    "not_noted": ("Not noted.", "Note nahi kiya.", "नोट नहीं किया।"),
+    "noted_you": ("Noted. You took the medicine at {t}.", "Note kiya. Aapne dawai {t} par li.",
+                  "नोट किया। आपने दवा {t} पर ली।"),
+    "noted_other": ("Noted. {name} took the medicine at {t}.", "Note kiya. {name} ne dawai {t} par li.",
+                    "नोट किया। {name} ने दवा {t} पर ली।"),
+    "skipped": ("Okay, skipped it.", "Theek hai, chhod diya.", "ठीक है, छोड़ दिया।"),
+    "later": ("Okay, I'll ask again later.", "Theek hai, baad mein phir poochhungi.", "ठीक है, बाद में फिर पूछूँगी।"),
+    "stays_missed": ("Okay, it stays missed.", "Theek hai, yeh missed rahegi.", "ठीक है, यह छूटी हुई रहेगी।"),
+    "nothing_for": ("Nothing is recorded for {who}.", "{who} ke liye kuch record nahi hai.",
+                    "{who} के लिए कुछ दर्ज नहीं है।"),
+    "none_set": ("No medicines are set up.", "Koi dawai set nahi hai.", "कोई दवा सेट नहीं है।"),
+    "meds_you": ("Your medicines: {items}.", "Aapki dawaiyan: {items}.", "आपकी दवाइयाँ: {items}।"),
+    "meds_other": ("{name}'s medicines: {items}.", "{name} ki dawaiyan: {items}.", "{name} की दवाइयाँ: {items}।"),
+    "med_item": ("{name} at {labels}{rp}, {follow}", "{name} {labels} par{rp}, {follow}",
+                 "{name} {labels} पर{rp}, {follow}"),
+    "rp": (" (for {r})", " ({r} ke liye)", " ({r} के लिए)"),
+    "dose_line": ("{clock} {name}: {state}.", "{clock} {name}: {state}.", "{clock} {name}: {state}।"),
+    "st_taken": ("taken at {t}", "li {t} par", "{t} पर ली"),
+    "st_skipped": ("skipped", "skipped", "छोड़ी"),
+    "st_missed": ("missed", "missed", "छूटी"),
+    "st_notyet": ("not taken yet", "abhi nahi li", "अभी नहीं ली"),
+    "st_later": ("due later", "due later", "बाद में"),
+    "missed_you": ("You did not confirm the {t} medicine.", "Aapne {t} wali dawai confirm nahi ki.",
+                   "आपने {t} की दवा की पुष्टि नहीं की।"),
+    "missed_other": ("{name} did not confirm the {t} medicine.", "{name} ne {t} wali dawai confirm nahi ki.",
+                     "{name} ने {t} की दवा की पुष्टि नहीं की।"),
+    "couldnt_ask": (" I couldn't ask.", " Main pooch nahi saki.", " मैं पूछ नहीं सकी।"),
+    "ask": ("{name}, dawai le li?", "{name}, dawai le li?", "{name}, दवा ली?"),
+    "ask_owner": ("Dawai le li?", "Dawai le li?", "दवा ली?"),
+    "remind": ("{name}, dawai ka time ho gaya.", "{name}, dawai ka time ho gaya.", "{name}, दवा का समय हो गया।"),
+    "remind_owner": ("Dawai ka time ho gaya.", "Dawai ka time ho gaya.", "दवा का समय हो गया।"),
+    "when": ("{name}, dawai kitne baje li?", "{name}, dawai kitne baje li?", "{name}, दवा कितने बजे ली?"),
+    "when_owner": ("Dawai kitne baje li?", "Dawai kitne baje li?", "दवा कितने बजे ली?"),
+    "refused": ("I couldn't set that. Give a time with am, pm, subah or raat. " + FORMS,
+                "Main yeh set nahi kar saki. Samay am, pm, subah ya raat ke saath batayein. " + FORMS,
+                "मैं यह सेट नहीं कर सकी। समय am, pm, subah या raat के साथ बताएँ। " + FORMS),
+    "unreadable": (UNREADABLE, "Main dawai wali file nahi padh saki.", "मैं दवाई वाली फ़ाइल नहीं पढ़ सकी।"),
+    "forms": (FORMS, FORMS, FORMS),
+}
+MEALS = {"breakfast": ("breakfast", "nashta", "नाश्ता"), "lunch": ("lunch", "lunch", "दोपहर का खाना"),
+         "evening tea": ("evening tea", "evening tea", "शाम की चाय"), "dinner": ("dinner", "dinner", "रात का खाना")}
+WHO_YOU = {"en": "you", "hinglish": "aap", "hi": "आप"}
+
+
+def lang_of(text):
+    """The language of a sentence: "hi" for Devanagari, "hinglish" for Hindi words in Latin script, else "en"."""
+    raw = text or ""
+    if DEVANAGARI.search(raw):
+        return "hi"
+    if HINGLISH_STRONG.search(raw) or len(HINGLISH_WORDS.findall(raw)) >= 2:
+        return "hinglish"                             # "BP ki goli" alone is an English sentence with a Hindi name
+    return "en"
+
+
+def tx(key, lang="en", **parts):
+    """The reply text for a key in a language (English when the language is unknown)."""
+    return T[key][LANG_INDEX.get(lang, 0)].format(**parts)
+
+
+def who_piece(lang, person):
+    """"for you" / "for Papa", in the language; the owner is "you" ("aapke liye")."""
+    if person == OWNER:
+        return tx("who_you", lang)
+    return tx("who_for", lang, name=person)
+
+
+def follow_text(follow, lang="en"):
+    return tx("follow_missed" if follow == "missed" else "follow_each", lang)
+
+
+def unreadable(lang="en"):
+    return tx("unreadable", lang)
+
 # ---------------------------------------------------------------------------
 # Public types
 # ---------------------------------------------------------------------------
@@ -58,6 +172,7 @@ class Change:
     reason: str = ""                 # "for BP": kept on the medicine's record; never in a dose line or the missed news
     follow: str = "each"             # "each" (asks at T, T+1h, T+2h) or "missed" (reminds at T, asks once at T+2h)
     labels: tuple = ()               # the words and the time per slot: "after breakfast, 9 am", "9 am"
+    lang: str = "en"                 # the language of the sentence that asked for it: "en", "hinglish" or "hi"
 
 
 @dataclass(frozen=True)
@@ -84,6 +199,7 @@ class Intake:
     pending: tuple = ()
     confirmed: bool = False
     follow: str | None = None
+    lang: str = "en"
 
     @property
     def times(self):
@@ -504,7 +620,7 @@ def _sync(data, now):
                 data["doses"].append({"id": uuid.uuid4().hex, "medicine": med["id"], "person": med["person"],
                                       "name": med["name"], "due": due, "state": "open", "taken_at": None,
                                       "asks": 0, "told": False, "reminded": False, "when": "none",
-                                      "when_asked": False})
+                                      "when_asked": False, "lang": med.get("lang", "en")})
                 changed = True
     if last != today.isoformat():
         data["synced_on"] = today.isoformat()
@@ -552,7 +668,7 @@ def asked(dose_ids, now=None):
 # ---------------------------------------------------------------------------
 # Answers
 # ---------------------------------------------------------------------------
-def _apply_answer(data, now, name, kind, bare):
+def _apply_answer(data, now, name, kind, bare, lang="en"):
     """(Reply or None, changed) for an answer. A bare yes or no needs the last question to be within the window."""
     last = data["last_ask"]
     if bare and kind in ("yes", "no"):
@@ -570,19 +686,25 @@ def _apply_answer(data, now, name, kind, bare):
             break
     else:
         return None, False
-    who = "You" if target == OWNER else _display(data, target)
+    if bare:
+        lang = due[0].get("lang", lang)               # a bare "haan" is answered in the question's language
     if kind in ("taken", "yes"):
         for dose in due:
             dose["state"] = "taken"
             dose["taken_at"] = now
-        return Reply(f"Noted. {who} took the medicine at {_clock(now)}."), True
+        return Reply(_noted(data, target, now, lang)), True
     if kind == "skip":
         for dose in due:
             dose["state"] = "skipped"
-        return Reply("Okay, skipped it."), True
-    return Reply("Okay, I'll ask again later."), False
+        return Reply(tx("skipped", lang)), True
+    return Reply(tx("later", lang)), False
 
 
+def _noted(data, person, when, lang):
+    """"Noted. You took the medicine at 9 am." (or with the person's name), in the language."""
+    if person == OWNER:
+        return tx("noted_you", lang, t=_clock(when))
+    return tx("noted_other", lang, name=_display(data, person), t=_clock(when))
 def _follow_of(data, dose):
     med = next((item for item in data["medicines"] if item["id"] == dose["medicine"]), None)
     return (med or {}).get("follow", "each")
@@ -594,12 +716,12 @@ def _group_ids(data, dose, states):
 
 
 def _ask_for(data, dose, kind, ids):
-    name = "" if dose["person"] == OWNER else _display(data, dose["person"])
-    words = {"remind": "dawai ka time ho gaya.", "when": "dawai kitne baje li?", "ask": "dawai le li?"}[kind]
-    text = words[:1].upper() + words[1:] if not name else f"{name}, {words}"
-    return Ask(name, text, ids, kind)
-
-
+    """The question or line for a dose, in the language its medicine was added in (a Devanagari add gets Devanagari)."""
+    lang = dose.get("lang", "en")
+    if dose["person"] == OWNER:
+        return Ask("", tx(f"{kind}_owner", lang), ids, kind)
+    name = _display(data, dose["person"])
+    return Ask(name, tx(kind, lang, name=name), ids, kind)
 def next_ask(now=None):
     """The next thing to say about a dose, or None. One question at a time (ASK_GAP apart). "each" medicines: asked at
     the time and each hour after, until a yes, a skip, or the missed mark at T+3h. "missed" medicines: a reminder at the
@@ -675,7 +797,7 @@ def _news_due(dose, now):
 
 def owner_news(now=None):
     """(message, dose_ids) for each missed dose the owner has not been told about (see _news_due). Several misses of one
-    person at one time are one message. Call news_told(dose_ids) once it is said."""
+    person at one time are one message, in the language the medicine was added in. Call news_told(dose_ids) once said."""
     now = time.time() if now is None else now
     with _lock:
         data = load()
@@ -687,14 +809,15 @@ def owner_news(now=None):
                 groups.setdefault((dose["person"], dose["due"]), []).append(dose)
         news = []
         for (person, due), doses in groups.items():
-            who = "You" if person == OWNER else _display(data, person)
-            message = f"{who} did not confirm the {_clock_full(due)} medicine."
+            lang = doses[0].get("lang", "en")
+            if person == OWNER:
+                message = tx("missed_you", lang, t=_clock_full(due))
+            else:
+                message = tx("missed_other", lang, name=_display(data, person), t=_clock_full(due))
             if all(dose["asks"] == 0 and dose.get("when", "none") == "none" for dose in doses):
-                message += " I couldn't ask."
+                message += tx("couldnt_ask", lang)
             news.append((message, tuple(dose["id"] for dose in doses)))
         return news
-
-
 def _when_time(clean, due, now):
     """The clock time of a short answer on the dose's day: the one at or before now, nearest the dose. "future" when
     the time is not yet reached, None when there is no time."""
@@ -727,6 +850,7 @@ def _when_answer(raw, now):
     clean = _clean(raw).casefold()
     if not WHEN_WORDS.search(clean):
         return None
+    lang = lang_of(raw)
     try:
         with _lock:
             data = load()
@@ -736,19 +860,18 @@ def _when_answer(raw, now):
             doses = [dose for dose in data["doses"] if dose["id"] in last["ids"] and dose.get("when") == "asked"]
             if not doses:
                 return None
-            who = "You" if doses[0]["person"] == OWNER else _display(data, doses[0]["person"])
             if clean in ("abhi li", "abhi", "now", "abhi liya"):
                 for dose in doses:
                     dose.update(state="taken", taken_at=now, when="now")
-                reply = Reply(f"Noted. {who} took the medicine at {_clock(now)}.")
+                reply = Reply(_noted(data, doses[0]["person"], now, lang))
             elif clean in ("nahi li", "not taken", "nahi", "nahi liya"):
                 for dose in doses:
                     dose["when"] = "not_taken"
-                reply = Reply("Okay, it stays missed.")
+                reply = Reply(tx("stays_missed", lang))
             elif clean == "skip":
                 for dose in doses:
                     dose.update(state="skipped", when="skip")
-                reply = Reply("Okay, skipped it.")
+                reply = Reply(tx("skipped", lang))
             else:
                 taken = _when_time(clean, doses[0]["due"], now)
                 if taken is None:
@@ -757,21 +880,18 @@ def _when_answer(raw, now):
                     last["tries"] = last.get("tries", 0) + 1
                     if last["tries"] < 2:
                         save(data, now)
-                        name = "" if doses[0]["person"] == OWNER else _display(data, doses[0]["person"])
-                        return Reply(f"{name}, dawai kitne baje li?" if name else "Dawai kitne baje li?")
+                        return Reply(_ask_for(data, doses[0], "when", ()).text)
                     for dose in doses:
                         dose["when"] = "unanswered"
-                    reply = Reply("Okay, it stays missed.")
+                    reply = Reply(tx("stays_missed", lang))
                 else:
                     for dose in doses:
                         dose.update(state="taken", taken_at=taken, when="time")
-                    reply = Reply(f"Noted. {who} took the medicine at {_clock(taken)}.")
+                    reply = Reply(_noted(data, doses[0]["person"], taken, lang))
             save(data, now)
             return reply
     except StoreError:
         return None
-
-
 def news_told(dose_ids):
     """Marks these missed doses as told, so the owner is not told again."""
     ids = set(dose_ids)
@@ -789,74 +909,65 @@ def news_told(dose_ids):
 # ---------------------------------------------------------------------------
 # Records
 # ---------------------------------------------------------------------------
-def _med_text(med):
+def _med_text(med, lang="en"):
     labels = med.get("labels") or [_hm(*map(int, text.split(":"))) for text in med["times"]]
-    text = f"{med['name']} at {_join(labels)}"
-    if med.get("reason"):
-        text += f" (for {med['reason']})"
-    return text + f", {_follow_text(med.get('follow', 'each'))}"
-
-
-def _person_text(data, key, now):
-    who = "Your" if key == OWNER else f"{_display(data, key)}'s"
+    rp = tx("rp", lang, r=med["reason"]) if med.get("reason") else ""
+    return tx("med_item", lang, name=med["name"], labels=_join(labels), rp=rp,
+              follow=follow_text(med.get("follow", "each"), lang))
+def _person_text(data, key, now, lang="en"):
+    name = _display(data, key)
     lines = []
     meds = [med for med in data["medicines"] if med["person"] == key and med["active"]]
     if meds:
-        lines.append(f"{who} medicines: " + "; ".join(_med_text(med) for med in meds) + ".")
+        items = "; ".join(_med_text(med, lang) for med in meds)
+        lines.append(tx("meds_you", lang, items=items) if key == OWNER else tx("meds_other", lang, name=name, items=items))
     recent = sorted((dose for dose in data["doses"] if dose["person"] == key and dose["due"] >= now - 7 * 86400),
                     key=lambda dose: dose["due"])
     for dose in recent:
         if dose["state"] == "taken":
-            state = f"taken at {_clock(dose['taken_at'])}"
+            state = tx("st_taken", lang, t=_clock(dose["taken_at"]))
         elif dose["state"] == "skipped":
-            state = "skipped"
+            state = tx("st_skipped", lang)
         elif dose["state"] == "missed":
-            state = "missed"
+            state = tx("st_missed", lang)
         else:
-            state = "not taken yet" if dose["due"] <= now else "due later"
-        lines.append(f"{_clock(dose['due'])} {dose['name']}: {state}.")
+            state = tx("st_notyet", lang) if dose["due"] <= now else tx("st_later", lang)
+        lines.append(tx("dose_line", lang, clock=_clock(dose["due"]), name=dose["name"], state=state))
     if not lines:
-        return f"Nothing is recorded for {'you' if key == OWNER else _display(data, key)}."
+        return tx("nothing_for", lang, who=WHO_YOU[lang] if key == OWNER else name)
     return " ".join(lines)
-
-
-def records(person, now=None):
+def records(person, now=None, lang="en"):
     """The records for one person ('' is the owner) or, with person None, for everyone. Shows names and times only."""
     now = time.time() if now is None else now
     with _lock:
         data = load()
         if person is None:
-            return " ".join(_person_text(data, key, now) for key in _people(data)) or "No medicines are set up."
-        return _person_text(data, _key(person), now)
-
-
+            return " ".join(_person_text(data, key, now, lang) for key in _people(data)) or tx("none_set", lang)
+        return _person_text(data, _key(person), now, lang)
 # ---------------------------------------------------------------------------
 # Replies and confirmation
 # ---------------------------------------------------------------------------
-def _reply_for(data, request, now):
+def _reply_for(data, request, now, lang="en"):
     kind, payload = request
     if kind == "add_bad":
-        return Reply(REFUSED)
+        return Reply(tx("refused", lang))
     if kind == "add":
-        return _advance(intake_from_change(payload))
+        return _advance(intake_from_change(payload, lang))
     if kind == "stop":
-        change = payload
-        who = change.person or "you"
+        change = replace(payload, lang=lang)
         key = _key(change.person)
         found = [med for med in data["medicines"] if med["person"] == key and med["active"]
                  and med["name"].casefold() == change.medicine.casefold()]
+        who = who_piece(lang, change.person)
         if not found:
-            return Reply(f"I don't have {change.medicine} for {who}.")
-        return Reply(f"Stop {change.medicine} for {who}? Yes or no.", confirm=change)
+            return Reply(tx("dont_have", lang, m=change.medicine, who=who))
+        return Reply(tx("stop_q", lang, m=change.medicine, who=who), confirm=change)
     if payload is None:
         return Reply("", needs_unlock=True)
     key = _key(payload)
     if key != OWNER and key not in FAMILY_KEYS and key not in _people(data):
-        return Reply(f"{ADVICE} {FORMS}")             # a name nobody has medicines for: not ours to record
-    return Reply(_person_text(data, key, now))
-
-
-
+        return Reply(f"{tx('advice', lang)} {tx('forms', lang)}")     # a name nobody has medicines for: not ours to record
+    return Reply(_person_text(data, key, now, lang))
 # ---------------------------------------------------------------------------
 # Registration dialog: approximate times (part of the day + meal), exact times, counts, the follow-up choice
 # ---------------------------------------------------------------------------
@@ -902,13 +1013,11 @@ def _follow_text(follow):
 
 
 def _readback(change):
-    who = change.person or "you"
-    for_reason = f" for {change.reason}" if change.reason else ""
+    lang = change.lang
     labels = change.labels or tuple(_hm(*map(int, t.split(":"))) for t in change.times)
-    return (f"Add {change.medicine} for {who} at {_join(labels)}{for_reason}, {_follow_text(change.follow)}? "
-            f"Yes or no. {ALARM}")
-
-
+    return tx("readback", lang, m=change.medicine, who=who_piece(lang, change.person), at=_join(labels),
+              reason=tx("reason_for", lang, r=change.reason) if change.reason else "",
+              follow=follow_text(change.follow, lang), alarm=tx("alarm", lang))
 def _meal_slot(part, count, when, meal):
     clock = SCHEDULE[(when, meal)]
     said = (f"{part} {count}, " if count else "") + f"{when} {meal}"
@@ -945,43 +1054,44 @@ def _slots_from(text):
 
 def _advance(intake):
     """The next question of a registration, or the read-back (Yes or No) when every part is known."""
+    lang = intake.lang
     if intake.name is None:
-        return Reply(NAME_Q, wait=replace(intake, step="name"))
+        return Reply(tx("name_q", lang), wait=replace(intake, step="name"))
     if intake.reason is None:
-        return Reply(REASON_Q, wait=replace(intake, step="reason"))
+        return Reply(tx("reason_q", lang), wait=replace(intake, step="reason"))
     if intake.pending:
         part, _count = intake.pending[0]
-        return Reply(f"Before or after {MEAL_OF_PART[part]}?", wait=replace(intake, step="meal"))
+        return Reply(tx("meal_q", lang, meal=MEALS[MEAL_OF_PART[part]][LANG_INDEX[lang]]),
+                     wait=replace(intake, step="meal"))
     if not intake.slots:
-        return Reply(TIME_Q, wait=replace(intake, step="time"))
+        return Reply(tx("time_q", lang), wait=replace(intake, step="time"))
     if any(approx for _t, _l, approx in intake.slots) and not intake.confirmed:
         return Reply(confirm_text(intake), wait=replace(intake, step="confirm"))
     if intake.follow is None:
-        return Reply(FOLLOW_Q, wait=replace(intake, step="follow"))
+        return Reply(tx("follow_q", lang), wait=replace(intake, step="follow"))
     change = Change(intake.kind, intake.person, intake.name, intake.times, intake.reason, intake.follow,
-                    tuple(label for _t, label, _approx in intake.slots))
+                    tuple(label for _t, label, _approx in intake.slots), lang)
     return Reply(_readback(change), confirm=change)
-
-
 def confirm_text(intake):
     clocks = _join(_hm(*map(int, t.split(":"))) for t in intake.times)
-    return f"I'll remind at {clocks}. Is that right, or tell me another time?"
-
-
+    return tx("confirm_time", intake.lang, clocks=clocks)
 def answer(intake, text, now=None):
-    """The answer to a registration question: "cancel" or "no" drops it; anything else answers the question asked."""
+    """The answer to a registration question: "cancel" or "no" drops it; anything else answers the question asked. The
+    replies are in the language the registration started in."""
+    lang = intake.lang
     word = _clean(text).casefold()
     if word in ("cancel", "no"):
-        return Reply("Not added.")
+        return Reply(tx("not_added", lang))
     if intake.step == "name":
         name = _clean(text)
-        return _advance(replace(intake, name=name)) if name else Reply(NAME_Q, wait=intake)
+        return _advance(replace(intake, name=name)) if name else Reply(tx("name_q", lang), wait=intake)
     if intake.step == "reason":
         return _advance(replace(intake, reason="" if word == "skip" else _clean(text)))
     if intake.step == "meal":
-        when = re.search(r"\b(before|after|pehle|baad)\b", word)
+        when = re.search(r"\b(before|after|pehle|baad|पहले|बाद)\b", word)
         if when is None:
-            return Reply(f"Before or after {MEAL_OF_PART[intake.pending[0][0]]}?", wait=intake)
+            meal = MEALS[MEAL_OF_PART[intake.pending[0][0]]][LANG_INDEX[lang]]
+            return Reply(tx("meal_q", lang, meal=meal), wait=intake)
         part, count = intake.pending[0]
         slot = _meal_slot(part, count, WHEN_OF_WORD[when.group(1)], MEAL_OF_PART[part])
         return _advance(replace(intake, slots=intake.slots + (slot,), pending=intake.pending[1:]))
@@ -997,45 +1107,39 @@ def answer(intake, text, now=None):
     slots, pending, _bad = _slots_from(text)                # the time step
     if slots or pending:
         return _advance(replace(intake, slots=tuple(slots), pending=tuple(pending), confirmed=False))
-    return Reply(TIME_Q, wait=replace(intake, step="time"))
-
-
-def trigger_intake(rest, who=None):
+    return Reply(tx("time_q", lang), wait=replace(intake, step="time"))
+def trigger_intake(rest, who=None, lang="en"):
     """The registration a trigger sentence starts: the name (medicine words removed), the reason, the exact times."""
     name, for_who, times, bad, reason = _split(rest or "")
     name = " ".join(MED_NAME_WORDS.sub(" ", name).split())
     slots = () if bad else tuple((t, _hm(*map(int, t.split(":"))), False) for t in times)
     person = _name(for_who) if for_who else (who if who is not None else OWNER)
-    return Intake("add", person, name or None, reason or None, "", slots)
-
-
-def intake_from_change(change):
+    return Intake("add", person, name or None, reason or None, "", slots, lang=lang)
+def intake_from_change(change, lang="en"):
     slots = tuple((t, _hm(*map(int, t.split(":"))), False) for t in change.times)
-    return Intake("add", change.person, change.medicine or None, change.reason or None, "", slots)
-
-
+    return Intake("add", change.person, change.medicine or None, change.reason or None, "", slots, lang=lang)
 def start(raw):
     """The Reply that starts a registration (an add form, or a trigger sentence), or None. Reads no file."""
     if ONE_OFF.search(raw):
         return None                                   # "in 20 minutes", "tomorrow": an ordinary reminder
+    lang = lang_of(raw)
     clean = _clean(raw)
     match = YAAD_START.fullmatch(clean)                # before the add forms: "meri dawai" + "yaad rakho" is no name
     if match:
-        return _advance(trigger_intake(match.group("rest"), _name(match.group("who")) if match.group("who") else None))
+        who = _name(match.group("who")) if match.group("who") else None
+        return _advance(trigger_intake(match.group("rest"), who, lang))
     request = _parse_request(raw)
     if request is not None and request[0] == "add":
-        return _advance(intake_from_change(request[1]))
+        return _advance(intake_from_change(request[1], lang))
     if request is not None and request[0] == "add_bad":
-        return Reply(REFUSED)
+        return Reply(tx("refused", lang))
     match = ADD_START.fullmatch(clean)
     if match:
-        return _advance(trigger_intake(match.group("rest")))
+        return _advance(trigger_intake(match.group("rest"), None, lang))
     match = TAKE_START.fullmatch(clean)
     if match and (MED_WORD.search(match.group("rest")) or TABLET.search(match.group("rest"))):
-        return _advance(trigger_intake(match.group("rest")))
+        return _advance(trigger_intake(match.group("rest"), None, lang))
     return None
-
-
 def is_echo(text, spoken):
     """True when a talk-over is made of the words of the question Friday said (her own voice heard back)."""
     heard = _clean(text).casefold().split()
@@ -1054,24 +1158,25 @@ def ends_wait(text):
 
 
 def confirm(change, now=None):
-    """Stores a change the user said yes to, and returns the reply."""
+    """Stores a change the user said yes to, and returns the reply in the change's language."""
     now = time.time() if now is None else now
+    lang = change.lang
     with _lock:
         data = load()
         key = _key(change.person)
-        who = change.person or "you"
+        who = who_piece(lang, change.person)
         if change.kind == "stop":
             found = [med for med in data["medicines"] if med["person"] == key and med["active"]
                      and med["name"].casefold() == change.medicine.casefold()]
             if not found:
-                return f"I don't have {change.medicine} for {who}."
+                return tx("dont_have", lang, m=change.medicine, who=who)
             for med in found:
                 med["active"] = False
                 data["doses"] = [dose for dose in data["doses"]
                                  if not (dose["medicine"] == med["id"] and dose["state"] == "open"
                                          and dose["due"] > now)]
             save(data, now)
-            return f"Stopped {change.medicine} for {who}."
+            return tx("stopped", lang, m=change.medicine, who=who)
         same = [med for med in data["medicines"] if med["person"] == key and med["active"]
                 and med["name"].casefold() == change.medicine.casefold()]
         if same:
@@ -1080,19 +1185,19 @@ def confirm(change, now=None):
             same[0]["reason"] = change.reason
             same[0]["follow"] = change.follow
             same[0]["labels"] = list(change.labels)
+            same[0]["lang"] = lang
         else:
             data["medicines"].append({"id": uuid.uuid4().hex, "person": key, "who": change.person,
                                       "name": change.medicine, "times": list(change.times), "added": now,
                                       "active": True, "reason": change.reason, "follow": change.follow,
-                                      "labels": list(change.labels)})
-        text = f"Added {change.medicine} for {who} at {_times_text(change.times)}."
+                                      "labels": list(change.labels), "lang": lang})
+        at = _join(change.labels) if change.labels else _times_text(change.times)
+        text = tx("added", lang, m=change.medicine, who=who, at=at)
         if key != OWNER and key not in data["noted"]:
             data["noted"].append(key)
-            text += f" {change.person}, your medicine records are kept here, and you can ask for your own."
+            text += " " + tx("elder", lang, name=change.person)
         save(data, now)
         return text
-
-
 GENERIC_NAME = re.compile(r"\b(?:medicines?|dawai|dawaiyan|dawa|goli|goliyan|tablets?|pills?)\b|दवा|गोली|टैबलेट",
                           re.I)
 
@@ -1115,6 +1220,7 @@ def handle(text, now, spoken_over=False):
     """The Reply for a medicine sentence, or None when the text is not one. spoken_over: the turn arrived while Friday
     was speaking, so an answer records nothing and returns None."""
     raw = text or ""
+    lang = lang_of(raw)
     if spoken_over and (is_answer(raw) or WHEN_WORDS.search(raw)):
         return None                                   # her own question heard back: nothing recorded
     when = _when_answer(raw, now)
@@ -1133,17 +1239,17 @@ def handle(text, now, spoken_over=False):
         with _lock:
             data = load()
             changed = _sync(data, now)
-            reply, applied = _apply_answer(data, now, name, kind, bare)
+            reply, applied = _apply_answer(data, now, name, kind, bare, lang)
             if changed or applied:
                 save(data, now)
         return reply
     request = _parse_request(raw)
     if request is None:
-        return Reply(f"{ADVICE} {FORMS}") if _is_medicine_talk(raw) else None
+        return Reply(f"{tx('advice', lang)} {tx('forms', lang)}") if _is_medicine_talk(raw) else None
     with _lock:
         data = load()
         changed = _sync(data, now)
-        reply = _reply_for(data, request, now)
+        reply = _reply_for(data, request, now, lang)
         if changed:
             save(data, now)
     return reply

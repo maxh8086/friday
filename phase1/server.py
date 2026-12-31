@@ -3879,10 +3879,11 @@ class Friday:
                     result = await asyncio.to_thread(private_items.GATE.unlock, self.PRIVATE_PROMPT)
                     if result != "verified":
                         return medicines.Reply(private_items.reply("unlock", result, in_hindi))
-                return medicines.Reply(await asyncio.to_thread(medicines.records, None, time.time()))
+                return medicines.Reply(await asyncio.to_thread(medicines.records, None, time.time(),
+                                                               medicines.lang_of(text)))
             return reply
-        except medicines.StoreError as error:
-            return medicines.Reply(str(error))
+        except medicines.StoreError:
+            return medicines.Reply(medicines.unreadable(medicines.lang_of(text)))
 
     def _medicine_barge(self, text):
         """A voice turn heard while Friday speaks that is a medicine answer ("haan", "Papa, dawai le li?", her own

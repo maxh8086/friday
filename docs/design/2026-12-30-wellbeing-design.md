@@ -53,7 +53,7 @@ longest stretch and late nights, with one suggestion.
 
 ## Stages
 
-1. Medicines per person, follow-up and records, by voice and typing.
+1. Medicines per person, follow-up and records, by voice and typing (built: the registration dialog, reasons, approximate times, follow-up choice and the missed-dose time question).
 2. Weekly summary.
 3. Screen time and break suggestions.
 4. Habit suggestions.
@@ -69,4 +69,18 @@ longest stretch and late nights, with one suggestion.
 - A dose that passed while Friday was off is recorded as missed, "I couldn't ask" (up to 7 days back).
 - Records are kept 90 days; a records answer covers the last 7 days.
 - The question never names the medicine, so the guest rule needs no guest detection.
-- Fixed wordings only: no model reads medicine sentences. Friday's replies are in English or Hinglish.
+- Fixed wordings only: no model reads medicine sentences. Friday's replies follow the language of the sentence:
+  English, Hinglish (Hindi words in Latin script) or Hindi (Devanagari). A name or a medicine is kept as typed. An
+  unprompted line (the question, the reminder, the missed news) follows the language the medicine was added in.
+- A plain reminder that names a medicine stays an ordinary one-off reminder only when it has "in N minutes",
+  "N minute baad" or "tomorrow", or does not say "take". "Remind me to take <medicine> at <time>" (or with no time) starts
+  the registration dialog (name, reason, time, follow-up choice, read-back).
+- Reason: "for <person> for <reason>", "<name> <reason> ke liye", or asked after the add ("What is it for?").
+- Approximate times: morning, afternoon, evening and night, each with its meal (before or after breakfast, lunch, evening
+  tea, dinner), on the fixed schedule 8/9 am, 1/2 pm, 5/6 pm, 8/9 pm; the exact time is confirmed before the read-back.
+  Counts ("morning 1", "1-0-1") are stored and shown as said; Friday never asks for or suggests them.
+- Follow-up choice per medicine: "each" (the stage 1 asks at T, T+1h, T+2h, missed at T+3h) or "missed" (a reminder at
+  T, one question at T+2h if nothing was recorded, missed at T+3h). Either way a missed dose gets one question for the
+  time ("dawai kitne baje li?") and the owner is told only as described in the README.
+- The weekly summary of stage 2 follows the same language rule. The owner's wording for it is "You missed <medicine> 3
+  times last week. You need to be careful next time." (not built; stage 2 not approved).
