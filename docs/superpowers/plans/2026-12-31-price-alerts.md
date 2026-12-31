@@ -104,7 +104,7 @@ The quote tool's name and reply shape are not in the repo and the public sources
 - `broker_sync.price_command(text) -> tuple[str, str] | None`: `("use", "upstox"|"zerodha"|"google")` for "use upstox for prices" / "upstox prices use karo" forms, `("login", "upstox"|"zerodha")` for "login upstox", "sign in zerodha", "upstox login karo". Whole sentences only, English and Devanagari names.
 - `brokers.sign_in(key, open_browser, ...)`: signs in and reads nothing.
 
-Behaviour: only the chosen broker is used for prices. With a drop watch or sell target and no choice made, Friday asks once which to use (the answer is one of the commands). With a broker chosen and no live sign-in, on a market day she asks once a day, "Shall I open the <broker> sign-in for today's prices?"; only a yes opens the browser; no or no answer means Google Finance that day. A login or use command needs no private unlock and names no company.
+Behaviour: the broker is chosen once and kept; only the user changes it. "switch to zerodha" (also "switch to upstox", "switch to google", "... for prices", "... karo") is a switch command with the same `("use", name)` result as "use zerodha for prices"; it takes effect at the next check, and Friday confirms it in one line. The question and the `use google` confirmation say what the choice means: a broker's prices are more current and accurate for alerts than Google Finance, which can be up to 20 minutes old; a broker needs a sign-in each day, Google does not. Wording, English: "For price alerts, a broker gives more current and accurate prices than Google Finance, which can be up to 20 minutes late, but needs a sign-in each day. Say use Upstox, use Zerodha, or use Google." (Hindi alongside.) Say nothing about a broker that the spike showed has no quote tool. Only the chosen broker is used for prices. With a drop watch or sell target and no choice made, Friday asks which to use, once ever (kept across restarts; the answer is one of the commands). With a broker chosen and no live sign-in, on a market day she asks once a day, "Shall I open the <broker> sign-in for today's prices?"; only a yes opens the browser; no or no answer means Google Finance that day. A login or use command needs no private unlock and names no company.
 
 - [ ] Tests: each command form; a near sentence is not a command; `use google` stops the daily question; the question is asked once per day and not on a weekend; no browser without a yes; the choice survives a restart.
 - [ ] See fail, implement, pass. Commit.
@@ -118,5 +118,7 @@ Behaviour: only the chosen broker is used for prices. With a drop watch or sell 
 - [ ] Review the diff, fetch and merge `origin/main`, push `feat/price-alerts`, open the PR. Do not merge.
 
 ## Not in this change
+
+A later design, after the broker tool list is seen: every read-only broker tool by voice, never anything that executes or changes the account. News and events there are limited to companies in the portfolio and the watchlist (owner, 31 December 2026).
 
 Announcing for news (P.4), a buy-level alert (the design has only drop and sell-target alerts; "near buy price" is answered when asked), a new HUD panel, and using broker prices for spoken price questions.
