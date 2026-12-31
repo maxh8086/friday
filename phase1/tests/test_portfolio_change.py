@@ -229,3 +229,19 @@ def test_digits_then_account_word_only_with_wale_or_nothing_between():
 
 def test_word_followed_by_digits_wins_over_digits_before_the_word():
     assert pc.account_from("1111 account 2222 mein BEL 50", {}) == "2222"
+
+
+@pytest.mark.parametrize("hindi, says_no_alerts", [(False, "Price alerts aren't built yet"),
+                                                   (True, "भाव के अलर्ट अभी नहीं बने")])
+def test_watch_readback_does_not_promise_an_alert(hindi, says_no_alerts):
+    change = pc.propose("watch", BEL, {"drop_percent": 10}, said="BEL 10 percent gir jaye to batao", quote=FRESH)
+    reply = pc.readback([change], hindi=hindi)
+    assert says_no_alerts in reply
+    assert "alert if" not in reply and "पर अलर्ट।" not in reply
+    assert "2,565" in reply
+
+
+def test_the_watch_tool_is_not_described_as_alerting():
+    import portfolio_chat
+    text = portfolio_chat.WATCH_TOOL["function"]["description"]
+    assert "does not send alerts" in text
