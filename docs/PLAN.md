@@ -1,7 +1,7 @@
 # Friday: master plan
 
 One list of everything planned, its state, and the order to build it in. Checked against the code, `CHANGELOG.md` and
-the design documents on **29 December 2026**, at v0.2.48. Where this file and a design disagree about **state**, this
+the design documents on **31 December 2026**, at v0.2.99 (by searching the code and the changelog; nothing was run). Where this file and a design disagree about **state**, this
 file is right; for **how** something works, the design is.
 
 The priorities and order below are **proposed**; the owner has not confirmed them.
@@ -28,7 +28,7 @@ Test command, from `phase1\`: `.venv\Scripts\python.exe -m pytest tests -q -p no
 | App | tray icon, Ctrl+Space, restart after a crash, turn log, tests on every pull request, release tags | |
 | Security | `/ws` needs its origin and a per-run key; chat loads no Claude settings; request log expires | v0.2.12–v0.2.17 |
 | Mail and calendar | read today, mail table, Trash/Archive/Read with Undo, daily summary | v0.2.29–v0.2.32 |
-| Portfolio quotes | prices from a Google Sheet (stages 0–1 of the [portfolio design](design/2026-12-30-portfolio-tracker-design.md)); holdings, CDSL, alerts and news still open | v0.2.64 |
+| Portfolio | prices from a Google Sheet; holdings, buy and sell levels, watches, questions and Drive backup by voice or typing ([portfolio design](design/2026-12-30-portfolio-tracker-design.md) stages 1–2; new companies through the [sheet lookup](design/2026-12-31-portfolio-sheet-lookup-design.md)) | v0.2.64–v0.2.99 |
 | Mail groups | today's mail by group (bank, bills, health, LinkedIn, social, promotions, other), spoken group and action requests with a yes or no, Skip | v0.2.53 |
 | Private items | "unlock private items" and "lock private items" with Windows Hello (5 minutes, not sliding; a Windows lock closes it); private turns hidden from engines and locked in the Transcript | v0.2.57 |
 | Explain one mail | "explain X's mail": the newest mail from that person, read once and explained by the local model in at most four sentences; nothing kept; sign-in codes on screen only (stage 1) | v0.2.55 |
@@ -39,6 +39,23 @@ Test command, from `phase1\`: `.venv\Scripts\python.exe -m pytest tests -q -p no
 | Asking and guessing | more mail/calendar phrasings; models told to say they do not know | v0.2.43 |
 | Greeting by name | a "What should I call you?" setting, else the Windows first name | v0.2.45 |
 | Start chime | a soft two-note chime replaces the start beep, the same for either voice | v0.2.48 |
+| Voice enrolment | learning and testing the owner's voice, after Windows Hello; nobody is refused yet | v0.2.95 |
+| New screen at `/next` | preview of the redesigned screen, system fonts only; `/` is still the default | |
+| Usage report | counts likely false wakes | |
+
+## Portfolio: what is next
+
+Approved by the owner on 31 December 2026. Publishing wording, reading real mail and merging later stages are still asked for.
+
+| # | Item | Design | State |
+|---|---|---|---|
+| P.1 | Sync holdings from Upstox or Zerodha; ask before treating a lone symbol as a portfolio word | [plan](design/2026-12-31-upstox-sync-plan.md) | being built; privacy wording approved, publish on merge |
+| P.2 | CDSL mail of the last year gives companies to follow, asking "watchlist or portfolio?"; no quantities or status from it | [plan](design/2026-12-31-portfolio-tracker-stage3-plan.md), to be rewritten | approved; needs a masked sample mail first |
+| P.3 | Price alerts. No broker sync: Google Finance. Broker sync and a daily sign-in to one broker: that broker over MCP, else Google Finance | stage 4 of the portfolio design | approved, not built |
+| P.4 | Company announcements and a business news feed (no broker offers news) | stage 5 of the portfolio design | approved, not built |
+| P.5 | End-to-end test of all of Friday | to be planned | approved, last |
+
+Groww and Angel One: not feasible for now.
 
 ## Priority 0: try what is built with real accounts
 
@@ -61,7 +78,7 @@ The automated tests fake Google and ChatGPT. None of these is confirmed to work 
 | 1.3 | Check first: "I last checked your mail 40 minutes ago. Shall I check now?" | [check-first](design/2026-12-29-check-first-offer-design.md) | designed, **not approved** | M |
 | 1.4 | "Look at my mail again" then Save does not record the account, so a later reconnect runs the first look again | none needed | built (v0.2.90) | S |
 | 1.5 | A Claude that is not signed in says "had a problem" instead of saying it is not signed in | none needed | built (v0.2.83) | S |
-| 1.6 | The screen loads Google Fonts on a personal PC; ship the fonts with it | plan T4 | open | S |
+| 1.6 | The default screen loads Google Fonts on a personal PC; `/next` does not. Ship the fonts or make `/next` the default | plan T4 | open | S |
 
 ## Voice: who is speaking
 
@@ -72,7 +89,7 @@ order among these is not decided. Discussion comes first, then plan and design, 
 |---|---|---|---|---|
 | V.1 | Friday knows the owner's name | [speaker profiles](design/2026-12-29-speaker-profiles-design.md) stage 1 | **built** (v0.2.51) | |
 | V.2 | Measure whether voices separate on this laptop: owner, relatives, TV, Hindi and English | speaker profiles stage 2 | **pending** | |
-| V.3 | Owner enrolment, Windows Hello owner check, owner's voice before private things | [owner voice](design/2026-12-30-owner-voice-design.md) | **pending** | V.2 |
+| V.3 | Owner's voice and Windows Hello before private things (enrolment is built, v0.2.95) | [owner voice](design/2026-12-30-owner-voice-design.md) | enrolment built; the check is **pending** | V.2 |
 | V.4 | Recognise relatives and guests, ask a new voice its name, relationships | speaker profiles stage 4 | **pending** | V.3 |
 | V.5 | Friday hears its own voice and answers it, again and again. Cause seen in the log: a short sound in a pause between sentences is taken as talk-over, is not treated as echo, and is too short for the voice check | [self-hearing](design/2026-12-30-self-hearing-design.md) | **in progress**: a 0.9 s wait for the speaker (v0.2.59) and echo cancellation (v0.2.60) built; to be tried with the user's voice; step 3 not approved | |
 | V.6 | Save Friday's own voice as a voice print that is always ignored. On its own it would probably miss clips under 1 second | needs design; not in the speaker profiles design | **in progress** (discussion) | V.5 |
@@ -113,16 +130,16 @@ today you act by button. M5 removes only senders that your habits or your ticks 
 | 5.3 | A length cap on local replies | `LLD.md` | proposed |
 | 5.4 | Better end-of-turn detection than a fixed quiet | `LLD.md` | proposed |
 | 5.5 | Capped thinking for research; a delegation tool for the local model | `LLD.md` | proposed |
-| 5.6 | Count false wakes; consider a wake-word model | improvement notes | idea |
+| 5.6 | Consider a wake-word model (false wakes are already counted) | improvement notes | idea |
 | 5.7 | Smaller research model on 8 GB cards; read-only file search for Local | improvement notes | idea |
-| 5.8 | Split `server.py` (about 3,600 lines) and `hud/index.html` (about 2,450) | improvement notes | idea |
+| 5.8 | Split `server.py` (about 5,300 lines) and `hud/index.html` (about 2,700) | improvement notes | idea |
 | 5.9 | Phone app with its own model | [issue 9](https://github.com/maxh8086/friday/issues/9) | parked |
 | 5.10 | Let a background task work in a project folder you name (today it runs in Friday's session folder). Needs a design: it edits files | improvement notes, 14 | idea |
 
 ## Loose ends
 
-- The Google sign-in asks for `drive.file`, which nothing uses yet. Sync (2.2) would use it; if sync is dropped, remove
-  the permission.
+- `drive.file` is used by the quote sheet and the portfolio backup. The Drive API must be enabled in the owner's Google
+  Cloud project for the backup.
 - The reviews for the device-sync, browsing and ChatGPT designs were never run.
 - A public home page and privacy policy are on the `gh-pages` branch. **Update them when Friday starts sending Google
   data anywhere new**, or asks Google for a new permission.
@@ -131,9 +148,10 @@ today you act by button. M5 removes only senders that your habits or your ticks 
 
 | Document | State |
 |---|---|
+| [portfolio tracker](design/2026-12-30-portfolio-tracker-design.md) | stages 1–2 built; broker sync and stages 3–5 open |
 | [memory, voice, Hindi](design/2026-12-27-memory-voice-hindi.md) | built |
 | [memory panel](design/2026-12-30-memory-panel-design.md) | approved, not built, unreviewed |
-| [speaker profiles](design/2026-12-29-speaker-profiles-design.md) | approved; stage 1 built (v0.2.51), stages 2–4 pending |
+| [speaker profiles](design/2026-12-29-speaker-profiles-design.md) | approved; stage 1 built (v0.2.51), voice enrolment built (v0.2.95), the rest pending |
 | [timing, sounds, one-breath](design/2026-12-28-timing-sounds-one-breath.md) | built |
 | [reminders](design/2026-12-28-reminders-design.md) | built |
 | [memory](design/2026-12-29-friday-memory-design.md) | M1–M4 built; M5–M7 open; M8 replaced by sync |
