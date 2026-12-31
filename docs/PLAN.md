@@ -56,9 +56,10 @@ Test command, from `phase1\`: `.venv\Scripts\python.exe -m pytest tests -q -p no
 | Portfolio | holdings sync from Upstox and Zerodha | v0.2.100 |
 | Portfolio | price alerts, asked first; Zerodha or Google Finance prices; stricter restore | this change |
 | Screen | preview of the redesigned screen at `/next`, system fonts only; `/` is still the default | v0.2.75 to v0.2.94 |
+| Screen | memory panel: what Friday remembers, on `/` and `/next`; private facts counted while locked, calendar links left out | this change |
 
 Item numbers that are finished and no longer listed below: 1.2 (v0.2.50, v0.2.76), 1.4 (v0.2.90), 1.5 (v0.2.83),
-3.4 (v0.2.101), P.1 (v0.2.100), P.3 (v0.2.106), V.1 (v0.2.51), 6.6, G.1 and G.2 (pending release).
+3.4 (v0.2.101), P.1 (v0.2.100), P.3 (v0.2.106), V.1 (v0.2.51), 6.1, 6.6, G.1 and G.2 (pending release).
 
 ## Open, in order
 
@@ -106,7 +107,6 @@ The automated tests fake Google, the brokers, the microphone and the models, so 
 | 5.1 | M7: suggested types and links; Claude commands for memory | memory §4.2, §4.8 | built, not yet released | | | M |
 | 1.3 | Check first: "I last checked your mail 40 minutes ago. Shall I check now?" | [check first](design/2026-12-29-check-first-offer-design.md) | **approved** 31 December, not built; the draft is unreviewed | | | M |
 | 4.2 | Learn from Chrome searches | [browsing](design/2026-12-29-friday-browsing-learning-design.md) | approved, not built, unreviewed | a design review | a yes to run the review | M |
-| 6.1 | Memory panel: see on screen what Friday remembers | [memory panel](design/2026-12-30-memory-panel-design.md) | approved, not built, unreviewed | best after 6.2 | | S |
 | 6.3 | Encrypt private items (only if chosen); save facts from a mail that was read | [explain one mail](design/2026-12-29-mail-explain-design.md) stages 3 and 4 | **not now** (the owner, 31 December) | | | M |
 | 6.4 | Medicine reminders, weekly summary, screen-time and habit nudges | [wellbeing](design/2026-12-30-wellbeing-design.md) | stage 1 (medicines per person, follow-up and records) built 31 December, unreviewed, not tried by voice; stages 2 to 4 not approved | | try stage 1; approval of stages 2 to 4 | L |
 | 5.2 | Meeting recording, transcript and notes to OneNote | next improvements, stage 2; [later-phase notes](notes/2026-12-30-later-phase-discussion.md) | outline, not reviewed | 4.1 planning | a design approval | L |
@@ -156,7 +156,7 @@ None open. G.1 to G.3 are fixed.
 | [speaker profiles](design/2026-12-29-speaker-profiles-design.md) | stage 1 and owner enrolment built; open V.2, V.4 |
 | [HUD redesign](design/2026-12-30-hud-redesign-design.md), [drawing](design/2026-12-30-hud-final.html) | `/next` built v0.2.75; swap done (6.2) |
 | [mail follow-ups](design/2026-12-30-mail-follow-ups-design.md) | built v0.2.63 |
-| [memory panel](design/2026-12-30-memory-panel-design.md) | approved, not built (6.1) |
+| [memory panel](design/2026-12-30-memory-panel-design.md) | built (this change); [plan](superpowers/plans/2027-01-01-memory-panel.md) |
 | [owner voice](design/2026-12-30-owner-voice-design.md) | stage 3a code built v0.2.95; open V.2, V.3 |
 | [picked reminders plan](design/2026-12-30-picked-reminders-plan.md) | built v0.2.76 |
 | [portfolio privacy wording](design/2026-12-30-portfolio-privacy-wording.md) | published on `gh-pages` |

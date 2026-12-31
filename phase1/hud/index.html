@@ -245,6 +245,17 @@
   .conv-bar button, .conv-filter button, .conv-rows button { min-height: 32px; padding: 0 12px; font: 500 12px var(--mono); color: var(--text); background: rgba(255,255,255,0.04); border: 1px solid var(--line-strong); cursor: pointer; }
   .conv-filter { display: flex; gap: 6px; margin-bottom: 8px; }
   .conv-filter button[aria-pressed="true"] { background: rgba(255,255,255,0.92); color: #111; border-color: transparent; }
+  .memory-entry { padding: 0; }
+  .memory-open { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 0 13px; background: transparent; border: 0; color: var(--text); font: 500 12px var(--mono); letter-spacing: 0.08em; text-transform: uppercase; text-align: left; cursor: pointer; }
+  .memory-open svg { width: 20px; height: 20px; flex: 0 0 auto; color: rgb(var(--accent)); }
+  .memory-open:hover { background: rgba(255,255,255,0.04); }
+  .memory-open:focus-visible, .memory-bar button:focus-visible, .memory-lock button:focus-visible, .memory-bar input:focus-visible { outline: 2px solid rgb(var(--accent)); outline-offset: 2px; }
+  .memory-bar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 10px; }
+  .memory-label { font: 500 11px var(--mono); letter-spacing: 0.12em; text-transform: uppercase; color: var(--dim); }
+  .memory-bar input[type="search"] { flex: 1 1 260px; min-height: 32px; padding: 0 10px; color: var(--text); background: rgba(255,255,255,0.04); border: 1px solid var(--line-strong); font: 400 12px var(--mono); }
+  .memory-bar button, .memory-lock button { min-height: 32px; padding: 0 12px; font: 500 12px var(--mono); color: var(--text); background: rgba(255,255,255,0.04); border: 1px solid var(--line-strong); cursor: pointer; }
+  .memory-lock { display: flex; gap: 10px; align-items: center; margin: 0 0 10px; font-size: 11px; color: var(--dim); }
+  .memory-date { white-space: nowrap; }
   .conv-rows td .conv-state { color: var(--dim); }
   .conv-rows button + button { margin-left: 6px; }
 
@@ -562,6 +573,13 @@
       <div class="say">Say <em>"log 45 minutes of Python"</em></div>
     </div>
 
+    <div class="panel memory-entry">
+      <button type="button" id="memory-open" class="memory-open" aria-controls="view-memory">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 4.5A3 3 0 0 0 6 7.5v.4A2.6 2.6 0 0 0 4.5 12 2.6 2.6 0 0 0 6 14.4v.6a3 3 0 0 0 3 3M15 4.5a3 3 0 0 1 3 3v.4A2.6 2.6 0 0 1 19.5 12a2.6 2.6 0 0 1-1.5 2.4v.6a3 3 0 0 1-3 3M9 4.5v15M15 4.5v15"/></svg>
+        <span>Memory</span>
+      </button>
+    </div>
+
   </section>
 
   <!-- CORE -->
@@ -648,6 +666,28 @@
           <tbody id="conv-rows" class="conv-rows"></tbody>
         </table>
       </div>
+    </div>
+  </section>
+
+  <!-- MEMORY: what Friday remembers; the list comes from the server, the search filters it here -->
+  <section class="view" id="view-memory" aria-labelledby="memory-title" hidden>
+    <h2 id="memory-title">Memory</h2>
+    <div class="memory-bar">
+      <label class="memory-label" for="memory-search">Search</label>
+      <input type="search" id="memory-search" placeholder="Search what Friday remembers" autocomplete="off">
+      <button type="button" id="memory-back">Back to Command</button>
+    </div>
+    <div class="memory-lock" id="memory-locked" hidden>
+      <span id="memory-locked-text"></span>
+      <button type="button" id="memory-unlock">Unlock</button>
+    </div>
+    <p class="empty-note" id="memory-note" role="status" hidden></p>
+    <div class="table-wrap">
+      <table>
+        <caption>Remembered facts, newest first</caption>
+        <thead><tr><th>Fact</th><th>Source</th><th>Date</th></tr></thead>
+        <tbody id="memory-rows"></tbody>
+      </table>
     </div>
   </section>
 
@@ -983,6 +1023,7 @@ function reconnect() {
 }
 // The socket is down (or not opened yet): every piece is unknown, the core says disconnected, colours go amber.
 function goOffline(text) {
+  clearMemoryRows();                                   // no rows from a lost connection stay on the screen
   setConn('warn', text);
   setSvc('server', 'down', text);
   serverDown();
@@ -1051,7 +1092,9 @@ function onMessage(m) {
       renderPanels(); renderStats(); loadTranscript(m.transcript || []); setState(m.state);
       $('cmd-cards').innerHTML = ''; openCommandId = null;   // a new connection: the server resends the open question, if any
       renderServices(m.status); applyEngine(m);
-      S.sessions = m.sessions || []; renderSessions(); break;
+      S.sessions = m.sessions || []; renderSessions();
+      if (activeTab === 'memory') requestMemory();          // a reconnect: the open Memory view asks again
+      break;
     case 'conversation': closeGoogle(); loadTranscript(m.lines || [], m.title); break;
     case 'google_view': renderGoogle(m); break;
     case 'google_confirm': googleConfirmAsk(m); break;
@@ -1064,6 +1107,8 @@ function onMessage(m) {
     case 'conversations': renderConversations(m); break;
     case 'sessions': S.sessions = m.items || []; renderSessions(); break;
     case 'usage': if (m.days === usageDays) renderUsage(m); break;
+    case 'memory': memoryReceived(m); break;
+    case 'private_state': privateStateChanged(m.open); break;
     case 'status': renderServices(m.items); applyEngine(m); break;
     case 'state': setState(m.state); break;
     case 'level': S.level = m.value; break;
@@ -2335,10 +2380,12 @@ function demoHandle(m) {
 let activeTab = 'command';
 function showTab(name) {
   activeTab = name;
+  const inTabs = [...document.querySelectorAll('#tabs [role="tab"]')].some(b => b.dataset.tab === name);
   document.querySelectorAll('#tabs [role="tab"]').forEach(b => {
     const on = b.dataset.tab === name;
     b.setAttribute('aria-selected', String(on));
-    b.tabIndex = on ? 0 : -1;
+    if (on || (!inTabs && b.dataset.tab === 'command')) b.tabIndex = 0;   // Memory is not a tab: Command stays reachable
+    else b.tabIndex = -1;
   });
   ['.left', '.core', '.right'].forEach(sel => { document.querySelector(sel).hidden = name !== 'command'; });
   if (name !== 'command') {                          // a mail pane shows on the Command tab only (v0.2.72)
@@ -2350,6 +2397,8 @@ function showTab(name) {
   if (name === 'command') $('transcript').scrollTop = $('transcript').scrollHeight;
   $('view-sessions').hidden = name !== 'sessions';
   $('view-usage').hidden = name !== 'usage';
+  $('view-memory').hidden = name !== 'memory';
+  if (name === 'memory') { requestMemory(); $('memory-search').focus(); } else clearMemoryRows();      // leaving the view drops the rows it held
   if (name === 'sessions') renderSessions();
   if (name === 'usage') requestUsage();
 }
@@ -2362,6 +2411,65 @@ document.querySelectorAll('#tabs [role="tab"]').forEach(b => {
     next.focus(); showTab(next.dataset.tab); e.preventDefault();
   };
 });
+
+/* ---------- Memory panel: what Friday remembers. The server sends the rows; the search filters them here. ---------- */
+let memoryItems = [];      // rows for this view; dropped on a lock, on a disconnect and on leaving the view
+let memoryLocked = 0;      // private items left out while the gate is closed: their number only
+let memoryError = false;   // the server could not read the memory
+let memoryLoaded = false;  // an ok reply has come for this view: only then does "Nothing remembered yet." show
+function clearMemoryRows() {
+  memoryItems = []; memoryLocked = 0; memoryLoaded = false; memoryError = false;
+  renderMemory();
+}
+function requestMemory() {
+  clearMemoryRows();                                   // rows held from before are dropped first
+  memoryError = false;
+  if (S.demo) { memoryNote('Demo mode: there is no memory list.'); return; }
+  if (ws && ws.readyState === 1) return send({ type: 'memory_list' });
+  memoryError = true;
+  renderMemory();
+}
+function memoryNote(text) { $('memory-note').textContent = text; $('memory-note').hidden = !text; }
+function renderMemory() {
+  const body = $('memory-rows');
+  body.textContent = '';
+  $('memory-locked').hidden = memoryLocked === 0;
+  if (memoryLocked === 0 && document.activeElement === $('memory-unlock')) $('memory-search').focus();   // Unlock is gone: focus moves to the search box
+  $('memory-locked-text').textContent = `${memoryLocked} ${memoryLocked === 1 ? 'private item' : 'private items'} (locked)`;
+  if (memoryError) { memoryNote("Memory can't be opened."); return; }
+  const q = $('memory-search').value.trim().toLowerCase();
+  const rows = memoryItems.filter(it => !q || `${it.text}\n${it.source}`.toLowerCase().includes(q));
+  rows.forEach(it => {
+    const tr = document.createElement('tr');
+    [it.text, it.source, it.date].forEach((value, i) => {
+      const td = document.createElement('td');
+      if (i === 2) td.className = 'memory-date';
+      td.textContent = value;
+      tr.appendChild(td);
+    });
+    body.appendChild(tr);
+  });
+  if (rows.length) return memoryNote('');
+  if (q) return memoryNote('No match.');
+  memoryNote(memoryLocked || !memoryLoaded ? '' : 'Nothing remembered yet.');
+}
+function memoryReceived(m) {
+  if (activeTab !== 'memory') return;                  // a reply that came after the view was closed is not kept
+  memoryError = m.state !== 'ok';
+  memoryLoaded = !memoryError;
+  memoryItems = memoryError ? [] : (m.items || []);
+  memoryLocked = memoryError ? 0 : (m.locked || 0);
+  renderMemory();
+}
+function privateStateChanged(open) {
+  if (!open) clearMemoryRows();                        // a lock: the rows go at once, before the server answers
+  if (activeTab === 'memory') requestMemory();         // the open view asks again: private rows now shown or hidden
+}
+$('memory-open').onclick = () => showTab('memory');
+$('memory-back').onclick = () => showTab('command');
+$('memory-search').oninput = () => renderMemory();
+$('memory-unlock').onclick = () => send({ type: 'private_unlock' });
+// ---------- end memory panel
 
 /* ---------- Sessions tab (live) ---------- */
 S.sessions = [];
