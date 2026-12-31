@@ -76,10 +76,10 @@ CHOICE_NO = ("Okay, nothing changed. Say use Zerodha or use Google when you choo
 PRICE_CHOSEN = {
     "google": ("Prices for alerts come from Google Finance, which can be up to 20 minutes late, with no daily sign-in.",
                "अलर्ट की कीमतें Google Finance से आएँगी, जो 20 मिनट तक पुरानी हो सकती हैं; हर दिन साइन-इन नहीं करना होगा।"),
-    "zerodha": ("Zerodha is now the price choice from the next check. Until its price read is live, prices still come "
-                "from Google Finance. Zerodha needs a sign-in each day, and I will ask once a day to open it.",
-                "Zerodha अब कीमतों का चुनाव है। उसकी कीमत पढ़ने की सुविधा चालू होने तक कीमतें Google Finance से ही आएँगी। "
-                "Zerodha में हर दिन साइन-इन होता है, और मैं रोज़ एक बार उसे खोलने के लिए पूछूँगी।"),
+    "zerodha": ("Zerodha is now the price choice from the next check. Zerodha needs a sign-in each day, and I will ask "
+                "once a day to open it. Google Finance is the fallback when Zerodha has no fresh price.",
+                "Zerodha अब कीमतों का चुनाव है। Zerodha में हर दिन साइन-इन होता है, और मैं रोज़ एक बार उसे खोलने के लिए "
+                "पूछूँगी। Zerodha की ताज़ा कीमत न हो तो Google Finance से कीमत ली जाएगी।"),
 }
 UPSTOX_NO = ("Upstox gives Friday no live prices, so it can't be the price choice. Nothing changed. Say use Zerodha or "
              "use Google.",
