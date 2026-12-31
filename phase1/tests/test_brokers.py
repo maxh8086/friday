@@ -553,3 +553,144 @@ def test_sign_in_for_an_unknown_broker_is_refused_before_any_call():
     with pytest.raises(brokers.BrokerError):
         brokers.sign_in("groww", lambda url: None, transport=server, make_callback=FakeCallback)
     assert server.calls == []
+
+
+# ---- the allow-list for McpSession.call, and the Zerodha quote read ----------
+
+ZERODHA_TOOLS = [{"name": "portfolio"}, {"name": "market"}, {"name": "orders"}, {"name": "gtt"},
+                 {"name": "alerts"}, {"name": "place_order"}]
+IST_OFFSET = __import__("datetime").timezone(__import__("datetime").timedelta(hours=5, minutes=30))
+
+
+@pytest.mark.parametrize("name, arguments", [
+    ("market", {"mode": "ltp", "instruments": ["NSE:BEL"]}),
+    ("market", {"mode": "quote", "instruments": ["NSE:BEL"], "extra": 1}),
+    ("market", {"mode": "quote", "instruments": "NSE:BEL"}),
+    ("portfolio", {"mode": "positions", "type": "full", "limit": 500}),
+    ("portfolio", {"mode": "holdings", "type": "full", "limit": 500, "extra": "x"}),
+    ("orders", {}),
+    ("gtt", {}),
+    ("alerts", {}),
+    ("place_order", {}),
+])
+def test_zerodha_calls_outside_the_allow_list_are_refused(name, arguments):
+    server = FakeServer(host=ZERODHA_HOST, tools=ZERODHA_TOOLS)
+    session = brokers.McpSession(brokers.Client(server, ZERODHA_HOST), "TOKEN", brokers.BROKERS["zerodha"])
+    session.initialize()
+    with pytest.raises(brokers.BrokerError) as info:
+        session.call(name, arguments)
+    assert info.value.step == "tool allow-list"
+    assert server.tool_calls() == []
+
+
+def test_upstox_has_no_quote_tool():
+    server = FakeServer(host=UPSTOX_HOST)
+    session = brokers.McpSession(brokers.Client(server, UPSTOX_HOST), "TOKEN", brokers.BROKERS["upstox"])
+    session.initialize()
+    with pytest.raises(brokers.BrokerError) as info:
+        session.call("market", {"mode": "quote", "instruments": ["NSE:BEL"]})
+    assert info.value.step == "tool allow-list"
+    assert server.tool_calls() == []
+
+
+def quote_doc(symbol="NSE:BEL", **over):
+    row = {"timestamp": "2026-12-31T17:34:29+05:30", "last_price": 406.3,
+           "last_trade_time": "2026-12-31T15:59:50+05:30",
+           "ohlc": {"open": 401.2, "high": 406.3, "low": 394.2, "close": 401.2}, "net_change": 0}
+    row.update(over)
+    return {"data": {symbol: row}, "meta": {"request_id": "r"}}
+
+
+def signed_in_zerodha():
+    brokers._TOKENS["Zerodha"] = "TOKEN-Z"
+
+
+def test_quotes_without_a_token_make_no_request():
+    server = FakeServer(host=ZERODHA_HOST, tools=ZERODHA_TOOLS)
+    assert brokers.fetch_quotes("zerodha", ["NSE:BEL"], transport=server) == {}
+    assert server.calls == []
+
+
+def test_quotes_only_for_zerodha():
+    signed_in_zerodha()
+    server = FakeServer(host=UPSTOX_HOST, tools=ZERODHA_TOOLS)
+    assert brokers.fetch_quotes("upstox", ["NSE:BEL"], transport=server) == {}
+    assert server.calls == []
+
+
+def test_quote_call_sends_only_nse_symbols_and_reads_the_price():
+    signed_in_zerodha()
+    server = FakeServer(host=ZERODHA_HOST, tools=ZERODHA_TOOLS, call_results=[{"structuredContent": quote_doc()}])
+    found = brokers.fetch_quotes("zerodha", ["NSE:BEL", "BOM:500049", "INDEXNSE:NIFTY_50"], transport=server)
+    assert [c["params"] for c in server.tool_calls()] == [
+        {"name": "market", "arguments": {"mode": "quote", "instruments": ["NSE:BEL"]}}]
+    price, change, traded = found["NSE:BEL"]
+    assert price == 406.3
+    assert change == pytest.approx((406.3 - 401.2) / 401.2 * 100)
+    assert traded == __import__("datetime").datetime(2026, 12, 31, 15, 59, 50, tzinfo=IST_OFFSET)
+    assert set(found) == {"NSE:BEL"}
+
+
+def test_quote_time_is_the_last_trade_time_not_the_timestamp():
+    signed_in_zerodha()
+    server = FakeServer(host=ZERODHA_HOST, tools=ZERODHA_TOOLS, call_results=[{"structuredContent": quote_doc()}])
+    traded = brokers.fetch_quotes("zerodha", ["NSE:BEL"], transport=server)["NSE:BEL"][2]
+    assert traded.hour == 15 and traded.minute == 59
+
+
+def test_quote_reads_the_text_copy_when_structured_content_is_missing():
+    import json as _json
+    signed_in_zerodha()
+    reply = {"content": [{"type": "text", "text": _json.dumps(quote_doc())}]}
+    server = FakeServer(host=ZERODHA_HOST, tools=ZERODHA_TOOLS, call_results=[reply])
+    assert brokers.fetch_quotes("zerodha", ["NSE:BEL"], transport=server)["NSE:BEL"][0] == 406.3
+
+
+@pytest.mark.parametrize("over", [
+    {"last_price": 0},
+    {"last_price": -3.0},
+    {"last_price": "406.3"},
+    {"last_price": True},
+    {"last_trade_time": "2026-12-31T15:59:50"},
+    {"last_trade_time": "yesterday"},
+    {"last_trade_time": None},
+])
+def test_quote_with_a_bad_price_or_time_is_left_out(over):
+    signed_in_zerodha()
+    server = FakeServer(host=ZERODHA_HOST, tools=ZERODHA_TOOLS,
+                        call_results=[{"structuredContent": quote_doc(**over)}])
+    assert brokers.fetch_quotes("zerodha", ["NSE:BEL"], transport=server) == {}
+
+
+@pytest.mark.parametrize("ohlc, change", [
+    ({"close": None}, None),
+    ({"close": 0}, None),
+    ({"close": -1.0}, None),
+    ({}, None),
+])
+def test_change_is_none_when_the_previous_close_is_missing_or_not_positive(ohlc, change):
+    signed_in_zerodha()
+    server = FakeServer(host=ZERODHA_HOST, tools=ZERODHA_TOOLS,
+                        call_results=[{"structuredContent": quote_doc(ohlc=ohlc)}])
+    assert brokers.fetch_quotes("zerodha", ["NSE:BEL"], transport=server)["NSE:BEL"][1] is change
+
+
+def test_quote_calls_are_at_most_500_symbols_each():
+    signed_in_zerodha()
+    symbols = [f"NSE:S{i}" for i in range(600)]
+    server = FakeServer(host=ZERODHA_HOST, tools=ZERODHA_TOOLS,
+                        call_results=[{"structuredContent": {"data": {}}}])
+    brokers.fetch_quotes("zerodha", symbols, transport=server)
+    sizes = [len(c["params"]["arguments"]["instruments"]) for c in server.tool_calls()]
+    assert sizes == [500, 100]
+
+
+def test_a_401_on_quotes_drops_the_token_and_signs_nothing_in():
+    signed_in_zerodha()
+    server = FakeServer(host=ZERODHA_HOST, tools=ZERODHA_TOOLS, unauthorized=1,
+                        call_results=[{"structuredContent": quote_doc()}])
+    with pytest.raises(brokers.BrokerError) as info:
+        brokers.fetch_quotes("zerodha", ["NSE:BEL"], transport=server)
+    assert info.value.status == 401
+    assert not brokers.has_token("zerodha")
+    assert [c[1] for c in server.calls if c[1].endswith("/token")] == []
