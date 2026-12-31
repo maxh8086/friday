@@ -297,7 +297,8 @@ FIRST_LOOK_MESSAGES = ("first_look_run", "first_look_save", "first_look_dismiss"
 FIRST_LOOK_BUTTONS = ("trash", "archive", "tag")
 FIRST_LOOK_NAME = "first look"     # the announcement name of the spoken line (not stored, no toast)
 GROUP_SECONDS = 600                # a mail group session ("next" and the spoken actions on its group) lasts this long
-MAIL_FOCUS_SECONDS = 180.0         # the mail on the screen can be referred to ("the second one", "archive it") this long
+VOICE_PICKS = {"learn_voice": "enrol", "test_my_voice": "test_owner", "test_other_voice": "test_other"}   # the picker's voice tools
+MAIL_FOCUS_SECONDS = 180.0        # the mail on the screen can be referred to ("the second one", "archive it") this long
 
 
 def first_look_request(text):
@@ -3242,9 +3243,21 @@ class Friday:
         await asyncio.to_thread(self.speak_reply, line)
         asyncio.create_task(self._expire_ask(ask_id))
 
-    async def _enrol_after_reply(self, hindi=False):
-        await self._wait_until_idle(timeout=15.0)     # her yes is spoken first; the sentences come after
-        await self.start_voice_session("enrol", hindi=hindi)
+    async def _start_voice_after_reply(self, kind, hindi=False):
+        """A voice session (enrol, test_owner, test_other) started after the turn that asked for it is over: her reply
+        is spoken first, then the session's own prompts."""
+        await self._wait_until_idle(timeout=15.0)
+        await self.start_voice_session(kind, hindi=hindi)
+
+    def _new_conversation(self):
+        """One new conversation, for the exact phrase and the picker: both engines start fresh, an open forget question
+        and the last fact end, and the caller's voice lock ends. Returns the reply line."""
+        # One new conversation: the brain's end_conversation creates it, and both engines share the store.
+        self.brain.end_conversation()
+        self.chatgpt.end_conversation()
+        self.memory_book.clear()         # an open forget question and the last fact belong to the old one
+        self.voice_lock.end()            # "close the conversation" ends the caller's lock
+        return "Conversation closed. Next time we talk, it starts fresh."
 
     async def delete_voice(self):
         """Settings: Delete my voice. Windows Hello first; nothing is deleted without it."""
@@ -3321,7 +3334,7 @@ class Friday:
             hindi = bool(asked.get("hindi"))
             if not yes:
                 return speakers.prompt("offer_no", "hi" if hindi else "en"), local_chat.route_label("instant"), None
-            asyncio.create_task(self._enrol_after_reply(hindi))    # after her reply has been spoken
+            asyncio.create_task(self._start_voice_after_reply("enrol", hindi))    # after her reply has been spoken
             return speakers.prompt("offer_yes", "hi" if hindi else "en"), local_chat.route_label("instant"), None
         if asked["kind"] == "reminder":            # a new reminder: stored only on yes
             if not yes:
@@ -4290,13 +4303,8 @@ class Friday:
                 store_engine = "task"
                 tier = 1
             elif brain.is_close_command(text):               # "close the conversation": next question starts fresh
-                # One new conversation: the brain's end_conversation creates it, and both engines share the store.
-                self.brain.end_conversation()
-                self.chatgpt.end_conversation()
-                self.memory_book.clear()         # an open forget question and the last fact belong to the old one
-                reply, tier = "Conversation closed. Next time we talk, it starts fresh.", 1
+                reply, tier = self._new_conversation(), 1
                 reload_view = True                   # the Transcript now shows the new, empty conversation
-                self.voice_lock.end()                # "close the conversation" ends the caller's lock
             else:
                 previous_question = self.last_question
                 self.last_question = text            # only a request the router or a model answers can be "ask Claude"ed
@@ -4347,6 +4355,27 @@ class Friday:
                         self.last_question = previous_question
                         private, store_engine, tier = True, "instant", 1
                         reply = await self.private_reply("lock", in_hindi)
+                    elif tool == "new_conversation":
+                        # "start a fresh conversation" the fixed rules missed. A paused reply is kept in the old
+                        # conversation first, so nothing lands in the new one.
+                        self.last_question = previous_question
+                        if held is not None:
+                            self._keep_interrupted(held)
+                            held = None
+                        reply, tier = self._new_conversation(), 1
+                        reload_view = True
+                    elif tool in VOICE_PICKS and settings.is_personal():
+                        # a voice session the picker chose: started after this turn, as the exact phrase starts it.
+                        # On a work computer the voice tools fall through to the chat, as "none".
+                        self.last_question = previous_question
+                        if VOICE_PICKS[tool] == "enrol":
+                            self.enrol_offer_done = True          # "Shall I learn your voice?" is not asked on top of it
+                        rec.set(tool=tool)
+                        self._finish_turn("ok", turn=rec)
+                        self._end_turn_lock(keep=False)
+                        await self.set_state("idle")
+                        asyncio.create_task(self._start_voice_after_reply(VOICE_PICKS[tool], in_hindi))
+                        return
                     else:
                         google = None
                         if tool == "show_mail" and args["which"] in mail_groups.PICKED:
@@ -4371,7 +4400,7 @@ class Friday:
                     self._keep_interrupted(held)         # the new request drops the paused reply; the turn is kept
                 if reply is not None:
                     answered_by = local_chat.route_label("instant")
-                    store_engine = "instant"
+                    store_engine = None if reload_view else "instant"     # a new conversation stores nothing
                 else:                                      # Tier 2: the saved engine answers
                     await self.set_state("working")
                     if held is not None:

@@ -70,6 +70,22 @@ TOOLS = [
         "description": "Lock the user's private items (portfolio, holdings, private facts and private conversation) "
                        "when they ask to lock or hide them. Not for unlocking.",
         "parameters": {"type": "object", "properties": {}}}},
+    {"type": "function", "function": {
+        "name": "new_conversation",
+        "description": "Close this conversation and start a fresh one.",
+        "parameters": {"type": "object", "properties": {}}}},
+    {"type": "function", "function": {
+        "name": "learn_voice",
+        "description": "Start learning the owner's voice, on a personal computer.",
+        "parameters": {"type": "object", "properties": {}}}},
+    {"type": "function", "function": {
+        "name": "test_my_voice",
+        "description": "Test whether the owner's own voice is recognised, after Windows Hello.",
+        "parameters": {"type": "object", "properties": {}}}},
+    {"type": "function", "function": {
+        "name": "test_other_voice",
+        "description": "Test whether another person's voice is kept out.",
+        "parameters": {"type": "object", "properties": {}}}},
 ]
 TOOL_NAMES = tuple(tool["function"]["name"] for tool in TOOLS)
 # offered only while a reply is paused by a pause word (pause_words.py): "carry on" then says the kept part
@@ -87,7 +103,10 @@ SYSTEM = (
     "simple English as one of: in N minutes, in N hours, at H, today at H, tomorrow at H; add am or pm only when "
     "the user's words say which. Timers and alarms get no tool. The user may speak English, Hindi or "
     "Hinglish. For anything else, including general questions about email, calendars or reminders, requests "
-    "to write, delete or change something, call no tool and reply with the word NONE.")
+    "to write, delete or change something, call no tool and reply with the word NONE. Call new_conversation only "
+    "when the user asks Friday to close this conversation or start a new one. Call learn_voice only when the user "
+    "asks Friday to learn their voice. Call test_my_voice only when the user asks Friday to test their own voice. "
+    "Call test_other_voice only when the user asks Friday to test another person's voice.")
 
 
 def pick(text, now=None, resume=False):
