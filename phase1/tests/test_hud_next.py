@@ -338,3 +338,13 @@ CALENDAR_NOTE = ("Friday also keeps the titles, dates and guests of your calenda
 def test_the_google_settings_notes_say_calendar_events_stay_on_this_computer():
     for page in (INDEX, NEXT):
         assert CALENDAR_NOTE in page.read_text(encoding="utf-8"), page.name
+
+
+def test_a_phone_shows_vitals_and_study_with_the_tasks():
+    assert 'body[data-view="tasks"] .grid .t.vit{display:flex' in _next()
+
+
+def test_the_vitals_tile_has_room_for_study_this_week():
+    text = _next()
+    assert ".d2{grid-area:1/4/7/5!important}" in text and ".d3{grid-area:7/4/13/" in text
+    assert "body .vit.t .vr{padding:3px 0}" in text

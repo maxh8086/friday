@@ -15,7 +15,7 @@ button[aria-pressed=true]{background:var(--fg);color:var(--bg)}:focus-visible{ou
 .a1{grid-area:1/1/10/2}.a2{grid-area:6/1/10/2;align-items:center;justify-content:center;text-align:center}.a3{grid-area:10/1/13/2;align-items:center;justify-content:center}
 .hero{grid-area:1/2/6/4;align-items:center;text-align:center;}
 .b{grid-area:6/2/13/3;justify-content:flex-end}.c{grid-area:6/3/13/4;justify-content:flex-end}
-.d1{grid-area:1/4/3/5;align-items:center;justify-content:center}.d2{grid-area:3/4/6/5;align-items:center;justify-content:center;text-align:center}.d3{grid-area:6/4/13/5;gap:0}
+.d1{grid-area:1/4/3/5;align-items:center;justify-content:center}.d2{grid-area:3/4/6/5;align-items:center;justify-content:center;text-align:center}.d3{grid-area:7/4/13/5;gap:0}
 .hero p{font-size:clamp(20px,2.8vw,31px);font-weight:600;line-height:1.18;margin:6px 0 0;max-width:18ch}
 .name{font-size:24px;font-weight:600;line-height:1.15}.big{font-size:34px;line-height:1;font-weight:600}.dim{color:var(--dim)}
 .go{background:var(--fg);color:var(--bg);padding:8px 24px}.m{padding:7px 0;border-top:1px solid var(--ln);font-size:13px}
@@ -49,7 +49,7 @@ button[aria-pressed=true]{background:var(--fg);color:var(--bg)}:focus-visible{ou
 .who .pills button[aria-pressed="true"]{background:linear-gradient(160deg,rgba(255,255,255,.16),rgba(255,255,255,.04));color:var(--fg,#fff);border:1px solid #fff;text-shadow:0 0 8px rgba(255,255,255,.9);box-shadow:0 0 10px rgba(190,225,255,.75),inset 0 0 10px rgba(255,255,255,.2)}body.lt .who .pills button[aria-pressed="true"]{color:#111;border-color:#111;text-shadow:none}
 .who h1{margin-top:16px;margin-bottom:12px}
 .eng{display:flex;flex-wrap:wrap;justify-content:center;gap:6px}.eng button{font-size:12px;padding:5px 10px}.eng button[aria-pressed="true"]{background:linear-gradient(160deg,rgba(255,255,255,.16),rgba(255,255,255,.04));color:var(--fg,#fff);border:1px solid #fff;text-shadow:0 0 8px rgba(255,255,255,.9);box-shadow:0 0 10px rgba(190,225,255,.75),inset 0 0 10px rgba(255,255,255,.2)}body.lt .eng button[aria-pressed="true"]{color:#111;border-color:#111;text-shadow:none}
-body>.eng{position:absolute;top:10px;left:50%;transform:translateX(-50%);z-index:5;flex-wrap:nowrap;white-space:nowrap}body>.gear{position:absolute;top:10px;right:14px;z-index:5}.d2{grid-area:1/4/6/5!important}@media(max-width:700px){body>.eng{position:static;transform:none;flex-wrap:wrap;margin:0 0 8px}body>.gear{position:static}}
+body>.eng{position:absolute;top:10px;left:50%;transform:translateX(-50%);z-index:5;flex-wrap:nowrap;white-space:nowrap}body>.gear{position:absolute;top:10px;right:14px;z-index:5}.d2{grid-area:1/4/7/5!important}@media(max-width:700px){body>.eng{position:static;transform:none;flex-wrap:wrap;margin:0 0 8px}body>.gear{position:static}}
 .split{display:flex}.split:has(.em:not([hidden])) .eb{border-radius:999px 0 0 999px}.em{border-radius:0 999px 999px 0;border-left:0;min-width:84px}.em[hidden]{display:none}
 .eb[aria-pressed="true"]+.em{background:linear-gradient(160deg,rgba(255,255,255,.16),rgba(255,255,255,.04));color:var(--fg,#fff);border:1px solid #fff;text-shadow:0 0 8px rgba(255,255,255,.9);box-shadow:0 0 10px rgba(190,225,255,.75),inset 0 0 10px rgba(255,255,255,.2)}body.lt .eb[aria-pressed="true"]+.em{color:#111;border-color:#111;text-shadow:none}
 .eng button{font-size:11px;padding:5px 9px}.em{white-space:nowrap}
@@ -971,7 +971,7 @@ body.lt .mailpane .google-table th{background:rgba(232,234,250,.95)}
 #transcript .line>span:not(.meta){white-space:pre-wrap}
 </style>
 <style id="next-phone">
-@media (max-width:700px){body .t.vit{display:none}body .t.conv{height:70vh;height:70dvh;min-height:380px;overflow:visible;scroll-margin-bottom:80px}body .t.conv .log{min-height:0}}
+@media (max-width:700px){body .t.vit{display:none}body[data-view="tasks"] .grid .t.vit{display:flex;flex-direction:column;grid-area:auto!important;height:auto}body .t.conv{height:70vh;height:70dvh;min-height:380px;overflow:visible;scroll-margin-bottom:80px}body .t.conv .log{min-height:0}}
 </style>
 <style id="next-scroll">
 /* a chat scrollbar that is always drawn, also where the browser would hide it */
@@ -1104,7 +1104,8 @@ body.lt .clock{border:2px solid #3d47b8;box-shadow:0 2px 3px rgba(28,30,80,.36),
 <style id="next-parity">
 /* the Claude model buttons sit beside the Claude button; both are shown while Claude answers */
 #claude-models[hidden] { display: none !important; }
-body #claude-models { display: inline-flex; }
+body #claude-models { display: inline-flex; align-self: stretch; align-items: stretch; }
+body #claude-models .em[data-model] { align-items: center; justify-content: center; margin: 0; height: auto; border: 1px solid var(--ln); }
 body #claude-models .em[data-model] { display: inline-flex !important; min-height: 24px; border-radius: 0; border-left: 1px solid var(--ln); }
 body #claude-models .em[data-model]:last-child { border-radius: 0 999px 999px 0; }
 body #claude-models .em[data-model]::after { content: none; }
@@ -1116,8 +1117,11 @@ body .keys-hint { display: block; margin-top: 4px; }
 body .keys-hint kbd { font: inherit; font-size: 12px; padding: 0 5px; border: 1px solid var(--ln); border-radius: 5px; background: var(--fill); }
 @media (max-width: 700px) { body .keys-hint { display: none !important; } }
 /* Study this week, a row in System vitals */
+body .vit.t .vr{padding:3px 0}
 body .study .bar { margin: 4px 0 2px; }
-body .study .ticks { font-size: 11px; }
+body .study .bar { height: 5px; border-radius: 99px; background: var(--ln); overflow: hidden; }
+body .study .bar .fill { height: 100%; background: var(--fg,#f5f5f7); }
+body .study .ticks { display: none; }
 body .study-hint { margin: 4px 0 0; font-size: 12px; color: var(--dim); }
 /* skip link: hidden until it has the keyboard focus */
 body .skip:not(:focus) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; padding: 0; border: 0; }
