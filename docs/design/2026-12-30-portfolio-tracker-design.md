@@ -1,7 +1,7 @@
 # Private portfolio tracker: design
 
 * **Date:** 2026-12-30
-* **Status:** Approved by the user on 2026-12-30. Stages 1 and 2 (v0.2.64 to v0.2.99) and broker sync (v0.2.100) are built; stages 3 to 5 are not (plan items P.2 to P.4). Watch levels are stored, but nothing raises an alert yet, although the read-back says "alert if it falls". Checked against the code on 31 December 2026.
+* **Status:** Approved by the user on 2026-12-30. Stages 1 and 2 (v0.2.64 to v0.2.99) and broker sync (v0.2.100) are built; stages 3 to 5 are not (plan items P.2 to P.4). Watch levels are stored, but nothing raises an alert yet, and the read-back says so. Checked against the code on 31 December 2026.
 * **Background:** [EGM concepts brief](2026-12-30-portfolio-tracker-concepts-brief.md). Where the two differ, this document wins.
 
 ## Intent

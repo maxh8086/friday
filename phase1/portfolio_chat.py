@@ -136,7 +136,7 @@ SET_LEVELS_TOOL = {"type": "function", "function": {
         "required": ["name"]}}}
 WATCH_TOOL = {"type": "function", "function": {
     "name": "watch",
-    "description": "Propose a watch on a company that alerts when its price falls by a percent from now.",
+    "description": "Propose a watch level a percent below a company's price now. It is only stored: Friday does not send alerts.",
     "parameters": {"type": "object", "properties": {
         "name": COMPANY,
         "drop_percent": {"type": "number", "description": "fall in percent, as the user said it (default 10)"},
