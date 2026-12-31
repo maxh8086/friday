@@ -158,6 +158,7 @@ class Result:
     ask: str = ""                # "" (none), "unlock" (ask to unlock private items), "sensex" (did you mean Sensex?)
                                  # or "account" (which demat account a holding change is for)
     changes: list = field(default_factory=list)   # the proposed changes of the turn, saved only after a yes
+    word: str = ""               # ask "symbol": the word as the user said it, which may be a company's symbol
 
 
 @dataclass
@@ -269,6 +270,36 @@ def near_sensex(text, known):
     tokens = _tokens(text)
     heard = [_sound(token) for token in tokens] + [_sound(a + b) for a, b in zip(tokens, tokens[1:])]
     return SENSEX_SOUND in heard
+
+
+SYMBOL_ASK = ("By '{}', do you mean the company?", "क्या '{}' से आपका मतलब कंपनी है?")
+
+
+def symbol_ask(word, hindi):
+    """The question for a lone symbol. It names only the word as said: no company name, no quantity."""
+    return SYMBOL_ASK[1 if hindi else 0].format(word)
+
+
+def lone_symbol(text, known, recent):
+    """(the word as said, the company) when the only portfolio signal in the sentence is a word that equals a confirmed
+    company's symbol: no portfolio, price or index word, no change request, no company-name word, and no recent
+    portfolio turn. Else None. Such a sentence is asked about first, never answered as a portfolio question."""
+    if recent or change_request(text):
+        return None
+    lowered = text.lower()
+    if STRONG.search(lowered) or PRICE_WORDS.search(lowered) or INDEX_WORDS.search(lowered):
+        return None
+    tokens = _tokens(text)
+    for item in known:
+        words = [word for word in _tokens(item.name) if word not in STOP_WORDS]
+        if words and len(words[0]) >= 4 and words[0] in tokens:
+            return None                          # a company-name word: the sentence is about that company
+    for item in known:
+        base = _base(item).lower()
+        if len(base) >= 3 and base in tokens:
+            said = re.search(rf"(?<![A-Za-z0-9]){re.escape(base)}(?![A-Za-z0-9])", text, re.IGNORECASE)
+            return (said.group(0) if said else base), item
+    return None
 
 
 def match(text, known, listed, recent):

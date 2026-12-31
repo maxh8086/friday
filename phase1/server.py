@@ -308,7 +308,7 @@ def first_look_request(text):
 
 MAIL_WORDS = re.compile(r"(?<![a-z])(?:mails?|emails?)(?![a-z])|मेल")   # a mail request is never a portfolio question
 PORTFOLIO_ASKS = ("portfolio_confirm", "unlock_confirm", "sensex_confirm", "portfolio_change", "portfolio_restore",
-                  "broker_duplicate", "broker_save")
+                  "broker_duplicate", "broker_save", "symbol_confirm")
 PORTFOLIO_RECENT_SECONDS = 120   # after a portfolio turn, a follow-up is read as one (portfolio_chat.match)
 PENDING_ACCOUNT_SECONDS = 60     # "Which demat account?" waits this long for its answer; then the words are a new request
 PORTFOLIO_SAVE_WORDS = {"save", "save karo", "सेव करो"}   # a yes to a proposed change, in addition to the yes words
@@ -640,6 +640,7 @@ class Friday:
         # the proposed changes waiting for "Which demat account?": (changes, hindi, monotonic), or None (PENDING_ACCOUNT_SECONDS)
         self.portfolio_pending = None
         self._broker_task = None      # the background sign-in and read of one broker (one at a time)
+        self.declined_words = set()   # lone symbols the user said are not the company: not asked again until restart
         self.local_chat = None       # the Local engine's conversation, made on first use
         self.memory_book = kb_commands.Memory(local_chat.request, settings.local_model)   # the memory's spoken commands
         self.task_counter = 0
@@ -3347,6 +3348,14 @@ class Friday:
             return portfolio_chat.Result(reply=portfolio_chat.SENSEX_ASK[1 if portfolio_chat.hindi_question(text) else 0],
                                          table="", confirm=None, ask="sensex")
         recent = self.last_portfolio_at is not None and time.monotonic() - self.last_portfolio_at < PORTFOLIO_RECENT_SECONDS
+        lone = portfolio_chat.lone_symbol(text, self._portfolio_known(), False)   # a recent turn is checked below, not here
+        if lone is not None and lone[0].casefold() in self.declined_words:
+            return None                          # a "no" before: ordinary talk, whatever came before
+        if lone is not None and not recent:      # a lone symbol is asked first, never answered as a portfolio question
+            word, _item = lone
+            hindi = portfolio_chat.hindi_question(text)
+            return portfolio_chat.Result(reply=portfolio_chat.symbol_ask(word, hindi), table="", confirm=None,
+                                         ask="symbol", word=word)
         level = portfolio_chat.match(text, self._portfolio_known(), [], recent)
         if level is None:
             return None
@@ -3441,6 +3450,8 @@ class Friday:
             payload.update(kind="unlock_confirm", origin="portfolio")
         elif result.ask == "sensex":               # "Did you mean Sensex?": only yes reads the SENSEX line
             payload.update(kind="sensex_confirm")
+        elif result.ask == "symbol":               # "By 'BEL', do you mean the company?": only yes answers it as a portfolio turn
+            payload.update(kind="symbol_confirm", word=result.word)
         elif result.ask == "restore":              # Drive has a backup and this PC none: only yes restores
             return self._open_portfolio_restore(text, hindi_flag)
         elif result.changes:                       # the read-back: only a yes saves all of it
@@ -3621,6 +3632,13 @@ class Friday:
             return await self._portfolio_restore_answer(asked, yes, hindi_flag)
         if kind in ("broker_duplicate", "broker_save"):
             return await self._broker_answer(asked, yes, hindi_flag)
+        if kind == "symbol_confirm":
+            if not yes or not settings.is_personal():      # no: the sentence is ordinary talk, and the word is not asked again
+                self.declined_words.add(asked["word"].casefold())
+                return await self._chat_answer(asked)
+            outcome = await asyncio.to_thread(self._portfolio_run, asked["text"], "strong", _last_answer(), hindi_flag)
+            return (outcome.reply, local_chat.route_label("local", settings.local_model()), _portfolio_shown(outcome),
+                    self._portfolio_ask(asked["text"], outcome, hindi_flag))
         if kind == "portfolio_confirm":
             if not yes or not settings.is_personal():
                 return "Not added.", None, None, None
