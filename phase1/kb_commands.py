@@ -55,6 +55,19 @@ SORRY = ("I couldn't do that.", "यह मैं नहीं कर पाई�
 WHOLE = ('Say the whole correct sentence, for example "that\'s wrong, Priya is helping me with SVM".',
          'पूरा सही वाक्य कहो, जैसे "गलत है, प्रिया SVM में मेरी मदद कर रही है"।')
 MIN_WHOLE_WORDS = 4         # a shorter correction ("it's Priya") would mean nothing when read back later
+ASK_BACK = frozenset(("what did you want to ask me", "what did you want to ask", "tum mujhse kya puchna chahti thi",
+                      "kya puchna tha", "तुम मुझसे क्या पूछना चाहती थी", "क्या पूछना था"))
+NOTHING_TO_ASK = ("I have nothing to ask you.", "मेरे पास अभी तुमसे पूछने के लिए कुछ नहीं है।")
+ADDED = ("Added.", "जोड़ दिया।")
+NOT_ADDED = ("Okay, I won't add it.", "ठीक है, नहीं जोड़ूँगी।")
+SAME_PERSON = ("Done.", "हो गया।")
+SEPARATE = ("Okay, they stay separate.", "ठीक है, अलग रखूँगी।")
+LOCKED_ASK = ("Private items are locked, so I can't say what I want to ask.",
+              "निजी जानकारी बंद है, इसलिए नहीं बता सकती कि क्या पूछना है।")
+LOCKED_PERSON = ("Private items are locked, so I didn't do that.", "निजी जानकारी बंद है, इसलिए मैंने वह नहीं किया।")
+SUGGEST_HINT = (' I have a question for you. Say "what did you want to ask me".',
+                ' मेरा तुमसे एक सवाल है। "तुम मुझसे क्या पूछना चाहती थी" कहो।')
+HINT_DAY = "suggestion_hint_day"      # meta: the day the question hint was last added to a save reply
 MODEL_DOWN = {
     "save": ("I couldn't save that: the local model isn't available.",
              "यह सेव नहीं हो पाया: लोकल मॉडल उपलब्ध नहीं है।"),
@@ -153,6 +166,8 @@ def match(text, pending=False, recent=False, save=False):
         kind = websearch.answer_kind(body)
         if kind is not None:
             return (kind, None)
+    if body.casefold().rstrip("।").strip() in ASK_BACK:
+        return ("suggestions", None)
     if not question:
         said = _hit(_REMEMBER, body)
         if said:
@@ -266,6 +281,24 @@ def _pick(hi, pair):
     return pair[1] if hi else pair[0]
 
 
+def _suggestion_question(item, hi):
+    """The yes or no question for one item from kb_store.next_suggestion."""
+    if item["kind"] == "person":
+        if hi:
+            return (f'क्या {item["calendar_name"]} ({item["address"]}) और {item["existing_name"]} '
+                    "एक ही व्यक्ति हैं? हाँ या नहीं कहो।")
+        return (f'Is {item["calendar_name"]} ({item["address"]}) the same person as '
+                f'{item["existing_name"]}? Say yes or no.')
+    description = _plain(item["description"])
+    if item["kind"] == "link":
+        if hi:
+            return f'क्या मैं एक नया लिंक जोड़ूँ, "{item["name"]}": {description}? हाँ या नहीं कहो।'
+        return f'Should I add a new link, "{item["name"]}": {description}? Say yes or no.'
+    if hi:
+        return f'क्या मैं एक नई तरह की चीज़ जोड़ूँ, "{item["name"]}": {description}? हाँ या नहीं कहो।'
+    return f'Should I add a new kind of thing, "{item["name"]}": {description}? Say yes or no.'
+
+
 def _mail_name(who):
     """"mail from Acme Deals" and "Acme Deals mails" both name Acme Deals; any other words are kept as they are."""
     name = _MAIL_WORD.sub("", _MAIL_FROM.sub("", who.strip(), count=1)).strip()
@@ -289,6 +322,7 @@ class Memory:
         self._pending = None     # (fact ids, time) while a forget question waits for yes or no
         self._last = None        # (fact id, time) of the fact last mentioned: remember, ask with one, why, correct
         self._save_pending = None   # (items, time) while a save question waits: items are (Item, level)
+        self._suggest_pending = None   # (item, time) while "what did you want to ask me" waits for yes or no
         self.last_secret = False    # the turn refused a secret or showed or saved a confidential one
 
     # --- state ----------------------------------------------------------------
@@ -297,16 +331,27 @@ class Memory:
         self._pending = None
         self._last = None
         self._save_pending = None
+        self._suggest_pending = None
 
     def drop_pending(self):
         """A request that is not a memory command came in: an open forget or save question no longer applies."""
         self._pending = None
         self._save_pending = None
+        self._suggest_pending = None
 
     def _pending_now(self):
         if self._pending is not None and self._now() - self._pending[1] <= PENDING_SECONDS:
             return self._pending
         return None
+
+    def _suggest_now(self):
+        if self._suggest_pending is not None and self._now() - self._suggest_pending[1] <= PENDING_SECONDS:
+            return self._suggest_pending
+        return None
+
+    def _waiting(self):
+        """True while a forget question or a "what did you want to ask me" question waits for yes or no."""
+        return self._pending_now() is not None or self._suggest_now() is not None
 
     def _save_now(self):
         if self._save_pending is not None and self._now() - self._save_pending[1] <= PENDING_SECONDS:
@@ -320,12 +365,12 @@ class Memory:
 
     def answers(self, text):
         """True when text is the yes or no that an open forget question is waiting for."""
-        found = match(text, pending=self._pending_now() is not None, save=self._save_now() is not None)
+        found = match(text, pending=self._waiting(), save=self._save_now() is not None)
         return found is not None and found[0] in SAVE_ANSWERS
 
     def matches(self, text):
         """True when handle would answer this text. No side effects."""
-        return match(text, pending=self._pending_now() is not None, recent=self._recent_now() is not None,
+        return match(text, pending=self._waiting(), recent=self._recent_now() is not None,
                      save=self._save_now() is not None) is not None
 
     def _mention(self, fact_id):
@@ -374,19 +419,29 @@ class Memory:
                 except Exception as error:
                     log.warning("Save answer failed (%s)", type(error).__name__)
                     return _pick(hi, SORRY)
-        found = match(text, pending=pending is not None, recent=self._recent_now() is not None)
+        suggest = self._suggest_now()
+        found = match(text, pending=pending is not None or suggest is not None,
+                      recent=self._recent_now() is not None)
         if found is None:
             self._pending = None
+            self._suggest_pending = None
             return None
         command, argument = found
         try:
+            if command in ("yes", "no") and suggest is not None:
+                self._pending = None
+                self._suggest_pending = None
+                return self._answer_suggestion(suggest[0], command == "yes", hi)
             if command == "yes":
                 self._pending = None
+                self._suggest_pending = None
                 return self._forget_now(pending, hi)
             if command == "no":
                 self._pending = None
+                self._suggest_pending = None
                 return _pick(hi, KEPT)
             self._pending = None
+            self._suggest_pending = None
             if command == "remember":
                 return self._remember(argument, hi)
             if command == "forget":
@@ -395,6 +450,8 @@ class Memory:
                 return self._ask_about(argument, hi)
             if command == "why":
                 return self._why(hi)
+            if command == "suggestions":
+                return self._ask_suggestion(hi)
             return self._correct(argument, hi)
         except KBError:
             return _pick(hi, DB_DOWN["look"])
@@ -459,7 +516,47 @@ class Memory:
         if not saved.private:                # open facts of the user's own words only
             self._suggest(fact)
         self._mention(saved.id)
-        return f"सेव किया: {_sentence(said)}" if hi else f"Saved: {_sentence(said)}"
+        reply = f"सेव किया: {_sentence(said)}" if hi else f"Saved: {_sentence(said)}"
+        return reply + self._hint(hi)
+
+    def _hint(self, hi):
+        """Once a day, after a save, when a question waits: the words that bring it. Never changes the save reply."""
+        try:
+            today = datetime.fromtimestamp(self._now()).strftime("%Y-%m-%d")
+            if kb_store.meta_get(HINT_DAY) == today or kb_store.next_suggestion() is None:
+                return ""
+            kb_store.meta_set(HINT_DAY, today)
+            return _pick(hi, SUGGEST_HINT)
+        except Exception as error:
+            log.warning("Question hint not added (%s)", type(error).__name__)
+            return ""
+
+    # --- what Friday asks (M7): one question at a time, a yes or no within 120 seconds ----------
+    def _ask_suggestion(self, hi):
+        """The next new type or link, or the same-person question. A same-person question is private: it is shown only
+        while the gate is open (or the check verifies)."""
+        item = kb_store.next_suggestion()
+        if item is None:
+            return _pick(hi, NOTHING_TO_ASK)
+        if item["kind"] == "person":
+            if not self._private_open():
+                self._hidden = True
+                return _pick(hi, LOCKED_ASK)
+            self.last_private = True
+        self._suggest_pending = (item, self._now())
+        return _suggestion_question(item, hi)
+
+    def _answer_suggestion(self, item, yes, hi):
+        """A yes or no to a question from _ask_suggestion. Only "Done." or "Added." once the database has confirmed it."""
+        if item["kind"] == "person":
+            if not self._private_open():
+                self._hidden = True
+                return _pick(hi, LOCKED_PERSON)
+            self.last_private = True
+            kb_store.answer_suggestion(item, yes)
+            return _pick(hi, SAME_PERSON if yes else SEPARATE)
+        kb_store.answer_suggestion(item, yes)
+        return _pick(hi, ADDED if yes else NOT_ADDED)
 
     # --- read back and save (the items come from save_items.recent_items) -------------------
     def save_request(self, text, items, chosen, private_last, hindi, failure=""):
@@ -487,6 +584,7 @@ class Memory:
         self.last_secret = False
         self._pending = None
         self._save_pending = None
+        self._suggest_pending = None
         items = list(items or [])
         if not items:
             return _pick(hindi, NOTHING_TO_SAVE)

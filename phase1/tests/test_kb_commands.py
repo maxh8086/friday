@@ -546,7 +546,7 @@ CHESS = parsed("Ravi", "note", "plays chess on Sundays", s_type="Person", o_type
 def test_suggestion_is_stored_as_suggested_and_not_offered_to_gemma():
     ask = FakeAsk(with_suggestion(CHESS))
     book, _ = memory(ask)
-    assert book.handle("remember that Ravi plays chess on Sundays") == "Saved: Ravi plays chess on Sundays."
+    assert book.handle("remember that Ravi plays chess on Sundays").startswith("Saved: Ravi plays chess on Sundays.")
     assert type_status("Hobby") == "suggested"
     book.handle("remember that Ravi bowls on Mondays")
     schema = ask.calls[-1][1]["response_format"]["json_schema"]["schema"]
@@ -629,3 +629,164 @@ def test_a_failing_suggestion_never_changes_the_reply(monkeypatch, caplog):
     book, _ = memory(FakeAsk(with_suggestion(CHESS)))
     assert book.handle("remember that Ravi plays chess on Sundays") == "Saved: Ravi plays chess on Sundays."
     assert "chess" not in caplog.text and "disk full" not in caplog.text
+
+
+# ---------------------------------------------------------------------------
+# What did you want to ask me (M7): one open question at a time; a same-person question is private
+# ---------------------------------------------------------------------------
+ASK_BACK = ["what did you want to ask me", "What did you want to ask me?", "what did you want to ask",
+            "please what did you want to ask me", "tum mujhse kya puchna chahti thi", "kya puchna tha",
+            "तुम मुझसे क्या पूछना चाहती थी", "क्या पूछना था"]
+HINT = ' I have a question for you. Say "what did you want to ask me".'
+HINT_HI = ' मेरा तुमसे एक सवाल है। "तुम मुझसे क्या पूछना चाहती थी" कहो।'
+ADDRESS = "dev.kumar@example.com"
+
+
+@pytest.mark.parametrize("text", ASK_BACK)
+def test_suggestions_phrases(text):
+    assert match(text) == ("suggestions", None)
+
+
+@pytest.mark.parametrize("text", ["what did you want", "kya puchna"])
+def test_suggestions_not_matched(text):
+    assert match(text) is None
+
+
+def _sql(query, *args):
+    with kb_store._db() as conn:
+        return conn.execute(query, args).fetchall()
+
+
+def _calendar_pair():
+    """"Dev Kumar" is known and open. A calendar guest with the same name and a new address: a private Person holding
+    the address, and a suggested alias for that address on the known Dev Kumar. Returns (known id, calendar id)."""
+    kb_store.remember(parsed("Dev Kumar", "helps_with", "SVM project"), "Dev Kumar helps with the SVM project.",
+                      now=START)
+    known = _sql("SELECT id FROM thing WHERE name = 'Dev Kumar' AND private = 0")[0][0]
+    kb_store.apply_calendar([{"key": "ev1", "title": "Design review", "starts": START + 3600,
+                              "ends": START + 7200,
+                              "people": [{"address": ADDRESS, "name": "Dev Kumar", "me": False}]}],
+                            START, START + 2 * 86400, START + 1)
+    calendar = _sql("SELECT id FROM thing WHERE source_kind = 'calendar' AND type = 'Person'")[0][0]
+    return known, calendar
+
+
+def _gated_memory(open_=True, ask=None):
+    clock = Clock()
+    book = Memory(ask or FakeAsk(RAVI), lambda: "test-model", now=clock, gate=OpenGate(open_))
+    return book, clock
+
+
+def test_one_suggestion_at_a_time_yes_or_no_within_two_minutes():
+    kb_store.suggest({"kind": "type", "name": "Hobby", "description": "A regular activity done for fun."})
+    kb_store.suggest({"kind": "link", "name": "mentors", "description": "Someone who guides another person."})
+    book, clock = memory(FakeAsk(RAVI))
+    assert book.handle("what did you want to ask me") == \
+        'Should I add a new kind of thing, "Hobby": A regular activity done for fun? Say yes or no.'
+    assert book.handle("yes") == "Added."
+    assert type_status("Hobby") == "confirmed"
+    assert book.handle("what did you want to ask me") == \
+        'Should I add a new link, "mentors": Someone who guides another person? Say yes or no.'
+    assert book.handle("no") == "Okay, I won't add it."
+    assert type_status("mentors") == "refused"
+    assert book.handle("what did you want to ask me") == "I have nothing to ask you."
+    kb_store.suggest({"kind": "type", "name": "Garden", "description": "A place where plants grow."})
+    book.handle("what did you want to ask me")
+    clock.now = START + 121
+    assert book.handle("yes") is None
+    assert type_status("Garden") == "suggested"
+    book.handle("what did you want to ask me")
+    assert book.handle("what time is it") is None
+    assert book.handle("yes") is None
+    assert type_status("Garden") == "suggested"
+
+
+def test_yes_on_same_person_moves_the_calendar_links_and_keeps_them_private():
+    known, calendar = _calendar_pair()
+    event = _sql("SELECT id FROM thing WHERE type = 'Event'")[0][0]
+    with kb_store._db() as conn:      # an ended link of the same guest, and meeting counts on both people
+        conn.execute("INSERT INTO link (src, rel, dst, note, status, private, source_kind, source_ref, created_at, "
+                     "ended_at) VALUES (?, 'attends', ?, 'Dev Kumar attended the old sync.', 'confirmed', 1, "
+                     "'calendar', 'cal:old|" + ADDRESS + "', ?, ?)", (calendar, event, START - 1000, START - 500))
+        day = kb_store._day(START)
+        conn.execute("INSERT INTO daily_count (day, what, category, sender_id, thing_id, count) "
+                     "VALUES (?, 'meeting', NULL, NULL, ?, 2)", (day, calendar))
+        conn.execute("INSERT INTO daily_count (day, what, category, sender_id, thing_id, count) "
+                     "VALUES (?, 'meeting', NULL, NULL, ?, 1)", (day, known))
+    book, _ = _gated_memory(True)
+    assert book.handle("what did you want to ask me") == \
+        f"Is Dev Kumar ({ADDRESS}) the same person as Dev Kumar? Say yes or no."
+    assert book.last_private is True
+    assert book.handle("yes") == "Done."
+    assert book.last_private is True
+    assert _sql("SELECT COUNT(*) FROM link WHERE src = ? OR dst = ?", calendar, calendar) == [(0,)]
+    assert _sql("SELECT COUNT(*) FROM link WHERE src = ? AND source_kind = 'calendar' AND private = 1", known) == [(2,)]
+    assert _sql("SELECT private FROM thing WHERE id = ?", known) == [(0,)]
+    assert _sql("SELECT thing_id, private FROM alias WHERE lower(text) = ? AND status = 'confirmed'", ADDRESS) \
+        == [(known, 1)]
+    assert _sql("SELECT COUNT(*) FROM alias WHERE lower(text) = ? AND status = 'suggested'", ADDRESS) == [(0,)]
+    assert _sql("SELECT count FROM daily_count WHERE thing_id = ? AND what = 'meeting'", known) == [(3,)]
+    assert _sql("SELECT COUNT(*) FROM thing WHERE id = ?", calendar) == [(0,)]
+    assert kb_store.next_suggestion() is None
+
+
+def test_no_is_remembered():
+    kb_store.suggest({"kind": "type", "name": "Hobby", "description": "A regular activity done for fun."})
+    known, calendar = _calendar_pair()
+    book, _ = _gated_memory(True)
+    assert book.handle("what did you want to ask me").startswith('Should I add a new kind of thing, "Hobby"')
+    assert book.handle("no") == "Okay, I won't add it."
+    assert type_status("Hobby") == "refused"
+    assert kb_store.suggest({"kind": "type", "name": "Hobby", "description": "A regular activity."}) is False
+    assert book.handle("what did you want to ask me") == \
+        f"Is Dev Kumar ({ADDRESS}) the same person as Dev Kumar? Say yes or no."
+    assert book.handle("no") == "Okay, they stay separate."
+    assert _sql("SELECT status FROM alias WHERE lower(text) = ? AND status <> 'confirmed'", ADDRESS) == [("refused",)]
+    assert _sql("SELECT COUNT(*) FROM thing WHERE id = ?", calendar) == [(1,)]
+    assert kb_store.next_suggestion() is None
+    assert book.handle("what did you want to ask me") == "I have nothing to ask you."
+
+
+def test_person_question_needs_private_unlock_and_is_stored_private_and_not_logged():
+    known, calendar = _calendar_pair()
+    locked, _ = _gated_memory(False)
+    reply = locked.handle("what did you want to ask me")
+    assert reply.startswith("Private items are locked, so I can't say what I want to ask.")
+    assert "Some private items are locked" in reply
+    assert "Dev Kumar" not in reply and ADDRESS not in reply
+    assert locked.last_private is False
+    assert locked.handle("yes") is None
+    assert _sql("SELECT COUNT(*) FROM alias WHERE lower(text) = ? AND status = 'suggested'", ADDRESS) == [(1,)]
+    open_, _ = _gated_memory(True)
+    assert open_.handle("what did you want to ask me").startswith("Is Dev Kumar")
+    assert open_.last_private is True
+
+
+def test_hint_after_saved_at_most_once_a_day():
+    kb_store.suggest({"kind": "type", "name": "Hobby", "description": "A regular activity done for fun."})
+    book, clock = memory(FakeAsk(RAVI))
+    reply = book.handle("remember that Ravi plays chess on Sundays")
+    assert reply == "Saved: Ravi plays chess on Sundays." + HINT
+    assert "Hobby" not in reply
+    assert kb_store.meta_get("suggestion_hint_day") == "2026-12-29"
+    assert book.handle("remember that Ravi bowls on Mondays") == "Saved: Ravi bowls on Mondays."
+    clock.now = START + 86400
+    assert book.handle("remember that Ravi likes tea") == "Saved: Ravi likes tea." + HINT
+    assert kb_store.meta_get("suggestion_hint_day") == "2026-12-30"
+
+
+def test_hint_in_hindi_for_a_hindi_request():
+    kb_store.suggest({"kind": "type", "name": "Hobby", "description": "A regular activity done for fun."})
+    book, _ = memory(FakeAsk(RAVI))
+    reply = book.handle("याद रखो कि रवि चाय पसंद करता है")
+    assert reply.endswith(HINT_HI)
+
+
+def test_a_failing_hint_never_changes_the_save_reply(monkeypatch):
+    kb_store.suggest({"kind": "type", "name": "Hobby", "description": "A regular activity done for fun."})
+
+    def broken(*args, **kwargs):
+        raise RuntimeError("disk full")
+    monkeypatch.setattr(kb_store, "meta_set", broken)
+    book, _ = memory(FakeAsk(RAVI))
+    assert book.handle("remember that Ravi plays chess on Sundays") == "Saved: Ravi plays chess on Sundays."
