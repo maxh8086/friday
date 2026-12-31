@@ -1,0 +1,2 @@
+- A Memory button on both screens shows what Friday remembers, newest first, with a search box.
+- While private items are locked, the Memory view shows only how many there are, with an Unlock button. Calendar links are not listed.
