@@ -450,3 +450,22 @@ def test_module_imports_no_model():
         elif isinstance(node, ast.ImportFrom) and node.module:
             names.add(node.module.split(".")[0])
     assert not names & MODEL_MODULES
+
+
+# A no-reply address is not a reply: the word "reply" inside these forms must not keep the mail.
+@pytest.mark.parametrize("address", [
+    "noreply@shop.example", "no-reply@shop.example", "no_reply@shop.example",
+    "donotreply@shop.example", "do-not-reply@shop.example",
+])
+def test_no_reply_address_is_not_kept_as_a_reply(address):
+    assert mr.kept(row(subject="Weekly digest", address=address), {"promotions"}, set()) == ""
+
+
+@pytest.mark.parametrize("subject", ["Do not reply to this mail", "no-reply offer inside"])
+def test_no_reply_subject_is_not_kept_as_a_reply(subject):
+    assert mr.kept(row(subject=subject, address="digest@acme.example"), {"promotions"}, set()) == ""
+
+
+@pytest.mark.parametrize("address", ["replies@x.example", "hit-reply@x.example"])
+def test_real_reply_addresses_are_still_kept(address):
+    assert mr.kept(row(subject="Weekly digest", address=address), {"promotions"}, set()) == "LinkedIn"

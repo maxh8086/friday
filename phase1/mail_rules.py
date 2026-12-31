@@ -24,6 +24,7 @@ HABIT_CATEGORIES = ("promotions", "social")
 UNSAFE_ADDRESS = re.compile(r'[\s"(){}]')
 PROTECTED_LINKEDIN = mail.PROTECTED_LINKEDIN
 PROTECTED_LINKEDIN_SENDER = mail.PROTECTED_LINKEDIN_SENDER
+NO_REPLY = re.compile(r"(?:no|do[-_ ]?not)[-_ ]?reply", re.I)   # "noreply", "no-reply", "do not reply": not a reply
 RUN_KEY = "mail_rules_run_at"
 
 
@@ -41,6 +42,8 @@ def kept(mail_row, categories, replied):
     local = (mail_row.get("address") or "").partition("@")[0]
     if JOB.search(subject) or JOB.search(sender) or JOB.search(local):
         return "job mail"
+    subject = NO_REPLY.sub(" ", subject)
+    local = NO_REPLY.sub(" ", local)
     if PROTECTED_LINKEDIN.search(subject) or PROTECTED_LINKEDIN_SENDER.search(local) or \
             PROTECTED_LINKEDIN.search(local):
         return "LinkedIn"
