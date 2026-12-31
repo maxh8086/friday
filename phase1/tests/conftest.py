@@ -120,6 +120,14 @@ def isolated_reminders(tmp_path, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def isolated_medicines(tmp_path, monkeypatch):
+    """Medicines go to a temporary folder, never to phase1\\data\\medicines.bin."""
+    import medicines
+    monkeypatch.setattr(medicines, "PATH", tmp_path / "medicines" / "medicines.bin")
+    yield
+
+
+@pytest.fixture(autouse=True)
 def isolated_calendar_state(tmp_path, monkeypatch):
     """The Friday calendar's sync state goes to a temporary folder, never to phase1\\data\\reminders_sync.json."""
     monkeypatch.setattr(calendar_state, "STATE", tmp_path / "calendar" / "reminders_sync.json")
