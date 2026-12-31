@@ -368,8 +368,9 @@ def forget(fact_ids):
     return removed
 
 
-def replace(fact_id, parsed, said):
-    """Correct a fact: the old one is ended (kept, not overwritten), and the new one is added. Returns the new fact."""
+def replace(fact_id, parsed, said, private=None):
+    """Correct a fact: the old one is ended (kept, not overwritten), and the new one is added. Returns the new fact.
+    The new one keeps the old one's privacy; private=True makes it private too."""
     now = time.time()
     with _db() as conn:
         row = conn.execute(f"SELECT l.id, l.private FROM link l WHERE l.id = ? AND {CURRENT}", (fact_id,)).fetchone()
@@ -378,7 +379,7 @@ def replace(fact_id, parsed, said):
         conn.execute("UPDATE link SET ended_at = ? WHERE id = ?", (now, fact_id))
         conn.execute("DELETE FROM search_text WHERE link_id = ?", (fact_id,))
         conn.execute("DELETE FROM search_vec WHERE link_id = ?", (fact_id,))
-        lid = _add(conn, parsed, str(said or "").strip(), "said", "", now, private=bool(row[1]))
+        lid = _add(conn, parsed, str(said or "").strip(), "said", "", now, private=bool(row[1]) or private is True)
         return _load(conn, lid)
 
 

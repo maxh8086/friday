@@ -610,14 +610,27 @@ class Memory:
         if len(new.split()) < MIN_WHOLE_WORDS or re.match(r"(?i)(?:it's|it is)\b", new):
             self._mention(old.id)                # still the fact being corrected
             return _pick(hi, WHOLE)
+        level, reason = save_items.confidential(new)     # the new sentence is checked before any model sees it
+        if level == "refuse":
+            self.last_secret = True
+            self._mention(old.id)                # nothing is changed; the fact stays the one being corrected
+            return _refusal(reason, hi)
+        private = level == "private"
+        if private:
+            self.last_secret = True
         fact, error = self._extract(new, hi, "change")
         if error is not None:
             return error
         try:
-            replaced = kb_store.replace(old.id, fact, new)
+            replaced = kb_store.replace(old.id, fact, new, private=private or None)
         except KBError:
             return _pick(hi, DB_DOWN["change"])
         self._mention(replaced.id)
         if hi:
-            return f"बदल दिया। पहले था: {_sentence(old.note)} अब: {_sentence(replaced.note)}"
-        return f"Changed. It was: {_sentence(old.note)} Now: {_sentence(replaced.note)}"
+            reply = f"बदल दिया। पहले था: {_sentence(old.note)} अब: {_sentence(replaced.note)}"
+        else:
+            reply = f"Changed. It was: {_sentence(old.note)} Now: {_sentence(replaced.note)}"
+        if private:
+            reply += (f" यह निजी लग रहा है ({reason}), इसलिए इसे private रखा है।" if hi
+                      else f" I kept it private because it looks confidential ({reason}).")
+        return reply

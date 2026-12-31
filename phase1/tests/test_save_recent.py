@@ -562,3 +562,54 @@ def test_how_do_you_know_gives_the_full_address_of_a_web_fact():
     memory.handle("yes")
     assert memory.handle("how do you know that") == (
         "I saved it from a web search on 31 December: https://example.com/a")
+
+
+# ---------------------------------------------------------------------------
+# Correction ("that's wrong, ...") checks the new sentence like any other save
+# ---------------------------------------------------------------------------
+def test_a_correction_with_a_pin_is_refused_with_no_model_call_and_changes_nothing():
+    ask = Ask()
+    memory, _ = book(ask)
+    memory.handle("remember Ravi likes tea")
+    calls_before = len(ask.calls)
+    reply = memory.handle("that's wrong, my PIN is 4321 now")
+    assert reply == "I can't save that: it contains a PIN, and my memory file is not encrypted."
+    assert len(ask.calls) == calls_before
+    assert memory.last_secret is True
+    assert kb_store.search("4321") == []
+    assert [f.note for f in kb_store.search("tea")] == ["Ravi likes tea"]
+
+
+def test_a_correction_that_looks_confidential_is_kept_private_and_says_so():
+    memory, _ = book()
+    memory.handle("remember Ravi likes tea")
+    reply = memory.handle("that's wrong, Ravi's salary is 50000 a month")
+    assert reply == ("Changed. It was: Ravi likes tea. Now: Ravi's salary is 50000 a month. "
+                     "I kept it private because it looks confidential (money).")
+    assert memory.last_secret is True
+    fact = kb_store.search("salary")[0]
+    assert fact.private is True
+    assert kb_store.search("tea") == []      # the old fact is ended, not shown as current
+
+
+class OpenGate:
+    def unlocked(self):
+        return True
+
+    def unlock(self, prompt):
+        return "verified"
+
+
+def test_a_correction_keeps_a_private_old_fact_private():
+    memory = Memory(Ask(), lambda: "test-model", now=Tick(SAVE_NOW), gate=OpenGate())
+    old = kb_store.remember(RAVI_FACT, "Ravi likes tea", private=True, now=SAVE_NOW)
+    memory._mention(old.id)                  # the fact last mentioned is the private one
+    memory.handle("that's wrong, Ravi likes coffee now")
+    assert kb_store.search("coffee")[0].private is True
+
+
+def test_a_correction_that_looks_confidential_in_hindi_says_so_in_hindi():
+    memory, _ = book()
+    memory.handle("याद रखो रवि चाय पसंद करता है")
+    reply = memory.handle("गलत है, रवि की तनख्वाह 50000 है")
+    assert reply.endswith(" यह निजी लग रहा है (money), इसलिए इसे private रखा है।")
