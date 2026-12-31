@@ -265,3 +265,14 @@ def test_choice_status_is_still_checked():
     except ValueError:
         return
     raise AssertionError("an unknown choice status must raise")
+
+
+def test_restore_keeps_a_refused_habit_refused():
+    # A refused row stays refused when a rule's mail is restored: only confirmed rows become paused.
+    _load(*_batch(count=10, handled=10))
+    sid = _sender_id()
+    kb_store.set_habit(sid, "promotions", "trash", "refused")
+    kb_store.add_moved([("moved-r", sid, "trash")], NOW)
+    kb_store.mark_restored("moved-r", NOW + DAY)
+    assert _habit(sid, "promotions", "trash") == "refused"
+    assert kb_store.paused_rules() == []

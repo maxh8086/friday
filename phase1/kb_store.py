@@ -876,7 +876,8 @@ def mark_restored(msg_id, now):
             return
         sid, action = row
         conn.execute("UPDATE mail_moved SET restored = ? WHERE msg_id = ?", (now, msg_id))
-        conn.execute("UPDATE habit SET status = 'paused' WHERE sender_id = ? AND action = ?", (sid, action))
+        conn.execute("UPDATE habit SET status = 'paused' WHERE sender_id = ? AND action = ? AND status = 'confirmed'",
+                     (sid, action))
         conn.execute("DELETE FROM mail_rule WHERE sender_id = ? AND action = ?", (sid, action))
 
 
