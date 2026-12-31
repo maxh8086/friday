@@ -33,9 +33,11 @@ Test command, from `phase1\`: `.venv\Scripts\python.exe -m pytest tests -q -p no
 | Engines | Local (llama-server, the default) and Claude; ChatGPT | v0.2.0, v0.2.8; ChatGPT v0.2.38 |
 | Engines | with Claude or ChatGPT selected, the local model answers first; the cloud only after a yes (`ask_claude`) | v0.2.98 |
 | Chat | conversations kept on the PC, history recall, Hindi and Hinglish | v0.2.0 |
+| Chat | a paused reply dropped by a new request keeps only what was spoken | pending release |
 | Commands | web search with consent, research, "ask Claude" | v0.2.0 |
 | Commands | reminders and timers; every new reminder is confirmed, in other wordings too | v0.2.25, v0.2.76 |
 | Commands | the local model picks the action when no fixed phrase matches | v0.2.50, v0.2.76 |
+| Commands | the local picker can start a new conversation or a learn or test of the voice, on a personal PC | pending release |
 | App | tray icon and Ctrl+Space; CI tests, release tags, restart after a crash; version assigned after merge | v0.2.26, v0.2.13, v0.2.93 |
 | Security | `/ws` needs its origin and a per-run key; chat loads no Claude settings; request log expires | v0.2.12 to v0.2.17 |
 | Mail and calendar | read today; mail table, Trash, Archive, Read with Undo, daily summary | v0.2.29 to v0.2.32 |
@@ -55,7 +57,7 @@ Test command, from `phase1\`: `.venv\Scripts\python.exe -m pytest tests -q -p no
 | Screen | preview of the redesigned screen at `/next`, system fonts only; `/` is still the default | v0.2.75 to v0.2.94 |
 
 Item numbers that are finished and no longer listed below: 1.2 (v0.2.50, v0.2.76), 1.4 (v0.2.90), 1.5 (v0.2.83),
-3.4 (v0.2.101), P.1 (v0.2.100), V.1 (v0.2.51).
+3.4 (v0.2.101), P.1 (v0.2.100), V.1 (v0.2.51), 6.6 (pending release).
 
 ## Open, in order
 
@@ -105,7 +107,6 @@ The automated tests fake Google, the brokers, the microphone and the models, so 
 | 6.1 | Memory panel: see on screen what Friday remembers | [memory panel](design/2026-12-30-memory-panel-design.md) | approved, not built, unreviewed | best after 6.2 | | S |
 | 6.3 | Encrypt private items (only if chosen); save facts from a mail that was read | [explain one mail](design/2026-12-29-mail-explain-design.md) stages 3 and 4 | not approved | | decide on encryption | M |
 | 6.4 | Medicine reminders, weekly summary, screen-time and habit nudges | [wellbeing](design/2026-12-30-wellbeing-design.md) | not reviewed, approved or built | | approve; one open question in it | L |
-| 6.6 | Keep the mail list after a request Friday treats as chat, so "explain it" still works | needs none | offered, not approved | | yes or no | S |
 | 5.2 | Meeting recording, transcript and notes to OneNote | next improvements, stage 2; [later-phase notes](notes/2026-12-30-later-phase-discussion.md) | outline, not reviewed | 4.1 planning | a design approval | L |
 | 5.3 | A length cap on local chat replies | [low-level notes](../LLD.md) | proposed | | yes or no | S |
 | 5.4 | Better end-of-turn detection than a fixed quiet | low-level notes | proposed | | | M |
