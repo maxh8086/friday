@@ -576,3 +576,58 @@ def test_hud_script_parses_when_node_is_present():
             handle.write(code)
         result = subprocess.run([node, "--check", handle.name], capture_output=True, text=True)
         assert result.returncode == 0, result.stderr[:500]
+
+
+# ---------------------------------------------------------------------------
+# Stop and yes/no are local changes: they apply even without Google or while a mail job is busy, and move no mail.
+# A rule stopped during a run never moves mail after the Stop.
+# ---------------------------------------------------------------------------
+def test_stop_applies_when_google_is_not_connected(panel, monkeypatch):
+    sid = _active_rule(ACME, "trash", since=time.time(), shown=time.time())
+    monkeypatch.setattr(google_auth, "status", lambda: "signed_out")
+    message = panel_message(panel, "mail_rules_stop", {"key": f"{sid}:trash"})
+    assert _habit(sid, "promotions", "trash") == "refused"
+    assert message["message"] == server.MAIL_RULES_NOT_CONNECTED
+
+
+def test_stop_applies_while_a_mail_job_is_busy(panel):
+    sid = _active_rule(ACME, "trash", since=time.time(), shown=time.time())
+    assert panel.j.mail_job_lock.acquire(blocking=False)
+    try:
+        message = panel_message(panel, "mail_rules_stop", {"key": f"{sid}:trash"})
+    finally:
+        panel.j.mail_job_lock.release()
+    assert _habit(sid, "promotions", "trash") == "refused"
+    assert message["message"] == server.BUSY_MAIL_TEXT
+
+
+def test_a_yes_answer_applies_without_google_and_moves_nothing(panel, monkeypatch):
+    sid = _ask_habit(ACME, "promotions", "trash")
+    monkeypatch.setattr(google_auth, "status", lambda: "signed_out")
+    applied = []
+    monkeypatch.setattr(mail_rules.mail_actions, "apply", lambda *a: applied.append(a) or ([], []))
+    panel_message(panel, "mail_rules_answer", {"key": f"{sid}:trash:promotions", "yes": True})
+    assert _habit(sid, "promotions", "trash") == "confirmed"
+    assert applied == []
+
+
+def test_a_stop_on_a_shared_computer_changes_nothing(env, monkeypatch):
+    monkeypatch.setattr(server.settings, "is_personal", lambda: False)
+    sid = _active_rule(ACME, "trash", since=time.time(), shown=time.time())
+    panel_message(env, "mail_rules_stop", {"key": f"{sid}:trash"})
+    assert _habit(sid, "promotions", "trash") == "confirmed"
+
+
+def test_a_rule_stopped_during_a_run_moves_no_mail(monkeypatch):
+    sid = _active_rule(ACME, "trash", since=NOW - 8 * DAY, shown=NOW - DAY)
+    rows = [{"id": "m1", "sender": "Acme Deals", "subject": "a", "address": ACME}]
+
+    def stop_then_find(rule, replied):
+        kb_store.refuse_rule(sid, "trash")          # the Stop press lands while the run is reading Gmail
+        return rows
+    monkeypatch.setattr(mail_rules, "candidates", stop_then_find)
+    monkeypatch.setattr(mail_rules.mail, "replied_threads", lambda: set())
+    applied = []
+    monkeypatch.setattr(mail_rules.mail_actions, "apply", lambda *a: applied.append(a) or ([], []))
+    result = mail_rules.run(NOW, move=True, stamp=False)
+    assert applied == [] and result["moved"] == 0

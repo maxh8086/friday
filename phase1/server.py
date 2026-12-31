@@ -3060,6 +3060,9 @@ class Friday:
         if not settings.is_personal():
             await self.send(self._mail_rules_panel(text=settings.off_text("Google")))
             return
+        if kind in ("mail_rules_answer", "mail_rules_stop"):
+            # a local change only: applied without Google and while a mail job is busy; it moves no mail
+            await asyncio.to_thread(self._mail_rules_apply, kind, msg)
         if google_auth.status() != "connected":
             await self.send(self._mail_rules_panel(text=MAIL_RULES_NOT_CONNECTED))
             return
@@ -3067,21 +3070,28 @@ class Friday:
             await self.send(self._mail_rules_panel(text=BUSY_MAIL_TEXT))
             return
         try:
-            panel, shown = await asyncio.to_thread(self._mail_rules_work, kind, msg)
+            panel, shown = await asyncio.to_thread(self._mail_rules_work)
         finally:
             self.mail_job_lock.release()
         await self.send(panel)
         if shown:
             await asyncio.to_thread(kb_store.mark_rules_shown, shown, time.time())
 
-    def _mail_rules_work(self, kind, msg):
-        """Runs in a worker thread under mail_job_lock. Returns (panel message, [(sender_id, action)] to mark shown).
-        A Google error or any other failure gives the plain message and marks nothing."""
+    def _mail_rules_apply(self, kind, msg):
+        """A yes or no, or a Stop, written to the database. Errors are logged by type only."""
         try:
             if kind == "mail_rules_answer":
                 self._mail_rules_answer(msg)
-            elif kind == "mail_rules_stop":
+            else:
                 self._mail_rules_stop(msg)
+        except Exception as error:
+            log.warning("Mail rules change failed (%s)", type(error).__name__)
+
+    def _mail_rules_work(self):
+        """Runs in a worker thread under mail_job_lock: reads the rules to show them (no mail changes, no stamp).
+        Returns (panel message, [(sender_id, action)] to mark shown). A Google error or any other failure gives the
+        plain message and marks nothing."""
+        try:
             result = mail_rules.run(time.time(), move=False, stamp=False)
             asks = mail_rules.asks()
         except Exception as error:

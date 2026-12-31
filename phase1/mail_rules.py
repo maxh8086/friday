@@ -145,6 +145,11 @@ def asks():
     return out
 
 
+def still_on(sender_id, action, now):
+    """True when the rule for this sender and action is still on now (a Stop press during a run turns it off)."""
+    return any(r["sender_id"] == sender_id and r["action"] == action for r in kb_store.rules(now))
+
+
 def run(now, move, stamp=True):
     """One pass: restores first, then every rule's candidates (all collected before anything moves), then the moves
     when move is True. Returns {"preview", "moved", "moved_by", "failed", "paused"}. The run's time is saved only when
@@ -161,6 +166,8 @@ def run(now, move, stamp=True):
         for rule, mails in found:
             ripe = now - rule["since"] >= PREVIEW_DAYS * DAY and rule.get("shown") is not None
             if not ripe or not mails or budget <= 0:
+                continue
+            if not still_on(rule["sender_id"], rule["action"], now):    # a Stop pressed during this run ends it
                 continue
             batch = mails[:budget]
             budget -= len(batch)
