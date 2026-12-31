@@ -1,0 +1,1 @@
+- When a question about your mail or calendar is not one of the fixed commands ("anything from the bank?", "am I busy at 4?"), Friday now says when she last checked and asks whether to check now, with Yes and No. Hindi and Hinglish questions get Hindi lines.
