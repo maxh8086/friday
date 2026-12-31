@@ -36,6 +36,7 @@ class Holding:
     company: str
     quantity: Decimal
     as_of: str
+    average: float | None = None   # the broker's average buy price, for a synced holding only
 
 
 @dataclass(frozen=True)
@@ -80,6 +81,8 @@ def _check(data):
             for field in ("account", "isin", "symbol", "company", "as_of"):
                 if not isinstance(entry[field], str):
                     raise _bad()
+            if entry.get("average") is not None:
+                float(entry["average"])
         for fields in data["levels"].values():
             float_or_none(fields["buy"])
             float_or_none(fields["sell"])
@@ -107,9 +110,9 @@ def load():
     if not isinstance(data, dict) or not isinstance(data.get("instruments"), dict):
         raise _bad()
     for key, default in (("accounts", {}), ("holdings", []), ("levels", {}), ("watches", {}),
-                         ("revision", 0), ("backup_revision", 0)):
+                         ("revision", 0), ("backup_revision", 0), ("synced_at", {})):
         data.setdefault(key, default)
-    if not isinstance(data.get("backup_revision"), int):
+    if not isinstance(data.get("backup_revision"), int) or not isinstance(data.get("synced_at"), dict):
         raise _bad()
     data.setdefault("sheet_id", "")
     _check(data)
@@ -176,7 +179,8 @@ def accounts():
 def holdings():
     """Every holding, one per account and company."""
     return [Holding(account=h["account"], isin=h["isin"], symbol=h["symbol"], company=h["company"],
-                    quantity=Decimal(h["quantity"]), as_of=h["as_of"])
+                    quantity=Decimal(h["quantity"]), as_of=h["as_of"],
+                    average=float_or_none(h.get("average")))
             for h in load()["holdings"]]
 
 
@@ -198,18 +202,55 @@ def set_holding(item, account, quantity, account_name=""):
     quantity = Decimal(quantity)
     if quantity < 0:
         raise ValueError("A holding quantity can't be negative.")
-    key = item.isin or item.symbol
-
     def mutate(data):
         _record(data, item)
         if account_name:
             data["accounts"][account] = account_name
+        # the same share is one holding: a typed one (no ISIN) matches by symbol, a synced one by ISIN or symbol
         data["holdings"] = [h for h in data["holdings"]
-                            if not (h["account"] == account and (h["isin"] or h["symbol"]) == key)]
+                            if not (h["account"] == account and (h["symbol"] == item.symbol
+                                                                 or (item.isin and h["isin"] == item.isin)))]
         if quantity:
             data["holdings"].append({"account": account, "isin": item.isin, "symbol": item.symbol,
                                      "company": item.name, "quantity": str(quantity),
                                      "as_of": datetime.date.today().isoformat()})
+    _change(mutate)
+
+
+def synced_at(account):
+    """When the account was last synced from its broker, "YYYY-MM-DD HH:MM" local time. Not exported. "" if never."""
+    return load().get("synced_at", {}).get(account, "")
+
+
+def synced_times():
+    """Every synced account to its sync time, for the source line of a summary."""
+    return dict(load().get("synced_at", {}))
+
+
+def apply_sync(account, sync, drop_accounts, when):
+    """Writes one broker account in one revision: its holdings are replaced by the sync's entries (the gone ones drop
+    out), the typed duplicates of the accounts in drop_accounts (and only those) are removed, the buy level comes from the sync's buys (the sell
+    level and watches are kept), and the sync time is kept on this PC only. `sync` is a broker_sync.Sync; it is used by
+    its attributes here, so this module does not import it."""
+    today = datetime.date.today().isoformat()
+
+    def mutate(data):
+        asked = set(drop_accounts)
+        dropped = {(h.account, h.symbol) for h, _ in sync.same_as_typed if h.account in asked}
+        data["holdings"] = [h for h in data["holdings"]
+                            if h["account"] != account and (h["account"], h["symbol"]) not in dropped]
+        for proposed in sync.entries:
+            _record(data, proposed.item)
+            entry = {"account": account, "isin": proposed.item.isin, "symbol": proposed.item.symbol,
+                     "company": proposed.item.name, "quantity": str(proposed.quantity), "as_of": today}
+            if proposed.average is not None:
+                entry["average"] = repr(float(proposed.average))
+            data["holdings"].append(entry)
+        for item, buy in sync.buys:
+            _record(data, item)
+            old = data["levels"].get(item.symbol, {"buy": None, "sell": None})
+            data["levels"][item.symbol] = {"buy": buy, "sell": old["sell"]}
+        data.setdefault("synced_at", {})[account] = when
     _change(mutate)
 
 
@@ -259,6 +300,7 @@ def restore(data):
         shutil.copyfile(FILE, FILE.with_name(FILE.name + ".before-restore"))
     restored = {key: data[key] for key in EXPORTED}
     restored["sheet_id"] = current["sheet_id"]
+    restored["synced_at"] = current.get("synced_at", {})      # this PC's own sync times; never in a backup
     restored["backup_revision"] = data["revision"]
     save(restored)
 
