@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.2.111 (branch `feat/memory-panel`)
+
+- A Memory button on both screens shows what Friday remembers, newest first, with a search box.
+- While private items are locked, the Memory view shows only how many there are, with an Unlock button. Calendar links are not listed.
+
 ## v0.2.110 (branch `feat/memory-suggestions-claude`)
 
 - Friday may suggest a new type or link for your memory when a fact needs one; you approve it later. Nothing is added without your yes, and calendar and mail facts never make suggestions.
