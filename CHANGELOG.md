@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.2.107 (branch `fix/chat-focus-picker-history`)
+
+- After a mail list, asking something else no longer loses the list: "explain it" still works for 3 minutes.
+- "New conversation", "enrol my voice", "test my voice" and "test this voice" now work in other wordings too.
+- When a paused reply is dropped, the conversation keeps only the part you heard.
+
 ## v0.2.106 (branch `feat/price-alerts`)
 
 - Friday now watches your drop watches and sell targets while she and the PC run. She first says only that there is a private notification, and tells you after a yes; you can answer "short" or "silent", or ask "price alerts" later.
