@@ -189,6 +189,45 @@ def append(turn, now=None, conv_id=None):
         return conv
 
 
+def mark():
+    """The current conversation's id and turn count, taken at the start of a request: reply_since finds the reply the
+    request adds."""
+    conv = current()
+    return conv["id"], len(conv["turns"])
+
+
+def reply_since(mark_):
+    """(conversation id, turn index) of the last assistant turn added after the mark, or None."""
+    if not mark_:
+        return None
+    conv_id, count = mark_
+    with _LOCK:
+        conv = _load(_path(conv_id))
+        if conv is None:
+            return None
+        for index in range(len(conv["turns"]) - 1, count - 1, -1):
+            if conv["turns"][index].get("role") == "assistant":
+                return conv_id, index
+    return None
+
+
+def trim_reply(ref, text):
+    """The stored reply at ref (see reply_since) becomes text: what was spoken of a reply a pause dropped. Empty text
+    removes the turn. Its other keys (engine, model, private) stay. Works on any conversation, not only the current one."""
+    if not ref:
+        return
+    conv_id, index = ref
+    with _LOCK:
+        conv = _load(_path(conv_id))
+        if conv is None or not 0 <= index < len(conv["turns"]):
+            return
+        if (text or "").strip():
+            conv["turns"][index]["text"] = text
+        else:
+            del conv["turns"][index]
+        _save(conv)
+
+
 def visible(turns, unlocked):
     """The turns to show: private ones only while the gate is open (unlocked is True)."""
     return [turn for turn in (turns or []) if unlocked or not (isinstance(turn, dict) and turn.get("private"))]

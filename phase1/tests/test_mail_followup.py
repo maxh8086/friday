@@ -20,6 +20,7 @@ import calendar_read   # noqa: E402
 import daily           # noqa: E402
 import google_auth     # noqa: E402
 import intent         # noqa: E402
+import local_chat     # noqa: E402
 import llama          # noqa: E402
 import mail           # noqa: E402
 import mail_actions   # noqa: E402
@@ -421,3 +422,65 @@ def test_a_follow_up_action_does_not_add_the_left_line_of_an_older_group(env, bo
     ask(env, "yes")
     message = [m for m in env.sent if m.get("type") == "google_result"][-1]["message"]
     assert "Left" not in message
+
+
+# ---------------------------------------------------------------------------
+# After chat: a request a model answers keeps the mail on the screen
+# ---------------------------------------------------------------------------
+def test_a_chat_request_keeps_the_mail_on_screen(env, box, model, no_model, monkeypatch):
+    show_bank(env)
+    seen = []
+
+    def chat(self, text, pending=None, yes=False, **kwargs):
+        seen.append(text)
+        return local_chat.Turn(reply="Here is a general answer about tea."), None
+    monkeypatch.setattr(server.Friday, "_ask_local", chat)
+
+    ask(env, "tell me about the history of tea")
+
+    assert env.j.mail_focus is not None
+    assert env.j._mail_followup_pick("tell me more") is not None
+    assert all("balance" not in (t or "") for t in seen)      # the chat model never received the mail text
+
+
+def test_a_web_search_yes_after_chat_keeps_the_mail_on_screen(env, box, model, no_model, monkeypatch):
+    show_bank(env)
+
+    def chat(self, text, pending=None, yes=False, **kwargs):
+        if text is None:                                      # the yes: the search is made
+            return local_chat.Turn(reply="Here is what I found about tea."), None
+        return local_chat.Turn(reply=None, pending=local_chat.Pending(
+            text=text, model="m", messages=[], query="history of tea")), None
+    monkeypatch.setattr(server.Friday, "_ask_local", chat)
+
+    ask(env, "tell me about the history of tea")
+    assert env.j.asks.current() is not None and env.j.asks.current()["kind"] == "local"
+    ask(env, "yes")
+
+    assert env.j.mail_focus is not None
+
+
+def test_chat_does_not_extend_the_three_minutes(env, box, model, no_model, monkeypatch):
+    show_bank(env)
+    before = env.j.mail_focus["at"]
+    monkeypatch.setattr(server.Friday, "_ask_local",
+                        lambda self, text, **kwargs: (local_chat.Turn(reply="A general answer."), None))
+
+    ask(env, "tell me about the history of tea")
+
+    assert env.j.mail_focus["at"] == before
+
+
+def test_ask_claude_and_its_yes_keep_the_mail_on_screen(env, box, model, no_model, monkeypatch):
+    show_bank(env)
+
+    async def answer_ask(self, asked, answer):
+        return "Claude says tea is old.", "Claude", None
+    monkeypatch.setattr(server.Friday, "_answer_ask", answer_ask)
+
+    ask(env, "ask claude about the history of tea")
+    assert env.j.asks.current()["kind"] == "send_claude"
+    assert env.j.mail_focus is not None
+    ask(env, "yes")
+
+    assert env.j.mail_focus is not None
