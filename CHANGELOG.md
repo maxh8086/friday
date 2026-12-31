@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.2.106 (branch `feat/price-alerts`)
+
+- Friday now watches your drop watches and sell targets while she and the PC run. She first says only that there is a private notification, and tells you after a yes; you can answer "short" or "silent", or ask "price alerts" later.
+- You choose where prices come from, Zerodha or Google Finance, and can change it with "use zerodha" or "switch to google". Zerodha needs a sign-in each day, which opens only after your yes or "login zerodha".
+- A portfolio restore now rejects a damaged company list or account data, and numbers that are not finite and positive.
+- A price question and the price watcher can no longer mix up two companies' prices.
+
 ## v0.2.105 (branch `docs/record-decisions`)
 
 - Master plan: records that answers have no length limit, and the owner's decisions on check-first, medicine reminders, the mail list and private-item encryption. No behaviour change.
