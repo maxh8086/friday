@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.2.104 (branch `fix/watch-wording`)
+
+- Setting a price watch no longer says Friday will alert you: price alerts are not built yet, and she now says so.
+
 ## v0.2.103 (branch `docs/verify-alignment`)
 
 - Documents: verification results from 31 December recorded in the master plan, the app guide says what Drive access is used for, and two personal details are removed from design documents. No behaviour change.

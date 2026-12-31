@@ -1,1 +1,0 @@
-- Setting a price watch no longer says Friday will alert you: price alerts are not built yet, and she now says so.
