@@ -644,6 +644,24 @@ def confirm(change, now=None):
         return text
 
 
+GENERIC_NAME = re.compile(r"\b(?:medicines?|dawai|dawaiyan|dawa|goli|goliyan|tablets?|pills?)\b|दवा|गोली|टैबलेट",
+                          re.I)
+
+
+def names_medicine(text):
+    """True when a sentence names a medicine: a medicine word, or a stored medicine's name. Never raises; a damaged
+    file leaves only the medicine words."""
+    raw = text or ""
+    if GENERIC_NAME.search(raw):
+        return True
+    try:
+        names = {med["name"].casefold() for med in load()["medicines"] if med["name"]}
+    except Exception:
+        return False
+    low = _clean(raw).casefold()
+    return any(re.search(rf"(?<!\w){re.escape(name)}(?!\w)", low) for name in names)
+
+
 def handle(text, now, spoken_over=False):
     """The Reply for a medicine sentence, or None when the text is not one. spoken_over: the turn arrived while Friday
     was speaking, so an answer records nothing and returns None."""

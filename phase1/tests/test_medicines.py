@@ -364,3 +364,27 @@ def test_several_misses_of_one_person_at_one_time_are_one_message():
     add_and_confirm("Papa ki dawai, vitamin D, subah 9 baje", at(7))
     news = medicines.owner_news(at(12))
     assert len(news) == 1 and len(news[0][1]) == 2
+
+
+# ---------------------------------------------------------------------------
+# Task 3: a plain reminder that names a medicine
+# ---------------------------------------------------------------------------
+@pytest.mark.parametrize("text", ["take BP medicine at 9", "dawai lena", "दवा लेनी है", "tablet at night", "goli"])
+def test_names_medicine_is_true_for_medicine_words(text):
+    assert medicines.names_medicine(text) is True
+
+
+def test_names_medicine_is_false_for_other_reminders():
+    assert medicines.names_medicine("call the bank") is False
+
+
+def test_names_medicine_knows_the_stored_medicine_names():
+    add_and_confirm("my medicine vitamin D at 9 am", at(8))
+    assert medicines.names_medicine("take vitamin D before lunch") is True
+
+
+def test_names_medicine_falls_back_to_the_generic_words_on_a_damaged_file():
+    medicines.PATH.parent.mkdir(parents=True, exist_ok=True)
+    medicines.PATH.write_bytes(b"not a store")
+    assert medicines.names_medicine("take BP medicine") is True
+    assert medicines.names_medicine("call the bank") is False
