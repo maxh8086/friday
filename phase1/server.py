@@ -86,6 +86,7 @@ import calendar_sync  # copies reminders to the Friday calendar in Google Calend
 import tray            # the tray icon, its menu and the Talk hotkey (tray.py)
 import greeting         # the logon greeting: good morning, afternoon or evening, then the Hindi question (greeting.py)
 import google_auth     # Google sign-in for the calendar and mail reads (google_auth.py)
+import google_offer    # the check-first offer: an unclear mail or calendar question asks first (google_offer.py)
 import calendar_read   # today's calendar from Google, spoken as counts and times (calendar_read.py)
 import mail            # mail from Google: the HUD table, LinkedIn, reviews, counts (mail.py)
 import mail_actions    # what Friday changed in the mail, encrypted, and the undo (mail_actions.py)
@@ -408,6 +409,34 @@ def google_request(text):
     if kind is not None:
         return "mail", kind
     return None
+
+
+def mark_checked(service):
+    """The time of the last read of this service, for the check-first offer (google_offer.py). Set only after a read
+    that worked. Only the time is kept: no mail, sender or subject. A store that cannot be written is logged by type."""
+    try:
+        kb_store.meta_set("checked_" + service, str(time.time()))
+    except Exception as error:   # the type only: a store error can hold a path
+        log.warning("Could not keep the last check time: %s", type(error).__name__)
+
+
+def last_checked(service):
+    """The time of the last read of this service, or None (never read, or the store cannot be read)."""
+    try:
+        value = kb_store.meta_get("checked_" + service)
+        return float(value) if value else None
+    except Exception as error:
+        log.warning("Could not read the last check time: %s", type(error).__name__)
+        return None
+
+
+def forget_checked():
+    """A new Google account is connected: the times for the old one are cleared."""
+    for service in ("mail", "calendar"):
+        try:
+            kb_store.meta_delete("checked_" + service)
+        except Exception as error:
+            log.warning("Could not clear the last check time: %s", type(error).__name__)
 
 
 def reminder_due(when, now=None):
@@ -1432,14 +1461,16 @@ class Friday:
             return f"I can only read today's {what} for now.", None
         try:
             if module_name == "group":           # mail by group (v0.2.53): "next", or the group's name
-                if kind == "next":
-                    return self._group_next(hindi)
-                return self._group_open(kind, hindi)
+                result = self._group_next(hindi) if kind == "next" else self._group_open(kind, hindi)
+                mark_checked("mail")
+                return result
             if module_name == "daily":
                 shown = []                          # the mail rows on the screen, for "read the first one" (v0.2.63)
                 spoken, view = daily.build(datetime.now(), hindi=hindi, shown=shown)
                 self._focus_show(shown)
                 daily.mark_shown()                  # asked for: no need to say it again at the greeting
+                mark_checked("mail")
+                mark_checked("calendar")
                 return spoken, view
             if module_name == "calendar":
                 result = calendar_read.today()
@@ -1448,6 +1479,7 @@ class Friday:
                          "unread": False, "linkedin": False} for e in result["events"]]
                 view = {"type": "google_view", "kind": "calendar", "title": "Calendar today", "rows": rows,
                         "more": bool(result["more"])}
+                mark_checked("calendar")
                 return reply, view
             if kind in UNDO_LINES:
                 view, _, _ = self._mail_open("all")    # the Undo button is on the table
@@ -1520,6 +1552,8 @@ class Friday:
             return
 
         def done(ok, message):
+            if ok:      # a new account: the times kept for the old one are cleared (google_offer.py)
+                forget_checked()
             self.send_from_thread({"type": "google", "state": google_auth.status(), "message": message})
             if ok:      # a first look waiting for this account starts in its own thread
                 threading.Thread(target=self._after_connect, name="first-look-connect", daemon=True).start()
@@ -1575,6 +1609,7 @@ class Friday:
         try:
             data = mail_first_look.read(lambda: self.quitting.is_set())   # only a server quit stops the read
             screen = mail_first_look.analyse(data["rows"], data["replied"], data["tags"], kb_store.choices())
+            mark_checked("mail")
         except mail_first_look.Stopped:
             self.send_from_thread({"type": "first_look", "state": "failed", "message": "Stopped reading your mail."})
             return
@@ -1844,6 +1879,7 @@ class Friday:
         view = {"type": "google_view", "kind": "mail", "view": view_id, "title": MAIL_TITLES.get(filter, "Mail"),
                 "filter": filter, "query": query, "rows": rows, "more": more,
                 "can_change": google_auth.can_change_mail(), "can_calendar": google_auth.can_write_calendar()}
+        mark_checked("mail")
         return view, mails, more
 
     @staticmethod
@@ -1919,6 +1955,8 @@ class Friday:
         elif kind == "google_summary":
             _, view = daily.build(datetime.now())
             daily.mark_shown()
+            mark_checked("mail")
+            mark_checked("calendar")
             emit(view)
 
     def _job_list(self, msg, emit):
@@ -2092,6 +2130,8 @@ class Friday:
             await self.say_line("friday", spoken)
             await asyncio.to_thread(self.speak_reply, spoken)
             daily.mark_shown()
+            mark_checked("mail")
+            mark_checked("calendar")
         except asyncio.CancelledError:
             raise
         except Exception as error:
@@ -2345,6 +2385,7 @@ class Friday:
                         {"mails": [item], "sender": item["sender"], "address": item.get("address")}, hindi)
                     return spoken, screen, view, False
             groups = mail_explain.find(sender)
+            mark_checked("mail")
         except Exception as error:
             line = self._google_failure(error)
             return line, line, None, False
