@@ -1144,6 +1144,8 @@ body .skip:focus { position: absolute; left: 8px; top: 8px; z-index: 50; display
 /* the reason for being offline, shown under the service dots (hidden while connected) */
 body .conn-note { margin: 4px 0 8px; font: 400 12px/1.4 'Segoe UI', system-ui, sans-serif; color: var(--dim); text-align: center; }
 body .conn-note[hidden] { display: none; }
+/* three panel buttons must clear the clock on a narrow phone */
+@media (max-width: 420px) { body .nav { gap: 4px; } body .nav button { padding-left: 8px!important; padding-right: 8px!important; } }
 </style>
 <nav class="nav" aria-label="Panels"><button type="button" data-open="sessions">Sessions</button><button type="button" data-open="usage">Usage</button><button type="button" id="memory-open" data-open="memory">Memory</button></nav>
 <div class="eng" role="group" aria-label="Who answers"><span class="split"><button type="button" class="eb" data-choice="local" aria-pressed="false">Local</button><select id="local-model" class="em" hidden aria-label="Local model"></select></span><span class="split"><button type="button" class="eb" data-choice="claude" data-claude-only aria-pressed="false" hidden>Claude</button><span id="claude-models" role="group" aria-label="Claude model" hidden><button type="button" class="em" data-model="haiku" aria-pressed="false">Haiku</button><button type="button" class="em" data-model="sonnet" aria-pressed="false">Sonnet</button></span></span><span class="split"><button type="button" class="eb" data-choice="chatgpt" data-chatgpt-only aria-pressed="false" hidden>ChatGPT</button></span></div>

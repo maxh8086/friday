@@ -348,3 +348,7 @@ def test_the_vitals_tile_has_room_for_study_this_week():
     text = _next()
     assert ".d2{grid-area:1/4/7/5!important}" in text and ".d3{grid-area:7/4/13/" in text
     assert "body .vit.t .vr{padding:3px 0}" in text
+
+
+def test_three_panel_buttons_clear_the_clock_on_a_phone():
+    assert "@media (max-width: 420px) { body .nav { gap: 4px; } body .nav button { padding-left: 8px!important; padding-right: 8px!important; } }" in _next()
