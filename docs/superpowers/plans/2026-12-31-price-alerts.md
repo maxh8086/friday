@@ -122,3 +122,10 @@ Behaviour: the broker is chosen once and kept; only the user changes it. "switch
 A later design, after the broker tool list is seen: every read-only broker tool by voice, never anything that executes or changes the account. News and events there are limited to companies in the portfolio and the watchlist (owner, 31 December 2026).
 
 Announcing for news (P.4), a buy-level alert (the design has only drop and sell-target alerts; "near buy price" is answered when asked), a new HUD panel, and using broker prices for spoken price questions.
+
+## Amendments after the broker spike (these override the text above)
+
+- Upstox's MCP server has **no price tool**; only Zerodha can price. Price choices are `zerodha` or `google`. "use upstox for prices" / "switch to upstox" answers that Upstox offers no live prices to Friday this way, and changes nothing. The first question says "use Zerodha or use Google". Only `login zerodha` exists; the daily sign-in question is only for Zerodha.
+- The Zerodha price read is tool `market` with `mode` exactly `quote`. Zerodha multiplexes reading and acting in one tool (`orders`, `gtt`, `alerts`), so the allow-list is on exact (tool, mode) pairs, checked in `McpSession.call`: `("portfolio", "holdings")` and `("market", "quote")`.
+- One price function for alerts **and** price questions, portfolio status and watches: new module `phase1/price_source.py`, `get(items: list[Instrument], sheet_id: str, now=None) -> dict[str, Quote]` (keyed by symbol). Fresh Zerodha quotes first when chosen and signed in, the checked sheet quote otherwise. It replaces `portfolio_alerts.prices` from Task 4. Indices stay on the sheet.
+- News, IPOs and other read commands are a later change.
