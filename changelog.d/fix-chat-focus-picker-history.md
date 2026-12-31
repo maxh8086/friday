@@ -1,0 +1,3 @@
+- After a mail list, asking something else no longer loses the list: "explain it" still works for 3 minutes.
+- "New conversation", "enrol my voice", "test my voice" and "test this voice" now work in other wordings too.
+- When a paused reply is dropped, the conversation keeps only the part you heard.
