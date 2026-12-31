@@ -25,6 +25,7 @@ import local_chat     # noqa: E402
 import settings       # noqa: E402
 import sounds         # noqa: E402
 import speaker        # noqa: E402
+import tasks          # noqa: E402
 import turnlog        # noqa: E402
 import usage_log      # noqa: E402
 import voicelock      # noqa: E402
@@ -131,6 +132,13 @@ def isolated_medicines(tmp_path, monkeypatch):
 def isolated_calendar_state(tmp_path, monkeypatch):
     """The Friday calendar's sync state goes to a temporary folder, never to phase1\\data\\reminders_sync.json."""
     monkeypatch.setattr(calendar_state, "STATE", tmp_path / "calendar" / "reminders_sync.json")
+    yield
+
+
+@pytest.fixture(autouse=True)
+def isolated_task_state(tmp_path, monkeypatch):
+    """The to-do list's calendar link goes to a temporary folder, never to phase1\\data\\tasks_sync.json."""
+    monkeypatch.setattr(tasks, "STATE", tmp_path / "tasks" / "tasks_sync.json")
     yield
 
 

@@ -15,6 +15,7 @@ Friday reads them fresh every time, so your edits show up straight away.
 """
 
 import re
+import threading
 from datetime import date, datetime, timedelta
 from difflib import SequenceMatcher
 from pathlib import Path
@@ -157,17 +158,23 @@ def read_checklist(path):
     return items
 
 
-def _set_done(path, index, done):
-    """Tick or untick the index-th checklist line, leaving every other line as it was."""
+def _edit(path, index, edit):
+    """Changes the index-th checklist line: edit(done, text) returns the new (done, text). Other lines stay as they were."""
     lines, seen = _read(path).splitlines(), -1
     for i, line in enumerate(lines):
         m = CHECK_LINE.match(line)
         if m:
             seen += 1
             if seen == index:
-                lines[i] = f"{m.group(1)}- [{'x' if done else ' '}] {m.group(3)}"
+                done, text = edit(m.group(2).lower() == "x", m.group(3))
+                lines[i] = f"{m.group(1)}- [{'x' if done else ' '}] {text}"
                 break
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def _set_done(path, index, done):
+    """Tick or untick the index-th checklist line, leaving every other line as it was."""
+    _edit(path, index, lambda _done, text: (done, text))
 
 
 def _best_match(items, query, threshold=0.6):
@@ -179,6 +186,11 @@ def _best_match(items, query, threshold=0.6):
 
 
 # directives
+# The to-do list is read and written by the voice commands, the HUD and the calendar sync (a worker thread). Every
+# read-modify-write holds directives_lock; it is re-entrant, so a function that holds it can call another one.
+directives_lock = threading.RLock()
+
+
 def directives():
     return read_checklist(DIRECTIVES)
 
@@ -186,25 +198,34 @@ def directives():
 def add_directive(text):
     text = text.strip().rstrip(".")
     text = text[0].upper() + text[1:] if text else text
-    _append(DIRECTIVES, f"- [ ] {text}")
+    with directives_lock:
+        _append(DIRECTIVES, f"- [ ] {text}")
     return text
 
 
 def toggle_directive(index):
-    items = directives()
-    if 0 <= index < len(items):
-        _set_done(DIRECTIVES, index, not items[index]["done"])
+    with directives_lock:
+        items = directives()
+        if 0 <= index < len(items):
+            _set_done(DIRECTIVES, index, not items[index]["done"])
 
 
 def complete_directive(query):
     """Tick off the open directive that best matches what was said. Returns its text, or None."""
-    items = directives()
-    open_items = [dict(it, i=i) for i, it in enumerate(items) if not it["done"]]
-    pick = _best_match(open_items, query)
-    if pick is None:
-        return None
-    _set_done(DIRECTIVES, open_items[pick]["i"], True)
-    return open_items[pick]["text"]
+    with directives_lock:
+        items = directives()
+        open_items = [dict(it, i=i) for i, it in enumerate(items) if not it["done"]]
+        pick = _best_match(open_items, query)
+        if pick is None:
+            return None
+        _set_done(DIRECTIVES, open_items[pick]["i"], True)
+        return open_items[pick]["text"]
+
+
+def rename_directive(index, text):
+    """Rewrites the words of the index-th directive line, keeping its tick and indent."""
+    with directives_lock:
+        _edit(DIRECTIVES, index, lambda done, _old: (done, text))
 
 
 # roadmap
@@ -324,7 +345,9 @@ def context(today=None):
     """A few lines about where things stand, handed to Claude so its answers fit your week."""
     today = today or date.today()
     road, shift = roadmap(), get_shift(today)
-    todo = [d["text"] for d in directives() if not d["done"]][:5]
+    from tasks import foreign_texts     # tasks imports this module, so the import waits until a call
+    foreign = foreign_texts()           # tasks that came from Google stay out of the model's context
+    todo = [d["text"] for d in directives() if not d["done"] and d["text"] not in foreign][:5]
     parts = [
         f"Today is {today:%A %d %B}.",
         f"Shift this week: {shift}." if shift else "Shift this week: not set.",
