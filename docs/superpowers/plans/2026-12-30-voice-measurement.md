@@ -1,6 +1,6 @@
 # Voice Measurement (Stage 2) Implementation Plan
 
-**Status:** Tasks 1 and 2 built (v0.2.82). Task 3 is partly done: one run scored the owner only; another person and the TV are not scored, and no thresholds are set (plan item V.2). Checked against the code on 31 December 2026. Ticked boxes mean the deliverable is in the merged code; the steps about seeing a test fail first cannot be checked afterwards.
+**Status:** Tasks 1 and 2 built (v0.2.82). Task 3 is partly done: one run scored the owner only; another person and the TV are not scored, and no thresholds are set (plan item V.2). Checked against the code on 31 December 2026. Ticked boxes mean the deliverable is in the merged code; on 31 December 2026 the new test file was run against the code from just before its feature, and failed there (whether it was seen to fail at the time is not recorded).
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 

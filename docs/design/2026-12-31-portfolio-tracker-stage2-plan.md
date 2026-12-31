@@ -12,7 +12,7 @@
 
 **Status:** Approved by the user on 2026-12-31, with the seven decisions below. Starts after `feat/voice-mute` is merged; Task 1 fixes the pause leak if it is still there.
 
-**Built in v0.2.99.** Checked against the code on 31 December 2026. Ticked boxes mean the deliverable is in the merged code; the steps about seeing a test fail first cannot be checked afterwards. Task 9 (BSE list) was dropped for the sheet lookup. The other open boxes have no record: enabling the Drive API and a live backup and restore (plan item 0.8).
+**Built in v0.2.99.** Checked against the code on 31 December 2026. Ticked boxes mean the deliverable is in the merged code; on 31 December 2026 the new test file was run against the code from just before its feature, and failed there (whether it was seen to fail at the time is not recorded). Task 9 (BSE list) was dropped for the sheet lookup. The other open boxes have no record: enabling the Drive API and a live backup and restore (plan item 0.8).
 
 ## Checked against the code (2026-12-31)
 
@@ -26,7 +26,7 @@ Read on `feat/voice-mute` at `1df9e58`, not merged yet.
 | "BEL 450 pe aaye to yaad dilana" is a timer reminder to `reminders.is_request`. | Tasks 6 and 8 |
 | A bare "1234" matches no parser, and the only follow-up mechanism is yes/no (`websearch.Asks`). "save karo" is not a yes to it. | Task 8: pending account slot and save words |
 | `portfolio_chat.ADVICE` rejects "buy", "sell" and "target", so a model sentence about levels is always dropped. | Code writes level answers |
-| Drive API: a live read-only call returned 403 `accessNotConfigured` for project 335724510840. | Task 0 |
+| Drive API: a live read-only call returned 403 `accessNotConfigured` for the owner's Cloud project. | Task 0 |
 | Tests redirect `portfolio_store.FILE`, `instruments.CACHE` and `ETF_CACHE` (conftest.py:170). | New files need the same |
 
 ## Decisions for you to approve
@@ -78,7 +78,7 @@ Read on `feat/voice-mute` at `1df9e58`, not merged yet.
 - [x] Recheck the "Checked against the code" table and every name used below against merged `main`; fix the plan and drop Task 1 if already fixed.
 - [x] Create the worktree and branch with superpowers:using-git-worktrees; copy this plan into it.
 - [ ] Run the full suite for a baseline. Record the pass count.
-- [ ] User enables the Drive API: open https://console.developers.google.com/apis/api/drive.googleapis.com/overview?project=335724510840 with the account that owns the project, press **Enable**, wait a few minutes. No reconnect needed. Only Task 10 needs it.
+- [ ] User enables the Drive API: open https://console.developers.google.com/apis/api/drive.googleapis.com/overview with the account that owns the project, press **Enable**, wait a few minutes. No reconnect needed. Only Task 10 needs it.
 
 ### Task 1: A paused private reply stays private
 

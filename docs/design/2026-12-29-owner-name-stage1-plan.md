@@ -1,6 +1,6 @@
 # Friday knows your name (stage 1) Implementation Plan
 
-**Status:** built in v0.2.51. Checked against the code on 31 December 2026. Ticked boxes mean the deliverable is in the merged code; the steps about seeing a test fail first cannot be checked afterwards.
+**Status:** built in v0.2.51. Checked against the code on 31 December 2026. Ticked boxes mean the deliverable is in the merged code; on 31 December 2026 the new test file was run against the code from just before its feature, and failed there (whether it was seen to fail at the time is not recorded).
 
 > **For agentic workers:** one task. A Haiku subagent writes the tests, then the code; Sonnet runs the tests and
 > reviews the diff. Steps use checkbox (`- [ ]`) syntax.
