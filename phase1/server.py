@@ -3870,7 +3870,7 @@ class Friday:
         takes the next sentence unless that sentence is a command or a question (medicines.ends_wait). Everyone's
         records need Windows Hello, as private items do; a damaged medicines file gives its message as the reply."""
         wait, self._medicine_wait = self._medicine_wait, None
-        if wait is not None and time.time() - wait[1] <= 60 and not await asyncio.to_thread(medicines.ends_wait, text):
+        if wait is not None and time.time() - wait[1] <= 60 and not await asyncio.to_thread(medicines.ends_wait, text, wait[0].step):
             return self._medicine_asked(await asyncio.to_thread(medicines.answer, wait[0], text, time.time()))
         try:
             reply = self._medicine_asked(await asyncio.to_thread(medicines.handle, text, time.time()))

@@ -67,9 +67,9 @@ T = {
     "confirm_time": ("I'll remind at {clocks}. Is that right, or tell me another time?",
                      "Main {clocks} par yaad dilaungi. Sahi hai, ya koi aur samay batayein?",
                      "मैं {clocks} पर याद दिलाऊँगी। सही है, या कोई और समय बताएँ?"),
-    "readback": ("Add {m} {who} at {at}{reason}, {follow}, {say}? Yes or no. {alarm}",
-                 "Add {m} {who} at {at}{reason}, {follow}, {say}? Haan ya nahi. {alarm}",
-                 "{m} जोड़ूँ? {who} {at} पर{reason}, {follow}, {say}? हाँ या नहीं। {alarm}"),
+    "readback": ("Add {m} {who} at {at}{reason}, {follow}{say}? Yes or no. {alarm}",
+                 "Add {m} {who} at {at}{reason}, {follow}{say}? Haan ya nahi. {alarm}",
+                 "{m} जोड़ूँ? {who} {at} पर{reason}, {follow}{say}? हाँ या नहीं। {alarm}"),
     "who_you": ("for you", "aapke liye", "आपके लिए"),
     "who_for": ("for {name}", "{name} ke liye", "{name} के लिए"),
     "reason_for": (" for {r}", " {r} ke liye", " {r} के लिए"),
@@ -79,16 +79,14 @@ T = {
     "elder": ("{name}, your medicine records are kept here, and the owner can see them.",
               "{name}, aapka dawai record yahan rakha hai, aur owner ise dekh sakta hai.",
               "{name}, आपका दवा-रिकॉर्ड यहाँ रखा है, और मालिक इसे देख सकते हैं।"),
-    "say_q": ("When I remind, shall I say the reason, the medicine name, or neither?",
-              "Yaad dilaate waqt main reason bolun, dawai ka naam bolun, ya kuch nahi?",
-              "याद दिलाते समय कारण बताऊँ, दवा का नाम, या कुछ नहीं?"),
-    "say_reason": ("say the reason", "reason bolungi", "कारण बताऊँगी"),
-    "say_name": ("say the medicine name", "dawai ka naam bolungi", "दवा का नाम बताऊँगी"),
-    "say_none": ("say neither", "kuch nahi bolungi", "कुछ नहीं बताऊँगी"),
-    "reason_item": ("{r} medicine", "{r} ki dawai", "{r} की दवा"),
-    "and": (" and ", " aur ", " और "),
-    "items_default": ("dawai", "dawai", "दवा"),
-    "items_news": ("medicine", "dawai", "दवा"),
+    "say_q": ("When I remind you, should I say the name, the reason, or something else? Say skip for the time of day, like 'dopahar wali dawai'.",
+              "Yaad dilate waqt kya bolun: naam, wajah, ya kuch aur? 'skip' kahein to samay bolungi, jaise 'dopahar wali dawai'.",
+              "याद दिलाते समय क्या बोलूँ: नाम, वजह, या कुछ और? 'skip' कहें तो समय बोलूँगी, जैसे 'दोपहर वाली दवा'।"),
+    "time_of_day": ("{part} wali dawai", "{part} wali dawai", "{part} वाली दवा"),
+    "time_says": ("the time of day", "samay", "समय"),
+    "say_and": (", and say '{says}'", ", aur '{says}' bolun", ", और '{says}' बोलूँ"),
+    "reason_item": ("{r} ki dawai", "{r} ki dawai", "{r} की दवा"),
+    "and": (" aur ", " aur ", " और "),
     "stopped": ("Stopped {m} {who}.", "{m} band ho gayi, {who}.", "{m} बंद कर दी, {who}।"),
     "stop_q": ("Stop {m} {who}? Yes or no.", "{m} band karun, {who}? Haan ya nahi.", "{m} बंद करूँ, {who}? हाँ या नहीं।"),
     "dont_have": ("I don't have {m} {who}.", "Mere paas {m} {who} nahi hai.", "मेरे पास {m} {who} नहीं है।"),
@@ -116,17 +114,17 @@ T = {
     "st_missed": ("missed", "missed", "छूटी"),
     "st_notyet": ("not taken yet", "abhi nahi li", "अभी नहीं ली"),
     "st_later": ("due later", "due later", "बाद में"),
-    "missed_you": ("You did not confirm the {t} {items}.", "Aapne {t} wali {items} confirm nahi ki.",
-                   "आपने {t} की {items} की पुष्टि नहीं की।"),
-    "missed_other": ("{name} did not confirm the {t} {items}.", "{name} ne {t} wali {items} confirm nahi ki.",
-                     "{name} ने {t} की {items} की पुष्टि नहीं की।"),
+    "missed_you": ("You did not confirm {m} at {t}.", "Aapne {t} par {m} confirm nahi ki.",
+                   "आपने {t} पर {m} की पुष्टि नहीं की।"),
+    "missed_other": ("{name} did not confirm {m} at {t}.", "{name} ne {t} par {m} confirm nahi ki.",
+                     "{name} ने {t} पर {m} की पुष्टि नहीं की।"),
     "couldnt_ask": (" I couldn't ask.", " Main pooch nahi saki.", " मैं पूछ नहीं सकी।"),
-    "ask": ("{name}, {items} le li?", "{name}, {items} le li?", "{name}, {items} ली?"),
-    "ask_owner": ("{items} le li?", "{items} le li?", "{items} ली?"),
-    "remind": ("{name}, {items} ka time ho gaya.", "{name}, {items} ka time ho gaya.", "{name}, {items} का समय हो गया।"),
-    "remind_owner": ("{items} ka time ho gaya.", "{items} ka time ho gaya.", "{items} का समय हो गया।"),
-    "when": ("{name}, {items} kitne baje li?", "{name}, {items} kitne baje li?", "{name}, {items} कितने बजे ली?"),
-    "when_owner": ("{items} kitne baje li?", "{items} kitne baje li?", "{items} कितने बजे ली?"),
+    "ask": ("{name}, {m} le li?", "{name}, {m} le li?", "{name}, {m} ली?"),
+    "ask_owner": ("{m} le li?", "{m} le li?", "{m} ली?"),
+    "remind": ("{name}, {m} ka time ho gaya.", "{name}, {m} ka time ho gaya.", "{name}, {m} का समय हो गया।"),
+    "remind_owner": ("{m} ka time ho gaya.", "{m} ka time ho gaya.", "{m} का समय हो गया।"),
+    "when": ("{name}, {m} kitne baje li?", "{name}, {m} kitne baje li?", "{name}, {m} कितने बजे ली?"),
+    "when_owner": ("{m} kitne baje li?", "{m} kitne baje li?", "{m} कितने बजे ली?"),
     "refused": ("I couldn't set that. Give a time with am, pm, subah or raat. " + FORMS,
                 "Main yeh set nahi kar saki. Samay am, pm, subah ya raat ke saath batayein. " + FORMS,
                 "मैं यह सेट नहीं कर सकी। समय am, pm, subah या raat के साथ बताएँ। " + FORMS),
@@ -164,8 +162,65 @@ def follow_text(follow, lang="en"):
     return tx("follow_missed" if follow == "missed" else "follow_each", lang)
 
 
-def say_text(say, lang="en"):
-    return tx({"reason": "say_reason", "name": "say_name"}.get(say, "say_none"), lang)
+TIME_OF_DAY = {"subah": ("subah", "subah", "सुबह"), "dopahar": ("dopahar", "dopahar", "दोपहर"),
+               "shaam": ("shaam", "shaam", "शाम"), "raat": ("raat", "raat", "रात")}
+NAME_WORDS = {"name", "naam", "नाम"}
+REASON_WORDS = {"reason", "wajah", "वजह", "karan", "कारण"}
+TIME_WORDS = {"skip", "time", "samay", "समय"}
+
+
+def part_of_day(due):
+    """The part of the day a dose is due in: subah 04:00 to 11:59, dopahar 12:00 to 15:59, shaam 16:00 to 19:59, raat."""
+    hour = time.localtime(due).tm_hour
+    if 4 <= hour < 12:
+        return "subah"
+    if 12 <= hour < 16:
+        return "dopahar"
+    if 16 <= hour < 20:
+        return "shaam"
+    return "raat"
+
+
+def spoken(med, due, lang="en"):
+    """The label Friday says for a dose: the chosen name, the chosen reason (the time of day when there is none), the
+    owner's own words; the time of day when nothing was chosen."""
+    say = med.get("say") or ""
+    if say == "name":
+        return med["name"]
+    if say == "reason" and med.get("reason"):
+        return tx("reason_item", lang, r=med["reason"])
+    if say in ("", "none", "reason"):
+        return tx("time_of_day", lang, part=TIME_OF_DAY[part_of_day(due)][LANG_INDEX.get(lang, 0)])
+    return say
+
+
+def _label(data, doses, lang):
+    """The one label for doses asked together: each label once, joined with " aur "; a time-of-day label covers all."""
+    meds = {med["id"]: med for med in data["medicines"]}
+    time_of_day = spoken({}, doses[0]["due"], lang)
+    labels = []
+    for dose in doses:
+        label = spoken(meds.get(dose["medicine"], {}), dose["due"], lang)
+        if label == time_of_day:
+            return time_of_day
+        if label not in labels:
+            labels.append(label)
+    return tx("and", lang).join(labels)
+
+
+def _says(say, name, reason, lang):
+    """What the read-back and the list say Friday will say: the name, the reason, the time of day, or the owner's words."""
+    if say == "name":
+        return name
+    if say == "reason" and reason:
+        return tx("reason_item", lang, r=reason)
+    if say in ("", "none", "reason", None):
+        return tx("time_says", lang)
+    return say
+
+
+def say_part(say, name, reason, lang="en"):
+    return tx("say_and", lang, says=_says(say or "", name, reason, lang))
 
 
 def unreadable(lang="en"):
@@ -187,7 +242,7 @@ class Change:
     follow: str = "each"             # "each" (asks at T, T+1h, T+2h) or "missed" (reminds at T, asks once at T+2h)
     labels: tuple = ()               # the words and the time per slot: "after breakfast, 9 am", "9 am"
     lang: str = "en"                 # the language of the sentence that asked for it: "en", "hinglish" or "hi"
-    say: str = "none"                # what Friday says aloud: "reason", "name" or "none"
+    say: str = ""                    # what Friday says aloud: "" (the time of day), "name", "reason", or the owner's own words
 
 
 @dataclass(frozen=True)
@@ -555,11 +610,14 @@ def _parse_request(text):
     return None
 
 def _stored_names():
-    """The stored medicine names, or none when the file cannot be read (is_request never raises)."""
+    """The stored medicine names and the owner's own spoken labels, or none when the file cannot be read
+    (is_request never raises)."""
     try:
-        return [med["name"] for med in load()["medicines"] if med["name"]]
+        meds = load()["medicines"]
     except Exception:
         return []
+    names = [med["name"] for med in meds if med["name"]]
+    return names + [med["say"] for med in meds if med.get("say") not in (None, "", "none", "name", "reason")]
 
 
 def is_answer(text):
@@ -640,7 +698,7 @@ def _sync(data, now):
                                       "name": med["name"], "due": due, "state": "open", "taken_at": None,
                                       "asks": 0, "told": False, "reminded": False, "when": "none",
                                       "when_asked": False, "lang": med.get("lang", "en"),
-                                      "say": med.get("say", "none"), "reason": med.get("reason", "")})
+                                      "say": med.get("say", ""), "reason": med.get("reason", "")})
                 changed = True
     if last != today.isoformat():
         data["synced_on"] = today.isoformat()
@@ -735,31 +793,16 @@ def _group_ids(data, dose, states):
                  if other["person"] == dose["person"] and other["state"] in states and other["due"] == dose["due"])
 
 
-def _items(group, lang, default):
-    """What is said of the doses asked together: each chosen medicine name or reason once, else the default word."""
-    items = []
-    for dose in group:
-        if dose.get("say") == "name":
-            item = dose["name"]
-        elif dose.get("say") == "reason" and dose.get("reason"):
-            item = tx("reason_item", lang, r=dose["reason"])
-        else:
-            continue
-        if item not in items:
-            items.append(item)
-    return tx("and", lang).join(items) if items else tx(default, lang)
-
-
 def _ask_for(data, dose, kind, ids):
     """The question or line for a dose, in the language its medicine was added in (a Devanagari add gets Devanagari),
-    naming what the owner chose to be said: the reason, the medicine name, or neither."""
+    naming the label the owner chose for it (see spoken)."""
     lang = dose.get("lang", "en")
     group = [item for item in data["doses"] if item["id"] in ids]
-    items = _items(group, lang, "items_default")
+    label = _label(data, group, lang)
     if dose["person"] == OWNER:
-        return Ask("", tx(f"{kind}_owner", lang, items=items[:1].upper() + items[1:]), ids, kind)
+        return Ask("", tx(f"{kind}_owner", lang, m=label[:1].upper() + label[1:]), ids, kind)
     name = _display(data, dose["person"])
-    return Ask(name, tx(kind, lang, name=name, items=items), ids, kind)
+    return Ask(name, tx(kind, lang, name=name, m=label), ids, kind)
 def next_ask(now=None):
     """The next thing to say about a dose, or None. One question at a time (ASK_GAP apart). "each" medicines: asked at
     the time and each hour after, until a yes, a skip, or the missed mark at T+3h. "missed" medicines: a reminder at the
@@ -848,11 +891,11 @@ def owner_news(now=None):
         news = []
         for (person, due), doses in groups.items():
             lang = doses[0].get("lang", "en")
-            items = _items(doses, lang, "items_news")
+            label = _label(data, doses, lang)
             if person == OWNER:
-                message = tx("missed_you", lang, t=_clock_full(due), items=items)
+                message = tx("missed_you", lang, t=_clock_full(due), m=label)
             else:
-                message = tx("missed_other", lang, name=_display(data, person), t=_clock_full(due), items=items)
+                message = tx("missed_other", lang, name=_display(data, person), t=_clock_full(due), m=label)
             if all(dose["asks"] == 0 and dose.get("when", "none") == "none" for dose in doses):
                 message += tx("couldnt_ask", lang)
             news.append((message, tuple(dose["id"] for dose in doses)))
@@ -952,7 +995,8 @@ def _med_text(med, lang="en"):
     labels = med.get("labels") or [_hm(*map(int, text.split(":"))) for text in med["times"]]
     rp = tx("rp", lang, r=med["reason"]) if med.get("reason") else ""
     return tx("med_item", lang, name=med["name"], labels=_join(labels), rp=rp,
-              follow=follow_text(med.get("follow", "each"), lang) + ", " + say_text(med.get("say", "none"), lang))
+              follow=follow_text(med.get("follow", "each"), lang)
+              + say_part(med.get("say", ""), med["name"], med.get("reason", ""), lang))
 def _person_text(data, key, now, lang="en"):
     name = _display(data, key)
     lines = []
@@ -1051,13 +1095,16 @@ def _follow_text(follow):
     return "follow up only if you miss it" if follow == "missed" else "follow up after each reminder"
 
 
-def _say_of(word):
-    """The answer to "shall I say the reason, the medicine name, or neither?"; anything unclear means neither."""
-    if re.search(r"reason|karan|कारण", word):
-        return "reason"
-    if re.search(r"\bname\b|naam|नाम", word):
+def _say_of(text):
+    """The answer to the say question: the name, the reason, the time of day (skip, time), or the owner's own words."""
+    word = _clean(text).casefold()
+    if word in NAME_WORDS:
         return "name"
-    return "none"
+    if word in REASON_WORDS:
+        return "reason"
+    if word in TIME_WORDS:
+        return ""
+    return _clean(text)
 
 
 def _readback(change):
@@ -1065,7 +1112,8 @@ def _readback(change):
     labels = change.labels or tuple(_hm(*map(int, t.split(":"))) for t in change.times)
     return tx("readback", lang, m=change.medicine, who=who_piece(lang, change.person), at=_join(labels),
               reason=tx("reason_for", lang, r=change.reason) if change.reason else "",
-              follow=follow_text(change.follow, lang), say=say_text(change.say, lang), alarm=tx("alarm", lang))
+              follow=follow_text(change.follow, lang), say=say_part(change.say, change.medicine, change.reason, lang),
+              alarm=tx("alarm", lang))
 def _meal_slot(part, count, when, meal):
     clock = SCHEDULE[(when, meal)]
     said = (f"{part} {count}, " if count else "") + f"{when} {meal}"
@@ -1155,7 +1203,7 @@ def answer(intake, text, now=None):
     if intake.step == "follow":
         return _advance(replace(intake, follow="missed" if "miss" in word else "each"))
     if intake.step == "say":
-        return _advance(replace(intake, say=_say_of(word)))
+        return _advance(replace(intake, say=_say_of(text)))
     slots, pending, _bad = _slots_from(text)                # the time step
     if slots or pending:
         return _advance(replace(intake, slots=tuple(slots), pending=tuple(pending), confirmed=False))
@@ -1199,14 +1247,18 @@ def is_echo(text, spoken):
     return len(heard) >= 2 and bool(said) and set(heard) <= said
 
 
-def ends_wait(text):
+def ends_wait(text, step=""):
     """True when a sentence after a registration question is not the answer: a command, a reminder, a question, or more
-    than eight words. "skip", "cancel" and "no" are always answers to it."""
-    word = _clean(text).casefold()
+    than eight words. "skip", "cancel" and "no" are always answers to it. At the say question a medicine word alone is
+    the label the owner said, so only a command, a reminder, a question or a long sentence ends the wait there."""
+    raw = text or ""
+    word = _clean(raw).casefold()
     if word in ("skip", "cancel", "no"):
         return False
-    return bool(is_request(text) or REMIND.search(text or "") or (text or "").strip().endswith("?")
-                or len(word.split()) > 8)
+    if step == "say":
+        return bool(start(raw) is not None or _parse_request(raw) is not None or REMIND.search(raw)
+                    or raw.strip().endswith("?") or len(word.split()) > 8)
+    return bool(is_request(raw) or REMIND.search(raw) or raw.strip().endswith("?") or len(word.split()) > 8)
 
 
 def confirm(change, now=None):
@@ -1262,10 +1314,7 @@ def names_medicine(text):
     raw = text or ""
     if GENERIC_NAME.search(raw):
         return True
-    try:
-        names = {med["name"].casefold() for med in load()["medicines"] if med["name"]}
-    except Exception:
-        return False
+    names = {name.casefold() for name in _stored_names()}
     low = _clean(raw).casefold()
     return any(re.search(rf"(?<!\w){re.escape(name)}(?!\w)", low) for name in names)
 

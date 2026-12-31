@@ -110,10 +110,10 @@ def assert_no_medicine_text(folders, caplog, *words):
         assert word not in caplog.text, word
 
 
-SAY_Q = "When I remind, shall I say the reason, the medicine name, or neither?"
+SAY_Q = "When I remind you, should I say the name, the reason, or something else? Say skip for the time of day, like 'dopahar wali dawai'."
 DIALOG_ANSWERS = {"What is it for? Say skip to leave it out.": "skip",
                   "Shall I follow up after each reminder, or only if you miss it?": "each",
-                  "When I remind, shall I say the reason, the medicine name, or neither?": "neither"}
+                  "When I remind you, should I say the name, the reason, or something else? Say skip for the time of day, like 'dopahar wali dawai'.": "skip"}
 
 
 def add_asked(env, text):
@@ -127,7 +127,7 @@ def set_up_papa(env):
     """Papa's BP tablet at 9 am, added at 8 am (the owner's clock is MORNING)."""
     reply = medicines.handle(PAPA, MORNING)
     while reply.wait is not None:
-        reply = medicines.answer(reply.wait, {"reason": "skip", "say": "neither"}.get(reply.wait.step, "each"),
+        reply = medicines.answer(reply.wait, {"reason": "skip", "say": "skip"}.get(reply.wait.step, "each"),
                                  MORNING)
     return medicines.confirm(reply.confirm, MORNING)
 
@@ -143,9 +143,9 @@ def test_add_asks_first_and_stores_nothing(env, clock, folders, no_model):
     assert friday_lines(env)[-1] == FOLLOW_Q
     ask(env, "each")
     assert friday_lines(env)[-1] == SAY_Q
-    ask(env, "neither")
+    ask(env, "skip")
     line = friday_lines(env)[-1]
-    assert line == "Add BP ki goli for Papa at 9 am, follow up after each reminder, say neither? Yes or no. " + ALARM
+    assert line == "Add BP ki goli for Papa at 9 am, follow up after each reminder, and say 'the time of day'? Yes or no. " + ALARM
     assert medicines.load()["medicines"] == []
     assert env.j.asks.current()["kind"] == "medicine"
 
@@ -269,8 +269,8 @@ def test_asks_when_idle_and_someone_is_here_then_marks_asked(env, clock, here, s
     set_up_papa(env)
     clock["now"] = NINE
     asyncio.run(env.j._medicine_step())
-    assert friday_lines(env)[-1] == "Papa, dawai le li?"
-    assert spoken[-1] == "Papa, dawai le li?"
+    assert friday_lines(env)[-1] == "Papa, subah wali dawai le li?"
+    assert spoken[-1] == "Papa, subah wali dawai le li?"
     assert medicines.load()["last_ask"]["person"] == "papa"
 
 
@@ -289,7 +289,7 @@ def test_a_request_in_the_last_five_minutes_counts_as_here(env, clock, here, spo
     clock["now"] = NINE
     env.j.last_request_at = NINE - 60
     asyncio.run(env.j._medicine_step())
-    assert friday_lines(env)[-1] == "Papa, dawai le li?"
+    assert friday_lines(env)[-1] == "Papa, subah wali dawai le li?"
 
 
 def test_paused_or_busy_says_nothing(env, clock, here, spoken):
@@ -305,7 +305,7 @@ def test_muted_shows_the_question_but_does_not_speak(env, clock, here, spoken):
     clock["now"] = NINE
     env.j.muted = True
     asyncio.run(env.j._medicine_step())
-    assert friday_lines(env)[-1] == "Papa, dawai le li?" and spoken == []
+    assert friday_lines(env)[-1] == "Papa, subah wali dawai le li?" and spoken == []
 
 
 def test_pace_is_fifteen_seconds(env, clock, here, spoken, monkeypatch):
@@ -328,11 +328,11 @@ def test_missed_news_waits_for_the_time_question_to_be_answered(env, clock, here
     medicines.tick(NINE)
     clock["now"] = NINE + 3 * 3600 + 60
     asyncio.run(env.j._medicine_step())
-    assert friday_lines(env)[-1] == "Papa, dawai kitne baje li?"          # asked first; no news yet
+    assert friday_lines(env)[-1] == "Papa, subah wali dawai kitne baje li?"          # asked first; no news yet
     assert medicines.owner_news(clock["now"]) == []
     clock["now"] += 130                                                   # nobody answered within two minutes
     asyncio.run(env.j._medicine_step())
-    assert friday_lines(env)[-1] == "Papa did not confirm the 9:00 am medicine."   # said by the pass, then told
+    assert friday_lines(env)[-1] == "Papa did not confirm subah wali dawai at 9:00 am."   # said by the pass, then told
 
 
 def test_a_store_error_is_said_once_and_does_not_stop_the_loop(env, clock, here, spoken):
@@ -376,7 +376,7 @@ def test_haan_after_the_question_records_taken_without_a_wake_name(env, clock, h
 
 
 def test_a_spoken_medicine_question_heard_back_records_nothing(env, clock, here, no_model, monkeypatch):
-    """Friday hears her own "Dawai le li?" through the barge-in path: nothing is recorded, no model is called."""
+    """Friday hears her own "Subah wali dawai le li?" through the barge-in path: nothing is recorded, no model is called."""
     set_up_papa(env)
     clock["now"] = NINE
     asyncio.run(env.j._medicine_step())
@@ -387,7 +387,7 @@ def test_a_spoken_medicine_question_heard_back_records_nothing(env, clock, here,
         seen.append(spoken_over)
         return real(text, now, spoken_over=spoken_over)
     monkeypatch.setattr(medicines, "handle", spy)
-    for echo in ("Papa, dawai le li?", "Papa le li", "haan"):
+    for echo in ("Papa, subah wali dawai le li?", "Papa le li", "haan"):
         assert env.j._medicine_barge(echo) is True
     assert seen == [True, True, True]
     assert medicines.load()["doses"][0]["state"] == "open"
@@ -408,7 +408,7 @@ def test_terminal_answers_a_medicine_sentence_without_a_model(monkeypatch):
 
 
 def test_is_answer_is_true_only_for_answer_phrases():
-    assert medicines.is_answer("Papa, dawai le li?") is True
+    assert medicines.is_answer("Papa, subah wali dawai le li?") is True
     assert medicines.is_answer("haan") is True
     assert medicines.is_answer("what time is it") is False
     assert medicines.is_answer("remind me to take BP medicine at 9 am") is False
@@ -436,7 +436,7 @@ def test_no_medicine_question_while_a_follow_up_is_due(env, clock, here, spoken)
     env.j.follow_pending = False
     clock["now"] = NINE + 16
     asyncio.run(env.j._medicine_step())
-    assert friday_lines(env)[-1] == "Papa, dawai le li?"
+    assert friday_lines(env)[-1] == "Papa, subah wali dawai le li?"
 
 
 def test_news_also_waits_for_an_open_question(env, clock, here, spoken):
@@ -482,8 +482,8 @@ def test_an_add_without_a_reason_asks_then_skip_reads_back_and_yes_stores(env, c
     assert medicines.load()["medicines"] == []
     ask(env, "skip")
     ask(env, "each")
-    ask(env, "neither")
-    assert friday_lines(env)[-1] == "Add BP ki goli for Papa at 9 am, follow up after each reminder, say neither? Yes or no. " + ALARM
+    ask(env, "skip")
+    assert friday_lines(env)[-1] == "Add BP ki goli for Papa at 9 am, follow up after each reminder, and say 'the time of day'? Yes or no. " + ALARM
     ask(env, "yes")
     assert medicines.load()["medicines"][0]["reason"] == ""
 
@@ -493,8 +493,8 @@ def test_the_reason_answer_is_private_and_logged_nowhere(env, clock, folders, ca
     ask(env, "add medicine BP ki goli for Papa at 9 am")
     ask(env, "fever")
     ask(env, "each")
-    ask(env, "neither")
-    assert friday_lines(env)[-1].startswith("Add BP ki goli for Papa at 9 am for fever, follow up after each reminder, say neither? Yes or no.")
+    ask(env, "skip")
+    assert friday_lines(env)[-1].startswith("Add BP ki goli for Papa at 9 am for fever, follow up after each reminder, and say 'the time of day'? Yes or no.")
     assert_no_medicine_text(folders, caplog, "fever", "BP ki goli")
 
 
@@ -536,8 +536,8 @@ def test_a_reminder_with_a_medicine_and_a_clock_time_is_a_registration_in_the_hu
     assert friday_lines(env)[-1] == "What is it for? Say skip to leave it out."
     ask(env, "fever")
     ask(env, "only if I miss it")
-    ask(env, "neither")
-    assert friday_lines(env)[-1].startswith("Add BP for you at 9 am for fever, follow up only if you miss it, say neither? Yes or no.")
+    ask(env, "skip")
+    assert friday_lines(env)[-1].startswith("Add BP for you at 9 am for fever, follow up only if you miss it, and say 'the time of day'? Yes or no.")
     assert env.j.asks.current()["kind"] == "medicine"
     ask(env, "yes")
     stored = medicines.load()["medicines"][0]
@@ -551,7 +551,7 @@ def test_the_time_question_is_spoken_at_three_hours_and_a_time_answer_records_th
     set_up_papa(env)
     clock["now"] = NINE + 3 * 3600 + 60
     asyncio.run(env.j._medicine_step())
-    assert friday_lines(env)[-1] == "Papa, dawai kitne baje li?"
+    assert friday_lines(env)[-1] == "Papa, subah wali dawai kitne baje li?"
     assert env.j._medicine_barge("Papa, dawai kitne baje li") is True          # her own question heard back
     clock["now"] = NINE + 3 * 3600 + 90
     ask(env, "9:30")
@@ -564,11 +564,11 @@ def test_a_missed_mode_medicine_is_reminded_then_asked_once_at_two_hours(env, cl
                              follow="missed", labels=("9 am",)), MORNING)
     clock["now"] = NINE
     asyncio.run(env.j._medicine_step())
-    assert friday_lines(env)[-1] == "Papa, dawai ka time ho gaya."
+    assert friday_lines(env)[-1] == "Papa, subah wali dawai ka time ho gaya."
     assert "BP ki goli" not in friday_lines(env)[-1]
     clock["now"] = NINE + 2 * 3600 + 60
     asyncio.run(env.j._medicine_step())
-    assert friday_lines(env)[-1] == "Papa, dawai le li?"
+    assert friday_lines(env)[-1] == "Papa, subah wali dawai le li?"
 
 
 def test_a_records_request_cancelled_at_windows_hello_shows_nothing(env, clock, folders, gate, no_model):
@@ -586,4 +586,15 @@ def test_the_say_choice_name_shows_in_the_hud_read_back(env, clock, folders, no_
     assert friday_lines(env)[-1] == SAY_Q
     ask(env, "name")
     assert friday_lines(env)[-1].startswith(
-        "Add BP for you at 9 am for fever, follow up after each reminder, say the medicine name? Yes or no.")
+        "Add BP for you at 9 am for fever, follow up after each reminder, and say 'BP'? Yes or no.")
+
+
+def test_a_typed_label_answer_reaches_the_read_back_and_is_logged_nowhere(env, clock, folders, caplog, no_model):
+    caplog.set_level(logging.DEBUG)
+    ask(env, "add medicine Testol for Papa at 1 pm")
+    ask(env, "skip")
+    ask(env, "each")
+    ask(env, "safed goli")
+    assert friday_lines(env)[-1].startswith(
+        "Add Testol for Papa at 1 pm, follow up after each reminder, and say 'safed goli'? Yes or no.")
+    assert_no_medicine_text(folders, caplog, "safed goli", "Testol")

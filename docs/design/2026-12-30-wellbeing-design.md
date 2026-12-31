@@ -16,13 +16,13 @@ Each medicine and each record belongs to one person: the owner or a named elder.
 medicines ("Papa ki dawai, BP ki goli, subah 9 baje"). Each medicine has a name, one or more daily times, and the
 person.
 
-- Friday calls the person by name: "Papa, dawai le li?" An elder's answer is accepted by name. Until guest voices are
+- Friday calls the person by name: "Papa, subah wali dawai le li?" An elder's answer is accepted by name. Until guest voices are
   built, Friday cannot tell who answered, so the record says only that someone said yes **(proposed)**.
 - The owner sees everyone's records. An elder is told this once when added **(proposed)**.
 
 ## Medicine follow-up
 
-1. At the time: "<name>, dawai le li?"
+1. At the time: "<name>, <label> le li?"
 2. With no "yes": she asks again after about 1 hour and 2 hours.
 3. At 3 hours with no "yes" it is recorded as **missed**, and the owner is told when next there. Nobody else is told (owner decision).
 
@@ -68,7 +68,7 @@ longest stretch and late nights, with one suggestion.
 - Someone is here means keyboard, mouse or a request to Friday in the last 5 minutes.
 - A dose that passed while Friday was off is recorded as missed, "I couldn't ask" (up to 7 days back).
 - Records are kept 90 days; a records answer covers the last 7 days.
-- The owner chooses per medicine what Friday says aloud: the reason, the medicine name, or neither. The choice is asked after the follow-up; skip or unclear means neither. The question, the reminder and the missed news follow it, so a guest hears only what the owner allowed.
+- The owner chooses per medicine what Friday says aloud, asked after the follow-up: the name, the reason, the owner's own words (for example "safed goli"), or skip for the time of day ("dopahar wali dawai", with subah 04:00 to 11:59, dopahar 12:00 to 15:59, shaam 16:00 to 19:59, raat otherwise). A reason with no reason saved falls back to the time of day. The question, the reminder and the missed news follow the chosen label. A chosen name or reason is heard by anyone present.
 - Fixed wordings only: no model reads medicine sentences. Friday's replies follow the language of the sentence:
   English, Hinglish (Hindi words in Latin script) or Hindi (Devanagari). A name or a medicine is kept as typed. An
   unprompted line (the question, the reminder, the missed news) follows the language the medicine was added in.
