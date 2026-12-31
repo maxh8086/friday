@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.2.105 (branch `docs/record-decisions`)
+
+- Master plan: records that answers have no length limit, and the owner's decisions on check-first, medicine reminders, the mail list and private-item encryption. No behaviour change.
+
 ## v0.2.104 (branch `fix/watch-wording`)
 
 - Setting a price watch no longer says Friday will alert you: price alerts are not built yet, and she now says so.
