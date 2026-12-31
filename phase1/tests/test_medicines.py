@@ -23,6 +23,8 @@ def at(hour, minute=0, day=31):
 
 def add_and_confirm(text, now):
     reply = medicines.handle(text, now)
+    if reply.wait is not None:                       # no reason given: "skip" (the reason question is tested apart)
+        reply = medicines.answer(reply.wait, "skip", now)
     assert reply is not None and reply.confirm is not None
     return medicines.confirm(reply.confirm, now)
 
@@ -36,8 +38,8 @@ def add_and_confirm(text, now):
 ])
 def test_add_reads_back_person_medicine_and_times_and_stores_nothing_yet(text, person, medicine, times):
     reply = medicines.handle(text, at(8))
-    assert reply.confirm == Change("add", person, medicine, tuple(times))
-    assert ALARM in reply.text
+    assert reply.confirm is None and reply.wait.step == "reason"       # no reason given: asked first
+    assert reply.wait.person == person and reply.wait.name == medicine and reply.wait.times == tuple(times)
     assert medicines.load()["medicines"] == []
 
 
@@ -486,9 +488,9 @@ def test_my_family_record_request_in_hindi_is_the_owners():
 
 def test_a_dotted_time_and_devanagari_digits_are_read():
     reply = medicines.handle("add medicine BP ki goli for Papa at 9.30 pm", at(8))
-    assert reply.confirm == Change("add", "Papa", "BP ki goli", ("21:30",))
+    assert reply.wait.times == ("21:30",) and reply.wait.name == "BP ki goli"
     reply = medicines.handle("पापा की दवाई, बीपी की गोली, सुबह ९ बजे", at(8))
-    assert reply.confirm == Change("add", "पापा", "बीपी की गोली", ("09:00",))
+    assert reply.wait.times == ("09:00",) and reply.wait.person == "पापा"
 
 
 def test_my_and_papas_medicine_records_are_records_not_adds():
@@ -531,3 +533,64 @@ def test_a_common_medicine_with_a_take_word_gets_the_fixed_advice(text):
 def test_a_common_medicine_without_a_take_word_is_ordinary_chat(text):
     assert medicines.handle(text, at(8)) is None
     assert medicines.is_request(text) is False
+
+
+
+# ---------------------------------------------------------------------------
+# Reason when adding: "for <person> for <reason>", "<name> <reason> ke liye", or asked after the add
+# ---------------------------------------------------------------------------
+def test_english_for_person_for_reason_sets_the_reason():
+    reply = medicines.handle("add medicine BP ki goli for Papa for BP at 9 am", at(8))
+    assert reply.confirm == Change("add", "Papa", "BP ki goli", ("09:00",), "BP")
+    assert "for BP" in reply.text and reply.wait is None
+
+
+def test_a_single_english_for_is_still_the_person_and_the_reason_is_asked():
+    reply = medicines.handle("add medicine BP ki goli for Papa at 9 am", at(8))
+    assert reply.confirm is None
+    assert reply.wait.person == "Papa" and reply.wait.step == "reason"
+    assert reply.text == "What is it for? Say skip to leave it out."
+
+
+def test_hinglish_name_reason_ke_liye_sets_the_reason():
+    reply = medicines.handle("Papa ki dawai, vitamin D BP ke liye, subah 9 baje", at(8))
+    assert reply.confirm == Change("add", "Papa", "vitamin D", ("09:00",), "BP")
+
+
+def test_an_add_without_a_reason_asks_for_it_and_stores_nothing():
+    reply = medicines.handle(PAPA_BP, at(8))
+    assert reply.confirm is None and reply.text == "What is it for? Say skip to leave it out."
+    assert reply.wait == medicines.Intake("add", "Papa", "BP ki goli", None, ("09:00",), "reason")
+    assert medicines.load()["medicines"] == []
+
+
+def test_the_answer_to_the_reason_is_the_reason_and_skip_leaves_it_out():
+    wait = medicines.handle(PAPA_BP, at(8)).wait
+    reply = medicines.answer(wait, "BP", at(8))
+    assert reply.confirm == Change("add", "Papa", "BP ki goli", ("09:00",), "BP")
+    assert "for BP" in reply.text and reply.text.endswith("Yes or no. " + ALARM)
+    assert medicines.answer(wait, "skip", at(8)).confirm == Change("add", "Papa", "BP ki goli", ("09:00",), "")
+
+
+@pytest.mark.parametrize("word", ["cancel", "no"])
+def test_cancel_or_no_drops_the_reason_wait(word):
+    wait = medicines.handle(PAPA_BP, at(8)).wait
+    assert medicines.answer(wait, word, at(8)).text == "Not added."
+    assert medicines.load()["medicines"] == []
+
+
+def test_the_reason_is_stored_listed_and_kept_out_of_the_dose_lines():
+    add_and_confirm("Papa ki dawai, vitamin D BP ke liye, subah 9 baje", at(8))
+    assert medicines.load()["medicines"][0]["reason"] == "BP"
+    assert "vitamin D at 9 am (for BP)" in medicines.records("Papa", at(9))
+    medicines.tick(at(9))
+    assert medicines.next_ask(at(9)).text == "Papa, dawai le li?"
+    medicines.tick(at(12, 30))
+    assert medicines.owner_news(at(12, 30))[0][0] == "Papa did not confirm the 9:00 am medicine. I couldn't ask."
+
+
+def test_a_sentence_that_is_a_command_or_a_question_or_long_ends_the_wait():
+    for text in ("remind me to call the bank in 20 minutes", "what is it for?", "one two three four five six seven eight nine"):
+        assert medicines.ends_wait(text) is True, text
+    for text in ("BP", "fever", "skip", "no", "cancel"):
+        assert medicines.ends_wait(text) is False, text

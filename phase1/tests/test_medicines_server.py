@@ -110,9 +110,17 @@ def assert_no_medicine_text(folders, caplog, *words):
         assert word not in caplog.text, word
 
 
+def add_asked(env, text):
+    """An add: when no reason is given, Friday asks for it and "skip" leaves it out (the read-back is then up)."""
+    ask(env, text)
+    if friday_lines(env)[-1] == "What is it for? Say skip to leave it out.":
+        ask(env, "skip")
+
+
 def set_up_papa(env):
     """Papa's BP tablet at 9 am, added at 8 am (the owner's clock is MORNING)."""
     reply = medicines.handle(PAPA, MORNING)
+    reply = medicines.answer(reply.wait, "skip", MORNING)
     return medicines.confirm(reply.confirm, MORNING)
 
 
@@ -121,6 +129,9 @@ def set_up_papa(env):
 # ---------------------------------------------------------------------------
 def test_add_asks_first_and_stores_nothing(env, clock, folders, no_model):
     ask(env, PAPA)
+    assert friday_lines(env)[-1] == "What is it for? Say skip to leave it out."
+    assert medicines.load()["medicines"] == []
+    ask(env, "skip")
     line = friday_lines(env)[-1]
     assert line == "Add BP ki goli for Papa at 9 am? Yes or no. " + ALARM
     assert medicines.load()["medicines"] == []
@@ -128,7 +139,7 @@ def test_add_asks_first_and_stores_nothing(env, clock, folders, no_model):
 
 
 def test_yes_stores_it_and_says_so(env, clock, folders, no_model):
-    ask(env, PAPA)
+    add_asked(env, PAPA)
     ask(env, "yes")
     assert [m["name"] for m in medicines.load()["medicines"]] == ["BP ki goli"]
     assert friday_lines(env)[-1].startswith("Added BP ki goli for Papa at 9 am.")
@@ -136,7 +147,7 @@ def test_yes_stores_it_and_says_so(env, clock, folders, no_model):
 
 def test_the_button_path_yes_stores_it_too(env, clock, folders, no_model):
     # the HUD's Yes button sends handle("yes", label="Yes") (server.py web_answer)
-    ask(env, PAPA)
+    add_asked(env, PAPA)
     run(env, lambda: asyncio.wait_for(env.j.handle("yes", source="typed", label="Yes"), TIMEOUT))
     assert len(medicines.load()["medicines"]) == 1
     assert env.j.asks.current() is None
@@ -144,7 +155,7 @@ def test_the_button_path_yes_stores_it_too(env, clock, folders, no_model):
 
 @pytest.mark.parametrize("reply", ["no", "nahi"])
 def test_no_stores_nothing_and_says_not_added(env, clock, folders, no_model, reply):
-    ask(env, PAPA)
+    add_asked(env, PAPA)
     ask(env, reply)
     assert friday_lines(env)[-1] == "Not added."
     assert medicines.load()["medicines"] == []
@@ -161,7 +172,7 @@ def test_stop_no_says_not_changed(env, clock, folders, no_model):
 
 def test_add_then_yes_is_private_and_logged_nowhere(env, clock, folders, caplog, no_model):
     caplog.set_level(logging.DEBUG)
-    ask(env, PAPA)
+    add_asked(env, PAPA)
     ask(env, "yes")
     assert_no_medicine_text(folders, caplog, "Papa", "BP ki goli", "dawai")
 
@@ -446,3 +457,49 @@ def test_barge_answer_over_a_normal_reply_keeps_its_old_behaviour(env, clock, he
     set_up_papa(env)
     assert env.j._medicine_barge(word) is False
     assert medicines.load()["doses"] == []
+
+
+# ---------------------------------------------------------------------------
+# Reason when adding (server): the question, skip, the wait of 60 s, a command drops it, a talk-over records nothing
+# ---------------------------------------------------------------------------
+def test_an_add_without_a_reason_asks_then_skip_reads_back_and_yes_stores(env, clock, folders, no_model):
+    ask(env, "add medicine BP ki goli for Papa at 9 am")
+    assert friday_lines(env)[-1] == "What is it for? Say skip to leave it out."
+    assert medicines.load()["medicines"] == []
+    ask(env, "skip")
+    assert friday_lines(env)[-1] == "Add BP ki goli for Papa at 9 am? Yes or no. " + ALARM
+    ask(env, "yes")
+    assert medicines.load()["medicines"][0]["reason"] == ""
+
+
+def test_the_reason_answer_is_private_and_logged_nowhere(env, clock, folders, caplog, no_model):
+    caplog.set_level(logging.DEBUG)
+    ask(env, "add medicine BP ki goli for Papa at 9 am")
+    ask(env, "fever")
+    assert friday_lines(env)[-1].startswith("Add BP ki goli for Papa at 9 am for fever? Yes or no.")
+    assert_no_medicine_text(folders, caplog, "fever", "BP ki goli")
+
+
+def test_the_reason_wait_lasts_sixty_seconds(env, clock, no_model):
+    ask(env, "add medicine BP ki goli for Papa at 9 am")
+    clock["now"] = MORNING + 61
+    assert asyncio.run(env.j._medicine_turn("fever", False)) is None
+
+
+def test_a_command_drops_the_reason_wait_and_is_handled_normally(env, clock, no_model):
+    ask(env, "add medicine BP ki goli for Papa at 9 am")
+    ask(env, "remind me to call the bank in 20 minutes")
+    assert env.j.asks.current()["kind"] == "reminder"
+
+
+def test_cancel_drops_the_reason_wait(env, clock, folders, no_model):
+    ask(env, "add medicine BP ki goli for Papa at 9 am")
+    ask(env, "cancel")
+    assert friday_lines(env)[-1] == "Not added."
+    assert medicines.load()["medicines"] == []
+
+
+def test_a_talk_over_of_the_reason_question_records_nothing(env, clock, here, no_model):
+    ask(env, "add medicine BP ki goli for Papa at 9 am")
+    assert env.j._medicine_barge("what is it for say skip to leave it out") is True
+    assert env.j._medicine_barge("fever") is False

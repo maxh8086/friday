@@ -16,7 +16,7 @@ import re
 import threading
 import time
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta, time as dtime
 from pathlib import Path
 
@@ -55,6 +55,7 @@ class Change:
     person: str
     medicine: str
     times: tuple = ()
+    reason: str = ""                 # "for BP": kept on the medicine's record; never in a dose line or the missed news
 
 
 @dataclass(frozen=True)
@@ -66,10 +67,23 @@ class Ask:
 
 
 @dataclass(frozen=True)
+class Intake:
+    """A medicine registration waiting for its next answer (60 s). step: "name" | "reason" | "time" (the question asked).
+    reason None means not asked yet; "" means skipped. kind "add" is the only kind for now."""
+    kind: str
+    person: str
+    name: str | None
+    reason: str | None
+    times: tuple
+    step: str
+
+
+@dataclass(frozen=True)
 class Reply:
     text: str
     confirm: Change | None = None
     needs_unlock: bool = False
+    wait: Intake | None = None      # the question asked: the next sentence (within 60 s) answers it
 
 
 class StoreError(Exception):
@@ -273,8 +287,9 @@ def _time_of(match):
 
 
 def _split(text):
-    """(name, for_who, times, bad) from the words after the verb. A word-hour with no am, pm or day part is not a
-    time; a digit hour with none is a bad time (refused)."""
+    """(name, for_who, times, bad, reason) from the words after the verb. A word-hour with no am, pm or day part is not
+    a time; a digit hour with none is a bad time (refused). A reason is "for <person> for <reason>" (English), or the
+    one word before "ke liye" / "के लिए" (Hinglish, Hindi)."""
     spans = []
     for match in TIME_RE.finditer(text):
         marked = match.group("ap") or match.group("p1") or match.group("p2") or match.group("baje")
@@ -290,10 +305,14 @@ def _split(text):
             times.append(value)
     head = text[:spans[0].start()] if spans else text
     head = re.sub(r"\s+(?:at|and)$", "", head.strip(), flags=re.I)
-    named = re.fullmatch(r"(?P<name>.*?)\s+for\s+(?P<who>\S+)", head, re.I)
+    named = re.fullmatch(r"(?P<name>.*?)\s+for\s+(?P<who>\S+)(?:\s+for\s+(?P<reason>.+))?", head, re.I)
     if named:
-        return named.group("name").strip(), named.group("who"), sorted(set(times)), bad
-    return head.strip(), None, sorted(set(times)), bad
+        return (named.group("name").strip(), named.group("who"), sorted(set(times)), bad,
+                (named.group("reason") or "").strip())
+    ke = re.fullmatch(r"(?P<name>.+?)\s+(?P<reason>\S+)\s+(?:ke\s+liye|के\s+लिए)", head, re.I)
+    if ke:
+        return ke.group("name").strip(), None, sorted(set(times)), bad, ke.group("reason")
+    return head.strip(), None, sorted(set(times)), bad, ""
 
 
 # ---------------------------------------------------------------------------
@@ -336,10 +355,10 @@ def _answer_parts(text):
     return None
 
 
-def _add_or_bad(name, who, times, bad):
+def _add_or_bad(name, who, times, bad, reason=""):
     if not name or bad or not times:
         return ("add_bad", None)
-    return ("add", Change("add", who, name, tuple(times)))
+    return ("add", Change("add", who, name, tuple(times), reason))
 
 
 def _parse_request(text):
@@ -351,8 +370,8 @@ def _parse_request(text):
         owner = re.fullmatch(rf"{OWNER_W}\s+{DAWAI_W}", segments[0], re.I)
         if head or owner:
             who = OWNER if owner else _name(head.group("who"))
-            name, _for, times, bad = _split(" ".join(segments[1:]))
-            return _add_or_bad(name, who, times, bad)
+            name, _for, times, bad, reason = _split(" ".join(segments[1:]))
+            return _add_or_bad(name, who, times, bad, reason)
     text_clean = _clean(raw)
     text_apos = _clean(raw, apostrophe=True)
     if re.fullmatch(r"medicine records|list medicines", text_clean, re.I):
@@ -366,12 +385,12 @@ def _parse_request(text):
         return ("records", _name(possessive.group("who")))
     added = re.fullmatch(rf"(?:add (?:a |an )?{DAWAI_W}|{OWNER_W} {DAWAI_W})\s+(?P<rest>.+)", text_clean, re.I)
     if added:
-        name, for_who, times, bad = _split(added.group("rest"))
+        name, for_who, times, bad, reason = _split(added.group("rest"))
         who = _name(for_who) if for_who else OWNER
-        return _add_or_bad(name, who, times, bad)
+        return _add_or_bad(name, who, times, bad, reason)
     stopped = re.fullmatch(rf"(?:stop|remove) (?:a )?{DAWAI_W}\s+(?P<rest>.+)", text_clean, re.I)
     if stopped:
-        name, for_who, _times, _bad = _split(stopped.group("rest"))
+        name, for_who, _times, _bad, _reason = _split(stopped.group("rest"))
         return ("stop", Change("stop", _name(for_who) if for_who else OWNER, name)) if name else None
     stopped = re.fullmatch(rf"(?P<who>.+?)\s+{KI_W}\s+(?P<name>.+?)\s+(?:band karo|band kar do|band karein)",
                            text_clean, re.I)
@@ -615,8 +634,9 @@ def _person_text(data, key, now):
     lines = []
     meds = [med for med in data["medicines"] if med["person"] == key and med["active"]]
     if meds:
-        lines.append(f"{who} medicines: " + "; ".join(f"{med['name']} at {_times_text(med['times'])}"
-                                                      for med in meds) + ".")
+        lines.append(f"{who} medicines: " + "; ".join(
+            f"{med['name']} at {_times_text(med['times'])}" + (f" (for {med['reason']})" if med.get("reason") else "")
+            for med in meds) + ".")
     recent = sorted((dose for dose in data["doses"] if dose["person"] == key and dose["due"] >= now - 7 * 86400),
                     key=lambda dose: dose["due"])
     for dose in recent:
@@ -653,9 +673,9 @@ def _reply_for(data, request, now):
         return Reply(REFUSED)
     if kind == "add":
         change = payload
-        who = change.person or "you"
-        return Reply(f"Add {change.medicine} for {who} at {_times_text(change.times)}? Yes or no. {ALARM}",
-                     confirm=change)
+        if not change.reason:
+            return Reply(REASON_Q, wait=Intake("add", change.person, change.medicine, None, change.times, "reason"))
+        return Reply(_readback(change), confirm=change)
     if kind == "stop":
         change = payload
         who = change.person or "you"
@@ -671,6 +691,63 @@ def _reply_for(data, request, now):
     if key != OWNER and key not in FAMILY_KEYS and key not in _people(data):
         return Reply(f"{ADVICE} {FORMS}")             # a name nobody has medicines for: not ours to record
     return Reply(_person_text(data, key, now))
+
+
+NAME_Q = "Please tell me the name of the medicine and what you take it for."
+REASON_Q = "What is it for? Say skip to leave it out."
+TIME_Q = "What time should I remind you? For example 9 am, or 9 am and 9 pm."
+
+
+def _readback(change):
+    who = change.person or "you"
+    for_reason = f" for {change.reason}" if change.reason else ""
+    return f"Add {change.medicine} for {who} at {_times_text(change.times)}{for_reason}? Yes or no. {ALARM}"
+
+
+def _advance(intake):
+    """The next question of a registration, or the read-back (Yes or No) when all four parts are known."""
+    if intake.name is None:
+        return Reply(NAME_Q, wait=replace(intake, step="name"))
+    if intake.reason is None:
+        return Reply(REASON_Q, wait=replace(intake, step="reason"))
+    if not intake.times:
+        return Reply(TIME_Q, wait=replace(intake, step="time"))
+    change = Change(intake.kind, intake.person, intake.name, tuple(intake.times), intake.reason)
+    return Reply(_readback(change), confirm=change)
+
+
+def answer(intake, text, now=None):
+    """The answer to a registration question: "cancel" or "no" drops it; "skip" leaves the reason out; anything else
+    is the answer to the question asked. Returns the next question or the read-back."""
+    word = _clean(text).casefold()
+    if word in ("cancel", "no"):
+        return Reply("Not added.")
+    if intake.step == "name":
+        name = _clean(text)
+        return _advance(replace(intake, name=name)) if name else Reply(NAME_Q, wait=intake)
+    if intake.step == "reason":
+        return _advance(replace(intake, reason="" if word == "skip" else _clean(text)))
+    found = _split(text)                              # the time step: the times of the answer, refused if bad
+    if found[2] and not found[3]:
+        return _advance(replace(intake, times=tuple(found[2])))
+    return Reply(TIME_Q, wait=replace(intake, step="time"))
+
+
+def is_echo(text, spoken):
+    """True when a talk-over is made of the words of the question Friday said (her own voice heard back)."""
+    heard = _clean(text).casefold().split()
+    said = set(_clean(spoken).casefold().split())
+    return len(heard) >= 2 and bool(said) and set(heard) <= said
+
+
+def ends_wait(text):
+    """True when a sentence after a registration question is not the answer: a command, a reminder, a question, or more
+    than eight words. "skip", "cancel" and "no" are always answers to it."""
+    word = _clean(text).casefold()
+    if word in ("skip", "cancel", "no"):
+        return False
+    return bool(is_request(text) or REMIND.search(text or "") or (text or "").strip().endswith("?")
+                or len(word.split()) > 8)
 
 
 def confirm(change, now=None):
@@ -697,10 +774,11 @@ def confirm(change, now=None):
         if same:
             same[0]["times"] = list(change.times)
             same[0]["added"] = now
+            same[0]["reason"] = change.reason
         else:
             data["medicines"].append({"id": uuid.uuid4().hex, "person": key, "who": change.person,
                                       "name": change.medicine, "times": list(change.times), "added": now,
-                                      "active": True})
+                                      "active": True, "reason": change.reason})
         text = f"Added {change.medicine} for {who} at {_times_text(change.times)}."
         if key != OWNER and key not in data["noted"]:
             data["noted"].append(key)

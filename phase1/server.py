@@ -601,6 +601,8 @@ class Friday:
         self._medicine_error_said = False   # the medicines file could not be read: said once, until it reads again
         self._medicine_asked_at = -1e9      # when Friday last began a medicine question (a talk-over of it is dropped)
         self._medicine_speaking = False     # the medicine question is being spoken now
+        self._medicine_wait = None          # (Intake, when): a registration question waits for the next sentence (60 s)
+        self._medicine_spoken = ""          # the last medicine question said (a talk-over of it is dropped)
         self.last_request_at = 0.0     # the last time someone asked Friday something (typed or spoken)
         self.interrupt_pending = False # a yes, no or request that talked over the reply is being answered
         self.window_started = None     # time.monotonic() when the current follow-up window opened (its 20 s budget)
@@ -3855,11 +3857,23 @@ class Friday:
             self.busy = False
         await self.set_state("idle")
 
+    def _medicine_asked(self, reply):
+        """Keeps the registration question a reply asks, so the next sentence (within 60 s) is its answer."""
+        if reply is not None and reply.wait is not None:
+            self._medicine_wait = (reply.wait, time.time())
+            self._medicine_spoken = reply.text
+            self._medicine_asked_at = time.time()
+        return reply
+
     async def _medicine_turn(self, text, in_hindi):
-        """The medicine Reply for a turn, or None when the text is not a medicine sentence. Everyone's records need
-        Windows Hello, as private items do; a damaged medicines file gives its message as the reply."""
+        """The medicine Reply for a turn, or None when the text is not a medicine sentence. An open registration question
+        takes the next sentence unless that sentence is a command or a question (medicines.ends_wait). Everyone's
+        records need Windows Hello, as private items do; a damaged medicines file gives its message as the reply."""
+        wait, self._medicine_wait = self._medicine_wait, None
+        if wait is not None and time.time() - wait[1] <= 60 and not await asyncio.to_thread(medicines.ends_wait, text):
+            return self._medicine_asked(await asyncio.to_thread(medicines.answer, wait[0], text, time.time()))
         try:
-            reply = await asyncio.to_thread(medicines.handle, text, time.time())
+            reply = self._medicine_asked(await asyncio.to_thread(medicines.handle, text, time.time()))
             if reply is not None and reply.needs_unlock:
                 if not private_items.GATE.unlocked():
                     result = await asyncio.to_thread(private_items.GATE.unlock, self.PRIVATE_PROMPT)
@@ -3874,15 +3888,15 @@ class Friday:
         """A voice turn heard while Friday speaks that is a medicine answer ("haan", "Papa, dawai le li?", her own
         question heard back): medicines.handle with spoken_over=True records nothing and no model is called. True
         when the turn was one of these (it is dropped)."""
-        if not medicines.is_answer(text):
-            return False
         if not (self._medicine_speaking or time.time() - self._medicine_asked_at <= 10):
             return False                              # not over Friday's own medicine question: an old barge-in path
-        try:
-            medicines.handle(text, time.time(), spoken_over=True)
-        except medicines.StoreError:
-            pass
-        return True
+        if medicines.is_answer(text):
+            try:
+                medicines.handle(text, time.time(), spoken_over=True)
+            except medicines.StoreError:
+                pass
+            return True
+        return medicines.is_echo(text, self._medicine_spoken)   # her own question heard back: nothing recorded
 
     def _someone_here(self, now):
         """Someone is at the computer: keyboard or mouse input in the last PRESENT_SECONDS, or a request to Friday."""
@@ -3913,6 +3927,7 @@ class Friday:
             ask = await asyncio.to_thread(medicines.next_ask, now)
             if ask is not None:
                 self._medicine_asked_at, self._medicine_speaking = now, True
+                self._medicine_spoken = ask.text
                 try:
                     await self._say_private(ask.text, False)
                 finally:
