@@ -387,3 +387,62 @@ def test_is_answer_is_true_only_for_answer_phrases():
     assert medicines.is_answer("haan") is True
     assert medicines.is_answer("what time is it") is False
     assert medicines.is_answer("remind me to take BP medicine at 9 am") is False
+
+
+# ---------------------------------------------------------------------------
+# Review fixes: questions wait for open questions; barge-in drops answers only over Friday's own medicine question
+# ---------------------------------------------------------------------------
+def test_no_medicine_question_while_a_yes_or_no_is_open(env, clock, here, spoken):
+    set_up_papa(env)
+    clock["now"] = NINE
+    env.j.asks.open({"text": "Send this to Claude?", "kind": "send_claude", "query": "", "context": "", "pending": None})
+    asyncio.run(env.j._medicine_step())
+    assert friday_lines(env) == [] and spoken == []
+    assert medicines.load()["last_ask"] is None
+
+
+def test_no_medicine_question_while_a_follow_up_is_due(env, clock, here, spoken):
+    set_up_papa(env)
+    clock["now"] = NINE
+    env.j.follow_pending = True
+    asyncio.run(env.j._medicine_step())
+    assert friday_lines(env) == [] and spoken == []
+    assert medicines.load()["last_ask"] is None
+    env.j.follow_pending = False
+    clock["now"] = NINE + 16
+    asyncio.run(env.j._medicine_step())
+    assert friday_lines(env)[-1] == "Papa, dawai le li?"
+
+
+def test_news_also_waits_for_an_open_question(env, clock, here, spoken):
+    set_up_papa(env)
+    medicines.tick(NINE)
+    clock["now"] = NINE + 3 * 3600 + 60
+    env.j.asks.open({"text": "Which one?", "kind": "send_claude", "query": "", "context": "", "pending": None})
+    asyncio.run(env.j._medicine_step())
+    assert friday_lines(env) == []
+    assert medicines.owner_news(clock["now"]) != []
+
+
+def test_barge_answer_is_dropped_over_the_medicine_question(env, clock, here, no_model):
+    set_up_papa(env)
+    clock["now"] = NINE
+    asyncio.run(env.j._medicine_step())
+    clock["now"] = NINE + 5
+    assert env.j._medicine_barge("haan") is True
+    assert medicines.load()["doses"][0]["state"] == "open"
+
+
+def test_barge_answer_after_ten_seconds_is_not_dropped(env, clock, here, no_model):
+    set_up_papa(env)
+    clock["now"] = NINE
+    asyncio.run(env.j._medicine_step())
+    clock["now"] = NINE + 11
+    assert env.j._medicine_barge("haan") is False
+
+
+@pytest.mark.parametrize("word", ["nahi", "haan", "skip"])
+def test_barge_answer_over_a_normal_reply_keeps_its_old_behaviour(env, clock, here, no_model, word):
+    set_up_papa(env)
+    assert env.j._medicine_barge(word) is False
+    assert medicines.load()["doses"] == []

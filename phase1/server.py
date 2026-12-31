@@ -599,6 +599,8 @@ class Friday:
         self.follow_pending = False    # a follow-up window is due (the 0.4 s before it opens)
         self._medicine_at = 0.0        # when the medicine pass last ran (at most every MEDICINE_EVERY seconds)
         self._medicine_error_said = False   # the medicines file could not be read: said once, until it reads again
+        self._medicine_asked_at = -1e9      # when Friday last began a medicine question (a talk-over of it is dropped)
+        self._medicine_speaking = False     # the medicine question is being spoken now
         self.last_request_at = 0.0     # the last time someone asked Friday something (typed or spoken)
         self.interrupt_pending = False # a yes, no or request that talked over the reply is being answered
         self.window_started = None     # time.monotonic() when the current follow-up window opened (its 20 s budget)
@@ -3874,6 +3876,8 @@ class Friday:
         when the turn was one of these (it is dropped)."""
         if not medicines.is_answer(text):
             return False
+        if not (self._medicine_speaking or time.time() - self._medicine_asked_at <= 10):
+            return False                              # not over Friday's own medicine question: an old barge-in path
         try:
             medicines.handle(text, time.time(), spoken_over=True)
         except medicines.StoreError:
@@ -3898,6 +3902,8 @@ class Friday:
             self._medicine_error_said = False
             if not (self.is_idle() and not self.pause_hold and self._someone_here(now)):
                 return
+            if self._question_open() or self.follow_pending:
+                return                                # another question is open, or a follow-up is due: "haan" is theirs
             news = await asyncio.to_thread(medicines.owner_news, now)
             if news:
                 for message, dose_ids in news:
@@ -3906,7 +3912,11 @@ class Friday:
                 return
             ask = await asyncio.to_thread(medicines.next_ask, now)
             if ask is not None:
-                await self._say_private(ask.text, False)
+                self._medicine_asked_at, self._medicine_speaking = now, True
+                try:
+                    await self._say_private(ask.text, False)
+                finally:
+                    self._medicine_speaking = False
                 await asyncio.to_thread(medicines.asked, ask.dose_ids, now)
                 if settings.follow_up() and not self.muted:
                     self.follow_pending = True            # as after a spoken reply: "haan" needs no wake name
