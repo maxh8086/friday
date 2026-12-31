@@ -87,6 +87,11 @@ def forget(key):
     _TOKENS.pop(name, None)
 
 
+def has_token(key):
+    """True when this broker has a live token in memory: a sync then reads at once, with no sign-in page."""
+    return BROKERS[key].name in _TOKENS
+
+
 def metadata_url(broker):
     return f"https://{broker.host}/.well-known/oauth-authorization-server"
 

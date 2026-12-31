@@ -40,6 +40,22 @@ class Sync:
     rows: int                  # how many rows the broker sent
 
 
+BROKER_NAMES = {"upstox": ("upstox", "अपस्टॉक्स", "अपस्टोक्स"), "zerodha": ("zerodha", "ज़ेरोधा", "जेरोधा")}
+
+
+def sync_command(text: str) -> str | None:
+    """The broker key ("upstox" or "zerodha") when the whole sentence asks for its sync, else None. Only these forms:
+    "sync upstox", "upstox sync", with "karo" or "करो" after, and the Devanagari name or "सिंक" forms."""
+    sentence = " ".join(text.strip().lower().rstrip(".!?।").split())
+    for key, names in BROKER_NAMES.items():
+        for name in names:
+            for tail in ("", " karo", " करो"):
+                forms = {f"sync {name}{tail}", f"{name} sync{tail}", f"{name} सिंक{tail}", f"सिंक {name}{tail}"}
+                if sentence in forms:
+                    return key
+    return None
+
+
 def _is_typed(account: str) -> bool:
     return account.isdigit()
 

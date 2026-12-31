@@ -73,6 +73,9 @@ import portfolio_chat  # portfolio questions on the local model, checked before 
 import portfolio_store  # the companies the user confirmed, and the quote sheet's id (portfolio_store.py)
 import portfolio_change  # proposed holding, level and watch changes: read back, saved only on yes (portfolio_change.py)
 import portfolio_backup  # the portfolio's backup in Drive, and restore from it (portfolio_backup.py)
+import quotes            # the quote sheet: one read gives the company names a broker sync lacks (quotes.py)
+import brokers           # Upstox and Zerodha: sign-in and one holdings read, in the background (brokers.py)
+import broker_sync       # broker rows as proposed changes, and the sentence read back (broker_sync.py)
 import mail_followup   # what "read the second one", "tell me more", "archive it" mean for the mail on the screen (v0.2.63)
 import mail_explain    # explain one person's mail with the local model: the search, the text, the call (v0.2.55)
 import calendar_sync  # copies reminders to the Friday calendar in Google Calendar (calendar_sync.py)
@@ -304,7 +307,8 @@ def first_look_request(text):
 
 
 MAIL_WORDS = re.compile(r"(?<![a-z])(?:mails?|emails?)(?![a-z])|मेल")   # a mail request is never a portfolio question
-PORTFOLIO_ASKS = ("portfolio_confirm", "unlock_confirm", "sensex_confirm", "portfolio_change", "portfolio_restore")
+PORTFOLIO_ASKS = ("portfolio_confirm", "unlock_confirm", "sensex_confirm", "portfolio_change", "portfolio_restore",
+                  "broker_duplicate", "broker_save")
 PORTFOLIO_RECENT_SECONDS = 120   # after a portfolio turn, a follow-up is read as one (portfolio_chat.match)
 PENDING_ACCOUNT_SECONDS = 60     # "Which demat account?" waits this long for its answer; then the words are a new request
 PORTFOLIO_SAVE_WORDS = {"save", "save karo", "सेव करो"}   # a yes to a proposed change, in addition to the yes words
@@ -635,6 +639,7 @@ class Friday:
         self.last_portfolio_at = None   # when the last portfolio turn was answered (monotonic), for follow-ups
         # the proposed changes waiting for "Which demat account?": (changes, hindi, monotonic), or None (PENDING_ACCOUNT_SECONDS)
         self.portfolio_pending = None
+        self._broker_task = None      # the background sign-in and read of one broker (one at a time)
         self.local_chat = None       # the Local engine's conversation, made on first use
         self.memory_book = kb_commands.Memory(local_chat.request, settings.local_model)   # the memory's spoken commands
         self.task_counter = 0
@@ -3493,6 +3498,116 @@ class Friday:
         return (restored + "\n" + outcome.reply, label, _portfolio_shown(outcome),
                 self._portfolio_ask(asked["text"], outcome, hindi_flag))
 
+    # ----- broker sync (brokers.py, broker_sync.py): a reply at once; the sign-in runs in the background -----
+    async def _broker_request(self, key, hindi):
+        """"sync upstox": the Hello check first, then the sign-in and read in the background. Returns the reply at once,
+        so a turn never waits for a browser sign-in. One sign-in at a time. Nothing is saved here."""
+        name = brokers.BROKERS[key].name
+        if self._broker_task is not None and not self._broker_task.done():
+            return f"{name} साइन-इन अभी चल रहा है।" if hindi else f"{name} sign-in is still waiting for the browser."
+        if not private_items.GATE.unlocked():
+            result = await asyncio.to_thread(private_items.GATE.unlock, self.PRIVATE_PROMPT)
+            if result != "verified":
+                return private_items.reply("unlock", result, hindi)
+        if brokers.has_token(key):
+            reply = f"{name} से होल्डिंग पढ़ रहा हूँ।" if hindi else f"Reading {name} holdings now."
+        else:
+            reply = f"{name} के पेज पर साइन इन करें, जो मैंने खोल दिया है।" if hindi \
+                else f"Sign in on the {name} page I opened."
+        self._broker_task = asyncio.create_task(self._broker_run(key, hindi))
+        return reply
+
+    async def _broker_run(self, key, hindi):
+        """The background read: the sign-in, the holdings, then the read-back and a yes or no question. Nothing is
+        saved here. Each failure is said with a private line; the message holds the step only."""
+        cfg = brokers.BROKERS[key]
+        try:
+            rows = await asyncio.to_thread(brokers.fetch_holdings, key, webbrowser.open)
+        except brokers.BrokerError as error:
+            if error.step == "callback timeout":
+                line = (f"{cfg.name} साइन-इन पाँच मिनट में पूरा नहीं हुआ। कुछ नहीं बदला।" if hindi
+                        else f"{cfg.name} sign-in wasn't finished in five minutes. Nothing changed.")
+            else:
+                line = (f"{cfg.name} सिंक चरण {error.step} पर रुका। कुछ नहीं बदला।" if hindi
+                        else f"{cfg.name} sync stopped at step {error.step}. Nothing changed.")
+            await self._say_private(line, hindi)
+            return
+        except Exception as error:                  # only the type is logged, never a message
+            log.error("Broker sync stopped: %s", type(error).__name__)
+            await self._say_private(f"{cfg.name} sync stopped. Nothing changed.", hindi)
+            return
+        try:
+            names = await asyncio.to_thread(self._quote_names, rows)
+        except Exception:                           # no quote sheet: the symbol is the name
+            names = {}
+        sync = broker_sync.propose(rows, portfolio_store.holdings(), portfolio_store.levels(), cfg.name, names)
+        if sync.same_as_typed:                      # a typed holding of the same share: first, is it this account?
+            digits = sorted({held.account for held, _ in sync.same_as_typed})[0]
+            question = (f"क्या खाता {digits} आपका {cfg.name} खाता है?" if hindi
+                        else f"Is account {digits} your {cfg.name} account?")
+            ask_id = self.asks.open(self._with_print({"text": question, "query": "", "context": "", "pending": None,
+                                                      "hindi": hindi, "kind": "broker_duplicate", "sync": sync,
+                                                      "key": key}))
+            await self._say_private(question, hindi, ask_id)
+            return
+        text = broker_sync.readback(sync, hindi)
+        ask_id = self.asks.open(self._with_print({"text": text, "query": "", "context": "", "pending": None,
+                                                  "hindi": hindi, "kind": "broker_save", "sync": sync, "key": key,
+                                                  "drop_typed": False}))
+        await self._say_private(text, hindi, ask_id)
+
+    def _quote_names(self, rows):
+        """One quote-sheet read for every row with no company name: symbol to the sheet's name."""
+        symbols = sorted({row.symbol for row in rows if row.symbol and not row.company})
+        if not symbols:
+            return {}
+        found = quotes.get(symbols, portfolio_store.sheet_id())
+        return {symbol: quote.name for symbol, quote in found.items() if quote is not None and quote.name}
+
+    async def _say_private(self, text, hindi, ask_id=None):
+        """A sync result: a private line on the screen, with Yes and No on it when it asks. Never stored, never an
+        announcement. Spoken only when Friday is idle, not muted and not paused; otherwise it is shown only."""
+        await self.say_line("friday", text, ask_id=ask_id)
+        if self.muted or self.pause_hold or not self.is_idle():
+            return
+        self.busy = True
+        try:
+            await self.set_state("speaking")
+            await asyncio.to_thread(self.speak_reply, text)
+        finally:
+            self.busy = False
+        await self.set_state("idle")
+
+    async def _broker_answer(self, asked, yes, hindi):
+        """The yes or no to "Is account 1234 your Upstox account?" (yes drops the typed duplicates), then the read-back
+        and its save question. Or the yes to the save: the Hello check, the one write, then one backup."""
+        if asked["kind"] == "broker_duplicate":
+            drop = bool(yes)
+            text = broker_sync.readback(asked["sync"], hindi)
+            ask_id = self.asks.open(self._with_print({"text": text, "query": "", "context": "", "pending": None,
+                                                      "hindi": hindi, "kind": "broker_save", "sync": asked["sync"],
+                                                      "key": asked["key"], "drop_typed": drop}))
+            return text, local_chat.route_label("instant"), None, ask_id
+        if not yes or not settings.is_personal():
+            return _pick(NOT_SAVED, hindi), None, None, None
+        if not private_items.GATE.unlocked():
+            result = await asyncio.to_thread(private_items.GATE.unlock, self.PRIVATE_PROMPT)
+            if result != "verified":
+                return private_items.reply("unlock", result, hindi), None, None, None
+        cfg = brokers.BROKERS[asked["key"]]
+        when = time.strftime("%Y-%m-%d %H:%M")
+        try:
+            await asyncio.to_thread(portfolio_store.apply_sync, cfg.name, asked["sync"],
+                                    bool(asked.get("drop_typed")), when)
+        except portfolio_store.StoreError as error:
+            return str(error), None, None, None
+        status, message = await asyncio.to_thread(portfolio_backup.backup)
+        reply = (f"{cfg.name} के होल्डिंग इस PC पर सेव हो गए, {when} तक।" if hindi
+                 else f"{cfg.name} holdings saved on this PC, as of {when}.")
+        if status != "saved":
+            reply += "\n" + _backup_line(status, message, hindi)
+        return reply, local_chat.route_label("instant"), None, None
+
     async def _portfolio_answer(self, asked, answer):
         """The yes or no to a portfolio question: "Do you mean X?", "Unlock private items?", "Did you mean Sensex?",
         "Save this change?" or "Restore from Drive?". Returns (reply, answered_by, shown, ask_id). Only a yes runs
@@ -3504,6 +3619,8 @@ class Friday:
             return await self._portfolio_save(asked, yes, hindi_flag)
         if kind == "portfolio_restore":
             return await self._portfolio_restore_answer(asked, yes, hindi_flag)
+        if kind in ("broker_duplicate", "broker_save"):
+            return await self._broker_answer(asked, yes, hindi_flag)
         if kind == "portfolio_confirm":
             if not yes or not settings.is_personal():
                 return "Not added.", None, None, None
@@ -3863,7 +3980,7 @@ class Friday:
                     await self.send({"type": "web_question_end", "id": asked["id"]})
                     if answer is None and asked["kind"] == "unlock_confirm" and portfolio_chat.unlock_yes(wake.strip_name(text)):
                         answer = "yes"                   # "हाँ खोलो", "unlock": a yes to the unlock question (v0.2.74)
-                    if answer is None and asked["kind"] == "portfolio_change" and _save_yes(wake.strip_name(text)):
+                    if answer is None and asked["kind"] in ("portfolio_change", "broker_save") and _save_yes(wake.strip_name(text)):
                         answer = "yes"                   # "save", "save karo", "सेव करो": a yes to the proposed change
             # a change request ("I have 50 BEL shares", "sell target 450") is a portfolio change, never a memory or reminder
             change_here = not yes_only and asked is None and portfolio_chat.change_request(text or "")
@@ -3873,6 +3990,7 @@ class Friday:
                 self.memory_book.drop_pending()  # any other request ends an open forget question
             portfolio_account = None if yes_only else self._portfolio_account_take(text, asked is None)  # the pending account, first
             portfolio_command = None if yes_only else portfolio_change.command(text or "")   # "backup portfolio", "restore portfolio"
+            broker_key = None if yes_only or not settings.is_personal() else broker_sync.sync_command(text or "")   # "sync upstox"
             chosen = None if yes_only else self._take_pick(text)   # a number that answers an open "which one?"
             explain_chosen = None if yes_only else self._explain_take(text)   # the same, for "which one?" about mail
             conv_cmd = None if yes_only or chosen is not None else conversations.parse_command(text)
@@ -3909,6 +4027,11 @@ class Friday:
                 reply, shown = portfolio_account.reply, _portfolio_shown(portfolio_account)
                 answered_by = local_chat.route_label("local", settings.local_model())
                 ask_id = self._portfolio_ask(text, portfolio_account, portfolio_chat.hindi_question(text))
+                self._store_portfolio(text, reply, answered_by, started)
+            elif broker_key is not None:         # "sync upstox": private; the reply is at once, the sign-in runs in the background
+                private, store_engine, tier = True, "instant", 1
+                answered_by = local_chat.route_label("instant")
+                reply = await self._broker_request(broker_key, in_hindi)
                 self._store_portfolio(text, reply, answered_by, started)
             elif portfolio_command is not None:  # "backup portfolio" / "restore portfolio": whole sentences, private
                 private, store_engine, tier = True, "instant", 1
