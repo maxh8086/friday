@@ -121,6 +121,16 @@ today you act by button. M5 removes only senders that your habits or your ticks 
 | 4.1 | Work PC: calendar, reminders, tasks and mail through classic Outlook | device sync §11 | approved, not built | the company's permission to install Friday and read work mail | L |
 | 4.2 | Learn from Chrome searches | [browsing](design/2026-12-29-friday-browsing-learning-design.md) | approved, not built, unreviewed | run the design review first | M |
 
+## Microsoft ecosystem for office: planned next
+
+Not built. The owner (31 December 2026) will plan it next, after a day's break. No work starts before that planning.
+
+| Item | Earlier mention |
+|---|---|
+| Calendar, reminders, tasks and mail through classic Outlook on a work PC | 4.1; device sync §11 |
+| Meeting notes to OneNote | 5.2 |
+| OneDrive as a place for sync | 2.2 |
+
 ## Priority 5: later
 
 | # | Item | Source | State |
