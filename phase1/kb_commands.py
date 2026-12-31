@@ -13,6 +13,7 @@ from datetime import datetime
 
 import hearing
 import kb_ontology
+import kb_search
 import kb_store
 import local_chat
 import save_items
@@ -403,16 +404,42 @@ class Memory:
 
     # --- the model turns one sentence into one fact ---------------------------------
     def _extract(self, sentence, hi, action):
-        """(fact, None) or (None, reply). The model is only asked for the one fact; nothing is written here."""
+        """(fact, None) or (None, reply). The model is only asked for the one fact; nothing is written here.
+        The accepted types and links are offered to the model; a memory that cannot be read offers none."""
+        try:
+            grown = kb_store.grown()
+        except KBError:
+            grown = None
         try:
             model = self._model()
             with hearing.generating(model):
-                fact = kb_ontology.extract(sentence, model, self._ask)
+                fact = kb_ontology.extract(sentence, model, self._ask, grown=grown)
         except local_chat.LocalError:
             return None, _pick(hi, MODEL_DOWN[action])
         if fact is None:
             return None, _pick(hi, UNDERSTOOD)
         return fact, None
+
+    def _suggest(self, fact):
+        """Stores the new type or link Gemma suggested, as suggested. Called only after the fact itself was saved as
+        an open fact of the user's own words. A link's types are the subject's and the object's. A name the memory
+        already knows (in any status, or close in meaning) is not stored again. Never raises: nothing it does
+        changes the reply."""
+        try:
+            suggestion = fact.get("suggestion")
+            if not suggestion:
+                return
+            if suggestion["kind"] == "link":
+                names = list(kb_ontology.LINKS) + kb_store.defined_names("link")
+                from_types, to_types = (fact["subject"]["type"],), (fact["object"]["type"],)
+            else:
+                names = list(kb_ontology.TYPES) + kb_store.defined_names("type")
+                from_types, to_types = (), ()
+            if kb_search.existing_name(suggestion["name"], suggestion["description"], names) is not None:
+                return
+            kb_store.suggest(suggestion, from_types, to_types)
+        except Exception as error:
+            log.warning("Suggestion not stored (%s)", type(error).__name__)
 
     # --- commands -------------------------------------------------------------------
     def _remember(self, said, hi):
@@ -429,6 +456,8 @@ class Memory:
             saved = kb_store.remember(fact, said, now=self._now())
         except KBError:
             return _pick(hi, DB_DOWN["save"])
+        if not saved.private:                # open facts of the user's own words only
+            self._suggest(fact)
         self._mention(saved.id)
         return f"सेव किया: {_sentence(said)}" if hi else f"Saved: {_sentence(said)}"
 
@@ -498,6 +527,8 @@ class Memory:
                 saved = kb_store.remember(fact, item.text, private=private, now=self._now())
             if private:
                 self.last_secret = True
+            if item.kind != "web" and not saved.private:   # own words, saved open: may suggest a type or link
+                self._suggest(fact)
             last = saved
             if saved.subject not in subjects:
                 subjects.append(saved.subject)
@@ -650,6 +681,8 @@ class Memory:
             replaced = kb_store.replace(old.id, fact, new, private=private or None)
         except KBError:
             return _pick(hi, DB_DOWN["change"])
+        if not replaced.private:             # the user's own corrected words, saved open
+            self._suggest(fact)
         self._mention(replaced.id)
         if hi:
             reply = f"बदल दिया। पहले था: {_sentence(old.note)} अब: {_sentence(replaced.note)}"

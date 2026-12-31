@@ -517,3 +517,115 @@ def test_why_for_a_calendar_fact_in_hindi():
 def test_why_for_a_calendar_fact_stays_locked_without_the_gate():
     book = calendar_memory(open_=False)
     assert book.handle("how do you know that").startswith("Private items are locked, so I can't say.")
+
+
+# ---------------------------------------------------------------------------
+# Gemma may suggest a new type or link (M7). Suggestions are stored only from open facts of your own words.
+# ---------------------------------------------------------------------------
+import kb_embed  # noqa: E402
+
+
+def with_suggestion(fact, kind="type", name="Hobby", description="A regular activity done for fun."):
+    return {**fact, "new_type_suggestion": {"kind": kind, "name": name, "description": description}}
+
+
+def type_status(name):
+    with kb_store._db() as conn:
+        row = conn.execute("SELECT status FROM type_def WHERE name = ?", (name,)).fetchone()
+    return row[0] if row else None
+
+
+def set_type_status(name, status):
+    with kb_store._db() as conn:
+        conn.execute("UPDATE type_def SET status = ? WHERE name = ?", (status, name))
+
+
+CHESS = parsed("Ravi", "note", "plays chess on Sundays", s_type="Person", o_type="Event")
+
+
+def test_suggestion_is_stored_as_suggested_and_not_offered_to_gemma():
+    ask = FakeAsk(with_suggestion(CHESS))
+    book, _ = memory(ask)
+    assert book.handle("remember that Ravi plays chess on Sundays") == "Saved: Ravi plays chess on Sundays."
+    assert type_status("Hobby") == "suggested"
+    book.handle("remember that Ravi bowls on Mondays")
+    schema = ask.calls[-1][1]["response_format"]["json_schema"]["schema"]
+    assert "Hobby" not in schema["properties"]["subject"]["properties"]["type"]["enum"]
+
+
+def test_accepted_type_is_offered_to_gemma():
+    kb_store.suggest({"kind": "type", "name": "Hobby", "description": "A regular activity done for fun."})
+    set_type_status("Hobby", "confirmed")
+    ask = FakeAsk(parsed("Ravi", "note", "plays chess", s_type="Person", o_type="Hobby"))
+    book, _ = memory(ask)
+    assert book.handle("remember that Ravi plays chess") == "Saved: Ravi plays chess."
+    schema = ask.calls[0][1]["response_format"]["json_schema"]["schema"]
+    assert "Hobby" in schema["properties"]["object"]["properties"]["type"]["enum"]
+    assert kb_store.search("chess")[0].note == "Ravi plays chess"
+
+
+def test_close_meaning_reuses_the_existing_type(monkeypatch):
+    kb_store.suggest({"kind": "type", "name": "Pastime", "description": "Something done for fun."})
+    monkeypatch.setattr(kb_embed, "ready", lambda: True)
+    monkeypatch.setattr(kb_embed, "embed", lambda texts, kind="query", timeout=0.4: [[1.0, 0.0] for _ in texts])
+    book, _ = memory(FakeAsk(with_suggestion(CHESS, name="Hobby")))
+    assert book.handle("remember that Ravi plays chess on Sundays").startswith("Saved:")
+    assert kb_store.defined_names("type") == ["Pastime"]
+
+
+def test_refused_suggestion_is_not_asked_again():
+    kb_store.suggest({"kind": "type", "name": "Hobby", "description": "A regular activity done for fun."})
+    set_type_status("Hobby", "refused")
+    book, _ = memory(FakeAsk(with_suggestion(CHESS)))
+    assert book.handle("remember that Ravi plays chess on Sundays").startswith("Saved:")
+    assert type_status("Hobby") == "refused"
+    assert kb_store.defined_names("type") == ["Hobby"]
+
+
+@pytest.mark.parametrize("kind, name, description", [
+    ("colour", "Hobby", "A regular activity done for fun."),
+    ("type", "H0bby", "A regular activity done for fun."),
+    ("type", "Hobby", "d" * 121),
+])
+def test_bad_suggestion_still_saves_the_fact(kind, name, description):
+    book, _ = memory(FakeAsk(with_suggestion(CHESS, kind=kind, name=name, description=description)))
+    assert book.handle("remember that Ravi plays chess on Sundays") == "Saved: Ravi plays chess on Sundays."
+    assert kb_store.search("chess")
+    assert kb_store.defined_names("type") == [] and kb_store.defined_names("link") == []
+
+
+def test_secret_never_reaches_the_model():
+    ask = FakeAsk(with_suggestion(CHESS))
+    book, _ = memory(ask)
+    reply = book.handle("remember that my password is hunter22 for the SVM portal")
+    assert "hunter22" not in reply
+    assert ask.calls == []
+    assert kb_store.defined_names("type") == [] and kb_store.defined_names("link") == []
+
+
+def test_confidential_fact_suggests_nothing():
+    ask = FakeAsk(with_suggestion(parsed("Ravi", "note", "salary is 90000 a month", s_type="Person", o_type="Event")))
+    book, _ = memory(ask)
+    book.handle("remember that Ravi's salary is 90000 a month")
+    assert book.handle("private").startswith("Saved")
+    assert kb_store.defined_names("type") == []
+
+
+def test_suggestion_waits_for_the_saved_fact(monkeypatch):
+    def refuse(*args, **kwargs):
+        raise KBError("the memory database failed")
+    monkeypatch.setattr(kb_store, "remember", refuse)
+    book, _ = memory(FakeAsk(with_suggestion(CHESS)))
+    book.handle("remember that Ravi plays chess on Sundays")
+    assert kb_store.defined_names("type") == []
+
+
+def test_a_failing_suggestion_never_changes_the_reply(monkeypatch, caplog):
+    caplog.set_level(logging.DEBUG)
+
+    def broken(*args, **kwargs):
+        raise RuntimeError("disk full: Ravi plays chess")
+    monkeypatch.setattr(kb_store, "suggest", broken)
+    book, _ = memory(FakeAsk(with_suggestion(CHESS)))
+    assert book.handle("remember that Ravi plays chess on Sundays") == "Saved: Ravi plays chess on Sundays."
+    assert "chess" not in caplog.text and "disk full" not in caplog.text

@@ -1,0 +1,1 @@
+- Friday may suggest a new type or link for your memory when a fact needs one; you approve it later. Nothing is added without your yes, and calendar and mail facts never make suggestions.

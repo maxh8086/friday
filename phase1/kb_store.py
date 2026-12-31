@@ -75,6 +75,10 @@ SCHEMA = [
     "CREATE TABLE IF NOT EXISTS calendar_item (key TEXT PRIMARY KEY, starts REAL, ends REAL, counted REAL)",
     # SHA-256 of the source_ref of a calendar link you forgot or corrected: the same link is never written again.
     "CREATE TABLE IF NOT EXISTS calendar_forgotten (key TEXT PRIMARY KEY)",
+    # The grown ontology (M7): a new type or link Gemma suggested. status: suggested, confirmed or refused. Only
+    # confirmed rows are offered to the model; from_types and to_types are comma-separated text (links only).
+    "CREATE TABLE IF NOT EXISTS type_def (name TEXT, kind TEXT, from_types TEXT, to_types TEXT, description TEXT, "
+    "status TEXT, created_at REAL, UNIQUE(name, kind))",
 ]
 DAY = 86400
 SUBJECT_DAYS = 90            # subjects of older mail are blanked
@@ -961,3 +965,43 @@ def apply_calendar(events, start, end, now):
             _apply_event(conn, event, links.get(key, []), now)
         _count_meetings(conn, now)
         _prune_calendar(conn, now)
+
+
+# ---------------------------------------------------------------------------
+# Grown ontology (M7). Gemma's suggestions are kept in type_def; only confirmed ones are offered to the model.
+# ---------------------------------------------------------------------------
+def _split(text):
+    return tuple(part for part in str(text or "").split(",") if part)
+
+
+def defined_names(kind):
+    """Every name of this kind ('type' or 'link') in type_def, whatever its status, in the order written."""
+    with _db() as conn:
+        return [r[0] for r in conn.execute("SELECT name FROM type_def WHERE kind = ? ORDER BY rowid", (kind,))]
+
+
+def grown():
+    """The confirmed types and links: {"types": [name], "links": {name: (from_types, to_types)}}. Suggested and
+    refused ones are left out."""
+    types, links = [], {}
+    with _db() as conn:
+        for name, kind, from_types, to_types in conn.execute(
+                "SELECT name, kind, from_types, to_types FROM type_def WHERE status = 'confirmed' ORDER BY rowid"):
+            if kind == "type":
+                types.append(name)
+            else:
+                links[name] = (_split(from_types), _split(to_types))
+    return {"types": types, "links": links}
+
+
+def suggest(suggestion, from_types=(), to_types=()):
+    """Stores a new type or link as suggested. suggestion is {kind, name, description}. Returns True when a row was
+    added; an existing row (suggested, confirmed or refused) is left as it is and gives False."""
+    now = time.time()
+    with _db() as conn:
+        cur = conn.execute(
+            "INSERT OR IGNORE INTO type_def (name, kind, from_types, to_types, description, status, created_at) "
+            "VALUES (?, ?, ?, ?, ?, 'suggested', ?)",
+            (_clean(suggestion["name"]), suggestion["kind"], ",".join(from_types), ",".join(to_types),
+             _clean(suggestion["description"]), now))
+        return cur.rowcount == 1
