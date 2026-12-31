@@ -1,19 +1,13 @@
-"""Read-only spike: can an app of our own connect to Upstox's MCP server and read holdings?
+"""Broker connections for holdings: sign-in (OAuth with PKCE, through the broker's MCP server) and one read of holdings.
+Standard library only. Upstox and Zerodha are wired; a new broker is one more BROKERS entry and one row mapping.
 
-Standard library only. Nothing is written to disk: the client id and tokens live in memory.
-
-    python upstox_mcp_spike.py --register-only   steps 1-2 only (metadata + dynamic registration), no browser
-    python upstox_mcp_spike.py                   full flow: sign in in the browser, initialize, list tools, read holdings
-    python upstox_mcp_spike.py --show            also print the holdings values (do NOT paste that part anywhere)
-
-Default output holds tool names, the holdings count and the holdings field names only: no values,
-no account ids, no tokens, no raw server bodies, and only the step name, exception type or HTTP status
-when something fails.
-
-Every request goes to https://mcp.upstox.com. Redirects are refused, so a token is never sent elsewhere.
+- Only the one holdings call of each broker is ever made, by exact tool name and fixed arguments (BROKERS). Zerodha's
+  holdings call follows pagination.has_more with "from"; nothing else.
+- Every request goes to the broker's own https host, default port, with no redirects followed. User-Agent "Friday/1.0".
+- The client id and the token are kept in memory only. A live token is reused; a 401 signs in once more.
+- Errors carry the step, an HTTP status or an exception type: never server text, values or tokens.
 """
 
-import argparse
 import base64
 import hashlib
 import http.server
@@ -21,52 +15,42 @@ import json
 import re
 import secrets
 import socketserver
-import sys
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
-import webbrowser
+from dataclasses import dataclass, field
+from decimal import Decimal, InvalidOperation
 
-HOST = "mcp.upstox.com"
-ISSUER = f"https://{HOST}"
-METADATA_URL = ISSUER + "/.well-known/oauth-authorization-server"
-TOKEN_URL = ISSUER + "/token"
-MCP_URL = ISSUER + "/mcp"
+USER_AGENT = "Friday/1.0"
 REDIRECT_PORT = 8797
 REDIRECT_URI = f"http://127.0.0.1:{REDIRECT_PORT}/callback"
 CALLBACK_TIMEOUT = 300
 PROTOCOL_VERSION = "2025-06-18"
 CLIENT_NAME = "Friday"
-USER_AGENT = "Friday/1.0"
-GRANT_TYPES = ["authorization_code", "refresh_token"]
-BROKERS = {"upstox": ("mcp.upstox.com", ["authorization_code", "refresh_token"]),
-           "zerodha": ("mcp.kite.trade", ["authorization_code"])}
-# The one call each broker may receive: the tool by exact name, with fixed arguments. Zerodha groups reads under
-# "portfolio"; the mode picks holdings. Nothing else is ever called.
-CALLS = {"upstox": ("get-holdings", {}),
-         "zerodha": ("portfolio", {"mode": "holdings", "type": "full", "limit": 500})}
-HOLDINGS_CALL = CALLS["upstox"]
-FORBIDDEN_WORDS = ("place", "order", "modify", "cancel", "exit", "convert", "create", "delete", "update")
+MAX_PAGES = 20
+SYMBOL_RE = re.compile(r"[A-Z0-9&_-]{1,20}")
 ERROR_CODE_RE = re.compile(r"^[a-z_]{1,40}$")
+EXCHANGE_PREFIX = {"NSE": "NSE", "BSE": "BOM"}
 
 
-def set_broker(name):
-    """Points every request at one broker's server. Only that host is allowed afterwards."""
-    global HOST, ISSUER, METADATA_URL, TOKEN_URL, MCP_URL, GRANT_TYPES, HOLDINGS_CALL
-    HOST, GRANT_TYPES = BROKERS[name]
-    HOLDINGS_CALL = CALLS[name]
-    ISSUER = f"https://{HOST}"
-    METADATA_URL = ISSUER + "/.well-known/oauth-authorization-server"
-    TOKEN_URL = ISSUER + "/token"
-    MCP_URL = ISSUER + "/mcp"
+@dataclass(frozen=True)
+class Broker:
+    name: str                  # the account name Friday files holdings under ("Upstox", "Zerodha")
+    host: str
+    grant_types: tuple
+    tool: str                  # the one holdings tool, by exact name
+    arguments: dict = field(default_factory=dict)
 
 
-def pick_holdings_tool(names):
-    return HOLDINGS_CALL[0] if HOLDINGS_CALL[0] in names else None
+BROKERS = {
+    "upstox": Broker("Upstox", "mcp.upstox.com", ("authorization_code", "refresh_token"), "get-holdings"),
+    "zerodha": Broker("Zerodha", "mcp.kite.trade", ("authorization_code",), "portfolio",
+                      {"mode": "holdings", "type": "full", "limit": 500}),
+}
 
 
-class SpikeError(Exception):
+class BrokerError(Exception):
     """Carries only the step name, an HTTP status or an exception type: never server text."""
 
     def __init__(self, step, status=None, kind=None):
@@ -76,18 +60,51 @@ class SpikeError(Exception):
         self.kind = kind
 
 
-def check_url(url):
-    """Allow only https on mcp.upstox.com, default port, no userinfo."""
+@dataclass(frozen=True)
+class Row:
+    isin: str
+    symbol: str                # "NSE:BEL" or "BOM:500049"; "" when the broker's symbol is not usable
+    company: str               # "" when the broker gives no name
+    quantity: Decimal          # the broker's quantity, before t1 is added
+    t1: Decimal                # unsettled shares
+    pledged: Decimal           # collateral (pledged) shares: said, never added
+    average: Decimal | None    # None when the broker gives 0 or no average
+    mtf: Decimal = Decimal(0)  # margin-funded shares (Zerodha): said, never added
+    discrepancy: bool = False  # the broker flags a discrepancy (Zerodha): said
+
+
+# ---- memory: the client id and the token, never written to disk -----------
+
+_CLIENTS = {}
+_TOKENS = {}
+
+
+def forget(key):
+    """Drops the client id and token of one broker key, e.g. "upstox" (after a restart, or when a sign-in is to start
+    again). The caches themselves are keyed by the broker's display name."""
+    name = BROKERS[key].name
+    _CLIENTS.pop(name, None)
+    _TOKENS.pop(name, None)
+
+
+def metadata_url(broker):
+    return f"https://{broker.host}/.well-known/oauth-authorization-server"
+
+
+# ---- URL checks and transport --------------------------------------------
+
+def check_url(url, host):
+    """Allows only https on the broker's host, default port, no userinfo."""
     if not isinstance(url, str):
-        raise SpikeError("host check")
+        raise BrokerError("host check")
     try:
         parts = urllib.parse.urlsplit(url)
         port = parts.port
     except ValueError:
-        raise SpikeError("host check") from None
-    if (parts.scheme != "https" or parts.hostname != HOST or port not in (None, 443)
+        raise BrokerError("host check") from None
+    if (parts.scheme != "https" or parts.hostname != host or port not in (None, 443)
             or parts.username is not None or parts.password is not None):
-        raise SpikeError("host check")
+        raise BrokerError("host check")
     return url
 
 
@@ -111,17 +128,18 @@ def urllib_transport(method, url, headers, body):
 class Client:
     """Every request is host-checked first; 3xx is an error; transport errors show only their type."""
 
-    def __init__(self, transport):
+    def __init__(self, transport, host):
         self.transport = transport
+        self.host = host
 
     def request(self, step, method, url, headers=None, body=None):
-        check_url(url)
+        check_url(url, self.host)
         try:
             status, rheaders, rbody = self.transport(method, url, {**(headers or {}), "User-Agent": USER_AGENT}, body)
         except Exception as err:
-            raise SpikeError(step, kind=type(err).__name__) from None
+            raise BrokerError(step, kind=type(err).__name__) from None
         if 300 <= status < 400:
-            raise SpikeError(step, status=status)
+            raise BrokerError(step, status=status)
         return status, {k.lower(): v for k, v in rheaders.items()}, rbody
 
 
@@ -129,42 +147,45 @@ def parse_json(data, step):
     try:
         return json.loads(data)
     except (ValueError, UnicodeDecodeError) as err:
-        raise SpikeError(step, kind=type(err).__name__) from None
+        raise BrokerError(step, kind=type(err).__name__) from None
 
 
-def fetch_metadata(client):
-    status, _, data = client.request("metadata", "GET", METADATA_URL, {"Accept": "application/json"})
+# ---- sign-in -------------------------------------------------------------
+
+def fetch_metadata(client, broker):
+    issuer = f"https://{broker.host}"
+    status, _, data = client.request("metadata", "GET", metadata_url(broker), {"Accept": "application/json"})
     if status != 200:
-        raise SpikeError("metadata", status=status)
+        raise BrokerError("metadata", status=status)
     meta = parse_json(data, "metadata")
-    if not isinstance(meta, dict) or meta.get("issuer") != ISSUER:
-        raise SpikeError("metadata")
+    if not isinstance(meta, dict) or meta.get("issuer") != issuer:
+        raise BrokerError("metadata")
     for key in ("authorization_endpoint", "token_endpoint", "registration_endpoint"):
-        check_url(meta.get(key))
+        check_url(meta.get(key), broker.host)
     methods = meta.get("code_challenge_methods_supported")
     if not isinstance(methods, list) or "S256" not in methods:
-        raise SpikeError("metadata")
+        raise BrokerError("metadata")
     auth_methods = meta.get("token_endpoint_auth_methods_supported")
     if auth_methods is not None and "none" not in auth_methods:
-        raise SpikeError("metadata")
+        raise BrokerError("metadata")
     return meta
 
 
+@dataclass(frozen=True)
 class Registration:
-    def __init__(self, accepted, status, client_id=None, client_secret=None, error=None):
-        self.accepted = accepted
-        self.status = status
-        self.client_id = client_id
-        self.client_secret = client_secret
-        self.error = error
+    accepted: bool
+    status: int
+    client_id: str | None = None
+    client_secret: str | None = None
+    error: str | None = None
 
 
-def register_client(client, meta):
+def register_client(client, meta, broker):
     payload = {
         "client_name": CLIENT_NAME,
         "redirect_uris": [REDIRECT_URI],
         "token_endpoint_auth_method": "none",
-        "grant_types": list(GRANT_TYPES),
+        "grant_types": list(broker.grant_types),
         "response_types": ["code"],
     }
     status, _, data = client.request(
@@ -186,15 +207,6 @@ def register_client(client, meta):
     if not (isinstance(error, str) and ERROR_CODE_RE.match(error)):
         error = None
     return Registration(False, status, error=error)
-
-
-def registration_line(reg):
-    if reg.accepted:
-        return "registration accepted"
-    line = f"registration refused (HTTP {reg.status})"
-    if reg.error:
-        line += f": {reg.error}"
-    return line
 
 
 def b64url(raw):
@@ -226,12 +238,12 @@ def validate_callback(params, expected_state):
     given = params.get("state")
     if not isinstance(given, str) or not secrets.compare_digest(
             given.encode("utf-8"), expected_state.encode("utf-8")):
-        raise SpikeError("state check")
+        raise BrokerError("state check")
     if params.get("error"):
-        raise SpikeError("callback")
+        raise BrokerError("callback")
     code = params.get("code")
     if not isinstance(code, str) or not code:
-        raise SpikeError("callback")
+        raise BrokerError("callback")
     return code
 
 
@@ -261,7 +273,7 @@ class CallbackServer:
                 try:
                     outer.result["code"] = validate_callback(params, outer.expected_state)
                     self._reply(200, "Signed in. You can close this tab.")
-                except SpikeError as err:
+                except BrokerError as err:
                     outer.result["error"] = err
                     self._reply(400, "Sign-in rejected.")
 
@@ -279,7 +291,7 @@ class CallbackServer:
         try:
             self._server = _CallbackHTTPServer(("127.0.0.1", port), Handler)
         except OSError as err:
-            raise SpikeError("callback bind", kind=type(err).__name__) from None
+            raise BrokerError("callback bind", kind=type(err).__name__) from None
         self.server_address = self._server.server_address
         self.port = self._server.server_address[1]
 
@@ -291,7 +303,7 @@ class CallbackServer:
         if "error" in self.result:
             raise self.result["error"]
         if "code" not in self.result:
-            raise SpikeError("callback timeout")
+            raise BrokerError("callback timeout")
         return self.result["code"]
 
     def close(self):
@@ -313,12 +325,37 @@ def exchange_code(client, meta, reg, code, verifier):
         {"Content-Type": "application/x-www-form-urlencoded", "Accept": "application/json"},
         urllib.parse.urlencode(form).encode())
     if status != 200:
-        raise SpikeError("token", status=status)
+        raise BrokerError("token", status=status)
     doc = parse_json(data, "token")
     if not isinstance(doc, dict) or not isinstance(doc.get("access_token"), str):
-        raise SpikeError("token")
+        raise BrokerError("token")
     return doc["access_token"]
 
+
+def _sign_in(broker, open_browser, timeout, transport, make_callback):
+    """The whole sign-in: metadata, registration (once, then kept in memory), the browser, the code, the token."""
+    client = Client(transport, broker.host)
+    meta = fetch_metadata(client, broker)
+    reg = _CLIENTS.get(broker.name)
+    if reg is None:
+        reg = register_client(client, meta, broker)
+        if not reg.accepted:
+            raise BrokerError("registration", status=reg.status)
+        _CLIENTS[broker.name] = reg
+    verifier, challenge = make_pkce()
+    state = secrets.token_urlsafe(32)
+    callback = make_callback(state)
+    try:
+        open_browser(authorize_url(meta, reg.client_id, challenge, state))
+        code = callback.wait(timeout)
+    finally:
+        callback.close()
+    token = exchange_code(client, meta, reg, code, verifier)
+    _TOKENS[broker.name] = token
+    return token
+
+
+# ---- the holdings read ---------------------------------------------------
 
 def parse_sse(text):
     """Parse a text/event-stream body into its JSON messages (multi-line data joined with newlines)."""
@@ -331,7 +368,7 @@ def parse_sse(text):
             try:
                 messages.append(json.loads(payload))
             except ValueError:
-                raise SpikeError("sse parse") from None
+                raise BrokerError("sse parse") from None
 
     for line in text.splitlines():
         if line == "":
@@ -354,15 +391,8 @@ def parse_reply(content_type, data, step):
         try:
             return parse_sse(data.decode("utf-8"))
         except UnicodeDecodeError as err:
-            raise SpikeError(step, kind=type(err).__name__) from None
-    raise SpikeError(step)
-
-
-def is_holdings_tool(name):
-    if not isinstance(name, str):
-        return False
-    low = name.lower()
-    return "holding" in low and not any(word in low for word in FORBIDDEN_WORDS)
+            raise BrokerError(step, kind=type(err).__name__) from None
+    raise BrokerError(step)
 
 
 def find_rows(doc, depth=0):
@@ -383,9 +413,10 @@ def find_rows(doc, depth=0):
     return None
 
 
-def extract_holdings(result):
+def extract_page(result):
+    """(rows, has_more) from a tools/call result. Refuses an error result or a body with no rows."""
     if not isinstance(result, dict) or result.get("isError"):
-        raise SpikeError("tools/call")
+        raise BrokerError("tools/call")
     candidates = []
     if "structuredContent" in result:
         candidates.append(result["structuredContent"])
@@ -398,14 +429,17 @@ def extract_holdings(result):
     for candidate in candidates:
         rows = find_rows(candidate)
         if rows is not None:
-            return rows
-    raise SpikeError("holdings parse")
+            pagination = candidate.get("pagination") if isinstance(candidate, dict) else None
+            more = isinstance(pagination, dict) and pagination.get("has_more") is True
+            return rows, more
+    raise BrokerError("holdings parse")
 
 
 class McpSession:
-    def __init__(self, client, token):
+    def __init__(self, client, token, broker):
         self.client = client
         self.token = token
+        self.broker = broker
         self.session_id = None
         self.protocol = None
         self._next_id = 1
@@ -424,11 +458,12 @@ class McpSession:
 
     def _post(self, step, payload):
         body = json.dumps(payload).encode("utf-8")
-        status, rheaders, data = self.client.request(step, "POST", MCP_URL, self._headers(), body)
+        url = f"https://{self.broker.host}/mcp"
+        status, rheaders, data = self.client.request(step, "POST", url, self._headers(), body)
         if rheaders.get("mcp-session-id"):
             self.session_id = rheaders["mcp-session-id"]
         if status not in (200, 202):
-            raise SpikeError(step, status=status)
+            raise BrokerError(step, status=status)
         return status, rheaders, data
 
     def _rpc(self, step, method, params):
@@ -436,111 +471,118 @@ class McpSession:
         self._next_id += 1
         status, rheaders, data = self._post(step, {"jsonrpc": "2.0", "id": rid, "method": method, "params": params})
         if status == 202:
-            raise SpikeError(step)
+            raise BrokerError(step)
         for message in parse_reply(rheaders.get("content-type", ""), data, step):
             if isinstance(message, dict) and message.get("id") == rid:
                 if "error" in message or "result" not in message:
-                    raise SpikeError(step)
+                    raise BrokerError(step)
                 return message["result"]
-        raise SpikeError(step)
+        raise BrokerError(step)
 
     def initialize(self):
         result = self._rpc("initialize", "initialize", {
             "protocolVersion": PROTOCOL_VERSION,
             "capabilities": {},
-            "clientInfo": {"name": CLIENT_NAME, "version": "spike"},
+            "clientInfo": {"name": CLIENT_NAME, "version": "1.0"},
         })
         version = result.get("protocolVersion") if isinstance(result, dict) else None
         self.protocol = version if isinstance(version, str) else PROTOCOL_VERSION
 
-    def notify(self, step, method):
-        self._post(step, {"jsonrpc": "2.0", "method": method})
+    def notify(self, method):
+        self._post("initialized", {"jsonrpc": "2.0", "method": method})
 
     def list_tools(self):
         result = self._rpc("tools/list", "tools/list", {})
         tools = result.get("tools") if isinstance(result, dict) else None
         if not isinstance(tools, list):
-            raise SpikeError("tools/list")
-        return [t for t in tools if isinstance(t, dict) and isinstance(t.get("name"), str)]
+            raise BrokerError("tools/list")
+        return [t["name"] for t in tools if isinstance(t, dict) and isinstance(t.get("name"), str)]
 
-    def call_holdings(self, name):
-        tool, arguments = HOLDINGS_CALL
-        if name != tool:
-            raise SpikeError("tool allow-list")
-        result = self._rpc("tools/call", "tools/call", {"name": tool, "arguments": dict(arguments)})
-        return extract_holdings(result)
-
-
-def format_report(rows, show=False):
-    fields = sorted({key for row in rows for key in row})
-    lines = [f"holdings: {len(rows)}", "fields: " + (", ".join(fields) if fields else "(none)")]
-    if show:
-        lines.append("--show: holdings values follow. Do NOT paste this part into any chat or assistant.")
-        lines.extend(json.dumps(row, default=str) for row in rows)
-    return lines
+    def call(self, name, arguments):
+        """Calls one tool. Only the broker's holdings tool is allowed, with its own arguments plus any paging."""
+        if name != self.broker.tool:
+            raise BrokerError("tool allow-list")
+        return self._rpc("tools/call", "tools/call", {"name": name, "arguments": dict(arguments)})
 
 
-def run(args, transport=urllib_transport, open_browser=webbrowser.open, make_callback=None, out=print):
-    make_callback = make_callback or CallbackServer
+def _number(value, step="row parse"):
+    if value is None or (isinstance(value, str) and not value.strip()):
+        return Decimal(0)
+    if isinstance(value, bool):
+        raise BrokerError(step)
     try:
-        set_broker(getattr(args, "broker", "upstox"))
-        client = Client(transport)
-        meta = fetch_metadata(client)
-        reg = register_client(client, meta)
-        if args.register_only or not reg.accepted:
-            out(registration_line(reg))
-            return 0 if reg.accepted else 1
-
-        verifier, challenge = make_pkce()
-        state = secrets.token_urlsafe(32)
-        callback = make_callback(state)
-        try:
-            url = authorize_url(meta, reg.client_id, challenge, state)
-            out("Opening the browser to sign in. If it does not open, use this URL:")
-            out(url)
-            open_browser(url)
-            code = callback.wait(CALLBACK_TIMEOUT)
-        finally:
-            callback.close()
-
-        token = exchange_code(client, meta, reg, code, verifier)
-        session = McpSession(client, token)
-        session.initialize()
-        session.notify("initialized", "notifications/initialized")
-        names = [t["name"] for t in session.list_tools()]
-        out("tools: " + (", ".join(names) if names else "(none)"))
-        tool = pick_holdings_tool(names)
-        if tool is None:
-            out("no holdings tool in the list above; stopping without a call")
-            return 1
-        out(f"calling {tool} with no arguments")
-        rows = session.call_holdings(tool)
-        for line in format_report(rows, show=args.show):
-            out(line)
-        return 0
-    except SpikeError as err:
-        detail = f" (HTTP {err.status})" if err.status else ""
-        detail += f" ({err.kind})" if err.kind else ""
-        out(f"failed at step {err.step}{detail}")
-        return 1
-    except Exception as err:  # only the type, never the message
-        out(f"failed with unexpected {type(err).__name__}")
-        return 1
+        number = Decimal(str(value).strip())
+    except InvalidOperation:
+        raise BrokerError(step) from None
+    if not number.is_finite():
+        raise BrokerError(step)
+    return number
 
 
-def parse_args(argv=None):
-    parser = argparse.ArgumentParser(description="Read-only Upstox MCP holdings spike.")
-    parser.add_argument("--show", action="store_true",
-                        help="also print holdings values (do not paste that part anywhere)")
-    parser.add_argument("--broker", choices=sorted(BROKERS), default="upstox")
-    parser.add_argument("--register-only", action="store_true",
-                        help="only fetch metadata and register the client; no browser")
-    return parser.parse_args(argv)
+def map_row(name, raw):
+    """One broker row as a Row. The broker's field names differ; a symbol that is not NSE or BSE with A-Z 0-9 & _ -
+    gives symbol "" so the caller lists it as skipped. The name is kept as the broker gives it, maybe empty."""
+    if not isinstance(raw, dict):
+        raise BrokerError("row parse")
+    if name == "upstox":
+        raw_symbol, company = raw.get("trading_symbol"), raw.get("company_name")
+    elif name == "zerodha":
+        raw_symbol, company = raw.get("tradingsymbol"), ""
+    else:
+        raise BrokerError("unknown broker")
+    exchange = str(raw.get("exchange") or "").upper()
+    prefix = EXCHANGE_PREFIX.get(exchange)
+    text = str(raw_symbol or "").strip().upper()
+    symbol = f"{prefix}:{text}" if prefix and SYMBOL_RE.fullmatch(text) else ""
+    average_value = _number(raw.get("average_price"))
+    mtf = raw.get("mtf")
+    mtf_quantity = _number(mtf.get("quantity")) if isinstance(mtf, dict) else Decimal(0)
+    return Row(
+        isin=str(raw.get("isin") or ""),
+        symbol=symbol,
+        company=str(company or "").strip(),
+        quantity=_number(raw.get("quantity")),
+        t1=_number(raw.get("t1_quantity")),
+        pledged=_number(raw.get("collateral_quantity")),
+        average=average_value if average_value > 0 else None,
+        mtf=mtf_quantity,
+        discrepancy=raw.get("discrepancy") is True,
+    )
 
 
-def main(argv=None):
-    return run(parse_args(argv))
+def _read(broker, token, transport):
+    client = Client(transport, broker.host)
+    session = McpSession(client, token, broker)
+    session.initialize()
+    session.notify("notifications/initialized")
+    if broker.tool not in session.list_tools():
+        raise BrokerError("holdings tool missing")
+    raws = []
+    arguments = dict(broker.arguments)
+    for _ in range(MAX_PAGES):
+        page, more = extract_page(session.call(broker.tool, arguments))
+        raws.extend(page)
+        if not more:
+            return [map_row(broker.name.lower(), raw) for raw in raws]
+        arguments = {**broker.arguments, "from": len(raws)}
+    raise BrokerError("pagination")
 
 
-if __name__ == "__main__":
-    sys.exit(main())
+def fetch_holdings(broker, open_browser, timeout=CALLBACK_TIMEOUT, transport=urllib_transport, make_callback=None):
+    """The holdings of one broker, as Rows. Signs in when there is no live token; a 401 signs in once more.
+    open_browser gets the sign-in URL. Raises BrokerError."""
+    if broker not in BROKERS:
+        raise BrokerError("unknown broker")
+    cfg = BROKERS[broker]
+    make_callback = make_callback or CallbackServer
+    token = _TOKENS.get(cfg.name)
+    if token is None:
+        token = _sign_in(cfg, open_browser, timeout, transport, make_callback)
+    try:
+        return _read(cfg, token, transport)
+    except BrokerError as err:
+        if err.status != 401:
+            raise
+    _TOKENS.pop(cfg.name, None)
+    token = _sign_in(cfg, open_browser, timeout, transport, make_callback)
+    return _read(cfg, token, transport)
