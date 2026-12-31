@@ -49,7 +49,7 @@ How the pieces fit as of v0.2.2 (`main`). Diagrams are Mermaid and render on Git
 ```mermaid
 flowchart LR
   subgraph PC["This computer"]
-    HUD["Browser HUD<br/>hud/index.html<br/>http://localhost:8765"]
+    HUD["Browser HUD<br/>hud/next.html<br/>http://localhost:8765"]
     SRV["server.py<br/>FastAPI + Friday class<br/>one turn at a time"]
     MIC["Microphone<br/>sounddevice"]
     WAKE["wake.py<br/>wake word, small.en Whisper"]

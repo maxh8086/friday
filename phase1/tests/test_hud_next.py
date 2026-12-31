@@ -48,12 +48,22 @@ def test_next_loads_nothing_from_the_web():
     assert "@import" not in text
 
 
-def test_server_serves_next_on_slash_next_and_index_on_slash():
+def test_server_serves_next_on_slash_and_slash_next_and_index_on_classic():
     server = SERVER.read_text(encoding="utf-8")
 
     assert 'HUD_NEXT = HERE / "hud" / "next.html"' in server
-    route = re.search(r'@app\.get\("/next"\)\s*\nasync def \w+\(\):\s*\n\s*return FileResponse\(HUD_NEXT\)', server)
-    assert route, "/next must return HUD_NEXT"
+    assert 'HUD_PAGE = HERE / "hud" / "index.html"' in server
+    for path, name in (("/", "HUD_NEXT"), ("/next", "HUD_NEXT"), ("/classic", "HUD_PAGE")):
+        route = re.search(
+            r'@app\.get\("' + re.escape(path) + r'"\)\s*\nasync def \w+\(\):\s*\n\s*return FileResponse\(' + name + r'\)',
+            server,
+        )
+        assert route, f"{path} must return {name}"
+
+
+def test_index_html_the_classic_page_loads_nothing_from_google_fonts():
+    text = INDEX.read_text(encoding="utf-8")
+    assert "fonts.googleapis" not in text and "fonts.gstatic" not in text
 
 
 def test_every_websocket_message_type_is_in_next():
