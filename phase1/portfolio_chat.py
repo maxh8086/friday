@@ -543,7 +543,7 @@ class _Turn:
             item = known.get(symbol) or _holding_item(holdings, symbol)
             checked[symbol] = _checked_quote(item, table.get(symbol))[0]
         levels = portfolio_store.levels()
-        figures = portfolio_report.summary(holdings, checked, levels)
+        figures = portfolio_report.summary(holdings, checked, levels, synced=portfolio_store.synced_times())
         self.summary_text = portfolio_report.summary_text(figures, self.hindi)
         self.summary_table = portfolio_report.summary_table(holdings, checked, levels)
         return self.summary_text

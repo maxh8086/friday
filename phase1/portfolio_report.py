@@ -24,8 +24,10 @@ class Summary:
     with_cost: int                # priced companies that also have a buy price
     total: int                    # companies held
     unavailable: list
-    accounts: list                # last four digits of each account covered
+    accounts: list                # each account covered: a broker's name, or the last four digits of a typed account
     time: str                     # oldest quote time used, HH:MM ("" when none)
+    sources: tuple = ()           # (broker name, sync time) for each synced account covered
+    typed: bool = False           # some holding was typed by the user
 
 
 def indian(value: float) -> str:
@@ -90,7 +92,8 @@ def _by_company(holdings):
     return companies
 
 
-def summary(holdings, quotes, levels) -> Summary:
+def summary(holdings, quotes, levels, synced=None) -> Summary:
+    """`synced` maps a broker account name to its sync time ("YYYY-MM-DD HH:MM"), for the source line."""
     value = 0.0
     day_change = 0.0
     day_known = True
@@ -120,6 +123,10 @@ def summary(holdings, quotes, levels) -> Summary:
         if level is not None and level.buy is not None:
             with_cost += 1
             gain += quantity * (quote.price - level.buy)
+    synced = synced or {}
+    covered = sorted(accounts)
+    sources = tuple((account, synced.get(account, "")) for account in covered if not account.isdigit()
+                    and account in synced)
     return Summary(
         value=value,
         day_change=day_change if day_known else None,
@@ -128,17 +135,21 @@ def summary(holdings, quotes, levels) -> Summary:
         with_cost=with_cost,
         total=len(companies),
         unavailable=unavailable,
-        accounts=sorted(accounts),
+        accounts=covered,
         time=_clock(min(times)) if times else "",
+        sources=sources,
+        typed=any(account.isdigit() for account in covered),
     )
 
 
 def summary_text(s: Summary, hindi: bool) -> str:
     names = _join(s.unavailable, hindi)
     lines = []
-    if s.accounts:
-        digits = _join(s.accounts, hindi)
-        lines.append(f"खाते (आखिरी अंक): {digits}।" if hindi else f"Accounts ending {digits}.")
+    labels = [f"{name} as of {when}" if when else name for name, when in s.sources]
+    if s.typed:
+        labels.append("आपका टाइप किया हुआ" if hindi else "typed by you")
+    if labels:
+        lines.append(("स्रोत: " + _join(labels, hindi) + "।") if hindi else f"Source: {_join(labels, hindi)}.")
     if s.priced == 0:
         if hindi:
             lines.append(f"कुल मूल्य उपलब्ध नहीं है, {s.total} कंपनियों में से किसी की कीमत नहीं मिली।")
