@@ -49,6 +49,7 @@ Test command, from `phase1\`: `.venv\Scripts\python.exe -m pytest tests -q -p no
 | Memory | remember, forget, correct (M1); mail counting (M2); meaning search (M3); mail actions (M4) | v0.2.32 to v0.2.37 |
 | Memory | "remember that": read back with its source, kept only after a yes (M6b) | v0.2.101 |
 | Calendar | reminders copied to a Google calendar named Friday | v0.2.41 |
+| Calendar | the to-do list copied to that calendar as all-day events, and read back | v0.2.117 |
 | Profiles | Work or Personal computer: a work PC has Claude, ChatGPT and Google off | v0.2.42 |
 | Answers | models told to say they do not know; Friday knows your name | v0.2.43, v0.2.45, v0.2.51 |
 | Notes | lecture notes from a picture, on the local model, searchable later | v0.2.77 |
@@ -57,7 +58,7 @@ Test command, from `phase1\`: `.venv\Scripts\python.exe -m pytest tests -q -p no
 | Portfolio | price alerts, asked first; Zerodha or Google Finance prices; stricter restore | v0.2.106 |
 | Screen | the redesigned screen is the default at `/` (`/next` too), the old one at `/classic`; neither loads anything from the web | v0.2.114 |
 | Screen | memory panel: what Friday remembers, on both screens; private facts counted while locked, calendar links left out | v0.2.111 |
-| Hearing | more stop and mute words; asks again, then asks you to type; louder quiet speech; "रुको" recognised by sound; a relative's voice is designed, not built | pending release |
+| Hearing | more stop and mute words; asks again, then asks you to type; louder quiet speech; "रुको" recognised by sound; a relative's voice is designed, not built | v0.2.117 |
 
 Item numbers that are finished and no longer listed below: 1.2 (v0.2.50, v0.2.76), 1.4 (v0.2.90), 1.5 (v0.2.83),
 3.3 (v0.2.108), 3.4 (v0.2.101), 5.1 (v0.2.110), P.1 (v0.2.100), P.3 (v0.2.106), V.1 (v0.2.51), 1.6 and 6.2 (v0.2.114), 6.1 (v0.2.111), 6.6, G.1 and G.2 (v0.2.107).
@@ -73,7 +74,7 @@ The automated tests fake Google, the brokers, the microphone and the models, so 
 | # | Check | State | Depends on | Needs from the owner |
 |---|---|---|---|---|
 | 0.1 | Choose **My personal computer**, then **Connect Google** | **done** 29 December; kept here because 0.2, 0.3 and 0.5 build on it | | |
-| 0.2 | The mail first look: senders in the right groups? Try Archive, then Undo | failed 29 December on a Hindi question (fixed in v0.2.50); mail counting is working; groups and Undo not checked | 0.1 | 15 minutes with your mail |
+| 0.2 | The mail first look: senders in the right groups? Try Archive, then Undo | failed 29 December on a Hindi question (fixed in v0.2.50); mail counting is working; groups and Undo not checked. Archive and Undo can also be done by voice (you still judge the groups on screen) | 0.1 | 15 minutes with your mail |
 | 0.3 | Set a reminder and see it on the phone | Hindi question failed 29 December (fixed in v0.2.50, v0.2.76); no reminder has been stored since, phone not checked | 0.1 | your phone |
 | 0.4 | Sign in with ChatGPT and ask one question by voice | not done: no ChatGPT call is in the usage log | | your ChatGPT sign-in |
 | 0.5 | "Do I have any new emails", Google connected and not | Google connected: **works** by voice in Hinglish (turn log, 29 and 30 December). Not connected: not tried | 0.1 | say it |
@@ -89,7 +90,7 @@ The automated tests fake Google, the brokers, the microphone and the models, so 
 |---|---|---|---|---|---|---|
 | 4.1 | Microsoft office: calendar, reminders, tasks and mail through classic Outlook on a work PC. The owner plans this **next** (31 December); no work starts before that planning. Also covers where OneNote (5.2) and OneDrive (2.2) fit | [device sync](design/2026-12-29-friday-device-sync-design.md) §11 | approved, not built | the planning | the planning; the company's permission to install Friday and read work mail | L |
 | P.2 | CDSL mail of the last year gives companies to follow, asking "watchlist or portfolio?"; no quantities or status from it | [plan](design/2026-12-31-portfolio-tracker-stage3-plan.md) | built v0.2.113, not yet tried on real mail | | try it on real mail | M |
-| P.4 | News and corporate events, only for companies in the portfolio and watchlist. Neither broker's MCP server offers them; Upstox has a News API outside it (not tried) | portfolio design stage 5 | built, [pull request 102](https://github.com/maxh8086/friday/pull/102) open | | which source | M |
+| P.4 | News and corporate events, only for companies in the portfolio and watchlist. Neither broker's MCP server offers them; Upstox has a News API outside it (not tried) | portfolio design stage 5 | built v0.2.119, not yet tried live | | which source | M |
 | P.6 | Every read-only broker command by voice (funds, positions, orders, IPOs); nothing that executes | needs design | wanted by the owner (31 December) | | approve a design | L |
 | V.2 | Measure whether voices separate on this laptop: owner, relatives, TV, Hindi and English | [speaker profiles](design/2026-12-29-speaker-profiles-design.md) stage 2; [plan](superpowers/plans/2026-12-30-voice-measurement.md) | partly done: the owner is scored and enrolled (31 December), and ordinary requests are now scored; "test my voice" and other people and TV are not, thresholds not set | | a second person and the TV; approve the thresholds | S |
 | V.8 | Tune the voice lock on real recordings (0.30 and 0.50 are the starting values) | [voice lock design](design/2026-12-27-memory-voice-hindi.md) §5 | not done | V.2 (same sitting) | recordings; approve the values | S |
@@ -98,7 +99,7 @@ The automated tests fake Google, the brokers, the microphone and the models, so 
 | V.4 | Recognise relatives and guests, ask a new voice its name, relationships | speaker profiles stage 4 | not built; later changes to it are not reviewed | V.3 | review the changes of 30 December | L |
 | V.6 | Save Friday's own voice as a voice print that is always ignored. On its own it would probably miss clips under 1 second | needs design | discussion | V.5 | discuss | S |
 | V.7 | A personality for each person, including guest | needs design | discussion | V.4 | discuss | M |
-| 2.1 | Tasks as all-day events in the Friday calendar | device sync §7 | approved, not built, unreviewed | 0.3 | | M |
+| 2.1 | Tasks as all-day events in the Friday calendar | device sync §7; [plan](superpowers/plans/2027-01-01-calendar-tasks.md) | built v0.2.117; not tried on a real Google account or phone (0.3 open). The `gh-pages` privacy page needs a line on tasks | 0.3 | 0.3, then add a task and see it on the phone; a yes to the privacy page wording | M |
 | 2.2 | Sync memory to a second PC (Google Drive or OneDrive, passphrase). Replaces memory step M8 | device sync §3 to §10 | approved, not built, unreviewed | 2.1 | a second PC | L |
 | 3.1 | M5: habits become cleanup rules, with a 7-day preview; uses the first look's saved choices. Until then your own rule (remove promotions and social mail, keep LinkedIn comments and requests) runs only by button | [memory](design/2026-12-29-friday-memory-design.md) §4.6 | built v0.2.115; not tried with real mail | 0.2 | do 0.2 first, then turn it on after the previews | M |
 | 3.2 | M5b: summaries for 7, 30, 90, 180 and 365 days | memory §4.10 | built v0.2.116; not tried in a running Friday | 3.1 | | M |
@@ -145,7 +146,7 @@ None open. G.1 to G.3 are fixed.
 | [check first plan](design/2026-12-31-check-first-offer-plan.md) | built |
 | [browsing learning](design/2026-12-29-friday-browsing-learning-design.md) | approved, not built (4.2) |
 | [ChatGPT engine](design/2026-12-29-friday-chatgpt-engine-design.md) | built v0.2.38, unreviewed |
-| [device sync and profiles](design/2026-12-29-friday-device-sync-design.md) | profiles and calendar reminders built; open 2.1, 2.2, 4.1 |
+| [device sync and profiles](design/2026-12-29-friday-device-sync-design.md) | profiles, calendar reminders and tasks built; open 2.2, 4.1 |
 | [memory](design/2026-12-29-friday-memory-design.md) | M0 to M4, M6, M6b and M7 built; open 3.1 and 3.2 |
 | [local model actions](design/archive/2026-12-29-local-model-actions-design.md) | built v0.2.50, v0.2.76 |
 | [explain one mail](design/2026-12-29-mail-explain-design.md) | stages 1, 1b, 2 built (v0.2.53 to v0.2.57); 3 and 4 put off (6.3) |

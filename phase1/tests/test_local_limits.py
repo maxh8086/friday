@@ -16,7 +16,7 @@ import hindi        # noqa: E402
 import local_chat   # noqa: E402
 import talk         # noqa: E402
 
-TASK_FILE = "data\\vault\\directives.md"
+FILE_NAMES = ("directives.md", "directives", "vault")   # the model is never given the file, its name or its folder
 
 
 @pytest.fixture
@@ -41,8 +41,10 @@ def test_an_english_question_gets_the_english_limits(systems):
     ask("Reset my open tasks.")
 
     assert local_chat.LIMITS in systems[0]
-    for word in ("delete", "reset", "edit", "send", "create", "cannot", TASK_FILE):
+    for word in ("delete", "reset", "edit", "send", "create", "cannot"):
         assert word in local_chat.LIMITS
+    for name in FILE_NAMES:
+        assert name not in local_chat.LIMITS.lower()
 
 
 def test_a_hindi_question_gets_the_hindi_limits_and_the_rules_stay_last(systems):
@@ -50,8 +52,10 @@ def test_a_hindi_question_gets_the_hindi_limits_and_the_rules_stay_last(systems)
 
     assert hindi.LIMITS in systems[0]
     assert systems[0].endswith(hindi.HINGLISH_RULES)
-    for word in ("delete", "reset", "edit", "send", "create", "नहीं कर सकती", TASK_FILE):
+    for word in ("delete", "reset", "edit", "send", "create", "नहीं कर सकती", "tick off"):
         assert word in hindi.LIMITS
+    for name in FILE_NAMES:
+        assert name not in hindi.LIMITS.lower()
 
 
 def test_the_limits_are_there_with_web_search_too(systems):

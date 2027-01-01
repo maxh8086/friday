@@ -1,5 +1,38 @@
 # Changelog
 
+## v0.2.122 (branch `fix/mail-summary`)
+
+- Explaining a newsletter or market news now reads the mail's visible text when its plain part is only a stub, gives the names, numbers and dates, and gives up to six points. Bare links no longer use up the length limit; sign-in codes and resets are still kept from the model.
+
+## v0.2.121 (branch `fix/hindi-mail-actions`)
+
+- Hindi and Hinglish commands like "इस मेल को डिलीट कर दो" now work on the mail on screen, for delete, archive, mark read and skip. A yes or no is still asked first.
+- Such a command with no mail on screen asks you to say "check my mail" first.
+- Friday no longer tells you to edit a to-do file.
+
+## v0.2.120 (branch `feat/voice-mail-these`)
+
+- While the mail first look is open, "archive these mails now" and "trash these mails now" work like "archive their mail now" and "trash their mail now" (also in Hindi and Hinglish).
+
+## v0.2.119 (branch `feat/company-news`)
+
+- Friday tells you exchange announcements and business news for companies in your portfolio and watchlist: right away for orders, rating changes, management and auditor changes, and in the evening, next morning and weekly summaries.
+- Rating upgrades and downgrades are highlighted, with a warning on a downgrade.
+- For an unclear filing, Friday asks whether you read it or whether Claude or ChatGPT should pick out the highlights.
+- Filing PDFs are read with pdfplumber; a scanned filing is read by OCR (docTR) and marked as OCR.
+
+## v0.2.118 (branch `feat/voice-mail-actions`)
+
+- With the mail first look open you can say "save my mail choices", "trash their mail now" or "archive their mail now"; Friday says the count and asks yes or no.
+- "Turn mail cleanup on" (yes, then Windows Hello) and "turn mail cleanup off" work by voice.
+- "Undo last action" and "undo today's cleanup" now put mail back after a yes, instead of only pointing at the Undo button.
+
+## v0.2.117 (branch `feat/calendar-tasks`)
+
+- Your to-do list is copied to the Friday calendar as all-day events, so your phone and other PCs see it. An all-day event added there joins the list, and deleting one ticks the task off.
+- "Add ... to my list" reads "today", "tomorrow", "day after tomorrow" or "on <weekday>" at the end of the task.
+- A chat turn that names a task or reminder made on Google is no longer sent to Claude or ChatGPT as earlier chat.
+
 ## v0.2.116 (branch `feat/habit-summaries`)
 
 - Ask "what did I do this week?" or "my habits for the last 30 days" (also in Hindi) for a summary of your mail, meetings and what you asked about, for 7, 30, 90, 180 or 365 days. It needs the private-items unlock and is never sent to Claude or ChatGPT.

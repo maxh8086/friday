@@ -63,6 +63,11 @@ import voicelock     # caller voice lock: follow-ups, talk-over and wake words m
 import speakers     # the owner's voice print and score log; learning the voice by talking (speakers.py)
 import stopword     # a stop word recognised by its sound during a reply (stopword.py)
 import winhello     # Windows Hello: confirms it is the owner before the voice is learned or deleted (winhello.py)
+import news_escalate  # company news: the question about an unclear filing and its follow-ups (news_escalate.py)
+import news_feeds    # company announcement feeds (news_feeds.py)
+import news_rules    # which of the owner's companies an announcement is about (news_rules.py)
+import news_store    # the announcements already seen, kept encrypted (news_store.py)
+import news_watch    # one poll, the summaries and the Economic Times lines (news_watch.py)
 import askclaude     # "ask Claude ..." from the Local engine: shown first, sent only after a yes (askclaude.py)
 import commandapproval  # a background task's shell command: the owner's Yes or No on the HUD (commandapproval.py)
 import hindi_replies  # Hindi replies for the fixed mail, calendar, summary and reminder answers (hindi_replies.py)
@@ -104,6 +109,7 @@ import kb_embed        # the embedding server for meaning search, stopped when F
 import kb_store        # the saved choices of the mail first look, and the habit counts (kb_store.py)
 import kb_summaries    # habit summaries for 7 to 365 days, written by code from the counts; private (kb_summaries.py)
 import mail_first_look  # the mail first look: the last 30 days read once, the screen, the choices (mail_first_look.py)
+import mail_voice       # the spoken commands for the first look and the cleanup switch (mail_voice.py)
 import mail_rules       # the mail cleanup rules (M5): the run, the panel's questions and stops (mail_rules.py)
 
 HERE = Path(__file__).parent
@@ -206,6 +212,14 @@ MEDICINE_EVERY = 15           # seconds between medicine passes: the file is dec
 FOLLOWUP_MIN_WORDS = 2       # in a follow-up, a shorter transcript that is not a command is noise
 BARGE_ECHO_SECONDS = 0.8     # a talk-over capture that began while Friday played starts with about this much of its own echo
 STOP_SOUND_TEXT = "रुको"      # what a talk-over that sounds like the saved stop word is heard as (stopword.py)
+STOP_SCAN_MODES = ("off", "log", "on")
+
+
+def stop_scan_mode():
+    """FRIDAY_STOP_SCAN: "off"; "log" (the default, and for any unknown value): the reply's stop-sound scan only logs
+    its numbers; "on": a match also cuts the reply."""
+    value = os.environ.get("FRIDAY_STOP_SCAN", "log").strip().lower()
+    return value if value in STOP_SCAN_MODES else "log"
 CLOSING_PHRASES = ("stop", "thanks", "thank you", "that's all", "thats all", "never mind", "nevermind",
                    "no", "bye", "ruko", "रुको", "bas", "बस", "chup", "चुप",
                    "रुक", "रुक जाओ", "रुक जा", "ruk", "ruk jao", "ruk ja",
@@ -328,7 +342,20 @@ MAIL_RULES_REQUEST = re.compile(
     r"|(?:mere )?(?:mail|email)s? ke niyam dikhao"
     r"|(?:mail|email)s? rules dikhao")
 FIRST_LOOK_MESSAGES = ("first_look_run", "first_look_save", "first_look_dismiss", "first_look_act",
-                       "first_look_confirm_yes")
+                       "first_look_confirm_yes", "first_look_ticks")
+# The spoken commands for the first look and the cleanup switch (mail_voice.py; spec 2027-01-01): the look must be open
+VOICE_LOOK_FIRST = ("Say \"look at my mail again\" first.", "पहले \"look at my mail again\" कहिए।")
+VOICE_MAIL_ASKS = ("first_look_voice", "mail_rules_on", "undo_voice")     # the yes or no questions of these commands (private turns)
+VOICE_UNDO_NONE = ("Nothing to put back.", "वापस करने के लिए कुछ नहीं है।")
+VOICE_HELLO = "Friday: check your identity to turn on mail cleanup."
+VOICE_SAVED = ("Saved your choices.", "आपके चुनाव सेव कर दिए।")
+VOICE_MAIL_ON = ("Mail cleanup is on.", "मेल क्लीनअप चालू है।")
+VOICE_MAIL_STAYS_OFF = ("Mail cleanup stays off.", "मेल क्लीनअप बंद ही रहेगा।")
+VOICE_HELLO_NO = ("Windows Hello isn't available, so mail cleanup stays off.",
+                  "Windows Hello उपलब्ध नहीं है, इसलिए मेल क्लीनअप बंद ही रहेगा।")
+VOICE_MAIL_OFF = ("Mail cleanup is off.", "मेल क्लीनअप बंद है।")
+VOICE_MAIL_ALREADY_ON = ("Mail cleanup is already on.", "मेल क्लीनअप पहले से चालू है।")
+VOICE_NOT_CHANGED = ("Not changed.", "कुछ नहीं बदला।")
 FIRST_LOOK_BUTTONS = ("trash", "archive", "tag")
 FIRST_LOOK_NAME = "first look"     # the announcement name of the spoken line (not stored, no toast)
 GROUP_SECONDS = 600                # a mail group session ("next" and the spoken actions on its group) lasts this long
@@ -351,12 +378,14 @@ def first_look_request(text):
 
 
 MAIL_WORDS = re.compile(r"(?<![a-z])(?:mails?|emails?)(?![a-z])|मेल")   # a mail request is never a portfolio question
-PORTFOLIO_ASKS = ("portfolio_confirm", "unlock_confirm", "sensex_confirm", "portfolio_change", "portfolio_restore",
+PORTFOLIO_ASKS = ("news_escalate", "portfolio_confirm", "unlock_confirm", "sensex_confirm", "portfolio_change", "portfolio_restore",
                   "broker_duplicate", "broker_save", "symbol_confirm", "price_alert", "price_broker", "price_signin",
                   "cdsl_allow", "cdsl_company")
 CDSL_ASKS = ("cdsl_allow", "cdsl_company")
 CDSL_SLOT_SECONDS = 60           # after "portfolio" for a demat company: the next sentence is its share count
 CDSL_NOTICE_TICK_SECONDS = 60    # the mail loop looks again this soon while a new-companies notice waits
+NEWS_TICK_SECONDS = 600          # company news: the feeds are read every 600 s (news_watch.py)
+NEWS_SELF = ("Okay. The link is on the screen.", "ठीक है। लिंक स्क्रीन पर है।")
 ALERT_TICK_SECONDS = 15          # how often the watcher looks at the clock; a price check runs every 300 s (portfolio_alerts)
 ALERT_NO = ("Okay. I'll keep them until you ask.", "ठीक है। आप पूछेंगे तब बताऊँगी।")
 PORTFOLIO_RECENT_SECONDS = 120   # after a portfolio turn, a follow-up is read as one (portfolio_chat.match)
@@ -616,6 +645,7 @@ class Friday:
         self.loop = None
         private_items.GATE.on_change = self._private_changed     # the transcript is resent when private items open or close
         self.calendar_wake = None      # an asyncio.Event: calendar_sync_loop syncs at once when it is set
+        memory.on_change = self.wake_calendar    # a change to the to-do list syncs the Friday calendar at once
         self.state = "idle"
         self.model = settings.claude_model()     # Claude Haiku or Sonnet, as saved
         self.busy = False
@@ -672,6 +702,10 @@ class Friday:
         self.voice_lock = voicelock.VoiceLock(voicelock.load_embedder() if settings.voice_lock() else None)
         self.false_alarms = 0          # barge-in captures ignored during this reply
         self._stop_templates = None    # the saved stop-word sounds, loaded once (stopword.py); None until then
+        self._scan = None              # the stop-sound scan of the reply playing now (stopword.Scanner), or None
+        self._scan_lock = threading.Lock()   # guards _scan: the microphone thread and the speech thread both use it
+        self._scan_task = None         # the one check in progress, if any
+        self._loop = None              # the event loop the wake loop runs on (set in wake_loop)
         self.keep_lock = False         # an interrupt (talk-over request or name) will be followed by a request or a listen
         self._listen_task = None       # the listening round in progress (start_listening), if any
         self.follow_pending = False    # a follow-up window is due (the 0.4 s before it opens)
@@ -744,6 +778,9 @@ class Friday:
         self.task_counter = 0
         self.announce_task = None
         self.alert_task = None
+        self.news_task = None
+        self.news_session = None     # the highlights of one unclear filing, for its follow-ups (news_escalate.py)
+        self._news_unclear = None    # the told item whose question is due after this answer
         self.logon_start = False     # True when started by the sign-in task (server.py --logon): Chrome and the greeting
         self.greet_task = None       # the logon greeting, once (logon_greeting)
         self.mail_view = None        # the mail table on screen: id, filter, query, next page, key -> mail (in memory)
@@ -1782,12 +1819,221 @@ class Friday:
         raw = msg.get("ticked")
         return {key for key in raw if isinstance(key, str)} if isinstance(raw, list) else set()
 
+    @staticmethod
+    def _set_ticks(held, ticked):
+        """The held screen's ticks for the rows that have an action. Nothing else is changed."""
+        for group in held["screen"]["groups"]:
+            for row in group["rows"]:
+                if row["action"]:
+                    row["ticked"] = row["key"] in ticked
+
+    def _take_ticks(self, msg):
+        """The HUD's tick state for the held look (a tick changed). Another look's id is ignored; nothing is saved."""
+        held = self.first_look
+        if held is not None and msg.get("look") == held["id"]:
+            self._set_ticks(held, self._ticked(msg))
+
+    @staticmethod
+    def _ticked_now(held):
+        """The keys ticked on the held screen now, saved or not (the voice commands use these)."""
+        return {row["key"] for group in held["screen"]["groups"] for row in group["rows"]
+                if row["action"] and row.get("ticked")}
+
+    def _first_look_save(self, held, ticked):
+        """The Save button and "save my mail choices": the ticks are kept as the choices. Worker thread."""
+        kb_store.save_choices(mail_first_look.choice_items(held["screen"], ticked))
+        mail_first_look.answered()
+        self._set_ticks(held, ticked)
+
+    async def _first_look_collect(self, job, *args):
+        """One first-look job for a voice turn: in a worker thread, under the mail job lock. Returns its messages for
+        the caller to send, or None when another mail job is running."""
+        if not self.mail_job_lock.acquire(blocking=False):
+            return None
+        out = []
+
+        def work():
+            try:
+                job(out.append, *args)
+            except mail_first_look.Stopped:
+                out.append(self._first_look_result("Stopped."))
+            except Exception as error:
+                log.error("First look action failed: %s", type(error).__name__)   # the type only
+                text = str(error) if isinstance(error, google_auth.GoogleError) else "I couldn't do that on Google."
+                out.append(self._first_look_result(text))
+        try:
+            await asyncio.to_thread(work)
+        finally:
+            self.mail_job_lock.release()
+        return out
+
+    async def _mail_voice(self, name, hindi):
+        """(spoken reply, question or None) for a voice command (mail_voice.py). Personal computer only. A move and the
+        cleanup switch open a yes or no and change nothing before it; save and off act at once."""
+        if not settings.is_personal():
+            return settings.off_text("Google"), None
+        if name == "cleanup_off":
+            await asyncio.to_thread(settings.save_mail_rules, False)
+            await self.send(self.settings_message())
+            return VOICE_MAIL_OFF[hindi], None
+        if name == "cleanup_on":
+            if not google_auth.can_change_mail():
+                return google_auth.CHANGE_TEXT, None
+            if settings.mail_rules():
+                return VOICE_MAIL_ALREADY_ON[hindi], None
+            text = ("मेल क्लीनअप चालू करूँ? तब Friday आपके नियमों से मेल खुद हटा या आर्काइव कर सकता है। हाँ या नहीं?" if hindi
+                    else "Turn on mail cleanup? Friday may then move mail by your rules, on its own. Yes or no?")
+            return text, {"text": text, "kind": "mail_rules_on", "query": "", "context": "", "pending": None,
+                          "hindi": hindi}
+        held = self.first_look
+        if held is None:
+            return VOICE_LOOK_FIRST[hindi], None
+        if name == "save":
+            await asyncio.to_thread(self._first_look_save, held, self._ticked_now(held))
+            await self.send({"type": "first_look", "state": "saved", "message": VOICE_SAVED[0]})
+            return VOICE_SAVED[hindi], None
+        if not google_auth.can_change_mail():
+            return google_auth.CHANGE_TEXT, None
+        messages = await self._first_look_collect(self._first_look_pick, held, name, self._ticked_now(held))
+        if messages is None:
+            return BUSY_MAIL_TEXT, None
+        spoken, question = None, None
+        for message in messages:
+            await self.send(message)
+            if message.get("type") == "first_look_confirm":
+                question = self._first_look_question(message, held, hindi)
+            elif message.get("type") == "google_result":
+                spoken = message.get("message")
+        if question is None:
+            return spoken or FIRST_LOOK_NOTHING, None
+        return question["text"], question
+
+    async def _undo_voice(self, scope, hindi):
+        """(spoken reply, question or None) for "undo last action" / "undo today's cleanup" (mail_voice.py). The table
+        opens as before (its Undo button stays). The question counts the batches that a yes would put back. Nothing
+        is changed here; no question when nothing is there to put back."""
+        if not settings.is_personal():
+            return settings.off_text("Google"), None
+        status = google_auth.status()
+        if status != "connected":
+            return ("Your Google sign-in has expired. Open Settings and connect Google again." if status == "expired"
+                    else "Google isn't connected. Open Settings and press Connect Google."), None
+        if not google_auth.can_change_mail():
+            return google_auth.CHANGE_TEXT, None
+        view, _, _ = await asyncio.to_thread(self._mail_open, "all")
+        await self.send(view)
+        batches, count = await asyncio.to_thread(mail_actions.pending_undo, scope)
+        if count == 0:
+            return VOICE_UNDO_NONE[hindi], None
+        text = (f"{count} मेल वापस करूँ? हाँ या नहीं।" if hindi
+                else f"Put back {counted(count, 'mail')}? Yes or no.")
+        return text, {"text": text, "kind": "undo_voice", "query": "", "context": "", "pending": None,
+                      "scope": scope, "batches": sorted(batches), "count": count, "hindi": hindi}
+
+    async def _undo_voice_answer(self, asked, yes):
+        """The yes to a spoken undo: puts back exactly the counted batches, under the mail job lock. Only yes acts."""
+        hindi = bool(asked.get("hindi"))
+        if not yes:
+            return VOICE_NOT_CHANGED[hindi], None, None
+        if not settings.is_personal():
+            return settings.off_text("Google"), None, None
+        if not google_auth.can_change_mail():
+            return google_auth.CHANGE_TEXT, None, None
+        if not self.mail_job_lock.acquire(blocking=False):
+            return BUSY_MAIL_TEXT, None, None
+        try:
+            self.mail_stop.clear()
+            text = await asyncio.to_thread(self._undo_voice_apply, asked)
+        finally:
+            self.mail_job_lock.release()
+        await self.send(self._mail_result(text))
+        return text, None, None
+
+    def _undo_voice_apply(self, asked):
+        """The undo of the counted batches (worker thread). The same wording as the Undo button."""
+        hindi = bool(asked.get("hindi"))
+        count, failed = mail_actions.undo(asked["scope"], should_stop=self.mail_stop.is_set,
+                                          batches=set(asked["batches"]))
+        self._store_private_action(private_items.undo_text(count))
+        if count == 0 and failed == 0:
+            text = VOICE_UNDO_NONE[hindi]
+        else:
+            text = f"{count} मेल वापस किए।" if hindi else f"Put back {counted(count, 'mail')}."
+            if failed:
+                text += f" {failed} could not be put back."
+        if self.mail_stop.is_set():
+            text += " Stopped."
+        return text
+
+    @staticmethod
+    def _first_look_question(message, held, hindi):
+        """The yes or no for a spoken move: the counts as the Confirm line gives them, and the pending Confirm's token."""
+        total, senders = message["total"], len(message["senders"])
+        trash = message["kind"] == "trash"
+        if hindi:
+            text = f"{total} मेल {senders} भेजने वाले से {'ट्रैश में डालूँ' if trash else 'आर्काइव करूँ'}? हाँ या नहीं।"
+        else:
+            text = (f"Move {counted(total, 'mail')} from {counted(senders, 'sender')} to Trash? Yes or no." if trash
+                    else f"Archive {counted(total, 'mail')} from {counted(senders, 'sender')}? Yes or no.")
+        return {"text": text, "kind": "first_look_voice", "query": "", "context": "", "pending": None,
+                "look": held["id"], "token": message["token"], "hindi": hindi}
+
+    async def _first_look_voice_answer(self, asked, yes):
+        """The yes or no to a spoken move. Only yes acts, and only when the look and the pending Confirm still are the
+        ones the question named. The Confirm is used once: a screen Confirm that ran first leaves nothing for a yes."""
+        hindi = bool(asked.get("hindi"))
+        pending, held = self.first_look_confirm, self.first_look
+        ours = pending is not None and pending["token"] == asked["token"]
+        if not yes:
+            if ours:
+                self.first_look_confirm = None           # a no clears the pending Confirm
+            return VOICE_NOT_CHANGED[hindi], None, None
+        if not settings.is_personal():
+            return settings.off_text("Google"), None, None
+        if not google_auth.can_change_mail():
+            return google_auth.CHANGE_TEXT, None, None
+        if not (ours and held is not None and held["id"] == asked["look"] and pending["look"] == asked["look"]):
+            return STALE_TEXT, None, None
+        self.first_look_confirm = None                    # one use
+        messages = await self._first_look_collect(self._first_look_apply, pending)
+        if messages is None:
+            self.first_look_confirm = pending             # busy: the Confirm waits, as it did
+            return BUSY_MAIL_TEXT, None, None
+        spoken = None
+        for message in messages:
+            await self.send(message)
+            if message.get("type") == "google_result":
+                spoken = message.get("message")
+        return spoken or "No mail was changed.", None, None
+
+    async def _mail_rules_voice_answer(self, asked, yes):
+        """The yes to "turn on mail cleanup?": a fresh Windows Hello check now (an earlier unlock does not count). Only
+        a verified check turns the switch on; any other answer leaves it off."""
+        hindi = bool(asked.get("hindi"))
+        if not yes:
+            return VOICE_MAIL_STAYS_OFF[hindi], None, None
+        if not settings.is_personal():
+            return settings.off_text("Google"), None, None
+        if not google_auth.can_change_mail():
+            return google_auth.CHANGE_TEXT, None, None
+        verdict = await asyncio.to_thread(winhello.verify, VOICE_HELLO)
+        if verdict == winhello.VERIFIED:
+            await asyncio.to_thread(settings.save_mail_rules, True)
+            await self.send(self.settings_message())
+            return VOICE_MAIL_ON[hindi], None, None
+        if verdict == winhello.UNAVAILABLE:
+            return VOICE_HELLO_NO[hindi], None, None
+        return VOICE_MAIL_STAYS_OFF[hindi], None, None
+
     async def first_look_hud(self, msg):
         """The first look's messages from the HUD. Each one must name the held look's id, else it is stale."""
+        kind = msg.get("type")
         if not settings.is_personal():           # refused with the Google sentence; nothing is read or changed
             await self.send(self._first_look_result(settings.off_text("Google")))
             return
-        kind = msg.get("type")
+        if kind == "first_look_ticks":           # a tick changed on the panel: kept for the voice commands, nothing else
+            self._take_ticks(msg)
+            return
         if kind == "first_look_run":
             self.start_first_look()          # while reading, a second request does nothing new
             return
@@ -1796,13 +2042,7 @@ class Friday:
             await self.send(self._first_look_result(STALE_TEXT))
             return
         if kind == "first_look_save":
-            ticked = self._ticked(msg)
-            await asyncio.to_thread(kb_store.save_choices, mail_first_look.choice_items(held["screen"], ticked))
-            await asyncio.to_thread(mail_first_look.answered)
-            for group in held["screen"]["groups"]:
-                for row in group["rows"]:
-                    if row["action"]:
-                        row["ticked"] = row["key"] in ticked
+            await asyncio.to_thread(self._first_look_save, held, self._ticked(msg))
             await self.send({"type": "first_look", "state": "saved", "message": "Saved your choices."})
         elif kind == "first_look_dismiss":
             await asyncio.to_thread(mail_first_look.answered)
@@ -2469,6 +2709,9 @@ class Friday:
         Sync and cheap: it reads no mail and changes nothing."""
         focus = self._fresh_focus()
         if focus is None:
+            # no mail on the screen: an action that names a mail gets one fixed sentence (no model, nothing changed)
+            if mail_followup.names_mail_action(text) and google_auth.status() == "connected":
+                return ("say", "check_first", 0)
             return None
         asked = mail_followup.request(text)
         if asked is None:
@@ -2596,8 +2839,8 @@ class Friday:
             if not ready:
                 line = mail_explain.line("unavailable", hindi)
                 return line, line, None
-            text, cut = mail_explain.body_text(item["id"])
-            if mail_explain.looks_secret(item["subject"], text):
+            text, cut, checked = mail_explain.body_text(item["id"])
+            if mail_explain.looks_secret(item["subject"], checked):      # the whole text, before links and the cut
                 line = mail_explain.line("secret", hindi)
                 return line, line, self._explain_show(item, "", text)
             answer = mail_explain.explain(item["sender"], item["subject"], text, hindi)
@@ -2702,6 +2945,7 @@ class Friday:
         stream (wake.MicStream) and closes it when it must yield. A name with its request in the same breath
         hands the open stream and its queue to the round (one-breath)."""
         detector = wake.UtteranceDetector(talk.SAMPLE_RATE)
+        self._loop = asyncio.get_running_loop()
         while True:
             try:
                 if self._wake_must_yield():
@@ -2712,7 +2956,8 @@ class Friday:
                 self._drop_wake_backlog()
                 switch = settings.talk_interrupt()        # read once per pass
                 ear = bargein.Ear(detector, self.barge,
-                                  lambda: switch and self.state == "speaking" and self.false_alarms < 2)
+                                  lambda: switch and self.state == "speaking" and self.false_alarms < 2,
+                                  scan=self._scan_block if stop_scan_mode() != "off" else None)
                 self.wake_recording = True
                 try:
                     mic = self._wake_mic_ready()
@@ -2874,6 +3119,59 @@ class Friday:
         if await asyncio.to_thread(self._stop_by_sound, utterance, skip_head):
             return STOP_SOUND_TEXT
         return text
+
+    def _scan_block(self, block):
+        """One microphone block, given by the wake loop's Ear in the microphone thread, while a reply plays (phase
+        "playing"): fed to the stop-sound scan (stopword.Scanner). A due check with sound in it is handed to the loop.
+        Never blocks the microphone and never raises."""
+        try:
+            if stop_scan_mode() == "off" or self.phase() != "playing":
+                return
+            if self._stop_templates is None:
+                self._stop_templates = stopword.load()
+            if not self._stop_templates:
+                return
+            with self._scan_lock:
+                if self._scan is None:
+                    self._scan = stopword.Scanner(self._stop_templates)
+                scanner = self._scan
+            if scanner.feed(block) and self._loop is not None:
+                windows = scanner.windows()
+                if windows:
+                    self._loop.call_soon_threadsafe(self._start_stop_scan, scanner, windows)
+        except Exception as error:
+            log.warning("stop scan failed: %s", type(error).__name__)
+
+    def _start_stop_scan(self, scanner, windows):
+        """On the loop: starts the check of these windows, unless one is still running (this due check is skipped)."""
+        if self._scan_task is not None and not self._scan_task.done():
+            return
+        self._scan_task = asyncio.create_task(self._run_stop_scan(scanner, windows))
+
+    async def _run_stop_scan(self, scanner, windows):
+        """The check in a worker thread, then its counts. A result that comes after its reply ended is dropped. Mode
+        "on": the first match in the reply cuts it, exactly as a heard stop word does (_heard_during_reply)."""
+        try:
+            distance = await asyncio.to_thread(scanner.check, windows)
+            if self._scan is not scanner:
+                return
+            scanner.note(distance, len(windows))
+            if distance < stopword.MATCH_DISTANCE and stop_scan_mode() == "on" and not scanner.cut:
+                scanner.cut = True
+                text = STOP_SOUND_TEXT
+                pause = pause_words.is_pause(text, self._question_open())
+                self._cut_reply(window=is_hold(text) or pause, pause=pause)
+                log.info("stop scan: stopped the reply (distance %.2f)", distance)
+        except Exception as error:
+            log.warning("stop scan check failed: %s", type(error).__name__)
+
+    def _end_stop_scan(self):
+        """The reply's speech has ended: its scan is detached and its counts logged (numbers only)."""
+        with self._scan_lock:
+            scanner, self._scan = self._scan, None
+        stats = scanner.take() if scanner is not None else None
+        if stats is not None:
+            log.info("stop scan: windows %d, best %.2f, matches %d", stats["windows"], stats["best"], stats["matches"])
 
     def _stop_by_sound(self, utterance, skip_head):
         """True when the utterance sounds like the saved stop word. Runs in a worker thread. The whole utterance is
@@ -3696,6 +3994,7 @@ class Friday:
         belong to the one left, so both end here. A later yes or no must not answer them inside the new one."""
         self._end_voice_session("conversation switch")
         self.pick = None
+        self.news_session = None                 # the filing's highlights belong to the conversation left
         self.mail_group = None                   # a mail group session belongs to the conversation left too
         self.explain_pick = None                 # so does a "which one?" about mail
         self.mail_focus = None                   # and the mail on the screen, for follow-ups
@@ -3724,11 +4023,15 @@ class Friday:
                                                   "pending": None}))
         return "Send this to Claude?", ask_id, f"Send this to Claude?\n\n{sent}"
 
-    def _stays_here(self, question):
-        """True when the question is about private items or the portfolio: it is never sent to Claude, approved or not."""
+    def _private_question(self, question):
+        """The private checks of _stays_here, without the company-name match: a filing's follow-up may name a company."""
         if medicines.is_request(question) or medicines.names_medicine(question):
             return True                                       # a medicine sentence is never sent to Claude
-        if private_items.phrase(question) is not None or local_chat._private_facts_present(question):
+        return private_items.phrase(question) is not None or local_chat._private_facts_present(question)
+
+    def _stays_here(self, question):
+        """True when the question is about private items or the portfolio: it is never sent to Claude, approved or not."""
+        if self._private_question(question):
             return True
         try:
             return portfolio_chat.match(question, self._portfolio_known(), [], False) is not None
@@ -3766,6 +4069,12 @@ class Friday:
             return await self._check_google_now(asked), local_chat.route_label("instant"), None
         if asked["kind"] == "mail_group":          # a spoken action on a mail group: only yes changes mail
             return await self._group_answer(asked, yes)
+        if asked["kind"] == "first_look_voice":    # a spoken move of the first look: only yes acts (mail_voice.py)
+            return await self._first_look_voice_answer(asked, yes)
+        if asked["kind"] == "mail_rules_on":       # the cleanup switch by voice: a fresh Windows Hello check after yes
+            return await self._mail_rules_voice_answer(asked, yes)
+        if asked["kind"] == "undo_voice":          # a spoken undo: only yes puts back the counted batches
+            return await self._undo_voice_answer(asked, yes)
         if asked["kind"] in ("send_claude", "claude") and not settings.is_personal():
             return settings.off_text("Claude"), None, None     # Claude is off here: nothing is sent or stored
         if asked["kind"] == "send_claude":
@@ -4262,6 +4571,8 @@ class Friday:
         kind = asked["kind"]
         if kind == "price_alert":                      # "Shall I tell you?": yes, short, silent or no (portfolio_alerts)
             return await self._alert_answer(answer, hindi_flag)
+        if kind == "news_escalate":                    # "Claude, ChatGPT or self?" about an unclear filing
+            return await self._news_escalate_answer(asked, answer)
         if kind == "price_broker":                     # the choice: only a use command chooses; yes or no changes nothing
             reply = broker_sync.CHOICE_SAY if yes else broker_sync.CHOICE_NO
             return _pick(reply, hindi_flag), local_chat.route_label("instant"), None, None
@@ -4395,7 +4706,10 @@ class Friday:
                 raise
             self.calendar_wake.clear()
             try:
+                before = memory.directives()
                 await asyncio.to_thread(calendar_sync.sync)
+                if memory.directives() != before:      # the sync added, renamed or ticked a task: the HUD follows
+                    await self.send({"type": "panels", "data": memory.panels()})
             except asyncio.CancelledError:
                 raise
             except Exception as error:
@@ -4682,15 +4996,21 @@ class Friday:
             return None
 
     def _alerts_tell(self, mode, hindi):
-        """The waiting alerts for a yes ("full") or short answer, removed or kept as deliver says. Returns the text."""
+        """The waiting alerts for a yes ("full") or short answer, removed or kept as deliver says. Returns (spoken, shown):
+        the links of company news are shown, never spoken. The first told unclear filing is kept for its question."""
         moment = portfolio_alerts.now()
         state = portfolio_store.alert_state()
         told, waiting = portfolio_alerts.deliver(state.get("waiting", []), moment, mode)
         state["waiting"] = waiting
         portfolio_store.save_alert_state(state)
+        self._news_unclear = next((item for item in told if item["kind"] == "news" and item.get("unclear")
+                                   and news_escalate.should_ask(item.get("filing", ""))), None) if mode == "full" else None
         if not told:
-            return _pick(portfolio_alerts.NOTHING_WAITING, hindi)
-        return portfolio_alerts.short_text(told, hindi) if mode == "short" else portfolio_alerts.full_text(told, hindi)
+            text = _pick(portfolio_alerts.NOTHING_WAITING, hindi)
+            return text, text
+        spoken = portfolio_alerts.short_text(told, hindi) if mode == "short" else portfolio_alerts.full_text(told, hindi)
+        links = portfolio_alerts.links(told)
+        return spoken, "\n".join([spoken] + links) if links else spoken
 
     async def _alert_answer(self, word, hindi):
         """The answer to "Shall I tell you?": yes, short or silent tell the waiting alerts after the Hello check; no keeps
@@ -4701,18 +5021,157 @@ class Friday:
             result = await asyncio.to_thread(private_items.GATE.unlock, self.PRIVATE_PROMPT)
             if result != "verified":
                 return private_items.reply("unlock", result, hindi), local_chat.route_label("instant"), None, None
-        reply = self._alerts_tell("short" if word == "short" else "full", hindi)
-        return reply, local_chat.route_label("instant"), None, None
+        spoken, shown = self._alerts_tell("short" if word == "short" else "full", hindi)
+        line, ask_id = self._open_escalation(hindi)
+        if line:
+            spoken, shown = f"{spoken} {line}", f"{shown} {line}"
+        return spoken, local_chat.route_label("instant"), (shown if shown != spoken else None), ask_id
 
     async def _alerts_now(self, hindi):
-        """"price alerts": what waits, told after the Hello check (it names companies). Nothing waiting says so at once."""
+        """"price alerts": what waits, told after the Hello check (it names companies). Nothing waiting says so at once.
+        Returns (reply, shown, ask_id); shown is None when it is the reply."""
         if not portfolio_store.alert_state().get("waiting"):
-            return _pick(portfolio_alerts.NOTHING_WAITING, hindi)
+            return _pick(portfolio_alerts.NOTHING_WAITING, hindi), None, None
         if not private_items.GATE.unlocked():
             result = await asyncio.to_thread(private_items.GATE.unlock, self.PRIVATE_PROMPT)
             if result != "verified":
-                return private_items.reply("unlock", result, hindi)
-        return self._alerts_tell("full", hindi)
+                return private_items.reply("unlock", result, hindi), None, None
+        spoken, shown = self._alerts_tell("full", hindi)
+        line, ask_id = self._open_escalation(hindi)
+        if line:
+            spoken, shown = f"{spoken} {line}", f"{shown} {line}"
+        return spoken, (shown if shown != spoken else None), ask_id
+
+    def _open_escalation(self, hindi):
+        """The question after a told unclear filing: ("", None) when there is none or another question is open. One at a
+        time; the filing's text is kept with the question, in memory only."""
+        item, self._news_unclear = self._news_unclear, None
+        if item is None or self.asks.current() is not None:
+            return "", None
+        line = news_escalate.ASK[1] if hindi else news_escalate.ASK[0]
+        ask_id = self.asks.open(self._with_print({"text": line, "kind": "news_escalate", "query": "", "context": "",
+                                                  "pending": None, "hindi": hindi, "filing": item["filing"]}))
+        asyncio.create_task(self._expire_ask(ask_id))
+        return line, ask_id
+
+    async def _news_escalate_answer(self, asked, answer):
+        """The answer to "Will you read it, or shall I ask Claude or ChatGPT?": only the chosen service gets the filing's
+        text, and only after this answer. Returns (reply, answered_by, shown, ask_id)."""
+        hindi = bool(asked.get("hindi"))
+        label = local_chat.route_label("instant")
+        if answer == "self":
+            return _pick(NEWS_SELF, hindi), label, None, None
+        if not settings.is_personal():
+            return settings.off_text("Claude" if answer == "claude" else "ChatGPT"), None, None, None
+        name = "Claude" if answer == "claude" else "ChatGPT"
+        reply = await asyncio.to_thread(self._ask_news_service, answer, news_escalate.prompt(asked.get("filing", "")))
+        if reply is None:
+            return news_escalate.unavailable(answer), label, None, None
+        self.news_session = news_escalate.Session(service=answer, filing=asked.get("filing", ""), turns=[],
+                                                  last=time.monotonic())
+        used = local_chat.route_label("claude", brain.DEFAULT_MODEL) if answer == "claude" else label
+        return (f"{name}'s highlights: {reply}\nAsk {name} if you have more questions, or say done.", used, None, None)
+
+    def _ask_news_service(self, service, text):
+        """The text from Claude or ChatGPT, with no tools and no history; None when the service fails. ChatGPT gets its
+        own thread, ended after the answer."""
+        if service == "claude":
+            reply = self.brain.ask_once(text)
+            return None if brain.failed(reply) or not reply.strip() else reply
+        engine = chatgpt.ChatGPT(system_prompt="")
+        try:
+            reply = engine.ask(text)
+        finally:
+            engine.end_conversation()
+            engine.stop()
+        return None if reply in (chatgpt.SORRY, chatgpt.NOT_SIGNED_IN) or not reply.strip() else reply
+
+    def _news_session_live(self):
+        """True while a filing's session is open: ten minutes since its last question, and private items still open.
+        Otherwise the session ends here."""
+        session = self.news_session
+        if session is None:
+            return False
+        if not private_items.GATE.unlocked() or not news_escalate.live(session, time.monotonic()):
+            self.news_session = None
+            return False
+        return True
+
+    async def _news_followup(self, follow):
+        """"ask Claude ..." or "ask ChatGPT ..." while the session is live, or "done". The question goes with this filing
+        and this session's own turns only, with no yes. Returns (reply, answered_by, shown)."""
+        label = local_chat.route_label("instant")
+        service, question = follow
+        session = self.news_session
+        if service == "done":
+            self.news_session = None
+            return "Okay.", label, None
+        if not question:
+            return "What should I ask?", label, None
+        if not news_escalate.may_send(question) or self._private_question(question):
+            return news_escalate.STAYS_HERE, label, None
+        sent = news_escalate.followup(session, question)
+        reply = await asyncio.to_thread(self._ask_news_service, service, sent)
+        if reply is None:
+            return news_escalate.unavailable(service), label, None
+        if portfolio_chat.ADVICE.search(reply.lower()):
+            reply = news_escalate.ADVICE_LINE
+        session.turns.append((question, reply))
+        session.last = time.monotonic()
+        name = "Claude" if service == "claude" else "ChatGPT"
+        return reply, label, f"Sent to {name}:\n\n{sent}\n\n{reply}"
+
+    async def news_loop(self):
+        """Company news (news_watch.py): every 600 s the feeds are read for the owner's companies, the summaries due are
+        made, and the Economic Times lines are shown after 18:30 while private items are open. Personal computer only."""
+        while True:
+            try:
+                await self._news_tick()
+            except asyncio.CancelledError:
+                raise
+            except Exception as error:               # the type only: the text can name a company
+                log.error("Company news check stopped: %s", type(error).__name__)
+            await asyncio.sleep(NEWS_TICK_SECONDS)
+
+    def _news_companies(self):
+        return news_rules.companies(portfolio_store.holdings(), list(portfolio_store.watches()),
+                                    portfolio_store.followed(), portfolio_store.known())
+
+    async def _news_tick(self):
+        """One poll, then the summaries due, then the Economic Times lines (after 18:30, once a day, only with private
+        items open; otherwise they wait). The news state is saved here; the waiting items join the price alerts' list."""
+        if not settings.is_personal():
+            return
+        moment = portfolio_alerts.now()
+        local = quotes._ist(moment)
+        today = local.date().isoformat()
+        try:
+            state = news_store.load()
+        except news_store.StoreError:
+            log.error("Company news file couldn't be read; it was left as it is.")
+            return
+        waiting = await asyncio.to_thread(news_watch.poll, self._news_companies(), moment, settings.local_model(),
+                                          state, read=news_feeds.read)
+        told = list(waiting)
+        for which in news_watch.due(moment, state):
+            found = news_watch.summary(which, moment, state, False)
+            if found is not None:
+                told.append(found)
+        if local.hour * 60 + local.minute >= 18 * 60 + 30 and state["done"].get("et", "") != today \
+                and private_items.GATE.unlocked():
+            state["done"]["et"] = today
+            lines = news_watch.et_message(moment, state)
+            if lines:
+                await self.say_line("friday", lines)
+        try:
+            news_store.save(state)
+        except news_store.StoreError:
+            log.error("Company news file couldn't be saved.")
+        if told:
+            alert = portfolio_store.alert_state()    # no await between this load and its save: no update is lost
+            alert["waiting"] = portfolio_alerts.add_waiting(alert.get("waiting", []), told)
+            portfolio_store.save_alert_state(alert)
+        log.info("company news: %d new, %d summaries", len(waiting), len(told) - len(waiting))
 
     async def _price_questions(self, moment, checking, targets):
         """The two price-source questions, each only when no other question is open: the choice once ever (when a level
@@ -4945,6 +5404,8 @@ class Friday:
                     if asked["kind"] == "price_alert":   # yes, no, short or silent; any other request is None
                         answer = portfolio_alerts.answer_word(wake.strip_name(text))
                         silent = answer is not None and (answer == "silent" or self.muted)
+                    if asked["kind"] == "news_escalate":     # "claude", "chatgpt" or self; anything else is None
+                        answer = news_escalate.answer(wake.strip_name(text))
                     if asked["kind"] == "cdsl_company":  # a word; anything else is None and the company waits
                         answer = cdsl_import.answer_word(wake.strip_name(text))
             # a change request ("I have 50 BEL shares", "sell target 450") is a portfolio change, never a memory or reminder
@@ -4959,6 +5420,7 @@ class Friday:
             portfolio_command = None if yes_only else portfolio_change.command(text or "")   # "backup portfolio", "restore portfolio"
             broker_key = None if yes_only or not settings.is_personal() else broker_sync.sync_command(text or "")   # "sync upstox"
             alerts_command = not yes_only and asked is None and settings.is_personal() and portfolio_alerts.command(text or "")
+            news_follow = None if yes_only or not self._news_session_live() else news_escalate.follow_up(text or "")   # "ask Claude ..." about a filing shown
             price_cmd = None if yes_only or not settings.is_personal() else broker_sync.price_command(text or "")   # "use zerodha"
             chosen = None if yes_only else self._take_pick(text)   # a number that answers an open "which one?"
             explain_chosen = None if yes_only else self._explain_take(text)   # the same, for "which one?" about mail
@@ -4982,7 +5444,7 @@ class Friday:
                     reply, answered_by, shown, ask_id = await self._portfolio_answer(asked, answer)
                 else:
                     reply, answered_by, shown = await self._answer_ask(asked, answer)
-                private = private or asked["kind"] in ("mail_group", "medicine", "check_google") + PORTFOLIO_ASKS   # group, medicine, offer and portfolio turns are private
+                private = private or asked["kind"] in ("mail_group", "medicine", "check_google") + PORTFOLIO_ASKS + VOICE_MAIL_ASKS   # group, medicine, offer, portfolio and voice mail turns are private
                 keep_focus = asked["kind"] in ("mail_group", "local", "send_claude") or (
                     asked["kind"] == "check_google" and asked["service"] == "mail")   # a mail action, a chat's yes or no, the mail offer
                 keep_private = asked["kind"] == "local" and bool(getattr(asked.get("pending"), "private", False))
@@ -5000,6 +5462,8 @@ class Friday:
                     tier, store_engine = 1, "instant"
                 if asked["kind"] in ("medicine", "check_google"):
                     tier, store_engine = 1, "instant"
+                if asked["kind"] in VOICE_MAIL_ASKS:     # the yes or no of a voice mail command: private, not counted
+                    tier, store_engine, portfolio_turn = 1, "instant", True
             elif ask_again:                      # Gemma's reply was rejected: the fixed line asks again, no model (_ask_again_due)
                 give_up = self._ask_again_step()
                 reply, tier, store_engine = (GIVE_UP_LINE if give_up else ASK_AGAIN_LINE), 1, "instant"
@@ -5036,7 +5500,7 @@ class Friday:
                 portfolio_turn = True                # M5b: a portfolio request is never counted
                 private, store_engine, tier = True, "instant", 1
                 answered_by = local_chat.route_label("instant")
-                reply = await self._alerts_now(in_hindi)
+                reply, shown, ask_id = await self._alerts_now(in_hindi)
                 self._store_portfolio(text, reply, answered_by, started)
             elif price_cmd is not None:          # "use zerodha", "login zerodha": the price source; no company named, no model
                 portfolio_turn = True                # M5b: a portfolio request is never counted
@@ -5072,6 +5536,28 @@ class Friday:
                 reply, tier = "Yes?", 1
                 listen_again = True
                 keep_focus = True                    # the name alone: the mail on the screen is still the one meant
+            elif not yes_only and (voice_undo := mail_voice.undo_command(text)) is not None:
+                # "undo last action" / "undo today's cleanup": the table opens, and a yes or no with the count is asked
+                private = True
+                store_engine = "instant"
+                answered_by = local_chat.route_label("instant")
+                tier = 1
+                portfolio_turn = True                # M5b: an undo is never counted
+                reply, question = await self._undo_voice(*voice_undo)
+                if question is not None:
+                    ask_id = self.asks.open(self._with_print(question))     # Yes and No on the line; 30 seconds
+            elif not yes_only and (voice_mail := mail_voice.command(
+                    text, these=self.first_look is not None and settings.is_personal())) is not None:
+                # The spoken first-look and cleanup commands (mail_voice.py): private like the other mail requests, no
+                # model. A move or the cleanup switch asks yes or no first; only that yes changes anything.
+                private = True
+                store_engine = "instant"
+                answered_by = local_chat.route_label("instant")
+                tier = 1
+                portfolio_turn = True                # M5b: a mail command is never counted
+                reply, question = await self._mail_voice(*voice_mail)
+                if question is not None:
+                    ask_id = self.asks.open(self._with_print(question))     # Yes and No on the line; 30 seconds
             elif not yes_only and mail_rules_request(text):
                 # "show my mail rules": the panel opens on the screen; nothing from the rules goes into the reply or a model
                 private = True
@@ -5143,9 +5629,14 @@ class Friday:
                 tier = 1
                 keep_focus = True
                 if follow[0] == "say":
-                    reply = (mail_followup.only(follow[2], in_hindi) if follow[1] == "only" else
-                             mail_followup.which(in_hindi) if follow[1] == "which" else
-                             mail_followup.no_more(in_hindi))
+                    if follow[1] == "only":
+                        reply = mail_followup.only(follow[2], in_hindi)
+                    elif follow[1] == "check_first":
+                        reply = mail_followup.check_first(in_hindi)
+                    elif follow[1] == "which":
+                        reply = mail_followup.which(in_hindi)
+                    else:
+                        reply = mail_followup.no_more(in_hindi)
                     explain_window = follow[1] == "which"        # "which one?" opens the window, as the mail picker's does
                 elif follow[0] == "explain":
                     reply, shown, view = await asyncio.to_thread(
@@ -5223,7 +5714,7 @@ class Friday:
                 answered_by = local_chat.route_label("local", settings.local_model()) if used else local_chat.route_label("instant")
                 store_engine = "instant"
                 tier = 1
-            elif not yes_only and (portfolio := await asyncio.to_thread(self._portfolio_turn, text)) is not None:
+            elif not yes_only and news_follow is None and (portfolio := await asyncio.to_thread(self._portfolio_turn, text)) is not None:
                 portfolio_turn = True                # M5b: a portfolio request is never counted
                 # Portfolio questions (v0.2.64): the local model only, whatever engine is selected. Private like the mail
                 # turns above: stored private on both sides, never logged, never the "ask Claude" text.
@@ -5260,6 +5751,10 @@ class Friday:
             elif conv_cmd is not None:           # "list conversations", "resume ...", "archive this conversation"
                 reply, reload_view = await asyncio.to_thread(self._conversation_command, *conv_cmd)
                 tier = 1
+            elif news_follow is not None:        # "ask Claude/ChatGPT ..." or "done" about a filing: sent with no new yes
+                portfolio_turn = True            # M5b: a portfolio request is never counted
+                private, store_engine, tier = True, "instant", 1
+                reply, answered_by, shown = await self._news_followup(news_follow)
             elif ask_question is not None:       # "ask Claude ...": shown first, sent only after a yes
                 reply, ask_id, shown = await asyncio.to_thread(self._prepare_claude_send, ask_question)
                 tier = 1
@@ -5653,6 +6148,7 @@ class Friday:
             stats = self.barge.take_stats()
             if stats is not None:
                 log.info(talk_over_line(stats))           # the talk-over numbers when the speech ends: never words or audio
+            self._end_stop_scan()                         # the stop-sound numbers of this reply: never words or audio
             self.sessions.set_state(sessions.LOCAL_ID, "idle")
         self.send_from_thread({"type": "level", "value": 0})
 
@@ -6294,6 +6790,7 @@ async def lifespan(app):
     private_items.GATE.start_watch()        # a Windows lock closes private items within 2 seconds (winhello.py)
     friday.wake_task = asyncio.create_task(friday.wake_loop())
     friday.announce_task = asyncio.create_task(friday.announce_loop())
+    friday.news_task = asyncio.create_task(friday.news_loop())     # company news: every 600 s (news_watch.py)
     friday.alert_task = asyncio.create_task(friday.alert_loop())      # price alerts: every 300 s in market hours (portfolio_alerts.py)
     friday.ollama_task = asyncio.create_task(friday.ollama_loop())
     friday.sessions_task = asyncio.create_task(friday.sessions_loop())

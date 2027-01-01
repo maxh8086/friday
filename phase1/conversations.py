@@ -23,6 +23,8 @@ import time
 import uuid
 from pathlib import Path
 
+import google_titles
+
 HERE = Path(__file__).parent
 DIR = HERE / "data" / "conversations"    # tests point this at a temporary folder
 TITLE_CHARS = 60
@@ -178,6 +180,10 @@ def append(turn, now=None, conv_id=None):
             entry["private"] = True
         if turn.get("action"):                   # an action line (a mail change): private, and never sent to the model
             entry["action"] = True
+        if turn.get("local_only") or google_titles.mentions(entry["text"]):
+            entry["local_only"] = True           # names a title made on Google: kept from Claude and ChatGPT (see brain.catch_up)
+        if entry["role"] == "assistant" and conv["turns"] and conv["turns"][-1].get("role") == "user":
+            _pair_local(conv["turns"][-1], entry)   # a question and its reply are one exchange: both or neither
         sources = [url for url in (turn.get("sources") or []) if isinstance(url, str)]
         if sources:                              # the pages read, listed under the reply in the Transcript
             entry["sources"] = sources
@@ -187,6 +193,12 @@ def append(turn, now=None, conv_id=None):
         conv["last_used"] = t
         _save(conv)
         return conv
+
+
+def _pair_local(question, reply):
+    """A question and its reply are marked together: when either is local_only, both are."""
+    if reply.get("local_only") or question.get("local_only"):
+        question["local_only"] = reply["local_only"] = True
 
 
 def mark():
@@ -367,6 +379,11 @@ def _turns_from(items, engine):
         text = item.get("text", item.get("content"))
         if role in ("user", "assistant") and isinstance(text, str):
             turns.append({"role": role, "text": text, "engine": engine, "model": ""})
+            if google_titles.mentions(text):
+                turns[-1]["local_only"] = True
+    for question, reply in zip(turns, turns[1:]):      # a question and its reply are one exchange
+        if question["role"] == "user" and reply["role"] == "assistant":
+            _pair_local(question, reply)
     return turns
 
 

@@ -181,7 +181,7 @@ def catch_up(turns, seen):
     the Local engine, or all of them for a new session): the newest 20 exchanges and 12,000 characters at
     most, and it says when older turns were left out. "" when nothing is unseen."""
     unseen = list(turns or [])[max(0, int(seen or 0)):]
-    unseen = [turn for turn in unseen if not (isinstance(turn, dict) and turn.get("private"))]   # engines never get them
+    unseen = [turn for turn in unseen if not (isinstance(turn, dict) and (turn.get("private") or turn.get("local_only")))]   # engines never get them
     if not unseen:
         return ""
     kept, size = [], 0
