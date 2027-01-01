@@ -119,6 +119,20 @@ def _ensure_schema(conn):
             raise KBError("the memory database has a schema version this Friday does not know")
 
 
+_READ_ONLY = False          # a secondary PC: every write raises KBError (sync sets it; see kb_sync.apply_at_start)
+UNSENT = "memory.db.unsent"  # the memory this PC had when it became secondary (kept, never merged)
+LOCAL_META = ("llama_server_path",)   # kept on this PC when a copy is restored
+
+
+def set_read_only(flag):
+    global _READ_ONLY
+    _READ_ONLY = bool(flag)
+
+
+def read_only():
+    return _READ_ONLY
+
+
 def _open():
     try:
         PATH.parent.mkdir(parents=True, exist_ok=True)
@@ -127,6 +141,8 @@ def _open():
         raise KBError("the memory database cannot be opened") from error
     try:
         _ensure_schema(conn)
+        if _READ_ONLY:
+            conn.execute("PRAGMA query_only=ON")
     except sqlite3.Error as error:
         conn.close()
         raise KBError("the memory database cannot be read") from error
@@ -146,6 +162,93 @@ def _db():
         raise KBError(f"the memory database failed ({type(error).__name__})") from error
     finally:
         conn.close()
+
+
+# ---------------------------------------------------------------------------
+# Sync copies (kb_sync). A copy is SQLite's backup of the whole file; nothing here reads a sync folder.
+# ---------------------------------------------------------------------------
+def snapshot(target):
+    """Copies the live database to target with SQLite's backup function."""
+    conn = _open()
+    dst = None
+    try:
+        target = Path(target)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        dst = sqlite3.connect(target)
+        conn.backup(dst)
+    except (OSError, sqlite3.Error) as error:
+        raise KBError("the memory copy could not be made") from error
+    finally:
+        if dst is not None:
+            dst.close()
+        conn.close()
+
+
+def _layout(conn):
+    tables = {}
+    for (name,) in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'"):
+        if not name.startswith("sqlite_"):
+            tables[name] = {row[1] for row in conn.execute(f'PRAGMA table_info("{name}")')}
+    return tables
+
+
+def unknown_layout(source):
+    """True when the copy at source has a table or column that a fresh database of this Friday lacks: a newer
+    Friday wrote it, so this one must not restore it."""
+    fresh = sqlite3.connect(":memory:")
+    try:
+        for statement in SCHEMA:
+            fresh.execute(statement)
+        known = _layout(fresh)
+    finally:
+        fresh.close()
+    try:
+        other = sqlite3.connect(Path(source).as_uri() + "?mode=ro", uri=True)
+        try:
+            found = _layout(other)
+        finally:
+            other.close()
+    except sqlite3.Error as error:
+        raise KBError("the memory copy cannot be read") from error
+    return any(name not in known or not (columns <= known[name]) for name, columns in found.items())
+
+
+def restore_from(source):
+    """Replaces the live memory with the copy at source, all at once (SQLite's backup, one transaction). This PC's
+    own llama_server_path is kept. It uses its own connection, so it works while the memory is read-only; a reader
+    that is already in the file makes it wait until that read ends."""
+    local = {key: meta_get(key) for key in LOCAL_META}
+    origin = None
+    live = None
+    try:
+        origin = sqlite3.connect(Path(source).as_uri() + "?mode=ro", uri=True)
+        origin.execute("SELECT count(*) FROM sqlite_master").fetchone()   # a damaged copy fails before anything changes
+        PATH.parent.mkdir(parents=True, exist_ok=True)
+        live = sqlite3.connect(PATH, timeout=5)
+        origin.backup(live)
+        with live:
+            for key in LOCAL_META:
+                live.execute("DELETE FROM meta WHERE key = ?", (key,))
+                if local[key] is not None:
+                    live.execute("INSERT INTO meta (key, value) VALUES (?, ?)", (key, local[key]))
+    except (OSError, sqlite3.Error) as error:
+        raise KBError("the memory copy could not be restored") from error
+    finally:
+        if origin is not None:
+            origin.close()
+        if live is not None:
+            live.close()
+
+
+def keep_unsent():
+    """Keeps the memory as it is now in memory.db.unsent, or .unsent-2, -3 and so on. Never replaces a kept copy."""
+    number = 1
+    target = PATH.with_name(UNSENT)
+    while target.exists():
+        number += 1
+        target = PATH.with_name(f"{UNSENT}-{number}")
+    snapshot(target)
+    return target
 
 
 # ---------------------------------------------------------------------------
@@ -689,7 +792,10 @@ def _bump_asked(conn, day, tid):
 
 def count_asked(text, now):
     """Counts one 'asked' for each Person, Project or Topic the request names (whole words, once per request).
-    Called once per typed or spoken request, never for Friday's replies. Never raises: returns how many were counted."""
+    Called once per typed or spoken request, never for Friday's replies. Never raises: returns how many were counted.
+    A read-only memory (a secondary PC) counts nothing and logs nothing."""
+    if _READ_ONLY:
+        return 0
     try:
         tokens = _words(text)
         if not tokens:
