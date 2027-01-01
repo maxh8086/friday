@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** A second Personal PC restores Friday's memory from encrypted copies in the OneDrive folder, and only one PC writes memory.
+**Goal:** A second PC of the same profile restores Friday's memory from encrypted copies in the OneDrive folder, and only one PC writes memory.
 
 **Architecture:** `sync_files.py` holds the file names, the encryption and the folder. `kb_sync.py` holds roles, claims, copies and restore. `kb_store` gets one read-only switch, so a secondary cannot write memory from any caller.
 
@@ -12,8 +12,8 @@
 
 ## Where this differs from the spec (decided 2027-01-01)
 
-- The owner chose the **OneDrive folder** for the Personal profile (section 1a said Google Drive). Google Drive is not built.
-- The **Work** profile is refused with "Sync on a work computer comes with the work setup." (plan item 4.1).
+- The owner chose the **OneDrive folder** for both profiles (section 1a said Google Drive for Personal). Google Drive is not built.
+- A **Work** PC syncs through the work OneDrive. This is the copies only: classic Outlook (plan item 4.1) is not started. The company's permission is not confirmed.
 - Section 5's "newer database version" check compares tables and columns, because `SCHEMA_VERSION` stays 1 when tables are added.
 - A secondary blocks every memory write, not only remember, forget and correct.
 - Copied: exactly section 6's list. Not copied, left as a follow-up: `vault/`, medicines, news, portfolio, picture notes, `hearing_words.txt`.
@@ -25,7 +25,7 @@
 - No test reads or writes the real OneDrive folder or `phase1/data`; no test uses the network.
 - Memory, passphrase and device name never go to a model, the request log, the turn log, the conversation store or a log line.
 - Nothing is written to the folder until the user presses "Turn on sync".
-- Folder: `%OneDriveConsumer%\Friday sync` only. Never `%OneDrive%` or `%OneDriveCommercial%`, which may be a work account.
+- Folder by profile: Personal `%OneDriveConsumer%\Friday sync`, Work `%OneDriveCommercial%\Friday sync`. Never `%OneDrive%`, and never the other profile's folder. No profile chosen: no sync.
 - Key: scrypt n=2**15, r=8, p=1, maxmem 64 MiB, 32 bytes, random 16-byte salt; AES-GCM with a fresh 12-byte nonce per file.
 - Passphrase: at least 10 characters, typed twice when it is set.
 - Check interval 900 s. Kept: the newest copy and the last one of each of the previous 7 days.
@@ -37,7 +37,7 @@
 ## Review Focus
 
 1. A copy or claim that OneDrive has only half synced, or cannot download offline: nothing changes, tried again later.
-2. No OneDrive, or only a work OneDrive: sync cannot be turned on and says why.
+2. No OneDrive, or only the other profile's OneDrive: sync cannot be turned on and says why.
 3. A second PC turns sync on before the first PC's files arrive: the earlier claim wins; the later PC becomes secondary, keeps its memory as `.unsent` and asks for the passphrase.
 4. A restore while Friday is writing memory: the database stays readable, no partial restore.
 5. The passphrase appearing in a log, an error message or a reply: it never does.
@@ -54,10 +54,10 @@
 - `header(blob: bytes) -> dict`; `open_sealed(blob: bytes, kind: str, profile: str, key: bytes) -> bytes`
 - `SyncError(Exception)` with a sentence safe to show; `BadFile(SyncError)`, `OtherProfile(SyncError)`
 - `Name(kind, generation: int, at_ms: int, device: str)` named tuple; `filename(name) -> str` gives `claim-000001-<at_ms 13 digits>-<12 hex>.fsy` (`copy-` likewise); `parse(filename) -> Name | None`
-- `onedrive_folder(env=os.environ) -> Path | None`: `<OneDriveConsumer>\Friday sync` when `OneDriveConsumer` is an existing folder.
+- `onedrive_folder(profile: str, env=os.environ) -> Path | None`: `\Friday sync` under `OneDriveConsumer` (`"personal"`) or `OneDriveCommercial` (`"work"`) when that is an existing folder; any other profile gives `None`.
 - `Folder(path)`: `list() -> list[Name]` (foreign names ignored; missing folder is empty), `read(name) -> bytes`, `write(name, data)` (temporary file, then rename; never overwrites), `delete(name)`. `OSError` becomes `SyncError`.
 
-- [ ] Write the failing tests: `test_seal_round_trip`; `test_wrong_key_is_bad_file`; `test_truncated_file_is_bad_file`; `test_changed_header_is_bad_file`; `test_other_profile_refused`; `test_other_kind_refused`; `test_no_plain_text_in_sealed_file` (payload `b"Asha likes tea"` absent); `test_names_round_trip_and_foreign_names_ignored` (including OneDrive's `claim-...-PCNAME.fsy` conflict copy); `test_onedrive_folder_ignores_work_variables` (only `OneDrive` and `OneDriveCommercial` set gives `None`).
+- [ ] Write the failing tests: `test_seal_round_trip`; `test_wrong_key_is_bad_file`; `test_truncated_file_is_bad_file`; `test_changed_header_is_bad_file`; `test_other_profile_refused`; `test_other_kind_refused`; `test_no_plain_text_in_sealed_file` (payload `b"Asha likes tea"` absent); `test_names_round_trip_and_foreign_names_ignored` (including OneDrive's `claim-...-PCNAME.fsy` conflict copy); `test_onedrive_folder_follows_the_profile` (each profile gets only its own variable; `OneDrive` alone or an empty profile gives `None`).
 - [ ] Run `pytest tests/test_sync_files.py -q`; expect import failure.
 - [ ] Implement; run; expect all pass.
 - [ ] Commit `feat: sync file format and OneDrive folder`.
@@ -78,7 +78,7 @@
 
 ### Task 3: Roles, claims and copies
 
-**Files:** Create `phase1/kb_sync.py`, `phase1/tests/test_kb_sync.py`. Modify `phase1/tests/conftest.py` (autouse: `kb_sync.STATE` in `tmp_path`, `OneDriveConsumer` and `OneDrive` removed from the environment).
+**Files:** Create `phase1/kb_sync.py`, `phase1/tests/test_kb_sync.py`. Modify `phase1/tests/conftest.py` (autouse: `kb_sync.STATE` in `tmp_path`, `OneDriveConsumer`, `OneDriveCommercial` and `OneDrive` removed from the environment).
 
 **Interfaces:**
 - Consumes Tasks 1 and 2; `settings.profile()`; `google_auth.protect/unprotect` (DPAPI, faked in tests as elsewhere).
@@ -92,7 +92,7 @@
 
 Rules: owner claim = highest generation, then earlier time, then lower device id. A copy counts only when its generation and device are those of the winning claim of that generation; the newest is the highest (generation, time). A primary re-reads claims before every upload and uploads only when the digest of database plus settings changed. A secondary downloads only a newer copy.
 
-- [ ] Write the failing tests, with two temporary "PCs" sharing one temporary folder: `test_first_pc_writes_generation_1_and_a_copy`; `test_second_pc_becomes_secondary_and_keeps_unsent`; `test_wrong_passphrase_changes_nothing`; `test_short_passphrase_refused`; `test_secondary_pulls_newer_copy_only`; `test_settings_travel`; `test_take_over_adds_next_generation`; `test_old_primary_demotes_before_upload_and_keeps_unsent`; `test_take_over_fails_cleanly_when_copy_unreadable`; `test_new_passphrase_locks_other_pc_until_typed`; `test_new_passphrase_on_empty_pc_starts_fresh`; `test_newer_layout_refused_with_update_message`; `test_same_generation_earlier_claim_wins` (Review Focus 3); `test_losers_copy_is_ignored`; `test_retention_keeps_newest_and_seven_days`; `test_retention_never_deletes_foreign_files`; `test_half_synced_newest_copy_changes_nothing` (Review Focus 1); `test_no_onedrive_cannot_turn_on` (Review Focus 2); `test_work_profile_refused`; `test_no_readable_text_in_folder`.
+- [ ] Write the failing tests, with two temporary "PCs" sharing one temporary folder: `test_first_pc_writes_generation_1_and_a_copy`; `test_second_pc_becomes_secondary_and_keeps_unsent`; `test_wrong_passphrase_changes_nothing`; `test_short_passphrase_refused`; `test_secondary_pulls_newer_copy_only`; `test_settings_travel`; `test_take_over_adds_next_generation`; `test_old_primary_demotes_before_upload_and_keeps_unsent`; `test_take_over_fails_cleanly_when_copy_unreadable`; `test_new_passphrase_locks_other_pc_until_typed`; `test_new_passphrase_on_empty_pc_starts_fresh`; `test_newer_layout_refused_with_update_message`; `test_same_generation_earlier_claim_wins` (Review Focus 3); `test_losers_copy_is_ignored`; `test_retention_keeps_newest_and_seven_days`; `test_retention_never_deletes_foreign_files`; `test_half_synced_newest_copy_changes_nothing` (Review Focus 1); `test_no_onedrive_cannot_turn_on` (Review Focus 2); `test_work_pc_uses_only_the_work_folder`; `test_no_profile_cannot_turn_on`; `test_copy_from_other_profile_refused`; `test_no_readable_text_in_folder`.
 - [ ] Run, expect fail; implement; run, expect pass. Commit `feat: sync roles, claims and encrypted copies`.
 
 ### Task 4: What a secondary must not do
@@ -117,7 +117,7 @@ Rules: owner claim = highest generation, then earlier time, then lower device id
 
 **Files:** Modify `phase1/hud/next.html` (default screen) and `phase1/hud/index.html` (`/classic`). Create `phase1/tests/test_hud_sync.py`.
 
-A "Memory on another PC" block: state line, device name, two password inputs (`autocomplete="new-password"`), buttons Turn on sync, Make this PC primary, Set a new passphrase (confirm first), Turn off. Hidden on a work computer. Inputs are cleared after sending. Note under it: "Friday saves an encrypted copy of its memory and a few settings in your personal OneDrive. Without the passphrase it cannot be opened. On another PC, wait for the Friday sync folder to appear before turning sync on."
+A "Memory on another PC" block: state line, device name, two password inputs (`autocomplete="new-password"`), buttons Turn on sync, Make this PC primary, Set a new passphrase (confirm first), Turn off. Shown once the computer's kind is chosen. Inputs are cleared after sending. Note under it: "Friday saves an encrypted copy of its memory and a few settings in your OneDrive (your work OneDrive on a work computer). Without the passphrase it cannot be opened. On another PC, wait for the Friday sync folder to appear before turning sync on."
 
 - [ ] Write the failing text tests for both pages: the ids, `type="password"`, the five message types, the note.
 - [ ] Run, expect fail; implement; run, expect pass.
@@ -134,4 +134,4 @@ A "Memory on another PC" block: state line, device name, two password inputs (`a
 
 ## Needs a real second PC (stated in the PR)
 
-OneDrive actually carrying the files between PCs; how long that takes; Files On-Demand downloading on read; the take-over and demotion across two machines; DPAPI and Windows sign-in on the second PC; the calendar showing on both (section 9).
+OneDrive, personal and work, actually carrying the files between PCs; whether the company allows it; how long that takes; Files On-Demand downloading on read; the take-over and demotion across two machines; DPAPI and Windows sign-in on the second PC; the calendar showing on both (section 9).
