@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.2.114 (branch `feat/hud-swap`)
+
+- `/` now opens the new HUD (`/next`); the old page moved to `/classic`. It no longer loads Google Fonts.
+- The new HUD has the Claude Haiku and Sonnet buttons, the reason when it is offline, Study this week in System vitals and the key hints.
+- Space presses a focused button; arrow keys move between the Mail and Today's tasks tabs; a skip link leads to the message box.
+- On a phone, System vitals and Study this week are under Tasks.
+
 ## v0.2.113 (branch `feat/portfolio-cdsl-import`)
 
 - "Import demat mails" asks once for permission to read CDSL's transaction mail, then asks "watchlist or portfolio?" for each new company the last year's mails name. After that Friday looks for new mail once a day and says only that there are new companies.
