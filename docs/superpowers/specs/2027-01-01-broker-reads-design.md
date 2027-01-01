@@ -82,7 +82,7 @@ Lists are read to the last page (up to 20 pages); if more remain, Friday says "a
 
 ## Reply type: full, short or silent (owner, 1 January)
 
-The owner can choose silent replies during office hours, and change the reply type by voice. It applies to broker answers and trigger news (our call: other replies of Friday's stay as they are).
+The owner can choose silent replies during office hours or when more than the owner's voice is in the room, and change the reply type by voice. It applies to broker answers and trigger news (our call: other replies of Friday's stay as they are).
 
 | Type | Spoken | Shown |
 |---|---|---|
@@ -93,6 +93,9 @@ The owner can choose silent replies during office hours, and change the reply ty
 * By voice, with fixed phrases in English, Hindi and Hinglish: "broker replies short" (or full, silent). The choice is kept. One request can carry it too: "upstox funds silent".
 * Office hours are off until turned on, in Settings, with a start and end time (09:00 to 18:00, Monday to Friday, to begin with), or by voice: "silent in office hours". Inside them the type is silent.
 * Inside office hours, a spoken change of type holds until those hours end. A word in the request holds for that request only.
+* **Others in the room** is a second choice, off until turned on, in Settings or by voice: "silent when others are here". With it on, replies are silent for 10 minutes after Friday hears a voice that does not match the owner's voice print. She checks the speech the wake listening already picks up; only the time of the last such voice is kept, in memory. It needs the owner's voice to be learned, and says so if it is not.
+* Its limits: someone who does not speak is not noticed, nothing is heard while wake listening is off, and a TV or radio may count as another voice (the reply is then silent, which is the safe side).
+* A spoken change of type overrides this too, until 10 minutes pass with no other voice.
 * The mute button still wins: muted is silent. The Windows Hello unlock is unchanged.
 
 ## Telling when a trigger executes (owner, 1 January)
