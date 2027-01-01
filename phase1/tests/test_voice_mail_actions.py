@@ -490,3 +490,80 @@ def test_the_hindi_question_and_the_undo_is_private(env, personal, monkeypatch, 
     assert env.j._reply_private is True
     say(env, "हाँ")
     assert last_spoken(env).replace("।", ".") == "12 मेल वापस किए."
+
+
+# ---------------------------------------------------------------------------
+# "these mails now": the same as "their mail now", only while the first look is open on a personal computer
+# ---------------------------------------------------------------------------
+THESE_PHRASES = [
+    ("trash these mails now", "trash", False),
+    ("trash these mail now", "trash", False),
+    ("archive these mails now", "archive", False),
+    ("archive these mail now", "archive", False),
+    ("ये मेल अभी ट्रैश करो", "trash", True),
+    ("इन मेल अभी आर्काइव करो", "archive", True),
+    ("yeh mail abhi trash karo", "trash", False),
+    ("ye mails abhi trash karo", "trash", False),
+    ("in mail abhi archive karo", "archive", False),
+    ("ट्रैश करो ये मेल अभी", "trash", True),
+    ("archive karo in mails abhi", "archive", False),
+    ("trash karo yeh mail abhi", "trash", False),
+]
+
+
+@pytest.mark.parametrize("text,name,hindi", THESE_PHRASES)
+def test_these_phrases_are_commands_only_when_asked_for_these(text, name, hindi):
+    assert mail_voice.command(text, these=True) == (name, hindi)
+    assert mail_voice.command(text) is None
+
+
+@pytest.mark.parametrize("text", [
+    "archive these mails", "archive these", "trash these", "trash these mails", "trash these mails tomorrow",
+    "trash these mails now and archive them", "ये मेल ट्रैश करो", "trash those mails now",
+])
+def test_these_without_now_or_other_sentences_are_not_commands(text):
+    assert mail_voice.command(text, these=True) is None
+
+
+def test_these_open_look_asks_the_counted_mails_and_yes_moves_them(env, personal, monkeypatch, mail_changes, no_model):
+    in_inbox(mail_changes, trash_rows())
+    look = held_look(env, monkeypatch, rows=trash_rows() + usual_rows())
+    ticked(env, look)
+    before = len(posts(mail_changes))
+    say(env, "trash these mails now")
+    assert last_spoken(env) == "Move 12 mails from 1 sender to Trash? Yes or no."
+    assert env.j.asks.current() is not None and env.j.asks.current()["kind"] == "first_look_voice"
+    assert len(posts(mail_changes)) == before
+    say(env, "yes")
+    moved = posts(mail_changes)[before:]
+    assert len(moved) == 12 and all(c[1].endswith("/trash") for c in moved)
+    assert last_spoken(env) == "Moved 12 mails to Trash."
+
+
+def spy_voice(monkeypatch, env_):
+    """Records each call of the voice branch's handler (it answers nothing, so the test only counts calls)."""
+    calls = []
+
+    async def spy(self, name, hindi):
+        calls.append(name)
+        return "spy", None
+    monkeypatch.setattr(type(env_.j), "_mail_voice", spy)
+    return calls
+
+
+def test_these_with_the_look_closed_falls_through(env, personal, monkeypatch, mail_changes, no_model):
+    in_inbox(mail_changes, trash_rows())
+    calls = spy_voice(monkeypatch, env)
+    for text in ("trash these mails now", "archive these mail now"):
+        say(env, text)
+    assert calls == [] and env.j.asks.current() is None
+    assert sent(env, "first_look_confirm") == [] and posts(mail_changes) == []
+
+
+def test_these_on_a_work_computer_falls_through(env, personal, monkeypatch, hello, mail_changes, no_model):
+    look = held_look(env, monkeypatch, rows=trash_rows())      # the look opens on a personal computer first
+    monkeypatch.setattr(settings, "is_personal", lambda: False)
+    calls = spy_voice(monkeypatch, env)
+    say(env, "trash these mails now")
+    assert calls == [] and env.j.asks.current() is None
+    assert sent(env, "first_look_confirm") == [] and posts(mail_changes) == [] and hello.calls == 0
