@@ -302,6 +302,15 @@ def real_sqlite_vec():
 
 
 @pytest.fixture(autouse=True)
+def isolated_browsing_history(tmp_path, monkeypatch):
+    """Chrome's User Data folder and the copy folder go to temporary folders, never to the real Chrome profile."""
+    import browsing_history
+    monkeypatch.setattr(browsing_history, "USER_DATA", tmp_path / "chrome_user_data")
+    monkeypatch.setattr(browsing_history, "TMP", tmp_path / "browsing_tmp")
+    yield
+
+
+@pytest.fixture(autouse=True)
 def no_calendar_memory_thread(monkeypatch):
     """A calendar request starts no calendar memory sync thread in a test: no test reads Google from a background
     thread. kb_calendar's own tests start a sync by calling the function they check."""
