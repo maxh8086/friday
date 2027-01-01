@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.2.140 (branch `fix/mail-open-grid-gap`)
+
+- Placed `.t.conv` in row 1 and `.vreset` in row 2 of `.grid` while `body.mail-open` is active on desktop (`>= 701px`), eliminating the empty 12-row grid gap so the Chat composer, **Reset voice lock**, and **`Voice lock: waiting for someone to say Friday`** remain 100% visible at `1280x720`, `1024x768`, `1440x900`, `1920x1080`, and `2560x1440`.
+
 ## v0.2.139 (branch `fix/first-look-column-tags`)
 
 - **In-column kind filter chips:** Replaced the standalone `Filter by kind` dropdown above the First Look table with clickable kind filter tag chips inside the **Content / Filter** column cells and an inline active-filter chip + `Clear` button in the column header (`next.html`, `index.html`).
