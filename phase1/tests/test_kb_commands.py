@@ -809,7 +809,7 @@ def _paused_mail():
     _load(*_batch(address=MAIL_ADDRESS, count=10, handled=0))      # the sender is known; no habit yet
     sid = _sender_id(MAIL_ADDRESS)
     kb_store.set_habit(sid, "promotions", "trash", "confirmed")
-    kb_store.add_moved([("moved-1", sid, "trash")], START)
+    kb_store.add_moved([("moved-1", sid, "trash", "promotions")], START)
     kb_store.mark_restored("moved-1", START)
     return sid
 
@@ -839,7 +839,7 @@ def test_paused_question_names_the_restored_mail():
     _paused_mail()
     book = memory_gated(True)
     assert book.handle("what did you want to ask me") == \
-        "You restored a mail my rule moved, from Acme Deals. Keep the rule? Say yes or no."
+        "You restored promotions mail my rule moved, from Acme Deals. Keep the rule? Say yes or no."
 
 
 def test_habit_question_is_private_when_locked_and_names_no_sender():

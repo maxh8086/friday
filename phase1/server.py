@@ -348,6 +348,7 @@ VOICE_LOOK_FIRST = ("Say \"look at my mail again\" first.", "पहले \"look
 VOICE_MAIL_ASKS = ("first_look_voice", "mail_rules_on", "undo_voice")     # the yes or no questions of these commands (private turns)
 VOICE_UNDO_NONE = ("Nothing to put back.", "वापस करने के लिए कुछ नहीं है।")
 VOICE_HELLO = "Friday: check your identity to turn on mail cleanup."
+RULES_PASS_SECONDS = 300.0         # a spoken request from the owner's voice lets the mail rules panel's buttons work this long
 VOICE_SAVED = ("Saved your choices.", "आपके चुनाव सेव कर दिए।")
 VOICE_MAIL_ON = ("Mail cleanup is on.", "मेल क्लीनअप चालू है।")
 VOICE_MAIL_STAYS_OFF = ("Mail cleanup stays off.", "मेल क्लीनअप बंद ही रहेगा।")
@@ -645,6 +646,7 @@ class Friday:
         self.loop = None
         private_items.GATE.on_change = self._private_changed     # the transcript is resent when private items open or close
         self.calendar_wake = None      # an asyncio.Event: calendar_sync_loop syncs at once when it is set
+        self.rules_pass_until = 0.0    # time.monotonic() until which the mail rules panel's buttons work after a voice pass
         memory.on_change = self.wake_calendar    # a change to the to-do list syncs the Friday calendar at once
         self.state = "idle"
         self.model = settings.claude_model()     # Claude Haiku or Sonnet, as saved
@@ -1255,6 +1257,46 @@ class Friday:
         except Exception as error:               # a failed score log never loses the request; no words or vectors logged
             log.warning("request score not logged: %s", type(error).__name__)
 
+    def _rules_pass_live(self):
+        """True while a voice pass of the owner lets the mail rules panel's buttons work. It ends at once when the
+        Windows screen is locked (or cannot be read)."""
+        if time.monotonic() >= self.rules_pass_until:
+            return False
+        if winhello.locked_screen():
+            self.rules_pass_until = 0.0
+            return False
+        return True
+
+    async def _owner_voice(self, clip):
+        """True when this one spoken clip scores as the owner's voice. Any error, no enrolled print, no embedder or no
+        clip means not the owner. Nothing is written to the score log; the verdict is not kept."""
+        if clip is None:
+            return False
+        try:
+            print_ = await asyncio.to_thread(speakers.load, voicelock.MODEL_PATH.name)
+            embed = await asyncio.to_thread(self._speaker_embedder)
+            if print_ is None or embed is None:
+                return False
+            value = await asyncio.to_thread(speakers.clip_score, embed, clip, talk.SAMPLE_RATE, print_)
+            return speakers.verdict(value) == "owner"
+        except Exception as error:               # the type only: no words, vectors or scores are logged
+            log.warning("owner voice not checked (%s)", type(error).__name__)
+            return False
+
+    async def _rules_access(self, clip=None, hindi=False):
+        """(True, None) when the mail rules panel may show or change: the gate is open, a voice pass is live, this
+        clip is the owner's voice (which starts the pass; the gate stays closed), or Windows Hello verifies. Otherwise
+        (False, the locked reply). Hello is never asked while the voice passes."""
+        if private_items.GATE.unlocked() or self._rules_pass_live():
+            return True, None
+        if await self._owner_voice(clip):
+            self.rules_pass_until = time.monotonic() + RULES_PASS_SECONDS
+            return True, None
+        result = await asyncio.to_thread(private_items.GATE.unlock, self.PRIVATE_PROMPT)
+        if result == winhello.VERIFIED:
+            return True, None
+        return False, private_items.reply("unlock", result, hindi)
+
     async def _log_request_score(self, audio):
         """A spoken request from a wake, one-breath or follow-up round, once a print is enrolled: its score is logged
         as request (speakers.log). The clip itself is not kept. Talk-button and talk-over rounds are not logged."""
@@ -1336,7 +1378,7 @@ class Friday:
             self._finish_turn("other_voice", turn=turn)          # a yes from another voice: nothing runs, the question stays open
             await self.set_state("idle")
             return
-        await self.handle(self._yes_text(text), source="voice", ask_again=self._ask_again_due(text))
+        await self.handle(self._yes_text(text), source="voice", ask_again=self._ask_again_due(text), clip=audio)
         try:
             await self._offer_enrolment(hindi=hindi_replies.wants(text))   # the first spoken request brings the offer once
         except Exception as error:               # the request has already run: an offer failure loses nothing
@@ -1362,10 +1404,10 @@ class Friday:
             return
         text = self._yes_text(text)                              # "Friday yes" -> "yes" when it answers the open question
         if self.asks.current() is not None and websearch.answer_kind(wake.strip_name(text)):
-            await self.handle(text, source="voice")              # "yes" / "no" to the open search question
+            await self.handle(text, source="voice", clip=audio)  # "yes" / "no" to the open search question
             return
         if self.memory_book.answers(wake.strip_name(text)):
-            await self.handle(text, source="voice")              # "yes" / "no" to "Forget this?": not an echo of it
+            await self.handle(text, source="voice", clip=audio)  # "yes" / "no" to "Forget this?": not an echo of it
             return
         if self.pause_hold:
             self._words_at = time.monotonic()            # the user is still talking: silence counts from these words
@@ -1395,7 +1437,7 @@ class Friday:
             self._finish_turn("noise")
             await self._listen_again_in_window("one-word noise")   # ignored, nothing shown; the window stays open
             return
-        await self.handle(text, source="voice", ask_again=self._ask_again_due(text))
+        await self.handle(text, source="voice", ask_again=self._ask_again_due(text), clip=audio)
 
     async def typed_request(self, text, label=None):
         """A typed message is always taken: an open listen is dropped (what the microphone heard is not sent) and a
@@ -1881,7 +1923,7 @@ class Friday:
                 return google_auth.CHANGE_TEXT, None
             if settings.mail_rules():
                 return VOICE_MAIL_ALREADY_ON[hindi], None
-            text = ("मेल क्लीनअप चालू करूँ? तब Friday आपके नियमों से मेल खुद हटा या आर्काइव कर सकता है। हाँ या नहीं?" if hindi
+            text = ("मेल क्लीनअप चालू करूँ? तब Friday आपके नियमों से मेल खुद हटा या आर्काइव कर सकती है। हाँ या नहीं?" if hindi
                     else "Turn on mail cleanup? Friday may then move mail by your rules, on its own. Yes or no?")
             return text, {"text": text, "kind": "mail_rules_on", "query": "", "context": "", "pending": None,
                           "hindi": hindi}
@@ -1971,7 +2013,8 @@ class Friday:
         total, senders = message["total"], len(message["senders"])
         trash = message["kind"] == "trash"
         if hindi:
-            text = f"{total} मेल {senders} भेजने वाले से {'ट्रैश में डालूँ' if trash else 'आर्काइव करूँ'}? हाँ या नहीं।"
+            who = f"{senders} {'भेजने वाले' if senders == 1 else 'भेजने वालों'}"
+            text = f"{total} मेल {who} से {'ट्रैश में डालूँ' if trash else 'आर्काइव करूँ'}? हाँ या नहीं।"
         else:
             text = (f"Move {counted(total, 'mail')} from {counted(senders, 'sender')} to Trash? Yes or no." if trash
                     else f"Archive {counted(total, 'mail')} from {counted(senders, 'sender')}? Yes or no.")
@@ -3626,13 +3669,20 @@ class Friday:
         for action, count in sorted(result["moved_by"].items()):
             self._record_mail_change(private_items.what_for(action), [], count)
 
-    async def mail_rules_send(self, kind="mail_rules_open", msg=None):
+    async def mail_rules_send(self, kind="mail_rules_open", msg=None, granted=False, hindi=False):
         """The rules panel: open it (also after an answer or a stop). Only a personal computer with Google connected
-        reads the rules; the rules shown are marked shown after the panel is sent. Nothing goes into the conversation."""
+        reads the rules; the rules shown are marked shown after the panel is sent. Nothing goes into the conversation.
+        The owner must be confirmed (an open gate, a live voice pass, or Windows Hello) unless granted already; when it
+        is not, the panel is sent with no rules and no questions, and nothing is applied."""
         msg = msg or {}
         if not settings.is_personal():
             await self.send(self._mail_rules_panel(text=settings.off_text("Google")))
             return
+        if not granted:
+            ok, locked = await self._rules_access(None, hindi=hindi)
+            if not ok:
+                await self.send(self._mail_rules_panel(text=locked))
+                return
         if kind in ("mail_rules_answer", "mail_rules_stop"):
             # a local change only: applied without Google and while a mail job is busy; it moves no mail
             await asyncio.to_thread(self._mail_rules_apply, kind, msg)
@@ -3671,7 +3721,7 @@ class Friday:
             log.warning("Mail rules panel failed (%s)", type(error).__name__)     # the type only
             return self._mail_rules_panel(text=MAIL_RULES_FAILED), []
         panel = self._mail_rules_panel(result=result, asks=asks)
-        return panel, [(rule["sender_id"], rule["action"]) for rule in result["preview"]]
+        return panel, [(rule["sender_id"], rule["category"], rule["action"]) for rule in result["preview"]]
 
     def _mail_rules_answer(self, msg):
         """A yes or no to one question on the panel: only a key of a question the panel is asking now counts."""
@@ -3682,20 +3732,22 @@ class Friday:
                 return
 
     def _mail_rules_stop(self, msg):
-        """Stop on a rule: its habits are refused and the rule goes. Only a rule key (sender_id:action) that is on now."""
+        """Stop on a rule: its habit row for that category is refused and the rule goes. Only a rule key
+        (sender_id:action:category) that is on now counts; a key without a category is ignored."""
         parsed = mail_rules.parse_key(msg.get("key"))
-        if parsed is None or parsed[2] is not None:
+        if parsed is None or parsed[2] is None:
             return
-        sid, action, _ = parsed
-        if (sid, action) in {(r["sender_id"], r["action"]) for r in kb_store.rules(time.time())}:
-            kb_store.refuse_rule(sid, action)
+        sid, action, category = parsed
+        if (sid, action, category) in {(r["sender_id"], r["action"], r["category"]) for r in kb_store.rules(time.time())}:
+            kb_store.refuse_rule(sid, action, category)
 
     def _mail_rules_panel(self, result=None, asks=(), text=None):
         """The panel's message. It has display names only: no Gmail ids, and an address only where there is no name."""
         message = {"type": "mail_rules", "enabled": settings.mail_rules(), "rules": [], "asks": []}
         for entry in (result or {}).get("preview", []):
             message["rules"].append({
-                "key": f"{entry['sender_id']}:{entry['action']}", "sender": entry["name"] or entry["address"],
+                "key": f"{entry['sender_id']}:{entry['action']}:{entry['category']}",
+                "sender": entry["name"] or entry["address"], "category": entry["category"],
                 "action": entry["action"], "state": "preview" if entry["days_left"] > 0 else "ready",
                 "days_left": entry["days_left"],
                 "mails": [{"sender": m.get("sender") or m.get("address") or "", "subject": m.get("subject") or ""}
@@ -5254,7 +5306,10 @@ class Friday:
     def _private_changed(self, state):
         """The gate opened or closed (from any thread): the transcript is resent so private lines appear or hide.
         During a turn the resend waits (_resend_for_private), so the turn's own lines are not wiped.
-        The pages are told at once (private_state), even during a turn, so an open Memory view drops its private rows."""
+        The pages are told at once (private_state), even during a turn, so an open Memory view drops its private rows.
+        A closed gate also ends a voice pass for the mail rules panel."""
+        if not state:
+            self.rules_pass_until = 0.0
         if self.loop is not None:
             self.send_from_thread({"type": "private_state", "open": bool(state)})
         if getattr(self, "busy", False):
@@ -5292,6 +5347,7 @@ class Friday:
             result = await asyncio.to_thread(private_items.GATE.unlock, self.PRIVATE_PROMPT)
         else:
             private_items.GATE.lock()
+            self.rules_pass_until = 0.0
             result = "locked"
         return private_items.reply(kind, result, in_hindi)
 
@@ -5315,10 +5371,11 @@ class Friday:
             result = await asyncio.to_thread(private_items.GATE.unlock, self.PRIVATE_PROMPT)
         else:
             private_items.GATE.lock()
+            self.rules_pass_until = 0.0
             result = "locked"
         await self.say_line("friday", private_items.reply(kind, result, in_hindi))
 
-    async def handle(self, text, source="typed", label=None, ask_again=False):
+    async def handle(self, text, source="typed", label=None, ask_again=False, clip=None):
         self.user_spoke = True                   # the user is talking or typing: the logon greeting is skipped
         self.last_request_at = time.time()       # someone is here: medicine questions may be asked for 5 minutes
         if self.voice_session is not None:
@@ -5561,7 +5618,8 @@ class Friday:
                 if question is not None:
                     ask_id = self.asks.open(self._with_print(question))     # Yes and No on the line; 30 seconds
             elif not yes_only and mail_rules_request(text):
-                # "show my mail rules": the panel opens on the screen; nothing from the rules goes into the reply or a model
+                # "show my mail rules": the panel opens on the screen; nothing from the rules goes into the reply or a model.
+                # The owner must be the one asking (this clip's voice, else Windows Hello) before the reply is decided.
                 private = True
                 store_engine = "instant"
                 answered_by = local_chat.route_label("instant")
@@ -5569,8 +5627,12 @@ class Friday:
                 if not settings.is_personal():
                     reply = settings.off_text("Google")
                 else:
-                    reply = MAIL_RULES_LINE[1 if in_hindi else 0]
-                    asyncio.create_task(self.mail_rules_send())
+                    granted, locked = await self._rules_access(clip, hindi=in_hindi)
+                    if granted:
+                        reply = MAIL_RULES_LINE[1 if in_hindi else 0]
+                        asyncio.create_task(self.mail_rules_send(granted=True))
+                    else:
+                        reply = locked
             elif not yes_only and first_look_request(text):
                 # "look at my mail again": the first look reads in a thread; no model, and nothing is changed
                 private = True
