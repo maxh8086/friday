@@ -80,6 +80,17 @@ Cases:
 
 Lists are read to the last page (up to 20 pages); if more remain, Friday says "at least". Neither the question nor the answer is stored or logged.
 
+## Telling when a trigger executes (owner, 1 January)
+
+The owner wants status only, never execution, and to be told once something executes, especially GTT triggers. Funds are told only when asked. Positions profit and loss is told when asked (our reading of "profit and loss track for open position", to be confirmed).
+
+* Zerodha only: Upstox has no GTT or alert read.
+* While a Zerodha sign-in is live and Friday is running, she reads `gtt` (list) and `alerts` (get) every 5 minutes from 9:15 to 15:30 on weekdays. No new sign-in page opens for this; the daily sign-in question Friday already asks for prices is also asked for this.
+* She tells a change once: a GTT triggered, and then whether its order completed or was rejected; an alert triggered. With private items locked she says only "Zerodha has an update on your triggers", and gives the details after the Hello unlock.
+* What was already told is remembered in memory only. On the first read after a sign-in she tells what triggered that day.
+* A trigger that happens while Friday is off or signed out is told at the next sign-in the same day, and otherwise only when asked.
+* A switch in Settings turns this off; on by default.
+
 ## Safety
 
 The guard is the allow-list in `brokers.py`, because a Zerodha sign-in can place orders. Each read is an entry of broker, exact tool name and exact arguments. Only these may vary, each checked for type and range: a page number (`from`, `page_number`), the IPO `status` (two values) and `ipoId` (a slug of `a-z 0-9 -` taken from the list just read). Anything else raises before a request is made. The model's words never reach a broker: its `topic` and `broker` are looked up in our table.
