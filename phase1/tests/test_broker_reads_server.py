@@ -266,3 +266,9 @@ def test_both_screens_have_the_broker_controls_hidden_until_personal(page):
                     "set-silent-others", "set-trigger-news"):
         assert f'id="{control}"' in html and f"$('{control}')" in html
     assert "data-personal-only hidden" in html and "[data-personal-only]" in html
+
+
+def test_the_profile_never_hides_or_shows_a_settings_tab_box():
+    """next.html's tabs use a box's own `hidden`: the profile must hide the controls inside the box, not the box."""
+    html = (Path(__file__).parent.parent / "hud" / "next.html").read_text(encoding="utf-8")
+    assert 'class="box" data-personal-only' not in html
