@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.2.120 (branch `feat/voice-mail-these`)
+
+- While the mail first look is open, "archive these mails now" and "trash these mails now" work like "archive their mail now" and "trash their mail now" (also in Hindi and Hinglish).
+
 ## v0.2.119 (branch `feat/company-news`)
 
 - Friday tells you exchange announcements and business news for companies in your portfolio and watchlist: right away for orders, rating changes, management and auditor changes, and in the evening, next morning and weekly summaries.
