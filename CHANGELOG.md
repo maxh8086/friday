@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.2.116 (branch `feat/habit-summaries`)
+
+- Ask "what did I do this week?" or "my habits for the last 30 days" (also in Hindi) for a summary of your mail, meetings and what you asked about, for 7, 30, 90, 180 or 365 days. It needs the private-items unlock and is never sent to Claude or ChatGPT.
+- The mail rules panel has more space around its text.
+
 ## v0.2.115 (branch `feat/mail-rules`)
 
 - Friday can clean up mail by your rules. When you nearly always delete or archive one sender's promotions or social mail, she asks; a yes starts a 7-day preview.
