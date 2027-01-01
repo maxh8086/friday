@@ -92,6 +92,7 @@ import broker_sync       # broker rows as proposed changes, and the sentence rea
 import broker_answers    # a broker read written as a short answer (broker_answers.py)
 import broker_ask        # which broker read a sentence asks for, picked by the local model (broker_ask.py)
 import broker_style      # full, short or silent broker answers (broker_style.py)
+import broker_watch      # when a Zerodha trigger executes: when to read and what is new (broker_watch.py)
 import mail_followup   # what "read the second one", "tell me more", "archive it" mean for the mail on the screen (v0.2.63)
 import mail_explain    # explain one person's mail with the local model: the search, the text, the call (v0.2.55)
 import calendar_sync  # copies reminders to the Friday calendar in Google Calendar (calendar_sync.py)
@@ -776,6 +777,10 @@ class Friday:
         self.cdsl_notice = False
         self._broker_task = None      # the background sign-in and read of one broker (one at a time)
         self.broker_style = broker_style.Style()    # the spoken reply type and when another voice was heard
+        self._trigger_at = None                     # when the Zerodha triggers were last read (monotonic)
+        self._trigger_told = set()                  # what was already told, in memory only
+        self._trigger_waiting = []                  # lines held while private items are locked
+        self._trigger_task = None
         self.declined_words = set()   # lone symbols the user said are not the company: not asked again until restart
         self.local_chat = None       # the Local engine's conversation, made on first use
         self.memory_book = kb_commands.Memory(local_chat.request, settings.local_model)   # the memory's spoken commands
@@ -4662,6 +4667,59 @@ class Friday:
         if score is not None and score < voicelock.WAKE_THRESHOLD:
             self.broker_style.note_other_voice(time.monotonic())
 
+    async def _trigger_step(self, now=None, mono=None):
+        """The trigger pass: held lines first once unlocked, then (weekdays, market hours, every five minutes) one read
+        of GTTs and alerts with the live sign-in. No sign-in page opens here; with none, the sign-in may be asked for
+        once a day when Zerodha holdings are synced."""
+        now = datetime.now() if now is None else now
+        mono = time.monotonic() if mono is None else mono
+        if not settings.is_personal() or not settings.trigger_news():
+            return
+        if self._trigger_waiting and private_items.GATE.unlocked() and self.is_idle() and not self.pause_hold:
+            waiting, self._trigger_waiting = self._trigger_waiting, []
+            await self._say_broker(" ".join(waiting), [], [])
+        if not broker_watch.due(now, self._trigger_at, mono):
+            return
+        self._trigger_at = mono
+        if not brokers.has_token("zerodha"):
+            await self._ask_trigger_signin(now)
+            return
+
+        def no_browser(_url):
+            raise brokers.BrokerError("sign-in needed")
+
+        try:
+            gtts = await asyncio.to_thread(brokers.fetch_read, "zerodha", "gtt", no_browser)
+            alerts = await asyncio.to_thread(brokers.fetch_read, "zerodha", "alerts", no_browser)
+            lines = broker_watch.news(gtts, alerts, self._trigger_told, now.date().isoformat(), False)
+        except Exception as error:                    # only the type is logged; the next pass tries again
+            log.error("Trigger check stopped: %s", type(error).__name__)
+            return
+        if not lines:
+            return
+        if not private_items.GATE.unlocked():
+            self._trigger_waiting.extend(lines)
+            await self._say_broker("Zerodha has an update on your triggers.", [], [])
+            return
+        await self._say_broker(" ".join(lines), [], [])
+
+    async def _ask_trigger_signin(self, now):
+        today = now.date().isoformat()
+        if settings.price_signin_day() == today or self.asks.current() is not None or not self._can_ask():
+            return
+        try:
+            synced = any(held.account == "Zerodha" for held in portfolio_store.holdings())
+        except portfolio_store.StoreError:
+            return
+        if not synced:
+            return
+        settings.save_price_signin_day(today)
+        text = "Shall I open the Zerodha sign-in to watch your triggers today?"
+        ask_id = self.asks.open(self._with_print({"text": text, "kind": "price_signin", "query": "", "context": "",
+                                                  "pending": None, "hindi": False}))
+        asyncio.create_task(self._expire_ask(ask_id))
+        await self._say_private(text, False, ask_id)
+
     def _quote_names(self, rows):
         """One quote-sheet read for every row with no company name: symbol to the sheet's name."""
         symbols = sorted({row.symbol for row in rows if row.symbol and not row.company})
@@ -5027,6 +5085,8 @@ class Friday:
                     await self._announce_due_reminders()
                     continue
                 await self._medicine_step()                      # medicines: the news, then the next question (every 15 s)
+                if self._trigger_task is None or self._trigger_task.done():      # a slow broker never holds the loop
+                    self._trigger_task = asyncio.create_task(self._trigger_step())
                 await self._pause_check()                        # the user is finished: the kept part is said
                 if not self.announcements or not idle or self.pause_hold:
                     await asyncio.sleep(0.5)
