@@ -96,8 +96,8 @@ def test_read_only_message_is_shown_and_the_old_wording_is_gone():
 
 def test_the_google_settings_note_describes_the_new_rules():
     text = page_text()
-    assert ("Friday reads your calendar and mail, and changes mail only when you press a button or say yes "
-            "to a question Friday asks you. "
+    assert ("Friday reads your calendar and mail, and changes mail only when you press a button, say yes to a "
+            "question Friday asks you, or through a mail rule while \"Clean up mail by my rules\" is on. "
             "Delete means Trash. Nothing is sent to Claude or ChatGPT. The local model on this PC may read the sender "
             "and subject of mail the fixed rules cannot sort, and the text of one mail when you ask to have it explained. Nothing from that text is saved. To learn your habits, Friday keeps each mail's sender and "
             "subject (never the text) on this computer, subjects for 90 days. It also keeps an encrypted list of what it "
