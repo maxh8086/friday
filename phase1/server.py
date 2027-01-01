@@ -2839,8 +2839,8 @@ class Friday:
             if not ready:
                 line = mail_explain.line("unavailable", hindi)
                 return line, line, None
-            text, cut = mail_explain.body_text(item["id"])
-            if mail_explain.looks_secret(item["subject"], text):
+            text, cut, checked = mail_explain.body_text(item["id"])
+            if mail_explain.looks_secret(item["subject"], checked):      # the whole text, before links and the cut
                 line = mail_explain.line("secret", hindi)
                 return line, line, self._explain_show(item, "", text)
             answer = mail_explain.explain(item["sender"], item["subject"], text, hindi)
