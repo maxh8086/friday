@@ -37,23 +37,27 @@ Decided by the owner on 1 January 2027:
 
 To keep "never" true:
 
-- A fact is not offered at all if it came from mail or the calendar, if either end of it is a Project or an
-  Organisation, or if you marked it private.
-- Friday cannot tell that a plain sentence or a picture note is official. That is why each one is shown in full and
-  starts unticked.
+- A fact is offered only if both ends of it are a person, a topic, a preference or a correction, it did not come
+  from mail or the calendar, and you did not mark it private.
+- Friday cannot tell that a plain sentence is official. That is why each one is shown in full and starts unticked.
+- **Picture notes are left out of the first build:** Friday does not make them on a work PC, so there are none.
 - The preview also shows the "goes without ticking" lines (a study topic or a hearing word may name a work thing), and
   each can be unticked.
 
 ## 4. The file
 
 `friday-notes-YYYY-MM-DD.json`, saved by the browser to your Downloads folder: a format number, the date, then
-`roadmap`, `study_log`, `jobs`, `words`, `settings`, `facts` (the sentence, and its subject, link and object) and
-`picture_notes` (title and text). It is not encrypted, so you can read it; Friday reminds you to delete both copies
+`roadmap`, `study_log`, `jobs`, `words`, `settings` and `facts` (the sentence, and its subject, link and object). It is not encrypted, so you can read it; Friday reminds you to delete both copies
 after the import.
 
 ## 5. Import on the personal PC
 
-Import **adds and never replaces**. Before anything is written, Friday shows the counts: new, and already there.
+Status of this section: **extended on 1 January 2027 after the approval above; to be approved with the
+[build plan](../superpowers/plans/2027-01-01-work-export.md).**
+
+You choose the file in Settings. Friday reads and checks the whole file first, then shows every item as **new** or
+**already there**. New items start ticked and you can untick any. Nothing is written until you press Import. Import
+**adds and never replaces**.
 
 | Item | Already there when | Otherwise |
 |---|---|---|
@@ -61,19 +65,26 @@ Import **adds and never replaces**. Before anything is written, Friday shows the
 | study log line, hearing word | same line | added |
 | job | same company and role (the personal status wins) | added |
 | fact | same sentence | added **as private** |
-| picture note | same title and text | added and indexed on the personal PC |
 | voice and reply settings | | applied only if you tick "use these settings" |
 
-**Imported facts are private:** they came from work and may name colleagues, so they are never sent to
-Claude or ChatGPT, and reading them needs Windows Hello.
-
-A file with an unknown format number is refused. A damaged file changes nothing. On a PC with a read-only copy
-(sync secondary) the import is refused, like any other memory change.
+- **Imported facts are private:** they came from work and may name colleagues, so they are never sent to Claude or
+  ChatGPT, and reading them needs Windows Hello.
+- **A fact you already have is left exactly as it is.** (Saving it again as private would hide your open one.)
+- **Same name:** Friday joins facts by name, so a colleague called Priya joins a Priya you already know. The preview
+  says "Friday already knows a Priya" so you can untick it.
+- **Forgotten or corrected items** that are still in the file show as new; untick them.
+- **The file is not trusted:** at most 2 MB, an unknown format number or a wrong shape is refused whole, line breaks
+  are removed from single-line items, and an unknown type or link becomes a plain note.
+- If a write fails part way, Friday says what was added. Importing again is safe.
+- Hearing words: Friday uses the first 60, and says so if the list becomes longer.
+- Facts go into memory, so they reach your other personal PCs by sync. The study log, roadmap, jobs and words stay on
+  the PC you imported on.
+- On a PC with a read-only copy (sync secondary) the import is refused.
 
 ## 6. Build (after memory sync is merged)
 
 One pull request after approval of a short plan: new `notes_export.py` (collect, preview, write, read, merge), small read functions in `kb_store.py`,
-`memory.py` and `image_notes.py`, two messages in `server.py`, and a Settings block in both screens: "Export my notes"
+and `memory.py`, two messages in `server.py`, and a Settings block in both screens: "Export my notes"
 on a work PC only, "Import my notes" on a personal PC only.
 
 Tests first, made-up data: nothing from mail or the calendar and no project or company fact can appear in the file; an
