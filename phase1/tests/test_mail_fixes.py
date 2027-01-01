@@ -102,20 +102,20 @@ def test_reminders_still_work_on_a_read_only_sign_in(env, mailbox, no_model):
 # ---------------------------------------------------------------------------
 # 6. Undo requests open the table, then offer the button (or the usual not-connected reply)
 # ---------------------------------------------------------------------------
-def test_undo_last_request_opens_the_table_and_offers_the_undo_button(env, mailbox, no_model):
+def test_undo_last_request_opens_the_table_and_says_nothing_to_put_back(env, mailbox, no_model):
+    # Spoken undo now asks yes or no with the count (mail_voice.py, server._undo_voice). With no change made, there is
+    # nothing to put back: the table still opens (its Undo button stays), and no question is asked.
     ask(env, "undo the cleanup")
     [view] = views(env)
     assert view["kind"] == "mail" and view["filter"] == "all"
-    assert friday_lines(env) == ["Press Undo to put the last action back."]
-    assert last_result(env) == {"type": "google_result", "message": "Press Undo to put the last action back.",
-                                "undo": True, "removed": [], "changed": {}, "finished": True}
+    assert friday_lines(env) == ["Nothing to put back."]
+    assert env.j.asks.current() is None
 
 
-def test_undo_today_request_offers_the_button_below_the_table(env, mailbox, no_model):
+def test_undo_today_request_with_nothing_to_put_back_asks_nothing(env, mailbox, no_model):
     ask(env, "undo today's cleanup")
-    assert friday_lines(env) == ["Press Undo today, below the table, to put them back."]
-    assert last_result(env)["message"] == "Press Undo today, below the table, to put them back."
-    assert last_result(env)["undo"] is False
+    assert friday_lines(env) == ["Nothing to put back."]
+    assert env.j.asks.current() is None
 
 
 def test_undo_request_without_a_connection_gets_the_usual_reply(env, no_model):

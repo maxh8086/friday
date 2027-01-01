@@ -1,0 +1,3 @@
+- With the mail first look open you can say "save my mail choices", "trash their mail now" or "archive their mail now"; Friday says the count and asks yes or no.
+- "Turn mail cleanup on" (yes, then Windows Hello) and "turn mail cleanup off" work by voice.
+- "Undo last action" and "undo today's cleanup" now put mail back after a yes, instead of only pointing at the Undo button.
