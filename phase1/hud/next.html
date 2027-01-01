@@ -972,8 +972,8 @@ body #panel-sessions .panel::before,body #panel-sessions .panel::after,body #pan
   /* in the new layout the panel covers everything right of the conversation, which stays visible */
   @media (min-width: 701px) {
     body.mail-open { overflow: hidden; height: 100dvh; }
-    body.mail-open .wrap { max-height: calc(100dvh - 64px); overflow: hidden; }
-    body.mail-open .t.conv { max-height: calc(100dvh - 78px); }
+    body.mail-open .wrap { max-height: var(--mail-wrap-h, calc(100dvh - 64px)); overflow: hidden; }
+    body.mail-open .t.conv { max-height: var(--mail-chat-h, calc(100dvh - 78px)); }
   }
   body.mail-open .mailpane { position: fixed; top: var(--mail-top, 58px); right: 14px; bottom: 12px; left: var(--mail-left, 320px); z-index: 20; border-radius: 18px; box-shadow: 0 18px 50px rgba(0,0,0,.35); }
   .mailpane[hidden] { display: none !important; }
@@ -2823,8 +2823,10 @@ const FIRST_LOOK_HEADS = {
 const FIRST_LOOK_SHARE = { trash: 'trashed', usually_trash: 'trashed', archive: 'archived',
   usually_archive: 'archived', unread: 'unread', read: 'read' };
 let firstLookFromSettings = false;
+let firstLookRequested = false;
 function closeFirstLook() {
   $('first-look-popup').hidden = true;
+  firstLookRequested = false;
   syncMailPane();
   if (firstLookFromSettings) { firstLookFromSettings = false; openSettings(); }
 }
@@ -3166,6 +3168,7 @@ function firstLookResult(m) {
 }
 function renderFirstLook(m) {
   if (m.state === 'reading') {
+    firstLookRequested = true;
     if (!firstLook) {
       firstLook = null;
       firstLookTicked = new Set();
@@ -3189,7 +3192,10 @@ function renderFirstLook(m) {
     $('first-look-confirm').hidden = true;
     $('first-look-state').textContent = 'Nothing has been changed. Tick the rows you want, then press a button.';
     firstLookStatus('');
-    openMailPane('first-look-popup');
+    if (firstLookRequested || firstLookOpen()) {
+      firstLookRequested = false;
+      openMailPane('first-look-popup');
+    }
     drawFirstLook();
     return;
   }
@@ -3218,6 +3224,7 @@ function syncMailPane() {
   const open = !$('google-popup').hidden || firstLookOpen() || mailRulesOpen();
   const wasOpen = document.body.classList.contains('mail-open');
   document.body.classList.toggle('mail-open', open);
+  if (open) { const l = document.querySelector('.t.conv .log'); if (l) requestAnimationFrame(() => { l.scrollTop = l.scrollHeight; }); }
   if (wasOpen && !open) setTimeout(() => {
     const at = document.activeElement;
     if (!at || at === document.body || (at.closest && at.closest('.mailpane'))) $('mail-expand').focus({ preventScroll: true });
@@ -3289,7 +3296,7 @@ $('google-undo-today').onclick = () => send({ type: 'google_undo', scope: 'today
 $('google-summary-btn').onclick = () => send({ type: 'google_summary' });
 $('google-close').onclick = closeGoogle;
 $('google-connect').onclick = () => send({ type: 'google_connect' });
-$('first-look-again').onclick = () => { firstLookFromSettings = $('settings').open; send({ type: 'first_look_run' }); };
+$('first-look-again').onclick = () => { firstLookFromSettings = $('settings').open; firstLookRequested = true; send({ type: 'first_look_run' }); };
 $('mail-rules-show').onclick = () => { mailRulesReading(); send({ type: 'mail_rules_open' }); };
 $('mail-rules-close').onclick = closeMailRules;
 $('mail-rules-on').onchange = e => send({ type: 'voice_save', mail_rules: e.target.checked });
@@ -4332,6 +4339,8 @@ body .t.conv .log{overflow-x:hidden;overflow-wrap:anywhere}
     if (typeof notch === 'function') requestAnimationFrame(notch);
     // Sessions, Usage and Settings cover the screen, so their contents get their own factor
     document.documentElement.style.setProperty('--panel-k', big ? Math.min(1.7, Math.max(1, innerHeight / 950)).toFixed(3) : 1);
+    document.documentElement.style.setProperty('--mail-wrap-h', Math.max(300, Math.floor((innerHeight - 64) / k)) + 'px');
+    document.documentElement.style.setProperty('--mail-chat-h', Math.max(280, Math.floor((innerHeight - 86) / k)) + 'px');
   };
   addEventListener('resize', fit);
   fit();
