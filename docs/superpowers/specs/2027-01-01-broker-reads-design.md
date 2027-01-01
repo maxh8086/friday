@@ -1,6 +1,6 @@
 # Broker reads by voice (plan item P.6)
 
-Date: 1 January 2027. Status: approved by the owner on 1 January 2027. Builds on [broker holdings](../../design/2026-12-31-broker-holdings-design.md).
+Date: 1 January 2027. Status: approved by the owner on 1 January 2027; built, not yet tried live. Builds on [broker holdings](../../design/2026-12-31-broker-holdings-design.md).
 
 ## Intent
 
@@ -132,3 +132,11 @@ The tool lists give the arguments, not the shape of the answers. The first build
 Tests come first, with fake brokers and a fake picker: every allow-list entry, every refused variation (order modes, extra arguments, bad ids), each formatter including empty and unknown shapes, the private handling (nothing logged or stored, nothing said when locked). A list of English, Hindi and Hinglish phrases scores the picker against the real Gemma by hand, including order requests that must give `change`, and joins the benchmark suite. Pass mark (our call): at least 90% right, every order request refused or ignored, and no ordinary sentence taken; short of that, we come back to the owner. The live try stays with the owner as a new row in the plan.
 
 Before ship, the privacy page's broker wording is extended to funds, orders, mutual funds, IPOs and profile; the owner sees it and it is published only after a yes.
+
+## Changes made while building
+
+* The IPO list gives name, price band and closing date; the lot is in the one-IPO answer (the list has no lot).
+* With a broker not named, a change request, "Understand other wordings" off or the model unavailable leave the sentence to go on as usual.
+* A sentence that orders a change ("delete my GTT") is refused by a fixed rule, whatever the model picks.
+* Every setting has a voice command, including the office hours' times and the trigger news, and the spoken confirmation says it can be changed in Settings.
+* The daily sign-in question for triggers is asked only when Zerodha holdings are synced.
