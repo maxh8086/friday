@@ -1,1 +1,0 @@
-- Cleanup rules and the bulk buttons (trash and archive, 'all in this filter', and the spoken group actions) keep mail about money due, a renewal, an account, a ticket, support, an order, a course or a job reply. Offers from the same sender still move. Ordinary mail is unchanged.
