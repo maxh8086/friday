@@ -309,3 +309,13 @@ def no_calendar_memory_thread(monkeypatch):
     monkeypatch.setattr(kb_calendar, "_spawn", lambda target: None)
     monkeypatch.setitem(kb_calendar.BACKGROUND, "at", None)
     yield
+
+
+@pytest.fixture(autouse=True)
+def isolated_sync(tmp_path, monkeypatch):
+    """Sync's saved state goes to a temporary folder, and no test sees a real OneDrive folder from this computer."""
+    import kb_sync
+    monkeypatch.setattr(kb_sync, "STATE", tmp_path / "sync" / "sync.bin")
+    for name in ("OneDriveConsumer", "OneDriveCommercial", "OneDrive"):
+        monkeypatch.delenv(name, raising=False)
+    yield
