@@ -1,6 +1,6 @@
 # Broker reads by voice (plan item P.6)
 
-Date: 1 January 2027. Status: draft, awaiting the owner's approval. Builds on [broker holdings](../../design/2026-12-31-broker-holdings-design.md).
+Date: 1 January 2027. Status: approved by the owner on 1 January 2027. Builds on [broker holdings](../../design/2026-12-31-broker-holdings-design.md).
 
 ## Intent
 
