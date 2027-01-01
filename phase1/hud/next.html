@@ -2932,6 +2932,11 @@ function firstLookTagText(tag) {
   if (tag === 'archive') return 'Archive';
   if (tag === 'summarize_trash') return 'Summarize & Trash';
   if (tag === 'summarize_archive') return 'Summarize & Archive';
+  if (tag.startsWith('ftag:')) {
+    const key = tag.slice(5);
+    const found = (firstLook && firstLook.friday_tags || []).find(t => t.key === key);
+    return `Tag: ${found ? found.name : key}`;
+  }
   if (tag.startsWith('label:')) {
     const id = tag.slice(6);
     const label = (firstLook && firstLook.labels || []).find(l => l.id === id);
@@ -2992,6 +2997,32 @@ function firstLookProtectionsReply(m) {
       else defs.unshift({ col: 'not', tag: 'trash', why: p.reason });
       r.defaults = defs;
     }
+    if (Array.isArray(p.applied_tags) && p.applied_tags.length) {
+      const nextTags = Array.isArray(r.tags) ? r.tags.map(t => t.slice()) : [];
+      p.applied_tags.forEach(([col, tag, state]) => {
+        if (!nextTags.some(t => t[0] === col && t[1] === tag && t[2] === state)) {
+          const filtered = nextTags.filter(t => !(t[0] === col && t[1] === tag));
+          filtered.push([col, tag, state || 'on']);
+          nextTags.length = 0;
+          nextTags.push(...filtered);
+        }
+        if (firstLook.suggestions && firstLook.suggestions[r.address]) {
+          firstLook.suggestions[r.address] = firstLook.suggestions[r.address].filter(x => !(x[0] === col && x[1] === tag));
+        }
+      });
+      r.tags = nextTags;
+    }
+    if (Array.isArray(p.suggested_tags) && p.suggested_tags.length) {
+      firstLook.suggestions = firstLook.suggestions || {};
+      const have = new Set((r.tags || []).map(t => t[1]));
+      const cur = firstLook.suggestions[r.address] || [];
+      p.suggested_tags.forEach(([col, tag]) => {
+        if (!have.has(tag) && !cur.some(x => x[0] === col && x[1] === tag)) {
+          cur.push([col, tag]);
+        }
+      });
+      if (cur.length) firstLook.suggestions[r.address] = cur;
+    }
   }));
   if (firstLookOpen()) drawFirstLook();
 }
@@ -3036,6 +3067,7 @@ function firstLookTagEditor(row, col, tags, who) {
   const select = document.createElement('select');
   select.setAttribute('aria-label', `Tag for ${who}`);
   const options = [['trash', 'Trash'], ['archive', 'Archive'], ['summarize_trash', 'Summarize & Trash'], ['summarize_archive', 'Summarize & Archive']];
+  (firstLook.friday_tags || []).forEach(t => options.push([`ftag:${t.key}`, `Tag: ${t.name}`]));
   (firstLook.labels || []).forEach(l => options.push([`label:${l.id}`, `Label: ${l.name}`]));
   options.push(['note', 'Note']);
   options.forEach(([value, text]) => {

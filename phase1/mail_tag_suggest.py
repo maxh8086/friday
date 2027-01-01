@@ -79,12 +79,14 @@ def _pairs(item):
     return out
 
 
-def _call_chunk(chunk, system_prompt, line_fn, response_format, call):
+def _call_chunk(chunk, system_prompt, line_fn, response_format, call, user_prefix=""):
     """Calls the local model for one chunk and returns the validated list of dict items, or None on any failure."""
+    lines = "\n".join(line_fn(n, item) for n, item in enumerate(chunk, 1))
+    user_content = f"{user_prefix}\n{lines}" if user_prefix else lines
     body = {
         "model": settings.DEFAULT_LOCAL_MODEL,
         "messages": [{"role": "system", "content": system_prompt},
-                     {"role": "user", "content": "\n".join(line_fn(n, item) for n, item in enumerate(chunk, 1))}],
+                     {"role": "user", "content": user_content}],
         "temperature": 0,
         "stream": False,
         "chat_template_kwargs": {"enable_thinking": False},
@@ -149,8 +151,41 @@ def _protect_line(number, entry):
     return f"{number}. {entry['sender']} | {entry['subject']}"
 
 
-def _ask_protections(chunk, call):
-    items = _call_chunk(chunk, _PROTECT_SYSTEM, _protect_line, _protect_format(len(chunk)), call)
+def _feedback_summary(feedback_examples):
+    """Compact non-secret summary of recent user policy examples for the protection prompt."""
+    parts = []
+    for ex in feedback_examples or ():
+        if not isinstance(ex, dict):
+            continue
+        raw_addr = str(ex.get("address") or "").strip()
+        raw_kind = str(ex.get("kind") or "").strip()
+        if not raw_addr or not raw_kind:
+            continue
+        domain = raw_addr.partition("@")[2]
+        if (mail_groups.is_secret(raw_addr)
+                or (domain and mail_groups.is_secret(domain))
+                or mail_groups.is_secret(raw_kind)):
+            continue
+        try:
+            score = float(ex.get("score") or 0)
+        except (TypeError, ValueError):
+            continue
+        addr = _text(raw_addr, 120)
+        kind = _text(raw_kind, 40)
+        if not addr or not kind or score == 0:
+            continue
+        if score < 0:
+            parts.append(f"keep {kind} from {addr}")
+        else:
+            parts.append(f"usually trashes/archives {kind} from {addr}")
+    if not parts:
+        return ""
+    return "Learned user policy (recent): " + "; ".join(parts)
+
+
+def _ask_protections(chunk, call, policy_line=""):
+    items = _call_chunk(chunk, _PROTECT_SYSTEM, _protect_line, _protect_format(len(chunk)), call,
+                        user_prefix=policy_line)
     if items is None:
         return {}
     out = {}
@@ -160,9 +195,10 @@ def _ask_protections(chunk, call):
     return out
 
 
-def suggest_protections(rows, call=None, replied=None, should_stop=None):
+def suggest_protections(rows, call=None, replied=None, should_stop=None, feedback_examples=None):
     """{row_key: protective_kind} from the local model for unprotected rows with no keeping_reason.
-    Sends only sender + non-secret subject; can only return PROTECTIVE_KINDS (never 'offer' or 'trash')."""
+    Sends only sender + non-secret subject (plus optional non-secret policy summary); can only return
+    PROTECTIVE_KINDS (never 'offer' or 'trash')."""
     call = call or _model_call
     replied_set = replied or set()
     candidates = []
@@ -183,9 +219,10 @@ def suggest_protections(rows, call=None, replied=None, should_stop=None):
         sender = _text(row.get("sender") or row.get("address"), 100)
         candidates.append({"key": key, "sender": sender, "subject": subject})
     candidates = candidates[:MAX_SENDERS]
+    policy_line = _feedback_summary(feedback_examples)
     out = {}
     for start in range(0, len(candidates), CHUNK):
         if should_stop is not None and should_stop():
             break
-        out.update(_ask_protections(candidates[start:start + CHUNK], call))
+        out.update(_ask_protections(candidates[start:start + CHUNK], call, policy_line=policy_line))
     return out

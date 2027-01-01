@@ -110,6 +110,11 @@ SCHEMA = [
     "CREATE TABLE IF NOT EXISTS friday_tag (key TEXT PRIMARY KEY, name TEXT NOT NULL, created_at REAL NOT NULL)",
     "CREATE TABLE IF NOT EXISTS tag_map (tag_key TEXT NOT NULL, provider TEXT NOT NULL, external_id TEXT NOT NULL, "
     "external_name TEXT, PRIMARY KEY (tag_key, provider))",
+    # Reinforcement learning feedback per (sender, kind): negative score protects/keeps automatically.
+    "CREATE TABLE IF NOT EXISTS kind_score (sender_id INTEGER NOT NULL, kind TEXT NOT NULL, "
+    "score REAL NOT NULL DEFAULT 0, updates INTEGER NOT NULL DEFAULT 0, "
+    "accepts INTEGER NOT NULL DEFAULT 0, rejects INTEGER NOT NULL DEFAULT 0, "
+    "last_at REAL NOT NULL, PRIMARY KEY (sender_id, kind))",
 ]
 DAY = 86400
 SUBJECT_DAYS = 90            # subjects of older mail are blanked
@@ -135,6 +140,12 @@ def _ensure_schema(conn):
         # an existing mail_item table gets its nullable kind column in place
         if "kind" not in {row[1] for row in conn.execute("PRAGMA table_info(mail_item)")}:
             conn.execute("ALTER TABLE mail_item ADD COLUMN kind TEXT")
+        # existing kind_score tables get accepts / rejects consent counters in place
+        kind_score_cols = {row[1] for row in conn.execute("PRAGMA table_info(kind_score)")}
+        if "accepts" not in kind_score_cols:
+            conn.execute("ALTER TABLE kind_score ADD COLUMN accepts INTEGER NOT NULL DEFAULT 0")
+        if "rejects" not in kind_score_cols:
+            conn.execute("ALTER TABLE kind_score ADD COLUMN rejects INTEGER NOT NULL DEFAULT 0")
         # the day this memory database first counted anything: summaries are complete only from here on (M5b)
         conn.execute("INSERT INTO meta (key, value) SELECT 'counting_since', COALESCE((SELECT MIN(day) FROM daily_count "
                      "WHERE what IN ('received', 'read', 'trash', 'archive')), ?) WHERE NOT EXISTS "
@@ -818,9 +829,329 @@ def _bump(conn, day, what, category, sender_id, count):
                      "VALUES (?, ?, ?, ?, NULL, ?)", (day, what, category, sender_id, count))
 
 
+CONSENT_THRESHOLD = 3
+_SYNC_ACTION_REWARDS = {"restore": -3.0, "trash": 1.0, "archive": 1.0}
+_POLICY_SCORE_RE = re.compile(r"\(score=([+-]?\d+(?:\.\d+)?)\)")
+_FTAG_FEEDBACK_RE = re.compile(r"^ftag:[a-z0-9_-]+$")
+_MAIL_FEEDBACK_ONTOLOGY = (
+    ("mail_sender", "type", "", "", "Email sender address for mail policy feedback."),
+    ("mail_kind", "type", "", "", "Mail content kind for mail policy feedback."),
+    ("keeps_mail_kind", "link", "mail_sender", "mail_kind", "Sender mail kind is kept/protected."),
+    ("moves_mail_kind", "link", "mail_sender", "mail_kind", "Sender mail kind is eligible to move."),
+)
+
+
+def _seed_mail_feedback_ontology(conn, now=None):
+    ts = time.time() if now is None else float(now)
+    for name, kind, from_types, to_types, desc in _MAIL_FEEDBACK_ONTOLOGY:
+        conn.execute(
+            "INSERT OR IGNORE INTO type_def (name, kind, from_types, to_types, description, status, created_at) "
+            "VALUES (?, ?, ?, ?, ?, 'confirmed', ?)",
+            (name, kind, from_types, to_types, desc, ts),
+        )
+
+
+def ensure_mail_feedback_ontology(now=None):
+    """Seeds confirmed type_def ontology entries for mail feedback (mail_sender, mail_kind, keeps/moves links)."""
+    with _db() as conn:
+        _seed_mail_feedback_ontology(conn, now=now)
+
+
+def _feedback_thing(conn, thing_type, name, now):
+    clean = _clean(name)
+    if not clean:
+        raise ValueError("thing name is required")
+    row = conn.execute(
+        "SELECT id FROM thing WHERE type = ? AND lower(name) = lower(?) ORDER BY id LIMIT 1",
+        (thing_type, clean),
+    ).fetchone()
+    if row is not None:
+        return row[0]
+    cur = conn.execute(
+        "INSERT INTO thing (type, name, status, private, source_kind, source_ref, created_at) "
+        "VALUES (?, ?, 'confirmed', 0, 'mail_feedback', '', ?)",
+        (thing_type, clean, now),
+    )
+    return cur.lastrowid
+
+
+def _embed_text(text, kind="document"):
+    try:
+        import kb_embed
+        vecs = kb_embed.embed([text], kind=kind)
+        return vecs[0] if vecs else None
+    except Exception:
+        return None
+
+
+def _is_valid_feedback_kind(kind):
+    return isinstance(kind, str) and (kind in mail.VALID_KINDS or _FTAG_FEEDBACK_RE.fullmatch(kind) is not None)
+
+
+def _sync_kind_policy_fact_conn(conn, address, kind, score, now=None):
+    addr = str(address or "").strip().lower()
+    if not addr or not _is_valid_feedback_kind(kind):
+        return None
+    ts = time.time() if now is None else float(now)
+    score_val = float(score)
+    _seed_mail_feedback_ontology(conn, now=ts)
+    src_id = _feedback_thing(conn, "mail_sender", addr, ts)
+    dst_id = _feedback_thing(conn, "mail_kind", kind, ts)
+    existing = conn.execute(
+        "SELECT id, rel, note FROM link WHERE src = ? AND dst = ? "
+        "AND rel IN ('keeps_mail_kind', 'moves_mail_kind') "
+        "AND source_kind = 'mail_feedback' AND ended_at IS NULL ORDER BY id",
+        (src_id, dst_id),
+    ).fetchall()
+    if score_val == 0:
+        _end_links(conn, [r[0] for r in existing], ts)
+        return None
+    rel = "keeps_mail_kind" if score_val < 0 else "moves_mail_kind"
+    note = f"{addr} {kind} policy (score={score_val:+.1f})"
+    keep_row = next((r for r in existing if r[1] == rel), None)
+    to_end = [r[0] for r in existing if keep_row is None or r[0] != keep_row[0]]
+    _end_links(conn, to_end, ts)
+    if keep_row is not None:
+        link_id = keep_row[0]
+        if keep_row[2] != note:
+            conn.execute("UPDATE link SET note = ? WHERE id = ?", (note, link_id))
+            body = " ".join([note] + _names(conn, src_id) + _names(conn, dst_id))
+            conn.execute("UPDATE search_text SET body = ? WHERE link_id = ?", (body, link_id))
+    else:
+        cur = conn.execute(
+            "INSERT INTO link (src, rel, dst, note, status, private, source_kind, source_ref, created_at, ended_at) "
+            "VALUES (?, ?, ?, ?, 'confirmed', 0, 'mail_feedback', ?, ?, NULL)",
+            (src_id, rel, dst_id, note, addr, ts),
+        )
+        link_id = cur.lastrowid
+        body = " ".join([note] + _names(conn, src_id) + _names(conn, dst_id))
+        conn.execute("INSERT INTO search_text (body, link_id, private) VALUES (?, ?, 0)", (body, link_id))
+    return link_id, note
+
+
+def sync_kind_policy_fact(address, kind, score, vector=None, now=None):
+    """Creates or updates the knowledge-graph policy fact for (address, kind), superseding opposite polarity,
+    and stores its vector in search_vec when provided or embeddable online. Returns link_id or None."""
+    with _db() as conn:
+        synced = _sync_kind_policy_fact_conn(conn, address, kind, score, now=now)
+    if synced is None:
+        return None
+    link_id, note = synced
+    vec = vector if vector is not None else _embed_text(note, kind="document")
+    if vec is not None:
+        save_vectors([(link_id, vec, False)])
+    return link_id
+
+
+def semantic_kind_examples(vector, limit=6, min_similarity=0.35):
+    """Semantic lookup of mail_feedback policy facts via sqlite-vec, returning [{"address", "kind", "score"}].
+    Returns [] cleanly when vector is missing or sqlite-vec is unavailable."""
+    if not vector:
+        return []
+    try:
+        facts = search_meaning(vector, limit=limit, min_similarity=min_similarity)
+    except Exception:
+        return []
+    out = []
+    for fact in facts:
+        if fact.source_kind != "mail_feedback":
+            continue
+        match = _POLICY_SCORE_RE.search(fact.note or "")
+        score = float(match.group(1)) if match else (-1.0 if fact.rel == "keeps_mail_kind" else 1.0)
+        out.append({"address": fact.subject, "kind": fact.object, "score": score})
+    return out
+
+
+def _valid_kind_feedback(sender_id, kind):
+    """Returns positive int sender_id when (sender_id, kind) is valid for kind_score, else None."""
+    if not sender_id or isinstance(sender_id, bool):
+        return None
+    try:
+        sid = int(sender_id)
+    except (TypeError, ValueError):
+        return None
+    if sid <= 0 or not _is_valid_feedback_kind(kind):
+        return None
+    return sid
+
+
+def _upsert_kind_score(conn, sender_id, kind, delta, now=None, accepted=None):
+    sid = _valid_kind_feedback(sender_id, kind)
+    if sid is None:
+        return None
+    ts = time.time() if now is None else float(now)
+    d = float(delta)
+    if accepted is None and d <= -3.0:
+        accepted = False
+    _seed_mail_feedback_ontology(conn, now=ts)
+    if accepted is True:
+        conn.execute(
+            "INSERT INTO kind_score (sender_id, kind, score, updates, accepts, rejects, last_at) "
+            "VALUES (?, ?, ?, 1, 1, 0, ?) "
+            "ON CONFLICT(sender_id, kind) DO UPDATE SET score = kind_score.score + excluded.score, "
+            "updates = kind_score.updates + 1, accepts = kind_score.accepts + 1, rejects = 0, "
+            "last_at = excluded.last_at",
+            (sid, kind, d, ts),
+        )
+    elif accepted is False:
+        conn.execute(
+            "INSERT INTO kind_score (sender_id, kind, score, updates, accepts, rejects, last_at) "
+            "VALUES (?, ?, ?, 1, 0, 1, ?) "
+            "ON CONFLICT(sender_id, kind) DO UPDATE SET score = kind_score.score + excluded.score, "
+            "updates = kind_score.updates + 1, accepts = 0, rejects = kind_score.rejects + 1, "
+            "last_at = excluded.last_at",
+            (sid, kind, d, ts),
+        )
+    else:
+        conn.execute(
+            "INSERT INTO kind_score (sender_id, kind, score, updates, accepts, rejects, last_at) "
+            "VALUES (?, ?, ?, 1, 0, 0, ?) "
+            "ON CONFLICT(sender_id, kind) DO UPDATE SET score = kind_score.score + excluded.score, "
+            "updates = kind_score.updates + 1, last_at = excluded.last_at",
+            (sid, kind, d, ts),
+        )
+    row = conn.execute(
+        "SELECT k.score, s.address FROM kind_score k JOIN mail_sender s ON s.id = k.sender_id "
+        "WHERE k.sender_id = ? AND k.kind = ?",
+        (sid, kind),
+    ).fetchone()
+    if row is None:
+        return None
+    return _sync_kind_policy_fact_conn(conn, row[1], kind, row[0], now=ts)
+
+
+def record_kind_feedback(sender_id, kind, delta, now=None, accepted=None):
+    """Records a reward delta and optional consent outcome for (sender_id, kind). Ignores invalid inputs."""
+    if _valid_kind_feedback(sender_id, kind) is None:
+        return False
+    with _db() as conn:
+        synced = _upsert_kind_score(conn, sender_id, kind, delta, now=now, accepted=accepted)
+    if synced is not None:
+        link_id, note = synced
+        vec = _embed_text(note, kind="document")
+        if vec is not None:
+            save_vectors([(link_id, vec, False)])
+    return True
+
+
+def record_kind_feedback_by_address(address, kind, delta, now=None, accepted=None):
+    """Resolves sender_id from mail_sender by address (skipping if missing) and records kind feedback."""
+    addr = str(address or "").strip().lower()
+    if not addr or _valid_kind_feedback(1, kind) is None:
+        return False
+    with _db() as conn:
+        row = conn.execute("SELECT id FROM mail_sender WHERE lower(address) = ?", (addr,)).fetchone()
+    if row is None:
+        return False
+    return record_kind_feedback(row[0], kind, delta, now=now, accepted=accepted)
+
+
+def _consent_state(accepts, rejects, kind="", score=0.0):
+    if int(rejects) >= CONSENT_THRESHOLD:
+        return "suppressed"
+    if kind == "other" and float(score) < 0.0 and int(accepts) >= CONSENT_THRESHOLD:
+        return "graduated"
+    return "ask"
+
+
+def kind_consent_state(sender_id, kind):
+    """Returns 'suppressed' (rejects >= 3), 'graduated' (safe keep 'other' with accepts >= 3), or 'ask'."""
+    sid = _valid_kind_feedback(sender_id, kind)
+    if sid is None:
+        return "ask"
+    with _db() as conn:
+        row = conn.execute(
+            "SELECT score, accepts, rejects FROM kind_score WHERE sender_id = ? AND kind = ?",
+            (sid, kind),
+        ).fetchone()
+    if row is None:
+        return "ask"
+    return _consent_state(row[1], row[2], kind=kind, score=row[0])
+
+
+def kind_feedback_by_address(addresses=None):
+    """{(address, kind): {'score', 'accepts', 'rejects', 'state'}} joined with mail_sender."""
+    sql = ("SELECT s.address, k.kind, k.score, k.accepts, k.rejects "
+           "FROM kind_score k JOIN mail_sender s ON s.id = k.sender_id")
+    params = []
+    if addresses is not None:
+        addrs = [str(a).strip().lower() for a in addresses if a]
+        if not addrs:
+            return {}
+        sql += f" WHERE lower(s.address) IN ({','.join('?' * len(addrs))})"
+        params = addrs
+    with _db() as conn:
+        rows = conn.execute(sql, params).fetchall()
+    return {
+        (addr.lower(), kind): {
+            "score": float(score),
+            "accepts": int(acc),
+            "rejects": int(rej),
+            "state": _consent_state(acc, rej, kind=kind, score=score),
+        }
+        for addr, kind, score, acc, rej in rows
+    }
+
+
+def kind_scores(sender_ids=None):
+    """{(sender_id, kind): score} for recorded kind feedback, optionally filtered to sender_ids."""
+    sql = "SELECT sender_id, kind, score FROM kind_score"
+    params = []
+    if sender_ids is not None:
+        ids = [int(i) for i in sender_ids if i and not isinstance(i, bool)]
+        if not ids:
+            return {}
+        sql += f" WHERE sender_id IN ({','.join('?' * len(ids))})"
+        params = ids
+    with _db() as conn:
+        rows = conn.execute(sql, params).fetchall()
+    return {(sid, kind): float(score) for sid, kind, score in rows}
+
+
+def kind_scores_by_address(addresses=None):
+    """{(address, kind): score} joined with mail_sender, optionally filtered to addresses."""
+    sql = "SELECT s.address, k.kind, k.score FROM kind_score k JOIN mail_sender s ON s.id = k.sender_id"
+    params = []
+    if addresses is not None:
+        addrs = [str(a).strip().lower() for a in addresses if a]
+        if not addrs:
+            return {}
+        sql += f" WHERE lower(s.address) IN ({','.join('?' * len(addrs))})"
+        params = addrs
+    with _db() as conn:
+        rows = conn.execute(sql, params).fetchall()
+    return {(addr.lower(), kind): float(score) for addr, kind, score in rows}
+
+
+def is_kind_protected(sender_id, kind):
+    """True when (sender_id, kind) has a negative feedback score (score < 0)."""
+    sid = _valid_kind_feedback(sender_id, kind)
+    if sid is None:
+        return False
+    with _db() as conn:
+        row = conn.execute("SELECT score FROM kind_score WHERE sender_id = ? AND kind = ?", (sid, kind)).fetchone()
+    return row is not None and float(row[0]) < 0.0
+
+
+def recent_kind_examples(limit=6):
+    """Recent kind feedback rows [{"address", "kind", "score"}] joined with mail_sender, newest first."""
+    n = max(0, int(limit))
+    if n == 0:
+        return []
+    with _db() as conn:
+        rows = conn.execute(
+            "SELECT s.address, k.kind, k.score FROM kind_score k "
+            "JOIN mail_sender s ON s.id = k.sender_id "
+            "ORDER BY k.last_at DESC, k.sender_id DESC, k.kind ASC LIMIT ?",
+            (n,),
+        ).fetchall()
+    return [{"address": addr, "kind": kind, "score": float(score)} for addr, kind, score in rows]
+
+
 def write_sync(mails=(), states=(), actions=(), counts=(), meta=None):
     """One sync's writes in ONE transaction: mails (with their senders), state changes, actions by you or by Friday,
     daily counts and the sync position (meta, a dict). Nothing is written when one part fails."""
+    synced_facts = []
     with _db() as conn:
         for m in mails:
             sid = _sender_id(conn, m["address"], m["name"])
@@ -837,12 +1168,36 @@ def write_sync(mails=(), states=(), actions=(), counts=(), meta=None):
         for a in actions:
             conn.execute("INSERT INTO mail_action (msg_id, action, actor, at) VALUES (?, ?, ?, ?)",
                          (a["msg_id"], a["action"], a["actor"], a["at"]))
+            if a.get("actor") in ("you", "user"):
+                act = a.get("action")
+                delta = _SYNC_ACTION_REWARDS.get(act)
+                if delta is not None:
+                    item_row = conn.execute(
+                        "SELECT sender_id, kind FROM mail_item WHERE msg_id = ?", (a["msg_id"],)
+                    ).fetchone()
+                    if item_row is not None and item_row[0]:
+                        item_kind = item_row[1] if item_row[1] in mail.VALID_KINDS else "other"
+                        accepted_flag = False if act == "restore" else None
+                        synced = _upsert_kind_score(conn, item_row[0], item_kind, delta, now=a.get("at"),
+                                                    accepted=accepted_flag)
+                        if synced is not None:
+                            synced_facts.append(synced)
+                        if act == "restore" and item_kind != "offer":
+                            conn.execute(
+                                "UPDATE kind_score SET accepts = 0, rejects = rejects + 1, last_at = ? "
+                                "WHERE sender_id = ? AND kind = 'offer'",
+                                (float(a["at"]) if a.get("at") is not None else time.time(), item_row[0]),
+                            )
         for c in counts:
             row = conn.execute("SELECT id FROM mail_sender WHERE address = ?", (c["address"],)).fetchone()
             _bump(conn, c["day"], c["what"], c["category"], row[0] if row else None, c["n"])
         for key, value in (meta or {}).items():
             conn.execute("INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET "
                          "value = excluded.value", (key, str(value)))
+    for link_id, note in synced_facts:
+        vec = _embed_text(note, kind="document")
+        if vec is not None:
+            save_vectors([(link_id, vec, False)])
 
 
 def mail_known(msg_ids):
@@ -1095,6 +1450,7 @@ def forget_senders(sender_ids):
         conn.execute(f"DELETE FROM mail_rule_cat WHERE sender_id IN ({marks})", ids)
         conn.execute(f"DELETE FROM mail_moved WHERE sender_id IN ({marks})", ids)
         conn.execute(f"DELETE FROM sender_tag WHERE sender_id IN ({marks})", ids)
+        conn.execute(f"DELETE FROM kind_score WHERE sender_id IN ({marks})", ids)
         conn.execute(f"DELETE FROM mail_sender WHERE id IN ({marks})", ids)
     return removed
 
@@ -1131,6 +1487,55 @@ def _normalize_tag_key(key):
     return slug
 
 
+DEFAULT_FRIDAY_TAGS = {
+    "insurance": "Insurance",
+    "finance": "Finance & Receipts",
+    "bills": "Bills & Utilities",
+    "shopping": "Shopping",
+    "travel": "Travel",
+    "promotions": "Promotions",
+    "social": "Social",
+    "work": "Work",
+    "learning": "Learning",
+    "orders": "Orders",
+}
+_DELETED_DEFAULT_FRIDAY_TAGS_KEY = "friday_tags_deleted"
+
+
+def _deleted_default_friday_tags(conn):
+    row = conn.execute("SELECT value FROM meta WHERE key = ?", (_DELETED_DEFAULT_FRIDAY_TAGS_KEY,)).fetchone()
+    if not row or not row[0]:
+        return set()
+    try:
+        items = json.loads(row[0])
+        return {str(x) for x in items if isinstance(x, str)} if isinstance(items, list) else set()
+    except ValueError:
+        return set()
+
+
+def _save_deleted_default_friday_tags(conn, deleted):
+    conn.execute(
+        "INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        (_DELETED_DEFAULT_FRIDAY_TAGS_KEY, json.dumps(sorted(deleted))),
+    )
+
+
+def ensure_default_friday_tags(now=None):
+    """Seeds missing DEFAULT_FRIDAY_TAGS without overwriting user renames or re-adding deleted defaults."""
+    if _READ_ONLY:
+        return
+    created_at = time.time() if now is None else float(now)
+    with _db() as conn:
+        deleted = _deleted_default_friday_tags(conn)
+        for key, name in DEFAULT_FRIDAY_TAGS.items():
+            if key in deleted:
+                continue
+            conn.execute(
+                "INSERT OR IGNORE INTO friday_tag (key, name, created_at) VALUES (?, ?, ?)",
+                (key, name, created_at),
+            )
+
+
 def list_friday_tags():
     """Returns all Friday-internal tags ordered by key."""
     with _db() as conn:
@@ -1146,6 +1551,10 @@ def upsert_friday_tag(key, name, now=None):
         raise ValueError("friday tag name is required")
     created_at = time.time() if now is None else float(now)
     with _db() as conn:
+        deleted = _deleted_default_friday_tags(conn)
+        if norm_key in deleted:
+            deleted.discard(norm_key)
+            _save_deleted_default_friday_tags(conn, deleted)
         conn.execute(
             "INSERT INTO friday_tag (key, name, created_at) VALUES (?, ?, ?) "
             "ON CONFLICT(key) DO UPDATE SET name = excluded.name",
@@ -1165,6 +1574,10 @@ def delete_friday_tag(key):
         conn.execute("DELETE FROM tag_map WHERE tag_key = ?", (norm_key,))
         conn.execute("DELETE FROM sender_tag WHERE tag = ?", (f"ftag:{norm_key}",))
         deleted = conn.execute("DELETE FROM friday_tag WHERE key = ?", (norm_key,)).rowcount
+        if deleted > 0 and norm_key in DEFAULT_FRIDAY_TAGS:
+            skipped = _deleted_default_friday_tags(conn)
+            skipped.add(norm_key)
+            _save_deleted_default_friday_tags(conn, skipped)
     return deleted > 0
 
 

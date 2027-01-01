@@ -1909,10 +1909,35 @@ class Friday:
             and not row.get("reason")
         ]
         try:
+            examples = list(kb_store.recent_kind_examples(limit=6))
+            semantic = []
+            if candidates:
+                parts = [
+                    f"{c.get('sender') or c.get('address') or ''} {c.get('subject') or ''}".strip()
+                    for c in candidates[:6]
+                    if not mail_groups.is_secret(c.get("address") or "")
+                ]
+                query_text = " | ".join(p for p in parts if p)
+                if query_text:
+                    try:
+                        vecs = kb_embed.embed([query_text], kind="query")
+                        if vecs:
+                            semantic = kb_store.semantic_kind_examples(vecs[0], limit=6)
+                    except Exception:
+                        semantic = []
+            if semantic:
+                seen_ex = {(ex.get("address", "").lower(), ex.get("kind", "")) for ex in examples}
+                for ex in semantic:
+                    key = (ex.get("address", "").lower(), ex.get("kind", ""))
+                    if key not in seen_ex:
+                        examples.append(ex)
+                        seen_ex.add(key)
+            kwargs = {"feedback_examples": examples} if examples else {}
             raw = mail_tag_suggest.suggest_protections(
                 candidates,
                 replied=replied,
                 should_stop=lambda: self.quitting.is_set() or self.first_look is not held,
+                **kwargs,
             )
         except Exception as error:   # the type only: an error text can hold a sender or a subject
             log.error("Protection fallback failed: %s", type(error).__name__)
@@ -1979,9 +2004,124 @@ class Friday:
                     "kept_count": kept_count,
                     "content_summary": content_summary,
                     "protected": True,
+                    "consent_required": True,
+                    "suggested_tags": [["not", "trash"]],
                 }
+        self._apply_rl_findings(held, updates, screen_addresses)
         held["protections"] = updates
-        self.send_from_thread({"type": "first_look_protections", "look": held["id"], "protections": updates})
+        payload = {"type": "first_look_protections", "look": held["id"], "protections": updates}
+        if any(v.get("consent_required") for v in updates.values()):
+            payload["consent_required"] = True
+        self.send_from_thread(payload)
+
+    @staticmethod
+    def _activate_graduated_tag(held, address, col, tag, rows_by_addr, existing_tags):
+        """Applies a graduated (>= 3 accepts) learned tag directly without re-prompting for consent."""
+        tags = list(existing_tags.get(address, []))
+        if (col, tag, "on") not in tags:
+            tags = [t for t in tags if not (t[0] == col and t[1] == tag)]
+            tags.append((col, tag, "on"))
+        existing_tags[address] = tags
+        held.setdefault("tag_drafts", {})[address] = tags
+        name = ""
+        for row in rows_by_addr.get(address, ()):
+            name = row.get("sender") or name
+            row["tags"] = [list(t) for t in tags]
+            if row.get("action"):
+                act = Friday._tag_action(row["action"])
+                if mail_tags.blocked(tags, act):
+                    row["ticked"] = False
+                elif mail_tags.wanted(tags, act):
+                    row["ticked"] = True
+        if not kb_store.read_only():
+            kb_store.set_sender_tags(address, name, tags)
+
+    def _apply_rl_findings(self, held, updates, screen_addresses):
+        """Applies consent graduation (>=3 accepts), suppression (>=3 rejects), or pending consent prompts."""
+        if not screen_addresses:
+            return
+        feedback_by_addr = kb_store.kind_feedback_by_address(screen_addresses)
+        existing_tags = self._sender_tags_now(held)
+        friday_keys = [t["key"] for t in kb_store.list_friday_tags()]
+        defaults_by_addr = {}
+        actions_by_addr = {}
+        rows_by_addr = {}
+        for group in held["screen"]["groups"]:
+            for row in group["rows"]:
+                addr = row.get("address") or ""
+                rows_by_addr.setdefault(addr, []).append(row)
+                if row.get("action") in ("trash", "archive"):
+                    actions_by_addr.setdefault(addr, row["action"])
+                for d in row.get("defaults") or ():
+                    defaults_by_addr.setdefault(addr, set()).add((d["col"], d["tag"]))
+        suggestions = held.setdefault("suggestions", {})
+
+        # Handle promoted protections from Gemma respecting graduated/suppressed consent states on 'other'
+        for addr, entry in list(updates.items()):
+            other_state = feedback_by_addr.get((addr, "other"), {}).get("state", "ask")
+            if other_state == "suppressed":
+                entry["suggested_tags"] = []
+                entry["consent_required"] = False
+            elif other_state == "graduated":
+                entry["suggested_tags"] = []
+                entry["consent_required"] = False
+                have = {t for _c, t, _s in existing_tags.get(addr, [])}
+                if "trash" not in have:
+                    self._activate_graduated_tag(held, addr, "not", "trash", rows_by_addr, existing_tags)
+                    entry.setdefault("applied_tags", []).append(["not", "trash", "on"])
+
+        for (addr, kind), info in sorted(feedback_by_addr.items()):
+            if addr not in screen_addresses:
+                continue
+            score, state = info["score"], info["state"]
+            if state == "suppressed":
+                continue
+            pair = None
+            if kind.startswith("ftag:"):
+                if state == "graduated":
+                    pair = ("do", kind)
+                elif score != 0:
+                    pair = ("do", kind) if score > 0 else ("not", kind)
+            elif state == "graduated" and kind == "other":
+                pair = ("not", "trash")
+            elif state == "graduated" and kind == "offer" and actions_by_addr.get(addr) in ("trash", "archive"):
+                pair = ("do", actions_by_addr[addr])
+            elif score < 0:
+                pair = ("not", "trash")
+            elif score > 0 and actions_by_addr.get(addr) in ("trash", "archive"):
+                pair = ("do", actions_by_addr[addr])
+            if pair is None:
+                continue
+            col, tag = pair
+            have = {t for _c, t, _s in existing_tags.get(addr, [])}
+            if tag in have:
+                continue
+            if not mail_tags.clean([(col, tag, "on")], held["tags"], friday_tags=friday_keys):
+                continue
+            if state == "graduated":
+                self._activate_graduated_tag(held, addr, col, tag, rows_by_addr, existing_tags)
+                entry = updates.setdefault(addr, {"consent_required": False, "suggested_tags": []})
+                entry.setdefault("applied_tags", []).append([col, tag, "on"])
+                continue
+            if (col, tag) in defaults_by_addr.get(addr, set()):
+                continue
+            current = suggestions.setdefault(addr, [])
+            if [col, tag] not in current and not (col == "do" and ["not", tag] in current):
+                current.append([col, tag])
+            entry = updates.setdefault(addr, {"consent_required": True, "suggested_tags": []})
+            entry["consent_required"] = True
+            stags = entry.setdefault("suggested_tags", [])
+            if [col, tag] not in stags:
+                stags.append([col, tag])
+
+        for addr, entry in updates.items():
+            for col, tag in entry.get("suggested_tags") or ():
+                have = {t for _c, t, _s in existing_tags.get(addr, [])}
+                if tag in have:
+                    continue
+                current = suggestions.setdefault(addr, [])
+                if [col, tag] not in current and not (col == "do" and ["not", tag] in current):
+                    current.append([col, tag])
 
     def _first_look_suggest(self, held, rows):
         """Asks the local model for tag suggestions on the held look (worker thread), then sends them. Nothing is saved
@@ -2066,11 +2206,13 @@ class Friday:
         screen = {k: v for k, v in held["screen"].items() if k != "groups"}
         screen["groups"] = groups
         labels = [{"id": label_id, "name": name} for label_id, name in held["tags"].items()]
+        kb_store.ensure_default_friday_tags()
+        friday_tags = kb_store.list_friday_tags()
         suggestions = {a: [list(p) for p in ps] for a, ps in (held.get("suggestions") or {}).items()}
         protections = {a: dict(p) for a, p in (held.get("protections") or {}).items()}
         return {"type": "first_look", "state": "ready", "look": held["id"], "screen": screen, "labels": labels,
-                "suggestions": suggestions, "protections": protections, "can_change": google_auth.can_change_mail(),
-                "capped": held["capped"], "missed": held["missed"]}
+                "friday_tags": friday_tags, "suggestions": suggestions, "protections": protections,
+                "can_change": google_auth.can_change_mail(), "capped": held["capped"], "missed": held["missed"]}
 
     @staticmethod
     def _first_look_result(message, undo=False):
@@ -2109,6 +2251,43 @@ class Friday:
         return "label:" + action[len("tag:"):] if action.startswith("tag:") else action
 
     @staticmethod
+    def _tag_kind_reward(col, tag, state):
+        """Returns (kind, delta, accepted) for a move-related or ftag:<key> sender tag, or None."""
+        if tag in ("trash", "archive"):
+            if col == "do" and state == "on":
+                return ("offer", 2.0, True)
+            if col == "do" and state == "refused":
+                return ("other", -2.0, False)
+            if col == "not" and state == "on":
+                return ("other", -2.0, True)
+            if col == "not" and state in ("refused", "off"):
+                return ("other", 0.0, False)
+            return None
+        parsed = mail_tags.parse_tag(tag)
+        if parsed and parsed[0] == "ftag":
+            ftag_kind = f"ftag:{parsed[1]}"
+            if col == "do" and state == "on":
+                return (ftag_kind, 2.0, True)
+            if (col == "not" and state == "on") or state == "refused":
+                return (ftag_kind, -2.0, False)
+        return None
+
+    @staticmethod
+    def _record_tag_feedback(held, address, tags, prev_tags=()):
+        """Records RL kind feedback + consent outcome without double-counting identical rewards on one look."""
+        recorded = held.setdefault("kind_feedback_done", set())
+        for col, tag, state in tags:
+            if (col, tag, state) in prev_tags:
+                continue
+            reward = Friday._tag_kind_reward(col, tag, state)
+            if reward is not None:
+                fb_kind, delta, accepted = reward
+                key = (address, fb_kind, delta, accepted)
+                if key not in recorded:
+                    if kb_store.record_kind_feedback_by_address(address, fb_kind, delta, accepted=accepted) is not False:
+                        recorded.add(key)
+
+    @staticmethod
     def _hold_tags(held, msg):
         """A first_look_tags message: cleans the tags of one address on the held screen and holds them as a draft.
         Nothing is saved. Returns the reply, or None when the address is not on the screen."""
@@ -2117,9 +2296,11 @@ class Friday:
         raw = msg.get("tags")
         if not isinstance(address, str) or not rows or not isinstance(raw, list):
             return None
+        prev_tags = {tuple(t) for t in (rows[0].get("tags") or ())}
         given = [tuple(t) for t in raw if isinstance(t, (list, tuple)) and len(t) == 3
                  and all(isinstance(x, str) for x in t)]
-        tags = mail_tags.clean(given, held["tags"])
+        friday_keys = [t["key"] for t in kb_store.list_friday_tags()]
+        tags = mail_tags.clean(given, held["tags"], friday_tags=friday_keys)
         held.setdefault("tag_drafts", {})[address] = tags
         now = {tag for _col, tag, _state in tags}      # a suggestion is dropped once its tag is accepted or refused
         if held.get("suggestions", {}).get(address):
@@ -2137,6 +2318,8 @@ class Friday:
             elif mail_tags.wanted(tags, action):
                 row["ticked"] = True
             ticked[row["key"]] = bool(row["ticked"])
+        if not kb_store.read_only():
+            Friday._record_tag_feedback(held, address, tags, prev_tags=prev_tags)
         return {"type": "first_look_tags", "address": address, "tags": [list(t) for t in tags], "ticked": ticked}
 
     @staticmethod
@@ -2157,11 +2340,35 @@ class Friday:
         """The Save button and "save my mail choices": the drafts of the tags are saved first, then the ticks are kept
         as the choices (a blocked row is never saved as confirmed). Worker thread."""
         names = {row["address"]: row["sender"] for group in held["screen"]["groups"] for row in group["rows"]}
-        for address, draft in held.get("tag_drafts", {}).items():
+        drafts = dict(held.get("tag_drafts", {}))
+        for address, draft in drafts.items():
             kb_store.set_sender_tags(address, names.get(address, ""), list(draft))
         held["tag_drafts"] = {}
         ticked = set(ticked) - self._blocked_keys(held)
-        kb_store.save_choices(mail_first_look.choice_items(held["screen"], ticked))
+        items = mail_first_look.choice_items(held["screen"], ticked)
+        kb_store.save_choices(items)
+        for address, draft in drafts.items():
+            self._record_tag_feedback(held, address, draft)
+        recorded = held.setdefault("kind_feedback_done", set())
+        for item in items:
+            if item.get("action") not in ("trash", "archive"):
+                continue
+            addr = item["address"]
+            if item.get("status") == "confirmed":
+                fb_kind, delta, accepted = "offer", 2.0, True
+            elif item.get("status") == "refused":
+                fb_kind, delta, accepted = "other", -2.0, None
+                if kb_store.kind_scores_by_address([addr]).get((addr.lower(), "offer")) is not None:
+                    rkey = (addr, "offer", 0.0, False)
+                    if rkey not in recorded:
+                        kb_store.record_kind_feedback_by_address(addr, "offer", 0.0, accepted=False)
+                        recorded.add(rkey)
+            else:
+                continue
+            key = (addr, fb_kind, delta, accepted)
+            if key not in recorded:
+                if kb_store.record_kind_feedback_by_address(addr, fb_kind, delta, accepted=accepted) is not False:
+                    recorded.add(key)
         mail_first_look.answered()
         self._set_ticks(held, ticked)
 

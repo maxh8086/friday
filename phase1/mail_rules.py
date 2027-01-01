@@ -30,7 +30,26 @@ RUN_KEY = "mail_rules_run_at"
 KEY = re.compile(r"(\d{1,12}):(trash|archive)(?::(promotions|social|any))?")   # sender_id:action[:category]
 
 
-def kept(mail_row, categories, replied, overridden=False):
+def _is_learned_protected(mail_row, learned_protected=None):
+    """True when (sender_id, kind) is protected by a negative learned kind_score."""
+    kind = mail.classify_kind(mail_row)
+    sid = mail_row.get("sender_id")
+    if learned_protected is None:
+        return bool(sid) and kb_store.is_kind_protected(sid, kind)
+    if isinstance(learned_protected, bool):
+        return learned_protected
+    if isinstance(learned_protected, dict):
+        if (sid, kind) in learned_protected:
+            val = learned_protected[(sid, kind)]
+            return val if isinstance(val, bool) else float(val) < 0.0
+        if kind in learned_protected:
+            val = learned_protected[kind]
+            return val if isinstance(val, bool) else float(val) < 0.0
+        return False
+    return (sid, kind) in learned_protected or kind in learned_protected
+
+
+def kept(mail_row, categories, replied, overridden=False, learned_protected=None):
     """Why a mail stays in the inbox: a short reason, or "" when a rule may move it. A rule moves only mail of its own
     category (categories: promotions, social, or any for a first-look choice, which covers every category). overridden
     (your override of the protection for this sender) skips the keeping checks; the inbox and the category checks stay."""
@@ -57,7 +76,12 @@ def kept(mail_row, categories, replied, overridden=False):
     if PROTECTED_LINKEDIN.search(subject) or PROTECTED_LINKEDIN_SENDER.search(local) or \
             PROTECTED_LINKEDIN.search(local):
         return "LinkedIn"
-    return mail.keeping_reason(mail_row)     # money due, a renewal, an account, a ticket, an order, a job reply: kept
+    reason = mail.keeping_reason(mail_row)     # money due, a renewal, an account, a ticket, an order, a job reply: kept
+    if reason:
+        return reason
+    if _is_learned_protected(mail_row, learned_protected):
+        return "learned keep"
+    return ""
 
 
 def _search_ids(query, limit):
@@ -94,6 +118,8 @@ def candidates(rule, replied):
     categories = set(rule.get("categories") or ())
     overridden = mt.overridden(tags)
     excepted = set(rule.get("except") or ())
+    sid = rule.get("sender_id")
+    learned = {k for (_s, k), score in kb_store.kind_scores([sid]).items() if score < 0} if sid else set()
     out = []
     for mid in _search_ids(f"in:inbox from:{address} after:{int(rule['since'])}", SEARCH_LIMIT):
         if mid in moved:
@@ -108,7 +134,7 @@ def candidates(rule, replied):
             continue
         if row.get("category") in excepted:          # a category with a row of its own decides for itself
             continue
-        if kept(row, categories, replied, overridden):
+        if kept(row, categories, replied, overridden, learned_protected=learned):
             continue
         out.append(row)
     return out
