@@ -7,6 +7,7 @@ weekly Saturday 08:00 (the last seven days). A summary that was missed is given 
 """
 
 import logging
+import re
 from datetime import datetime, time, timedelta, timezone
 
 import news_feeds
@@ -19,6 +20,8 @@ log = logging.getLogger("friday.news")
 CUTOFF = {"evening": time(18, 30), "morning": time(8, 0), "weekly": time(8, 0)}
 WEEKLY_DAY = 5   # Monday is 0, so Saturday is 5
 BARE = 25        # feed text shorter than this, after the company's name, is "bare": the PDF is read
+INFORMED = re.compile(r"^.*?has (?:informed|submitted)(?: to)? the exchange(?: about| regarding)?", re.IGNORECASE)
+NOISE = re.compile(r"[\"'“”‘’.,:;()\[\]\-–—]")
 PREFIX = {"downgrade": "WARNING, rating downgrade. ", "upgrade": "Rating upgrade. ", "reaffirmed": "Rating reaffirmed. "}
 LEAD = {"evening": "Company news for today.", "morning": "Company news since last evening.",
         "weekly": "Company news for the week."}
@@ -56,22 +59,30 @@ def _cutoff(which, moment):
 
 
 def _window(which, cut):
-    """The times a summary covers: the day before its cut-off for the evening, the evening before for the morning, the
-    seven days before for the weekly."""
+    """The times a summary covers: the previous evening cut-off up to this one for the evening, yesterday midnight up
+    to this morning for the morning, and the seven days before for the weekly. Nothing filed after a cut-off is lost:
+    it falls in the next window."""
     if which == "evening":
-        return datetime.combine(cut.date(), time(0), tzinfo=IST), cut
+        return cut - timedelta(days=1), cut
     if which == "morning":
-        return datetime.combine(cut.date() - timedelta(days=1), CUTOFF["evening"], tzinfo=IST), cut
+        return datetime.combine(cut.date() - timedelta(days=1), time(0), tzinfo=IST), cut
     return cut - timedelta(days=7), cut
+
+
+def _bare(item, company):
+    """True when the feed text says little beyond the category: after the company's name and "has informed the
+    Exchange about", nothing is left, or only the category, or under 25 characters."""
+    text = item.text
+    if company.name and text.lower().startswith(company.name.lower()):
+        text = text[len(company.name):]
+    core = NOISE.sub("", INFORMED.sub("", text, count=1)).strip()
+    return not core or core.lower() == item.category.lower() or len(core) < BARE
 
 
 def _line(item, company, moment, model, pdf, summarise):
     """(line, unclear, filing) for one item: its detail, a PDF summary when the text is bare, and the rating prefix.
     An Economic Times item is never bare-checked: it has no PDF."""
-    rest = item.text
-    if company.name and item.text.lower().startswith(company.name.lower()):
-        rest = item.text[len(company.name):].lstrip(" :.-")
-    bare = item.source != "et" and len(rest) < BARE
+    bare = item.source != "et" and _bare(item, company)
     rating = item.category.startswith("Credit Rating")
     direction = news_rules.rating_direction(item.text) if rating else ""
     filing = ""
@@ -196,7 +207,11 @@ def summary(which, moment, state, hindi):
 
 
 def et_message(moment, state):
-    """The day's Economic Times lines, each with its link, one per line. "" when there are none."""
-    today = _ist(moment).date().isoformat()
-    return "\n".join(f"{entry['line']} {entry['link']}" for entry in state["items"]
-                     if entry.get("level") == "news" and entry.get("at", "")[:10] == today)
+    """The Economic Times lines of the evening window, each with its link, one per line. "" when there are none."""
+    start, end = _window("evening", _cutoff("evening", moment))
+    lines = []
+    for entry in state["items"]:
+        at = _at(entry.get("at", ""))
+        if entry.get("level") == "news" and at is not None and start <= at < end:
+            lines.append(f"{entry['line']} {entry['link']}")
+    return "\n".join(lines)

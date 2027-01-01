@@ -164,3 +164,51 @@ def test_hindi_lead_in_is_devanagari():
     lead = summary["line"].split(" Example Industries Limited")[0]
     assert any("\u0900" <= char <= "\u097f" for char in lead)
     assert "Dividend of Rs 2" in summary["line"]
+
+
+def test_evening_window_runs_from_previous_cutoff_to_this_cutoff():
+    state = _state()
+    state["items"].append({"symbol": "NSE:EXAMPLE", "name": "Example Industries Limited", "source": "nse",
+                           "category": "Dividend", "level": "now",
+                           "line": "Example Industries Limited: Dividend. Late filing (NSE, 19:00).",
+                           "link": PDF_LINK, "at": "2027-01-04T19:00:00+05:30"})
+    state["items"].append({"symbol": "NSE:EXAMPLE", "name": "Example Industries Limited", "source": "nse",
+                           "category": "Dividend", "level": "now",
+                           "line": "Example Industries Limited: Dividend. After cut-off (NSE, 19:00).",
+                           "link": PDF_LINK, "at": "2027-01-05T19:00:00+05:30"})
+    summary = news_watch.summary("evening", datetime(2027, 1, 5, 18, 31, tzinfo=IST), state, False)
+    assert "Late filing" in summary["line"]
+    assert "After cut-off" not in summary["line"]
+    later = news_watch.summary("evening", datetime(2027, 1, 6, 18, 31, tzinfo=IST), state, False)
+    assert "After cut-off" in later["line"]
+
+
+def test_morning_window_is_yesterday_midnight_to_this_morning():
+    state = _state()
+    state["items"].append({"symbol": "NSE:EXAMPLE", "name": "Example Industries Limited", "source": "nse",
+                           "category": "Dividend", "level": "now",
+                           "line": "Example Industries Limited: Dividend. Morning item (NSE, 10:00).",
+                           "link": PDF_LINK, "at": "2027-01-04T10:00:00+05:30"})
+    summary = news_watch.summary("morning", datetime(2027, 1, 5, 8, 1, tzinfo=IST), state, False)
+    assert summary is not None and "Morning item" in summary["line"]
+
+
+def test_et_message_uses_the_evening_window():
+    state = _state()
+    state["items"].append({"symbol": "NSE:EXAMPLE", "name": "Example Industries Limited", "source": "et",
+                           "category": "", "level": "news",
+                           "line": "Example Industries Limited: News. Order win (Economic Times, 19:00).",
+                           "link": "https://economictimes.indiatimes.com/example.cms",
+                           "at": "2027-01-04T19:00:00+05:30"})
+    message = news_watch.et_message(datetime(2027, 1, 5, 18, 31, tzinfo=IST), state)
+    assert "Order win" in message
+    assert "https://economictimes.indiatimes.com/example.cms" in message
+
+
+def test_informed_exchange_line_is_bare_and_summarised():
+    item = _item(text="Example Industries Limited has informed the Exchange about Dividend", category="Dividend",
+                 link=PDF_LINK)
+    [waiting] = _poll({"nse": [item]}, datetime(2027, 1, 5, 10, 0, tzinfo=IST), _state(),
+                      pdf=lambda url: "Filing text", summarise=lambda text, model: "Summary of the filing.")
+    assert "Summary of the filing." in waiting["line"]
+    assert waiting["unclear"] is False
