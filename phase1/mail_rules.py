@@ -154,7 +154,11 @@ def run(now, move, stamp=True):
     """One pass: restores first, then every rule's candidates (all collected before anything moves), then the moves
     when move is True. Returns {"preview", "moved", "moved_by", "failed", "paused"}. The run's time is saved only when
     it finishes and stamp is True (the panel's look does not count as a run)."""
-    paused = check_restored(now)
+    if kb_store.read_only():         # a copy: shows the preview only; nothing moves, is stamped or is marked restored
+        move, stamp = False, False
+        paused = 0
+    else:
+        paused = check_restored(now)
     rules = kb_store.rules(now)
     replied = mail.replied_threads() if rules else set()
     found = [(rule, candidates(rule, replied)) for rule in rules]
@@ -193,7 +197,10 @@ def run(now, move, stamp=True):
 
 
 def due(now):
-    """True when no run has been saved, the saved time cannot be read, or the last run is DUE_SECONDS old."""
+    """True when no run has been saved, the saved time cannot be read, or the last run is DUE_SECONDS old.
+    Never on a copy (read-only memory): a copy moves nothing."""
+    if kb_store.read_only():
+        return False
     try:
         last = float(kb_store.meta_get(RUN_KEY))
     except (TypeError, ValueError):

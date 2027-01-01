@@ -199,12 +199,17 @@ def spoken(days, now, hindi, gate_open):
 
 
 def due(now):
+    if kb_store.read_only():         # a copy: the summaries are the other PC's to keep
+        return False
     last = kb_store.meta_get("summaries_run_at")
     return last is None or now - float(last) >= DUE_SECONDS
 
 
 def recompute(now):
-    """Writes the latest summary for each period, and one monthly copy per month (the first in that month)."""
+    """Writes the latest summary for each period, and one monthly copy per month (the first in that month).
+    Does nothing on a copy (read-only memory)."""
+    if kb_store.read_only():
+        return
     month = time.strftime("%Y-%m", time.localtime(now))
     for days in PERIODS:
         data = json.dumps(build(days, now), ensure_ascii=False)

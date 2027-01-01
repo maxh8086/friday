@@ -1061,15 +1061,18 @@ def rules(now):
             if sid not in chosen or action == "archive":      # archive wins over trash
                 chosen[sid] = entry
         keys = {(sid, entry["action"]) for sid, entry in chosen.items()}
-        for sid, action in conn.execute("SELECT sender_id, action FROM mail_rule").fetchall():
-            if (sid, action) not in keys:
-                conn.execute("DELETE FROM mail_rule WHERE sender_id = ? AND action = ?", (sid, action))
+        if not _READ_ONLY:               # a copy keeps its rule rows as they are; the preview starts from now
+            for sid, action in conn.execute("SELECT sender_id, action FROM mail_rule").fetchall():
+                if (sid, action) not in keys:
+                    conn.execute("DELETE FROM mail_rule WHERE sender_id = ? AND action = ?", (sid, action))
         for sid in sorted(chosen):
             entry = chosen[sid]
-            conn.execute("INSERT OR IGNORE INTO mail_rule (sender_id, action, since, shown) VALUES (?, ?, ?, NULL)",
-                         (sid, entry["action"], now))
-            since, shown = conn.execute("SELECT since, shown FROM mail_rule WHERE sender_id = ? AND action = ?",
-                                        (sid, entry["action"])).fetchone()
+            if not _READ_ONLY:
+                conn.execute("INSERT OR IGNORE INTO mail_rule (sender_id, action, since, shown) "
+                             "VALUES (?, ?, ?, NULL)", (sid, entry["action"], now))
+            row = conn.execute("SELECT since, shown FROM mail_rule WHERE sender_id = ? AND action = ?",
+                               (sid, entry["action"])).fetchone()
+            since, shown = row if row is not None else (now, None)
             out.append(dict(entry, since=since, shown=shown))
     return out
 
@@ -1459,15 +1462,19 @@ def next_suggestion():
                 "category": habit["category"], "action": habit["action"], "seen": habit["seen"],
                 "matched": habit["matched"]}
     with _db() as conn:
+        skipped = 0
         while True:
             row = conn.execute("SELECT id, thing_id, text FROM alias WHERE status = 'suggested' "
-                               "ORDER BY id LIMIT 1").fetchone()
+                               "ORDER BY id LIMIT 1 OFFSET ?", (skipped,)).fetchone()
             if row is None:
                 return None
             item = _same_person(conn, row[0], row[1], row[2])
             if item is not None:
                 return item
-            conn.execute("DELETE FROM alias WHERE id = ?", (row[0],))
+            if _READ_ONLY:               # a copy cannot delete the stale row: it is passed over instead
+                skipped += 1
+            else:
+                conn.execute("DELETE FROM alias WHERE id = ?", (row[0],))
 
 
 def _same_person(conn, alias_id, existing_id, address):
