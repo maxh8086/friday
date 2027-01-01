@@ -101,7 +101,7 @@ The automated tests fake Google, the brokers, the microphone and the models, so 
 | V.6 | Save Friday's own voice as a voice print that is always ignored. On its own it would probably miss clips under 1 second | needs design | discussion | V.5 | discuss | S |
 | V.7 | A personality for each person, including guest | needs design | discussion | V.4 | discuss | M |
 | 2.1 | Tasks as all-day events in the Friday calendar | device sync §7; [plan](superpowers/plans/2027-01-01-calendar-tasks.md) | built v0.2.117; not tried on a real Google account or phone (0.3 open). The `gh-pages` privacy page needs a line on tasks | 0.3 | 0.3, then add a task and see it on the phone; a yes to the privacy page wording | M |
-| 2.2 | Sync memory to a second PC (Google Drive or OneDrive, passphrase). Replaces memory step M8 | device sync §3 to §10 | approved, not built, unreviewed | 2.1 | a second PC | L |
+| 2.2 | Sync memory to a second PC (the OneDrive folder, passphrase), personal or work. Replaces memory step M8 | device sync §3 to §10; [plan](superpowers/plans/2027-01-01-device-sync.md) | built; not tried on a real second PC | 2.1 | try it on two PCs | L |
 | 3.1 | M5: habits become cleanup rules, with a 7-day preview; uses the first look's saved choices. Until then your own rule (remove promotions and social mail, keep LinkedIn comments and requests) runs only by button | [memory](design/2026-12-29-friday-memory-design.md) §4.6 | built v0.2.115; not tried with real mail | 0.2 | do 0.2 first, then turn it on after the previews | M |
 | 3.2 | M5b: summaries for 7, 30, 90, 180 and 365 days | memory §4.10 | built v0.2.116; not tried in a running Friday | 3.1 | | M |
 | 1.3 | Check first: "I last checked your mail 40 minutes ago. Shall I check now?" | [check first](design/2026-12-29-check-first-offer-design.md) | **built** v0.2.112; the design is unreviewed | | | M |
@@ -147,7 +147,7 @@ None open. G.1 to G.3 are fixed.
 | [check first plan](design/2026-12-31-check-first-offer-plan.md) | built |
 | [browsing learning](design/2026-12-29-friday-browsing-learning-design.md) | approved, not built (4.2) |
 | [ChatGPT engine](design/2026-12-29-friday-chatgpt-engine-design.md) | built v0.2.38, unreviewed |
-| [device sync and profiles](design/2026-12-29-friday-device-sync-design.md) | profiles, calendar reminders and tasks built; open 2.2, 4.1 |
+| [device sync and profiles](design/2026-12-29-friday-device-sync-design.md) | profiles, calendar reminders, tasks and sync built; 2.2 open until tried on two PCs; open 4.1 |
 | [memory](design/2026-12-29-friday-memory-design.md) | M0 to M7 and M6b built and released; open: try 3.1 and 3.2 |
 | [local model actions](design/archive/2026-12-29-local-model-actions-design.md) | built v0.2.50, v0.2.76 |
 | [explain one mail](design/2026-12-29-mail-explain-design.md) | stages 1, 1b, 2 built (v0.2.53 to v0.2.57); 3 and 4 put off (6.3) |

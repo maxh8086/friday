@@ -111,6 +111,7 @@ import kb_search       # the Known facts text put into the Local and Claude prom
 import kb_calendar     # the calendar's events kept as local memory facts, linked to people and projects (kb_calendar.py)
 import kb_embed        # the embedding server for meaning search, stopped when Friday quits (kb_embed.py)
 import kb_store        # the saved choices of the mail first look, and the habit counts (kb_store.py)
+import kb_sync         # memory on a second PC: a copy in the OneDrive folder, one primary PC (kb_sync.py)
 import kb_summaries    # habit summaries for 7 to 365 days, written by code from the counts; private (kb_summaries.py)
 import mail_first_look  # the mail first look: the last 30 days read once, the screen, the choices (mail_first_look.py)
 import mail_voice       # the spoken commands for the first look and the cleanup switch (mail_voice.py)
@@ -337,6 +338,8 @@ FIRST_LOOK_FAILED = "I couldn't read your mail."
 FIRST_LOOK_NOTHING = "Nothing to change."
 FIRST_LOOK_REQUEST = re.compile(r"look at my (?:mail|emails) again|learn from my (?:mail|emails)")
 MAIL_RULES_MESSAGES = ("mail_rules_open", "mail_rules_answer", "mail_rules_stop")   # the rules panel (mail_rules.py)
+SYNC_MESSAGES = ("sync_status", "sync_on", "sync_primary", "sync_passphrase", "sync_off")   # Settings: memory sync (kb_sync.py)
+SYNC_MISMATCH = "The two passphrases don't match."
 MAIL_RULES_LINE = ("Your mail rules are on the screen.", "आपके मेल के नियम स्क्रीन पर हैं।")
 MAIL_RULES_NOT_CONNECTED = "Google isn't connected. Open Settings and press Connect Google."
 MAIL_RULES_FAILED = "I couldn't read your mail rules from Google. Nothing has changed."
@@ -489,7 +492,10 @@ def google_request(text):
 
 def mark_checked(service):
     """The time of the last read of this service, for the check-first offer (google_offer.py). Set only after a read
-    that worked. Only the time is kept: no mail, sender or subject. A store that cannot be written is logged by type."""
+    that worked. Only the time is kept: no mail, sender or subject. A store that cannot be written is logged by type.
+    A copy (read-only memory) keeps no time: the other PC does."""
+    if kb_store.read_only():
+        return
     try:
         kb_store.meta_set("checked_" + service, str(time.time()))
     except Exception as error:   # the type only: a store error can hold a path
@@ -507,7 +513,9 @@ def last_checked(service):
 
 
 def forget_checked():
-    """A new Google account is connected: the times for the old one are cleared."""
+    """A new Google account is connected: the times for the old one are cleared. Not on a copy (read-only memory)."""
+    if kb_store.read_only():
+        return
     for service in ("mail", "calendar"):
         try:
             kb_store.meta_delete("checked_" + service)
@@ -1941,6 +1949,8 @@ class Friday:
         if held is None:
             return VOICE_LOOK_FIRST[hindi], None
         if name == "save":
+            if kb_store.read_only():                 # a copy: the choices are the primary PC's to save
+                return kb_commands.READ_ONLY[1 if hindi else 0], None
             await asyncio.to_thread(self._first_look_save, held, self._ticked_now(held))
             await self.send({"type": "first_look", "state": "saved", "message": VOICE_SAVED[0]})
             return VOICE_SAVED[hindi], None
@@ -2095,6 +2105,9 @@ class Friday:
             await self.send(self._first_look_result(STALE_TEXT))
             return
         if kind == "first_look_save":
+            if kb_store.read_only():                 # a copy: nothing is saved here
+                await self.send(self._first_look_result(kb_commands.READ_ONLY_TEXT))
+                return
             await asyncio.to_thread(self._first_look_save, held, self._ticked(msg))
             await self.send({"type": "first_look", "state": "saved", "message": "Saved your choices."})
         elif kind == "first_look_dismiss":
@@ -3702,6 +3715,52 @@ class Friday:
         for action, count in sorted(result["moved_by"].items()):
             self._record_mail_change(private_items.what_for(action), [], count)
 
+    async def sync_message(self, ws, kind, msg):
+        """Settings: the memory sync buttons (kb_sync.py). The answer goes to the asking page only: {"type": "sync"} with
+        the status, and "error" when refused. The passphrase is used once, here, and is never logged, kept or sent back:
+        a failure is logged by its type only."""
+        try:
+            status = await asyncio.to_thread(self._sync_action, kind, msg or {})
+            reply = {"type": "sync", **status}
+        except kb_sync.SyncError as error:
+            reply = {"type": "sync", **(await asyncio.to_thread(kb_sync.status)), "error": str(error)}
+        except Exception as error:
+            log.warning("Memory sync action failed (%s)", type(error).__name__)
+            reply = {"type": "sync", **(await asyncio.to_thread(kb_sync.status)), "error": kb_sync.MEMORY}
+        await ws.send_json(reply)
+
+    @staticmethod
+    def _sync_action(kind, msg):
+        """Runs one sync button in a worker thread. Returns kb_sync.status(); raises SyncError with a sentence."""
+        passphrase = msg.get("passphrase") if isinstance(msg.get("passphrase"), str) else ""
+        repeat = msg.get("repeat") if isinstance(msg.get("repeat"), str) else ""
+        name = msg.get("name") if isinstance(msg.get("name"), str) else ""
+        if kind == "sync_on":
+            if passphrase != repeat:
+                raise kb_sync.SyncError(SYNC_MISMATCH)
+            return kb_sync.turn_on(passphrase, name)
+        if kind == "sync_primary":
+            return kb_sync.make_primary(passphrase)
+        if kind == "sync_passphrase":
+            if passphrase != repeat:
+                raise kb_sync.SyncError(SYNC_MISMATCH)
+            return kb_sync.new_passphrase(passphrase, name)       # a PC with sync off needs its name here
+        if kind == "sync_off":
+            kb_sync.turn_off()
+        return kb_sync.status()
+
+    async def sync_loop(self):
+        """Memory sync: checks the OneDrive folder at start and every kb_sync.CHECK_SECONDS, in a worker thread. A notice
+        from the check is shown as a toast. A failure is logged by its type only, and the loop goes on."""
+        while True:
+            try:
+                notice = await asyncio.to_thread(kb_sync.tick)
+                if notice:
+                    await self.send({"type": "toast", "text": notice})
+            except Exception as error:
+                log.warning("Memory sync check failed (%s)", type(error).__name__)
+            await asyncio.sleep(kb_sync.CHECK_SECONDS)
+
     async def mail_rules_send(self, kind="mail_rules_open", msg=None, granted=False, hindi=False):
         """The rules panel: open it (also after an answer or a stop). Only a personal computer with Google connected
         reads the rules; the rules shown are marked shown after the panel is sent. Nothing goes into the conversation.
@@ -3710,6 +3769,9 @@ class Friday:
         msg = msg or {}
         if not settings.is_personal():
             await self.send(self._mail_rules_panel(text=settings.off_text("Google")))
+            return
+        if kind in ("mail_rules_answer", "mail_rules_stop") and kb_store.read_only():
+            await self.send(self._mail_rules_panel(text=kb_commands.READ_ONLY_TEXT))     # a copy changes no rule
             return
         if not granted:
             ok, locked = await self._rules_access(None, hindi=hindi)
@@ -3730,7 +3792,7 @@ class Friday:
         finally:
             self.mail_job_lock.release()
         await self.send(panel)
-        if shown:
+        if shown and not kb_store.read_only():      # a copy marks nothing: the preview is the primary PC's
             await asyncio.to_thread(kb_store.mark_rules_shown, shown, time.time())
 
     def _mail_rules_apply(self, kind, msg):
@@ -7115,6 +7177,7 @@ def serve(app):
 @asynccontextmanager
 async def lifespan(app):
     friday.loop = asyncio.get_running_loop()
+    kb_sync.apply_at_start()                # a copy on a second PC is read-only before any loop below can write to memory
     private_items.GATE.start_watch()        # a Windows lock closes private items within 2 seconds (winhello.py)
     friday.wake_task = asyncio.create_task(friday.wake_loop())
     friday.announce_task = asyncio.create_task(friday.announce_loop())
@@ -7124,6 +7187,7 @@ async def lifespan(app):
     friday.sessions_task = asyncio.create_task(friday.sessions_loop())
     friday.sweep_task = asyncio.create_task(friday.sweep_loop())
     friday.mail_task = asyncio.create_task(friday.mail_loop())
+    friday.sync_task = asyncio.create_task(friday.sync_loop())     # memory sync: checks at start, then every 900 s
     friday.calendar_wake = asyncio.Event()
     friday.calendar_task = asyncio.create_task(friday.calendar_sync_loop())
     friday.tray = maybe_start_tray(friday)
@@ -7145,6 +7209,7 @@ async def lifespan(app):
         friday.sessions_task.cancel()
         friday.sweep_task.cancel()
         friday.mail_task.cancel()
+        friday.sync_task.cancel()
         friday.calendar_task.cancel()
         friday.ollama_task.cancel()
         friday.quitting.set()                          # the wake listener thread sees this in stop() and ends
@@ -7262,6 +7327,8 @@ async def websocket_endpoint(ws: WebSocket):
                 await ws.send_json(await asyncio.to_thread(friday.chatgpt_sign_out))
             elif kind == "mail_counts":                                # the new page's mail tile: numbers only
                 asyncio.create_task(friday._send_mail_counts(ws))
+            elif kind in SYNC_MESSAGES:                                # Settings: memory sync; the answer goes to this page only
+                asyncio.create_task(friday.sync_message(ws, kind, msg))
             elif kind == "memory_list":                                # the Memory panel: current facts, to this page only
                 asyncio.create_task(friday._send_memory(ws))
             elif kind == "image_notes":                                # a picture for lecture notes: local model only

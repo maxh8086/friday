@@ -949,6 +949,22 @@
       <button id="chatgpt-sign-in" type="button">Sign in with ChatGPT</button>
       <button id="chatgpt-sign-out" type="button">Sign out</button>
     </div>
+    <div id="sync-block" style="display:none">
+    <label>Memory on another PC</label>
+    <p class="note" id="sync-state" role="status"></p>
+    <p class="note" id="sync-last"></p>
+    <p class="note" id="sync-error" role="alert"></p>
+    <label id="sync-name-row">This PC's name<input type="text" id="sync-name" maxlength="40" autocomplete="off"></label>
+    <label id="sync-pass-row">Passphrase<input type="password" id="sync-passphrase" autocomplete="new-password"></label>
+    <label id="sync-repeat-row">Type the passphrase again<input type="password" id="sync-repeat" autocomplete="new-password"></label>
+    <p class="settings-note">Friday saves an encrypted copy of its memory and a few settings in your OneDrive (your work OneDrive on a work computer). Without the passphrase it cannot be opened. On another PC, wait for the Friday sync folder to appear before turning sync on.</p>
+    <div class="settings-actions">
+      <button id="sync-on" type="button">Turn on sync</button>
+      <button id="sync-primary" type="button">Make this PC primary</button>
+      <button id="sync-new-passphrase" type="button">Set a new passphrase</button>
+      <button id="sync-off" type="button">Turn off</button>
+    </div>
+    </div>
     <div data-personal-only hidden>
     <label>Broker answers</label>
     <label for="set-broker-reply">Reply</label>
@@ -1135,6 +1151,7 @@ function onMessage(m) {
     case 'first_look_confirm': firstLookConfirmAsk(m); break;
     case 'google': renderGoogleState(m); break;
     case 'chatgpt': renderChatGPTState(m); break;
+    case 'sync': renderSync(m); break;
     case 'conversations': renderConversations(m); break;
     case 'sessions': S.sessions = m.items || []; renderSessions(); break;
     case 'usage': if (m.days === usageDays) renderUsage(m); break;
@@ -1215,6 +1232,7 @@ function applyProfile(value) {
     ? 'Google is off on this work computer.'
     : "Google is off until you choose Personal or Work in Friday's window.";
   if (profileKind === '') $('profile-personal').focus();
+  $('sync-block').style.display = profileKind !== '' ? '' : 'none';      // the memory block waits for the kind of computer
   renderEngine();
 }
 $('profile-personal').onclick = () => send({ type: 'set_profile', profile: 'personal' });
@@ -1532,9 +1550,39 @@ document.addEventListener('keydown', e => {
 });
 document.querySelectorAll('.engine button').forEach(b => b.onclick = () => send({ type: 'model', model: b.dataset.model }));
 
+/* ---------- memory on another PC (sync) ---------- */
+// The passphrase is read when a button is pressed, sent once, and the inputs are cleared. Nothing here stores,
+// logs or shows it. Every server string is written with textContent.
+function syncShow(id, yes) { $(id).style.display = yes ? '' : 'none'; }
+function renderSync(m) {
+  const on = !!m.on, role = m.role || '';
+  $('sync-state').textContent = m.message || '';
+  $('sync-last').textContent = m.last_saved ? `Last saved by ${m.last_saved.device} at ${m.last_saved.at}.` : '';
+  $('sync-error').textContent = m.error || '';
+  syncShow('sync-name-row', !on);                                  // the name is needed only to turn sync on
+  syncShow('sync-on', !on || role === 'locked');
+  syncShow('sync-primary', role === 'secondary');
+  syncShow('sync-off', on);
+}
+// Reads and clears the passphrase inputs, then sends one message with them.
+function syncSend(type, extra = {}) {
+  const passphrase = $('sync-passphrase').value, repeat = $('sync-repeat').value, name = $('sync-name').value.trim();
+  $('sync-passphrase').value = '';
+  $('sync-repeat').value = '';
+  send({ type, passphrase, repeat, name, ...extra });
+}
+$('sync-on').onclick = () => syncSend('sync_on');
+$('sync-primary').onclick = () => syncSend('sync_primary');
+$('sync-new-passphrase').onclick = () => {
+  if (!confirm('Set a new passphrase? The other PCs will need the new one. A PC with no memory starts empty.')) return;
+  syncSend('sync_passphrase');
+};
+$('sync-off').onclick = () => send({ type: 'sync_off' });
+/* ---------- end of memory on another PC (sync) ---------- */
+
 /* ---------- settings (default model, voice) ---------- */
 const settingsPanel = $('settings');
-function openSettings() { settingsPanel.hidden = false; send({ type: 'settings_get' }); send({ type: 'google_status' }); send({ type: 'chatgpt_status' }); }
+function openSettings() { settingsPanel.hidden = false; send({ type: 'settings_get' }); send({ type: 'google_status' }); send({ type: 'chatgpt_status' }); send({ type: 'sync_status' }); }
 function closeSettings() { settingsPanel.hidden = true; }
 
 /* ---------- Google: calendar, mail and today's summary (in a pop-up table) ---------- */

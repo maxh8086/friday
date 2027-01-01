@@ -1,0 +1,3 @@
+- Memory on a second PC: Settings can save an encrypted copy of Friday's memory and voice settings in your OneDrive (your work OneDrive on a work computer), and another PC with the passphrase restores it.
+- Only one PC, the primary, changes the memory; the others have a read-only copy until you make one of them primary.
+- Not tried yet on a real second PC.
