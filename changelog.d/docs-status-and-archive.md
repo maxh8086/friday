@@ -1,1 +1,0 @@
-- Documents: the master plan shows what is released and what is being built; finished design documents moved to docs/design/archive/. No behaviour change.
