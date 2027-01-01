@@ -101,7 +101,7 @@ Rules: owner claim = highest generation, then earlier time, then lower device id
 
 **Interfaces:** Consumes `kb_store.read_only()`. Produces `kb_commands.READ_ONLY_TEXT = "This PC has a copy. Make it primary in Settings to change it."` and its Hindi form.
 
-- [ ] Write the failing tests, each with `kb_store.set_read_only(True)`: remember, forget, correct, a save answer and a suggestion answer reply `READ_ONLY_TEXT` and ask no yes/no; questions still answer; `mail_habits.due`, `start_background`, `kb_calendar.due`, `start_background`, `mail_rules.due`, `mail_first_look.ready` are False; `mail_rules.run` moves nothing; summaries are not rebuilt; **a mail button action (Archive, fake Google) still works and can be undone** (`add_friday_changes` is skipped, not raised).
+- [ ] Write the failing tests, each with `kb_store.set_read_only(True)`: remember, forget, correct, a save answer and a suggestion answer reply `READ_ONLY_TEXT` and ask no yes/no; questions still answer; `mail_habits.due`, `start_background`, `kb_calendar.due`, `start_background`, `mail_rules.due`, `mail_first_look.pending` are False; `mail_rules.run` moves nothing; summaries are not rebuilt; **a mail button action (Archive, fake Google) still works and can be undone** (`add_friday_changes` is skipped, not raised).
 - [ ] Run, expect fail; implement; run, expect pass. Commit `feat: a secondary writes no memory and runs no rules`.
 
 ### Task 5: Server
