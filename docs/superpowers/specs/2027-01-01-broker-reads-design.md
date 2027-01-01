@@ -90,6 +90,8 @@ The owner can choose silent replies during office hours or when more than the ow
 | short | the total only | all rows |
 | silent | nothing | all rows |
 
+A silent answer is read in the chat (owner, 1 January): nothing is spoken, and all rows are there. It is not saved, so it is gone after a restart or a change of conversation; asking again reads it afresh.
+
 * By voice, with fixed phrases in English, Hindi and Hinglish: "broker replies short" (or full, silent). The choice is kept. One request can carry it too: "upstox funds silent".
 * Office hours are off until turned on, in Settings, with a start and end time (09:00 to 18:00, Monday to Friday, to begin with), or by voice: "silent in office hours". Inside them the type is silent.
 * Inside office hours, a spoken change of type holds until those hours end. A word in the request holds for that request only.
