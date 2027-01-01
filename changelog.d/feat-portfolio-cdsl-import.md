@@ -1,2 +1,0 @@
-- "Import demat mails" asks once for permission to read CDSL's transaction mail, then asks "watchlist or portfolio?" for each new company the last year's mails name. After that Friday looks for new mail once a day and says only that there are new companies.
-- Choosing "watchlist" follows the company and tells you if it falls 10% from today's price. Choosing "portfolio" asks how many shares, and saves them only after your yes. Nothing is counted from the mail.
