@@ -481,6 +481,25 @@ def exportable_facts():
     ]
 
 
+def has_sentence(note):
+    """True when a current fact has this exact sentence."""
+    said = str(note or "").strip()
+    if not said:
+        return False
+    with _db() as conn:
+        row = conn.execute(f"SELECT 1 FROM link l WHERE l.note = ? AND {CURRENT} LIMIT 1", (said,)).fetchone()
+    return row is not None
+
+
+def known_name(name):
+    """True when name matches an existing thing or confirmed alias (ignoring case and extra spaces)."""
+    key = _key(name)
+    if not key:
+        return False
+    with _db() as conn:
+        return key in _thing_map(conn)
+
+
 def _match_ids(conn, tokens, open_only=False, types=None):
     """Ids of things whose name or confirmed alias has the words as whole words. Private Events never match.
     open_only leaves out private things and private aliases; types limits the kinds of thing."""
