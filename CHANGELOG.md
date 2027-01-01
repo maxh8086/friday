@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.2.129 (branch `feat/notes-export`)
+
+- Export chosen personal notes from a work PC to one readable JSON file in Settings, and add them on a personal PC without replacing existing items.
+
 ## v0.2.128 (branch `feat/device-sync`)
 
 - Memory on a second PC: Settings can save an encrypted copy of Friday's memory and voice settings in your OneDrive (your work OneDrive on a work computer), and another PC with the passphrase restores it.

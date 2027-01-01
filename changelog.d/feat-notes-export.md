@@ -1,1 +1,0 @@
-- Export chosen personal notes from a work PC to one readable JSON file in Settings, and add them on a personal PC without replacing existing items.
