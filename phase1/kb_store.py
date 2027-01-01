@@ -454,6 +454,33 @@ def panel_facts(include_private):
     return facts, hidden
 
 
+EXPORTABLE_TYPES = ("Person", "Topic", "Preference", "Correction")
+
+
+def exportable_facts():
+    """Current open facts whose source is neither mail nor calendar and whose ends are both Person, Topic,
+    Preference or Correction."""
+    tmarks = ",".join("?" * len(EXPORTABLE_TYPES))
+    smarks = ",".join("?" * len(PRIVATE_SOURCES))
+    sql = (f"SELECT l.id, l.note, s.type, s.name, l.rel, o.type, o.name "
+           f"FROM link l JOIN thing s ON s.id = l.src JOIN thing o ON o.id = l.dst "
+           f"WHERE {CURRENT} AND l.private = 0 AND COALESCE(l.source_kind, '') NOT IN ({smarks}) "
+           f"AND s.type IN ({tmarks}) AND o.type IN ({tmarks}) ORDER BY l.id")
+    params = (*PRIVATE_SOURCES, *EXPORTABLE_TYPES, *EXPORTABLE_TYPES)
+    with _db() as conn:
+        rows = conn.execute(sql, params).fetchall()
+    return [
+        {
+            "id": r[0],
+            "note": r[1],
+            "subject": {"type": r[2], "name": r[3]},
+            "link": r[4],
+            "object": {"type": r[5], "name": r[6]},
+        }
+        for r in rows
+    ]
+
+
 def _match_ids(conn, tokens, open_only=False, types=None):
     """Ids of things whose name or confirmed alias has the words as whole words. Private Events never match.
     open_only leaves out private things and private aliases; types limits the kinds of thing."""
