@@ -4,7 +4,7 @@ Status: **approved 2026-12-29 for the Personal profile, unreviewed** (the EGM re
 profile's Microsoft side (section 11) goes through classic Outlook and was approved for building on 2026-12-29.
 
 Built: reminders in Google Calendar (v0.2.41), the Work or Personal choice (v0.2.42) and tasks in Google Calendar
-(pending release; [plan](../superpowers/plans/2027-01-01-calendar-tasks.md)). Not built: sync,
+(v0.2.117; [plan](../superpowers/plans/2027-01-01-calendar-tasks.md)). Not built: sync,
 the classic Outlook connection. State and order: [the master plan](../PLAN.md).
 
 ## 1. What this is for

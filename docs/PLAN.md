@@ -33,11 +33,11 @@ Test command, from `phase1\`: `.venv\Scripts\python.exe -m pytest tests -q -p no
 | Engines | Local (llama-server, the default) and Claude; ChatGPT | v0.2.0, v0.2.8; ChatGPT v0.2.38 |
 | Engines | with Claude or ChatGPT selected, the local model answers first; the cloud only after a yes (`ask_claude`) | v0.2.98 |
 | Chat | conversations kept on the PC, history recall, Hindi and Hinglish | v0.2.0 |
-| Chat | a paused reply dropped by a new request keeps only what was spoken | pending release |
+| Chat | a paused reply dropped by a new request keeps only what was spoken | v0.2.107 |
 | Commands | web search with consent, research, "ask Claude" | v0.2.0 |
 | Commands | reminders and timers; every new reminder is confirmed, in other wordings too | v0.2.25, v0.2.76 |
 | Commands | the local model picks the action when no fixed phrase matches | v0.2.50, v0.2.76 |
-| Commands | the local picker can start a new conversation and, on a personal PC, learning or testing the voice | pending release |
+| Commands | the local picker can start a new conversation and, on a personal PC, learning or testing the voice | v0.2.107 |
 | App | tray icon and Ctrl+Space; CI tests, release tags, restart after a crash; version assigned after merge | v0.2.26, v0.2.13, v0.2.93 |
 | Security | `/ws` needs its origin and a per-run key; chat loads no Claude settings; request log expires | v0.2.12 to v0.2.17 |
 | Mail and calendar | read today; mail table, Trash, Archive, Read with Undo, daily summary | v0.2.29 to v0.2.32 |
@@ -49,19 +49,19 @@ Test command, from `phase1\`: `.venv\Scripts\python.exe -m pytest tests -q -p no
 | Memory | remember, forget, correct (M1); mail counting (M2); meaning search (M3); mail actions (M4) | v0.2.32 to v0.2.37 |
 | Memory | "remember that": read back with its source, kept only after a yes (M6b) | v0.2.101 |
 | Calendar | reminders copied to a Google calendar named Friday | v0.2.41 |
-| Calendar | the to-do list copied to that calendar as all-day events, and read back | pending release |
+| Calendar | the to-do list copied to that calendar as all-day events, and read back | v0.2.117 |
 | Profiles | Work or Personal computer: a work PC has Claude, ChatGPT and Google off | v0.2.42 |
 | Answers | models told to say they do not know; Friday knows your name | v0.2.43, v0.2.45, v0.2.51 |
 | Notes | lecture notes from a picture, on the local model, searchable later | v0.2.77 |
 | Portfolio | prices from a Google Sheet; holdings, levels, watches, questions, Drive backup; new companies through the sheet | v0.2.64 to v0.2.99 |
 | Portfolio | holdings sync from Upstox and Zerodha | v0.2.100 |
-| Portfolio | price alerts, asked first; Zerodha or Google Finance prices; stricter restore | this change |
-| Screen | the redesigned screen is the default at `/` (`/next` too), the old one at `/classic`; neither loads anything from the web | this change |
-| Screen | memory panel: what Friday remembers, on both screens; private facts counted while locked, calendar links left out | this change |
-| Hearing | more stop and mute words; asks again, then asks you to type; louder quiet speech; "रुको" recognised by sound; a relative's voice is designed, not built | this change |
+| Portfolio | price alerts, asked first; Zerodha or Google Finance prices; stricter restore | v0.2.106 |
+| Screen | the redesigned screen is the default at `/` (`/next` too), the old one at `/classic`; neither loads anything from the web | v0.2.114 |
+| Screen | memory panel: what Friday remembers, on both screens; private facts counted while locked, calendar links left out | v0.2.111 |
+| Hearing | more stop and mute words; asks again, then asks you to type; louder quiet speech; "रुको" recognised by sound; a relative's voice is designed, not built | v0.2.117 |
 
 Item numbers that are finished and no longer listed below: 1.2 (v0.2.50, v0.2.76), 1.4 (v0.2.90), 1.5 (v0.2.83),
-3.4 (v0.2.101), P.1 (v0.2.100), P.3 (v0.2.106), V.1 (v0.2.51), 1.6, 6.1, 6.2, 6.6, G.1 and G.2 (pending release).
+3.4 (v0.2.101), P.1 (v0.2.100), P.3 (v0.2.106), V.1 (v0.2.51), 1.6 (v0.2.114), 6.1 (v0.2.111), 6.2 (v0.2.114), 6.6, G.1 and G.2 (v0.2.107).
 
 ## Open, in order
 
@@ -99,12 +99,12 @@ The automated tests fake Google, the brokers, the microphone and the models, so 
 | V.4 | Recognise relatives and guests, ask a new voice its name, relationships | speaker profiles stage 4 | not built; later changes to it are not reviewed | V.3 | review the changes of 30 December | L |
 | V.6 | Save Friday's own voice as a voice print that is always ignored. On its own it would probably miss clips under 1 second | needs design | discussion | V.5 | discuss | S |
 | V.7 | A personality for each person, including guest | needs design | discussion | V.4 | discuss | M |
-| 2.1 | Tasks as all-day events in the Friday calendar | device sync §7; [plan](superpowers/plans/2027-01-01-calendar-tasks.md) | built, not yet released; not tried on a real Google account or phone (0.3 open). Before release the `gh-pages` privacy page needs a line on tasks | 0.3 | 0.3, then add a task and see it on the phone; a yes to the privacy page wording | M |
+| 2.1 | Tasks as all-day events in the Friday calendar | device sync §7; [plan](superpowers/plans/2027-01-01-calendar-tasks.md) | built, released in v0.2.117; not tried on a real Google account or phone (0.3 open). The `gh-pages` privacy page still needs a line on tasks | 0.3 | 0.3, then add a task and see it on the phone; a yes to the privacy page wording | M |
 | 2.2 | Sync memory to a second PC (Google Drive or OneDrive, passphrase). Replaces memory step M8 | device sync §3 to §10 | approved, not built, unreviewed | 2.1 | a second PC | L |
-| 3.1 | M5: habits become cleanup rules, with a 7-day preview; uses the first look's saved choices. Until then your own rule (remove promotions and social mail, keep LinkedIn comments and requests) runs only by button | [memory](design/2026-12-29-friday-memory-design.md) §4.6 | built, not yet released; not tried with real mail | 0.2 | do 0.2 first, then turn it on after the previews | M |
-| 3.2 | M5b: summaries for 7, 30, 90, 180 and 365 days | memory §4.10 | built, not yet released; not tried in a running Friday | 3.1 | | M |
-| 3.3 | M6: calendar linked to people and projects | memory §4.7 | built, not yet released | | | M |
-| 5.1 | M7: suggested types and links; Claude commands for memory | memory §4.2, §4.8 | built, not yet released | | | M |
+| 3.1 | M5: habits become cleanup rules, with a 7-day preview; uses the first look's saved choices. Until then your own rule (remove promotions and social mail, keep LinkedIn comments and requests) runs only by button | [memory](design/2026-12-29-friday-memory-design.md) §4.6 | built, released in v0.2.115; not tried with real mail | 0.2 | do 0.2 first, then turn it on after the previews | M |
+| 3.2 | M5b: summaries for 7, 30, 90, 180 and 365 days | memory §4.10 | built, released in v0.2.116; not tried in a running Friday | 3.1 | | M |
+| 3.3 | M6: calendar linked to people and projects | memory §4.7 | built, released in v0.2.108 | | | M |
+| 5.1 | M7: suggested types and links; Claude commands for memory | memory §4.2, §4.8 | built, released in v0.2.110 | | | M |
 | 1.3 | Check first: "I last checked your mail 40 minutes ago. Shall I check now?" | [check first](design/2026-12-29-check-first-offer-design.md) | **built**; the design is unreviewed | | | M |
 | 4.2 | Learn from Chrome searches | [browsing](design/2026-12-29-friday-browsing-learning-design.md) | approved, not built, unreviewed | a design review | a yes to run the review | M |
 | 6.3 | Encrypt private items (only if chosen); save facts from a mail that was read | [explain one mail](design/2026-12-29-mail-explain-design.md) stages 3 and 4 | **not now** (the owner, 31 December) | | | M |
@@ -149,7 +149,7 @@ None open. G.1 to G.3 are fixed.
 | [browsing learning](design/2026-12-29-friday-browsing-learning-design.md) | approved, not built (4.2) |
 | [ChatGPT engine](design/2026-12-29-friday-chatgpt-engine-design.md) | built v0.2.38, unreviewed |
 | [device sync and profiles](design/2026-12-29-friday-device-sync-design.md) | profiles, calendar reminders and tasks built; open 2.2, 4.1 |
-| [memory](design/2026-12-29-friday-memory-design.md) | M0 to M4, M6, M6b and M7 built; open 3.1 and 3.2 |
+| [memory](design/2026-12-29-friday-memory-design.md) | M0 to M7 and M6b built and released; open: try 3.1 and 3.2 |
 | [local model actions](design/2026-12-29-local-model-actions-design.md) | built v0.2.50, v0.2.76 |
 | [explain one mail](design/2026-12-29-mail-explain-design.md) | stages 1, 1b, 2 built (v0.2.53 to v0.2.57); 3 and 4 put off (6.3) |
 | [mail first look](design/2026-12-29-mail-first-look-design.md) | built v0.2.40 |
@@ -157,7 +157,7 @@ None open. G.1 to G.3 are fixed.
 | [speaker profiles](design/2026-12-29-speaker-profiles-design.md) | stage 1 and owner enrolment built; open V.2, V.4 |
 | [HUD redesign](design/2026-12-30-hud-redesign-design.md), [drawing](design/2026-12-30-hud-final.html) | `/next` built v0.2.75; swap done (6.2) |
 | [mail follow-ups](design/2026-12-30-mail-follow-ups-design.md) | built v0.2.63 |
-| [memory panel](design/2026-12-30-memory-panel-design.md) | built (this change); [plan](superpowers/plans/2027-01-01-memory-panel.md) |
+| [memory panel](design/2026-12-30-memory-panel-design.md) | built v0.2.111; [plan](superpowers/plans/2027-01-01-memory-panel.md) |
 | [owner voice](design/2026-12-30-owner-voice-design.md) | stage 3a code built v0.2.95; open V.2, V.3 |
 | [picked reminders plan](design/2026-12-30-picked-reminders-plan.md) | built v0.2.76 |
 | [portfolio privacy wording](design/2026-12-30-portfolio-privacy-wording.md) | published on `gh-pages` |
