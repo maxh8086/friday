@@ -979,8 +979,10 @@ body #panel-sessions .panel::before,body #panel-sessions .panel::after,body #pan
   /* in the new layout the panel covers everything right of the conversation, which stays visible */
   @media (min-width: 701px) {
     body.mail-open { overflow: hidden; height: 100dvh; }
-    body.mail-open .wrap { max-height: var(--mail-wrap-h, calc(100dvh - 90px)); overflow: hidden; }
+    body.mail-open .wrap { max-height: var(--mail-wrap-h, calc(100dvh - 72px)); overflow: hidden; }
     body.mail-open .t.conv { height: var(--mail-chat-h, calc(100dvh - 185px)); max-height: var(--mail-chat-h, calc(100dvh - 185px)); }
+    body.mail-open .grid { grid-template-rows: auto !important; align-content: start; }
+    body.mail-open .grid .vreset { margin-top: 6px; padding-bottom: 6px; }
   }
   body.mail-open .mailpane { position: fixed; top: var(--mail-top, 58px); right: 18px; bottom: 24px; left: var(--mail-left, 320px); z-index: 20; border-radius: 18px; box-shadow: 0 18px 50px rgba(0,0,0,.35); }
   .mailpane[hidden] { display: none !important; }
@@ -1049,8 +1051,8 @@ body .t b,body .conv>b{font-size:15px}
 body .t small,body .t .dim,body .hint2,body .hint2 span,body .clock .d,body .mail-counts td{font-size:13px!important}
 body .mail-counts th,body .mode-pill,body #voice-lock,body .t .tiny,body th,body caption,body legend span,body .label b,body .label i,body .counters div{font-size:12px!important}
 body .services span{font-size:12px!important;letter-spacing:.1em}
-/* with Mail open on a wide screen, the chat gets shorter so Mute, Talk and Reset stay on screen */
-@media (min-width:861px){body.mail-open .t.conv{height:calc(100vh - 272px)!important;min-height:300px}body.mail-open .grid{grid-template-rows:auto!important}}
+/* with Mail open on a wide screen, the chat gets shorter so Mute, Talk, Reset and Voice lock stay on screen */
+@media (min-width:861px){body.mail-open .t.conv{height:var(--mail-chat-h,calc(100dvh - 300px))!important;max-height:var(--mail-chat-h,calc(100dvh - 300px))!important;min-height:160px}body.mail-open .grid{grid-template-rows:auto!important}}
 body .note,body .settings-note,body label,body .empty-note,body .sess-detail,body .m{font-size:13px!important}
 </style>
 <style id="next-polish">
@@ -4354,6 +4356,20 @@ body.lt #panel-sessions .panel,body.lt #panel-usage .panel,body.lt #panel-usage 
     const low = Math.max(50, ...bar.map(e => e.getBoundingClientRect().bottom));
     document.body.style.setProperty('--bar-low', Math.round(low + 8) + 'px');
     document.body.style.setProperty('--mail-top', Math.round(Math.max(low + 8, r.top)) + 'px');
+    if (open && window.innerWidth >= 701) {
+      const vh = window.innerHeight || document.documentElement.clientHeight || 800;
+      const wrap = document.querySelector('.wrap');
+      const wrapTop = wrap ? Math.max(0, wrap.getBoundingClientRect().top) : 72;
+      const vresetH = under ? Math.ceil(under.getBoundingClientRect().height) : 96;
+      const wrapH = Math.max(280, Math.floor(vh - wrapTop - 10));
+      const convTop = Math.max(wrapTop, r.top);
+      const chatH = Math.max(160, Math.floor(vh - convTop - vresetH - 22));
+      document.body.style.setProperty('--mail-wrap-h', wrapH + 'px');
+      document.body.style.setProperty('--mail-chat-h', chatH + 'px');
+    } else {
+      document.body.style.removeProperty('--mail-wrap-h');
+      document.body.style.removeProperty('--mail-chat-h');
+    }
   };
   // A click outside the mail panel closes it; the conversation and the voice buttons stay usable without closing.
   document.addEventListener('click', e => {
