@@ -58,6 +58,10 @@ MIN_WHOLE_WORDS = 4         # a shorter correction ("it's Priya") would mean not
 ASK_BACK = frozenset(("what did you want to ask me", "what did you want to ask", "tum mujhse kya puchna chahti thi",
                       "kya puchna tha", "तुम मुझसे क्या पूछना चाहती थी", "क्या पूछना था"))
 NOTHING_TO_ASK = ("I have nothing to ask you.", "मेरे पास अभी तुमसे पूछने के लिए कुछ नहीं है।")
+# A secondary PC (a copy from a sync folder): memory is read-only, so nothing is changed and nothing is asked yes or no.
+READ_ONLY_TEXT = "This PC has a copy. Make it primary in Settings to change it."
+READ_ONLY_TEXT_HI = "इस PC में एक कॉपी है। बदलने के लिए Settings में इसे primary बनाओ।"
+READ_ONLY = (READ_ONLY_TEXT, READ_ONLY_TEXT_HI)
 ADDED = ("Added.", "जोड़ दिया।")
 NOT_ADDED = ("Okay, I won't add it.", "ठीक है, नहीं जोड़ूँगी।")
 SAME_PERSON = ("Done.", "हो गया।")
@@ -299,9 +303,16 @@ def _habit_question(item, hi):
 
 
 def _paused_question(item, hi):
+    """A restored mail's rule: the category is named for promotions and social mail (an any rule keeps the plain words)."""
+    category, name = item.get("category"), item["name"]
     if hi:
-        return f"आपने मेरे नियम से हटाया गया एक मेल वापस लिया, {item['name']} से। नियम रखूँ? हाँ या नहीं कहो।"
-    return f"You restored a mail my rule moved, from {item['name']}. Keep the rule? Say yes or no."
+        if category in ("promotions", "social"):
+            kind = "प्रचार वाला मेल" if category == "promotions" else "सोशल मेल"
+            return f"आपने मेरे नियम से हटाया गया {name} का {kind} वापस लिया। नियम रखूँ? हाँ या नहीं कहो।"
+        return f"आपने मेरे नियम से हटाया गया एक मेल वापस लिया, {name} से। नियम रखूँ? हाँ या नहीं कहो।"
+    if category in ("promotions", "social"):
+        return f"You restored {category} mail my rule moved, from {name}. Keep the rule? Say yes or no."
+    return f"You restored a mail my rule moved, from {name}. Keep the rule? Say yes or no."
 
 
 def question_for(item):
@@ -350,6 +361,7 @@ class Memory:
         self._now = now
         self._gate = gate                    # the private items gate (private_items.GATE unless a test gives one)
         self.last_private = False            # the last answer showed a private fact: the server stores it private
+        self.last_browsed = False            # the last answer showed a fact learned from Chrome searches: stored browsed
         self._hidden = False                 # the last answer left private facts out: the locked note is added
         self._pending = None     # (fact ids, time) while a forget question waits for yes or no
         self._last = None        # (fact id, time) of the fact last mentioned: remember, ask with one, why, correct
@@ -415,6 +427,7 @@ class Memory:
         fact would be shown) and the reply says what was left out."""
         self.last_private = False
         self.last_secret = False
+        self.last_browsed = False
         self._hidden = False
         reply = self._handle(text)
         if reply is not None and self._hidden:
@@ -428,6 +441,8 @@ class Memory:
 
     def _gated(self, facts):
         """The facts to show: private ones only when the gate is open (or the check verifies). Marks what it did."""
+        if any(fact.source_kind == "browsing" for fact in facts):   # a topic learned from Chrome searches: never web-searched
+            self.last_browsed = True
         if not any(fact.private for fact in facts):
             return facts
         if self._private_open():
@@ -444,6 +459,8 @@ class Memory:
         if saving is not None:
             answer = match(text, save=True)
             if answer is not None and answer[0] in SAVE_ANSWERS:
+                if kb_store.read_only():     # a copy: nothing is filed, and no question was ever asked
+                    return _pick(hi, READ_ONLY)
                 try:
                     return self._answer_save(answer[0], saving, hi)
                 except KBError:
@@ -459,6 +476,11 @@ class Memory:
             self._suggest_pending = None
             return None
         command, argument = found
+        if kb_store.read_only() and (command in ("remember", "forget", "correct", "yes")
+                                     or (command == "no" and suggest is not None)):
+            self._pending = None
+            self._suggest_pending = None
+            return _pick(hi, READ_ONLY)
         try:
             if command in ("yes", "no") and suggest is not None:
                 self._pending = None
@@ -567,6 +589,8 @@ class Memory:
     def _ask_suggestion(self, hi):
         """The next new type or link, or the same-person question. A same-person question is private: it is shown only
         while the gate is open (or the check verifies)."""
+        if kb_store.read_only():             # a copy asks no yes or no question
+            return _pick(hi, READ_ONLY)
         item = kb_store.next_suggestion()
         if item is None:
             return _pick(hi, NOTHING_TO_ASK)
@@ -621,6 +645,8 @@ class Memory:
         self._pending = None
         self._save_pending = None
         self._suggest_pending = None
+        if kb_store.read_only():             # a copy: no item is read back, no yes or no is asked
+            return _pick(hindi, READ_ONLY)
         items = list(items or [])
         if not items:
             return _pick(hindi, NOTHING_TO_SAVE)
@@ -761,6 +787,8 @@ class Memory:
         fact = kb_store.get(recent[0])
         if fact is None:
             return _pick(hi, NOTHING_TO_EXPLAIN)
+        if fact.source_kind == "browsing":   # learned from Chrome searches: the turn is stored browsed
+            self.last_browsed = True
         if fact.private:                     # a private fact is explained only with the gate open (or a verified check)
             if not self._private_open():
                 self._hidden = True
@@ -781,6 +809,11 @@ class Memory:
             if hi:
                 return f"यह आपके कैलेंडर से है: {_sentence(fact.note)}"
             return f"It comes from your calendar: {_sentence(fact.note)}"
+        if fact.source_kind == "browsing":   # learned from Chrome searches: say the day, not the searches
+            when = datetime.fromtimestamp(fact.created_at)
+            if hi:
+                return f"मैंने यह {when.day}/{when.month} को आपकी Chrome खोजों से समझा था।"
+            return f"I picked it up from your Chrome searches on {when.day} {kb_search.MONTHS[when.month - 1]}."
         when = datetime.fromtimestamp(fact.created_at)
         if hi:
             return f"तुमने मुझे {when.day}/{when.month} को बताया था: {_sentence(fact.note)}"
@@ -791,6 +824,8 @@ class Memory:
         old = kb_store.get(recent[0]) if recent is not None else None
         if old is None:
             return _pick(hi, NOTHING_RECENT)
+        if old.source_kind == "browsing":    # learned from Chrome searches: the turn is stored browsed
+            self.last_browsed = True
         if old.private:                      # a private fact is changed only with the gate open (or a verified check)
             if not self._private_open():
                 self._hidden = True

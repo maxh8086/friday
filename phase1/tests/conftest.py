@@ -239,6 +239,16 @@ def no_picker(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def no_broker_picker(request, monkeypatch):
+    """No test reaches llama-server through the broker picker: it answers "not a broker question" unless a test
+    replaces broker_ask.pick (test_broker_ask.py keeps the real one)."""
+    if request.module.__name__ != "test_broker_ask":
+        import broker_ask
+        monkeypatch.setattr(broker_ask, "pick", lambda text: None)
+    yield
+
+
+@pytest.fixture(autouse=True)
 def no_ollama(monkeypatch):
     """No test reaches the real Ollama (and so never loads Gemma). A test that needs Ollama replaces request.
     The streamed Local reply (llama.stream_chat) is guarded the same way."""
@@ -310,10 +320,29 @@ def real_sqlite_vec():
 
 
 @pytest.fixture(autouse=True)
+def isolated_browsing_history(tmp_path, monkeypatch):
+    """Chrome's User Data folder and the copy folder go to temporary folders, never to the real Chrome profile."""
+    import browsing_history
+    monkeypatch.setattr(browsing_history, "USER_DATA", tmp_path / "chrome_user_data")
+    monkeypatch.setattr(browsing_history, "TMP", tmp_path / "browsing_tmp")
+    yield
+
+
+@pytest.fixture(autouse=True)
 def no_calendar_memory_thread(monkeypatch):
     """A calendar request starts no calendar memory sync thread in a test: no test reads Google from a background
     thread. kb_calendar's own tests start a sync by calling the function they check."""
     import kb_calendar
     monkeypatch.setattr(kb_calendar, "_spawn", lambda target: None)
     monkeypatch.setitem(kb_calendar.BACKGROUND, "at", None)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def isolated_sync(tmp_path, monkeypatch):
+    """Sync's saved state goes to a temporary folder, and no test sees a real OneDrive folder from this computer."""
+    import kb_sync
+    monkeypatch.setattr(kb_sync, "STATE", tmp_path / "sync" / "sync.bin")
+    for name in ("OneDriveConsumer", "OneDriveCommercial", "OneDrive"):
+        monkeypatch.delenv(name, raising=False)
     yield

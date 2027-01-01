@@ -402,7 +402,9 @@ def fresh_mails(rows, kind, replied, should_stop=None, tags=None):
 # ---------------------------------------------------------------------------
 def on_connected():
     """Called when Google connects. A different account starts the mail history again. Returns True when a first look
-    is waiting for this account (not answered yet)."""
+    is waiting for this account (not answered yet). A copy (read-only memory) writes nothing and waits for nothing."""
+    if kb_store.read_only():
+        return False
     address = account()
     known = kb_store.meta_get("mail_account")
     if known is not None and known != address:
@@ -417,12 +419,17 @@ def on_connected():
 
 
 def pending():
-    """True when a first look is waiting and Google is connected."""
+    """True when a first look is waiting and Google is connected (never on a copy)."""
+    if kb_store.read_only():
+        return False
     return kb_store.meta_get("first_look_pending") is not None and google_auth.status() == "connected"
 
 
 def answered():
-    """The first look ended (Save my choices or Not now): the account is answered and nothing waits."""
+    """The first look ended (Save my choices or Not now): the account is answered and nothing waits.
+    A copy (read-only memory) records nothing."""
+    if kb_store.read_only():
+        return
     address = kb_store.meta_get("first_look_pending") or kb_store.meta_get("mail_account")
     if address is None:
         try:

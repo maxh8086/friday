@@ -129,9 +129,9 @@ def test_habit_confirmed_gives_rule_with_its_categories():
     sid = _sender_id()
     kb_store.set_habit(sid, "promotions", "trash", "confirmed")
     kb_store.set_habit(sid, "social", "trash", "confirmed")
-    rules = kb_store.rules(NOW)
-    assert len(rules) == 1
-    assert rules[0]["categories"] == {"promotions", "social"}
+    rules = kb_store.rules(NOW)                  # one rule per category now: each keeps its own mail
+    assert sorted(r["category"] for r in rules) == ["promotions", "social"]
+    assert all(r["categories"] == {r["category"]} for r in rules)
 
 
 def test_archive_wins_over_trash():
@@ -185,9 +185,9 @@ def test_restore_pauses_and_resume_restarts_preview():
     _load(*_batch(count=10, handled=10))
     sid = _sender_id()
     kb_store.set_habit(sid, "promotions", "trash", "confirmed")
-    kb_store.add_moved([("moved-1", sid, "trash")], NOW - 8 * DAY)
+    kb_store.add_moved([("moved-1", sid, "trash", "promotions")], NOW - 8 * DAY)
     assert kb_store.rules(NOW)[0]["since"] == NOW
-    kb_store.mark_rules_shown([(sid, "trash")], NOW)
+    kb_store.mark_rules_shown([(sid, "promotions", "trash")], NOW)
     kb_store.mark_restored("moved-1", NOW + DAY)
 
     assert _habit(sid, "promotions", "trash") == "paused"
@@ -207,7 +207,7 @@ def test_resume_no_refuses_the_habit():
     _load(*_batch(count=10, handled=10))
     sid = _sender_id()
     kb_store.set_habit(sid, "promotions", "trash", "confirmed")
-    kb_store.add_moved([("moved-2", sid, "trash")], NOW)
+    kb_store.add_moved([("moved-2", sid, "trash", "promotions")], NOW)
     kb_store.mark_restored("moved-2", NOW)
     kb_store.resume_rule(sid, "trash", False)
     assert _habit(sid, "promotions", "trash") == "refused"
@@ -222,18 +222,18 @@ def test_mark_restored_unknown_id_does_nothing():
 
 
 def test_mail_moved_row_is_kept_after_restore_and_add_moved_never_overwrites():
-    kb_store.add_moved([("m-3", 1, "trash")], NOW)
-    kb_store.add_moved([("m-3", 1, "archive")], NOW + DAY)
+    kb_store.add_moved([("m-3", 1, "trash", "promotions")], NOW)
+    kb_store.add_moved([("m-3", 1, "archive", "promotions")], NOW + DAY)
     kb_store.mark_restored("m-3", NOW + 2 * DAY)
     rows = kb_store.moved_since(NOW)
     assert len(rows) == 1
     assert rows[0] == {"msg_id": "m-3", "sender_id": 1, "action": "trash", "at": NOW,
-                       "restored": NOW + 2 * DAY}
+                       "restored": NOW + 2 * DAY, "category": "promotions"}
 
 
 def test_moved_since_filters_by_time():
-    kb_store.add_moved([("old", 1, "trash")], NOW - 3 * DAY)
-    kb_store.add_moved([("new", 1, "trash")], NOW)
+    kb_store.add_moved([("old", 1, "trash", "promotions")], NOW - 3 * DAY)
+    kb_store.add_moved([("new", 1, "trash", "promotions")], NOW)
     assert [r["msg_id"] for r in kb_store.moved_since(NOW - DAY)] == ["new"]
     assert kb_store.moved_ids() == {"old", "new"}
 
@@ -242,18 +242,18 @@ def test_forget_senders_drops_rules_and_moved():
     _load(*_batch(count=10, handled=10))
     sid = _sender_id()
     kb_store.set_habit(sid, "promotions", "trash", "confirmed")
-    kb_store.add_moved([("moved-4", sid, "trash")], NOW)
+    kb_store.add_moved([("moved-4", sid, "trash", "promotions")], NOW)
     kb_store.rules(NOW)
     kb_store.forget_senders([sid])
     assert kb_store.rules(NOW) == []
     assert kb_store.moved_ids() == set()
     with kb_store._db() as conn:
-        assert conn.execute("SELECT COUNT(*) FROM mail_rule").fetchone()[0] == 0
+        assert conn.execute("SELECT COUNT(*) FROM mail_rule_cat").fetchone()[0] == 0
 
 
 def test_prune_drops_moved_rows_older_than_mail_days():
-    kb_store.add_moved([("ancient", 1, "trash")], NOW - (kb_store.MAIL_DAYS + 1) * DAY)
-    kb_store.add_moved([("recent", 1, "trash")], NOW - DAY)
+    kb_store.add_moved([("ancient", 1, "trash", "promotions")], NOW - (kb_store.MAIL_DAYS + 1) * DAY)
+    kb_store.add_moved([("recent", 1, "trash", "promotions")], NOW - DAY)
     kb_store.prune(NOW)
     assert kb_store.moved_ids() == {"recent"}
 
@@ -272,7 +272,7 @@ def test_restore_keeps_a_refused_habit_refused():
     _load(*_batch(count=10, handled=10))
     sid = _sender_id()
     kb_store.set_habit(sid, "promotions", "trash", "refused")
-    kb_store.add_moved([("moved-r", sid, "trash")], NOW)
+    kb_store.add_moved([("moved-r", sid, "trash", "promotions")], NOW)
     kb_store.mark_restored("moved-r", NOW + DAY)
     assert _habit(sid, "promotions", "trash") == "refused"
     assert kb_store.paused_rules() == []

@@ -27,16 +27,21 @@ PROTECTED_LINKEDIN = mail.PROTECTED_LINKEDIN
 PROTECTED_LINKEDIN_SENDER = mail.PROTECTED_LINKEDIN_SENDER
 NO_REPLY = re.compile(r"(?:no|do[-_ ]?not)[-_ ]?reply", re.I)   # "noreply", "no-reply", "do not reply": not a reply
 RUN_KEY = "mail_rules_run_at"
-KEY = re.compile(r"(\d{1,12}):(trash|archive)(?::(promotions|social))?")   # sender_id:action[:category]
+KEY = re.compile(r"(\d{1,12}):(trash|archive)(?::(promotions|social|any))?")   # sender_id:action[:category]
 
 
 def kept(mail_row, categories, replied, overridden=False):
-    """Why a mail stays in the inbox: a short reason, or "" when a rule may move it. overridden (your override of the
-    protection for this sender) skips the keeping checks; the inbox and the category checks stay."""
+    """Why a mail stays in the inbox: a short reason, or "" when a rule may move it. A rule moves only mail of its own
+    category (categories: promotions, social, or any for a first-look choice, which covers every category). overridden
+    (your override of the protection for this sender) skips the keeping checks; the inbox and the category checks stay."""
     if not mail_row.get("inbox"):
         return "not in the inbox"
-    if "any" not in categories and mail_row.get("category") not in HABIT_CATEGORIES:
-        return "not promotions or social mail"
+    if "any" not in categories:
+        if mail_row.get("category") in HABIT_CATEGORIES:
+            if mail_row.get("category") not in categories:
+                return "another category"
+        else:
+            return "not promotions or social mail"
     if overridden:
         return ""
     reason = mail.protection(mail_row, replied)
@@ -88,6 +93,7 @@ def candidates(rule, replied):
     moved = kb_store.moved_ids()
     categories = set(rule.get("categories") or ())
     overridden = mt.overridden(tags)
+    excepted = set(rule.get("except") or ())
     out = []
     for mid in _search_ids(f"in:inbox from:{address} after:{int(rule['since'])}", SEARCH_LIMIT):
         if mid in moved:
@@ -99,6 +105,8 @@ def candidates(rule, replied):
                 continue
             raise
         if (row.get("address") or "") != address:
+            continue
+        if row.get("category") in excepted:          # a category with a row of its own decides for itself
             continue
         if kept(row, categories, replied, overridden):
             continue
@@ -138,9 +146,9 @@ def parse_key(key):
 
 
 def asks():
-    """The questions the panel shows, habits first, then paused rules: [{"key", "item"}]. A habit key is
-    sender_id:action:category and a paused rule's is sender_id:action; item has the shape kb_store.next_suggestion
-    gives, so kb_store.answer_suggestion can take it."""
+    """The questions the panel shows, habits first, then paused rules: [{"key", "item"}]. A habit's key and a paused
+    rule's key are both sender_id:action:category; item has the shape kb_store.next_suggestion gives, so
+    kb_store.answer_suggestion can take it."""
     out = []
     for habit in kb_store.habit_candidates():
         item = {"kind": "habit", "sender_id": habit["sender_id"], "name": habit["name"] or habit["address"],
@@ -149,21 +157,27 @@ def asks():
         out.append({"key": f"{habit['sender_id']}:{habit['action']}:{habit['category']}", "item": item})
     for paused in kb_store.paused_rules():
         item = {"kind": "paused", "sender_id": paused["sender_id"], "name": paused["name"] or paused["address"],
-                "action": paused["action"]}
-        out.append({"key": f"{paused['sender_id']}:{paused['action']}", "item": item})
+                "category": paused["category"], "action": paused["action"]}
+        out.append({"key": f"{paused['sender_id']}:{paused['action']}:{paused['category']}", "item": item})
     return out
 
 
-def still_on(sender_id, action, now):
-    """True when the rule for this sender and action is still on now (a Stop press during a run turns it off)."""
-    return any(r["sender_id"] == sender_id and r["action"] == action for r in kb_store.rules(now))
+def still_on(sender_id, action, category, now):
+    """True when this rule (sender, action and category) is still on now (a Stop press during a run turns it off)."""
+    return any(r["sender_id"] == sender_id and r["action"] == action and r["category"] == category
+               for r in kb_store.rules(now))
 
 
 def run(now, move, stamp=True):
     """One pass: restores first, then every rule's candidates (all collected before anything moves), then the moves
-    when move is True. Returns {"preview", "moved", "moved_by", "failed", "paused"}. The run's time is saved only when
+    when move is True. Returns {"preview", "moved", "moved_by", "failed", "paused"}; a preview entry has the rule's
+    category. The run's time is saved only when
     it finishes and stamp is True (the panel's look does not count as a run)."""
-    paused = check_restored(now)
+    if kb_store.read_only():         # a copy: shows the preview only; nothing moves, is stamped or is marked restored
+        move, stamp = False, False
+        paused = 0
+    else:
+        paused = check_restored(now)
     rules = kb_store.rules(now)
     replied = mail.replied_threads() if rules else set()
     found = [(rule, candidates(rule, replied)) for rule in rules]
@@ -176,13 +190,13 @@ def run(now, move, stamp=True):
             ripe = now - rule["since"] >= PREVIEW_DAYS * DAY and rule.get("shown") is not None
             if not ripe or not mails or budget <= 0:
                 continue
-            if not still_on(rule["sender_id"], rule["action"], now):    # a Stop pressed during this run ends it
+            if not still_on(rule["sender_id"], rule["action"], rule["category"], now):   # a Stop during a run ends it
                 continue
             batch = mails[:budget]
             budget -= len(batch)
             done, failed_ids = mail_actions.apply(rule["action"], batch, mail_actions.new_batch())
             done_set = set(done)
-            kb_store.add_moved([(m["id"], rule["sender_id"], rule["action"]) for m in batch
+            kb_store.add_moved([(m["id"], rule["sender_id"], rule["action"], rule["category"]) for m in batch
                                 if m["id"] in done_set], now)
             done_all |= done_set
             moved += len(done)
@@ -193,7 +207,8 @@ def run(now, move, stamp=True):
     for rule, mails in found:
         remaining = rule["since"] + PREVIEW_DAYS * DAY - now
         preview.append({"sender_id": rule["sender_id"], "address": rule["address"], "name": rule["name"],
-                        "action": rule["action"], "since": rule["since"], "shown": rule.get("shown"),
+                        "category": rule["category"], "action": rule["action"], "since": rule["since"],
+                        "shown": rule.get("shown"),
                         "days_left": max(0, math.ceil(remaining / DAY)),
                         "mails": [m for m in mails if m["id"] not in done_all]})
     if stamp:
@@ -202,7 +217,10 @@ def run(now, move, stamp=True):
 
 
 def due(now):
-    """True when no run has been saved, the saved time cannot be read, or the last run is DUE_SECONDS old."""
+    """True when no run has been saved, the saved time cannot be read, or the last run is DUE_SECONDS old.
+    Never on a copy (read-only memory): a copy moves nothing."""
+    if kb_store.read_only():
+        return False
     try:
         last = float(kb_store.meta_get(RUN_KEY))
     except (TypeError, ValueError):

@@ -8,10 +8,13 @@ Every function reads the file at call time, so a change applies at once.
 
 import json
 import os
+import re
 import sys
+import time
 import unicodedata
 from pathlib import Path
 
+import browsing_history
 import wake   # the wake name (always Friday)
 
 HERE = Path(__file__).parent
@@ -250,6 +253,68 @@ def understand_wordings():
 
 def save_understand_wordings(flag):
     _save_preference(UNDERSTAND_WORDINGS_KEY, bool(flag))
+    return bool(flag)
+
+
+BROKER_REPLY_KEY = "broker_reply"
+BROKER_REPLIES = ("full", "short", "silent")
+OFFICE_HOURS_KEY = "office_hours"
+DEFAULT_OFFICE_HOURS = ("09:00", "18:00")
+SILENT_WITH_OTHERS_KEY = "silent_with_others"
+TRIGGER_NEWS_KEY = "trigger_news"
+
+
+def broker_reply():
+    """How a broker answer is given: "full" (default), "short" or "silent" (broker_style.py)."""
+    value = _read_preferences().get(BROKER_REPLY_KEY)
+    return value if value in BROKER_REPLIES else "full"
+
+
+def save_broker_reply(value):
+    if value not in BROKER_REPLIES:
+        raise ValueError("Pick one of: " + ", ".join(BROKER_REPLIES) + ".")
+    _save_preference(BROKER_REPLY_KEY, value)
+    return value
+
+
+def _clock(value):
+    return isinstance(value, str) and len(value) == 5 and value[2] == ":" and value[:2].isdigit() \
+        and value[3:].isdigit() and int(value[:2]) < 24 and int(value[3:]) < 60
+
+
+def office_hours():
+    """(on, start, end): silent broker answers on weekdays between the two "HH:MM" times. Off unless turned on."""
+    value = _read_preferences().get(OFFICE_HOURS_KEY)
+    value = value if isinstance(value, dict) else {}
+    start, end = value.get("start"), value.get("end")
+    return (value.get("on") is True, start if _clock(start) else DEFAULT_OFFICE_HOURS[0],
+            end if _clock(end) else DEFAULT_OFFICE_HOURS[1])
+
+
+def save_office_hours(on, start, end):
+    if not (_clock(start) and _clock(end)):
+        raise ValueError("Give the times as HH:MM.")
+    _save_preference(OFFICE_HOURS_KEY, {"on": bool(on), "start": start, "end": end})
+    return (bool(on), start, end)
+
+
+def silent_with_others():
+    """True when broker answers go silent after another voice is heard (off unless turned on)."""
+    return _read_preferences().get(SILENT_WITH_OTHERS_KEY) is True
+
+
+def save_silent_with_others(flag):
+    _save_preference(SILENT_WITH_OTHERS_KEY, bool(flag))
+    return bool(flag)
+
+
+def trigger_news():
+    """True unless turned off: Friday tells when a Zerodha trigger executes (broker_watch.py)."""
+    return _read_preferences().get(TRIGGER_NEWS_KEY) is not False
+
+
+def save_trigger_news(flag):
+    _save_preference(TRIGGER_NEWS_KEY, bool(flag))
     return bool(flag)
 
 
@@ -535,3 +600,79 @@ def windows_first_name():
 def call_name():
     """What Friday calls you: the saved name, else the Windows first name, else ""."""
     return user_name() or windows_first_name()
+
+
+# Browsing learning (private): what Friday learns from Chrome's history, read by the local model only. Off until
+# turned on. since is the time it was turned on: older visits are never read.
+BROWSING_KEY = "browsing"
+BROWSING_MODES = ("ask", "auto")             # ask: ask before saying it; auto: say it as a guess
+BROWSING_CHANGES = ("on", "chrome_profile", "mode", "paused", "skip_sites")
+DEFAULT_BROWSING = {"on": False, "chrome_profile": "", "mode": "ask", "paused": False, "skip_sites": [], "since": 0.0}
+
+
+def _host(text):
+    """The host name of a site as typed: no scheme, path, query or "www.", lower case. "" when nothing is left."""
+    host = str(text).strip().lower()
+    if "://" in host:
+        host = host.split("://", 1)[1]
+    host = re.split(r"[/?#]", host, maxsplit=1)[0].strip()
+    return host[4:] if host.startswith("www.") else host
+
+
+def _clean_sites(values):
+    sites = []
+    for value in values:
+        host = _host(value)
+        if host and host not in sites:
+            sites.append(host)
+    return sites
+
+
+def browsing():
+    """The saved browsing settings. A value of the wrong type falls back to its default."""
+    saved = _read_preferences().get(BROWSING_KEY)
+    if not isinstance(saved, dict):
+        saved = {}
+    profile = saved.get("chrome_profile")
+    skip = saved.get("skip_sites")
+    since = saved.get("since")
+    return {
+        "on": saved.get("on") is True,
+        "chrome_profile": profile if isinstance(profile, str) and (
+            profile == "" or browsing_history.PROFILE_NAME.fullmatch(profile)) else "",
+        "mode": saved.get("mode") if saved.get("mode") in BROWSING_MODES else DEFAULT_BROWSING["mode"],
+        "paused": saved.get("paused") is True,
+        "skip_sites": list(skip) if isinstance(skip, list) and all(isinstance(s, str) for s in skip) else [],
+        "since": float(since) if isinstance(since, (int, float)) and not isinstance(since, bool) else 0.0,
+    }
+
+
+def save_browsing(now=None, **changes):
+    """Change some browsing settings and save them. Unknown keys and bad values raise ValueError. Turning it on sets
+    since to now. Returns the saved settings."""
+    unknown = set(changes) - set(BROWSING_CHANGES)
+    if unknown:
+        raise ValueError("Unknown browsing setting: " + ", ".join(sorted(unknown)) + ".")
+    current = browsing()
+    new = dict(current)
+    for key, value in changes.items():
+        if key in ("on", "paused"):
+            if not isinstance(value, bool):
+                raise ValueError(f"{key} must be True or False.")
+            new[key] = value
+        elif key == "chrome_profile":
+            if not (value == "" or (isinstance(value, str) and browsing_history.PROFILE_NAME.fullmatch(value))):
+                raise ValueError("Pick a Chrome profile: Default or Profile <number>.")
+            new[key] = value
+        elif key == "mode":
+            if value not in BROWSING_MODES:
+                raise ValueError("Pick one of: " + ", ".join(BROWSING_MODES) + ".")
+            new[key] = value
+        else:
+            if not (isinstance(value, list) and all(isinstance(s, str) for s in value)):
+                raise ValueError("skip_sites must be a list of site names.")
+            new[key] = _clean_sites(value)
+    if new["on"] and not current["on"]:
+        new["since"] = time.time() if now is None else float(now)
+    _save_preference(BROWSING_KEY, new)
+    return new

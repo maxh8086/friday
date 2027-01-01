@@ -298,6 +298,8 @@ def sync(now=None):
     """Reads what changed in the mail and counts it. Returns a summary dict, or None when nothing was done: not
     connected, a sync already running, or an error (logged by its type only; nothing is written then)."""
     now = time.time() if now is None else now
+    if kb_store.read_only():         # a copy of another PC's memory: nothing is read from Google or written
+        return None
     if not LOCK.acquire(blocking=False):
         return None
     try:
@@ -314,6 +316,8 @@ def sync(now=None):
 def due(now=None):
     """True when the mail was never synced, or was last synced more than 23 hours ago."""
     now = time.time() if now is None else now
+    if kb_store.read_only():
+        return False
     try:
         last = _meta_float("mail_synced_at")
     except kb_store.KBError:
@@ -323,8 +327,11 @@ def due(now=None):
 
 def note_friday(mail_ids, now=None):
     """Records that Friday is about to change these mails, so the next sync never counts that change as yours.
-    Called before Google is. Never raises."""
+    Called before Google is. Never raises. On a copy (read-only memory) nothing is recorded, and the change still happens:
+    the copy's own undo and buttons work, and nothing is logged."""
     now = time.time() if now is None else now
+    if kb_store.read_only():
+        return
     try:
         kb_store.add_friday_changes(list(mail_ids), now)
     except Exception as error:
@@ -335,6 +342,8 @@ def start_background(now=None):
     """Starts sync() on a worker thread, at most once in SYNC_EVERY seconds. Returns True when it started one.
     Never waits: a mail reply is not held up by it."""
     now = time.time() if now is None else now
+    if kb_store.read_only():
+        return False
     last = BACKGROUND["at"]
     if last is not None and now - last < SYNC_EVERY:
         return False

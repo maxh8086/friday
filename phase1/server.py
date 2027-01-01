@@ -27,7 +27,7 @@ import time
 import webbrowser
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 import numpy as np
@@ -81,6 +81,8 @@ import mail_groups     # mail by group: the sorting, "next" and the spoken actio
 import portfolio_chat  # portfolio questions on the local model, checked before they are said (portfolio_chat.py)
 import portfolio_store  # the companies the user confirmed, and the quote sheet's id (portfolio_store.py)
 import cdsl_import      # CDSL companies to follow from demat mail (cdsl_import.py)
+import browsing_history  # Chrome history copies and profiles (browsing_history.py)
+import browsing_learn   # topics learned from Chrome searches, asked privately (browsing_learn.py)
 import portfolio_change  # proposed holding, level and watch changes: read back, saved only on yes (portfolio_change.py)
 import portfolio_alerts  # price alert rules and the waiting alerts: checked every 300 s, asked first (portfolio_alerts.py)
 import price_source      # where prices come from for alerts and price questions (price_source.py)
@@ -89,6 +91,10 @@ import portfolio_backup  # the portfolio's backup in Drive, and restore from it 
 import quotes            # the quote sheet: one read gives the company names a broker sync lacks (quotes.py)
 import brokers           # Upstox and Zerodha: sign-in and one holdings read, in the background (brokers.py)
 import broker_sync       # broker rows as proposed changes, and the sentence read back (broker_sync.py)
+import broker_answers    # a broker read written as a short answer (broker_answers.py)
+import broker_ask        # which broker read a sentence asks for, picked by the local model (broker_ask.py)
+import broker_style      # full, short or silent broker answers (broker_style.py)
+import broker_watch      # when a Zerodha trigger executes: when to read and what is new (broker_watch.py)
 import mail_followup   # what "read the second one", "tell me more", "archive it" mean for the mail on the screen (v0.2.63)
 import mail_explain    # explain one person's mail with the local model: the search, the text, the call (v0.2.55)
 import calendar_sync  # copies reminders to the Friday calendar in Google Calendar (calendar_sync.py)
@@ -107,12 +113,14 @@ import kb_search       # the Known facts text put into the Local and Claude prom
 import kb_calendar     # the calendar's events kept as local memory facts, linked to people and projects (kb_calendar.py)
 import kb_embed        # the embedding server for meaning search, stopped when Friday quits (kb_embed.py)
 import kb_store        # the saved choices of the mail first look, and the habit counts (kb_store.py)
+import kb_sync         # memory on a second PC: a copy in the OneDrive folder, one primary PC (kb_sync.py)
 import kb_summaries    # habit summaries for 7 to 365 days, written by code from the counts; private (kb_summaries.py)
 import mail_first_look  # the mail first look: the last 30 days read once, the screen, the choices (mail_first_look.py)
 import mail_tags        # sender tags: "To do" and "Not to do" per sender (mail_tags.py, no model)
 import mail_tag_suggest  # sender tag suggestions from the local model, held until accepted (mail_tag_suggest.py)
 import mail_voice       # the spoken commands for the first look and the cleanup switch (mail_voice.py)
 import mail_rules       # the mail cleanup rules (M5): the run, the panel's questions and stops (mail_rules.py)
+import notes_export     # one-way transfer of personal notes from a work PC to a personal PC (notes_export.py)
 
 HERE = Path(__file__).parent
 HUD_PAGE = HERE / "hud" / "index.html"
@@ -349,6 +357,10 @@ FIRST_LOOK_FAILED = "I couldn't read your mail."
 FIRST_LOOK_NOTHING = "Nothing to change."
 FIRST_LOOK_REQUEST = re.compile(r"look at my (?:mail|emails) again|learn from my (?:mail|emails)")
 MAIL_RULES_MESSAGES = ("mail_rules_open", "mail_rules_answer", "mail_rules_stop")   # the rules panel (mail_rules.py)
+SYNC_MESSAGES = ("sync_status", "sync_on", "sync_primary", "sync_passphrase", "sync_off")   # Settings: memory sync (kb_sync.py)
+SYNC_MISMATCH = "The two passphrases don't match."
+NOTES_EXPORT_MESSAGES = ("export_preview", "export_build", "import_preview", "import_apply")
+NOTES_EXPORT_FAILED = "Notes export or import failed."
 MAIL_RULES_LINE = ("Your mail rules are on the screen.", "आपके मेल के नियम स्क्रीन पर हैं।")
 MAIL_RULES_NOT_CONNECTED = "Google isn't connected. Open Settings and press Connect Google."
 MAIL_RULES_FAILED = "I couldn't read your mail rules from Google. Nothing has changed."
@@ -364,6 +376,7 @@ VOICE_LOOK_FIRST = ("Say \"look at my mail again\" first.", "पहले \"look
 VOICE_MAIL_ASKS = ("first_look_voice", "mail_rules_on", "undo_voice")     # the yes or no questions of these commands (private turns)
 VOICE_UNDO_NONE = ("Nothing to put back.", "वापस करने के लिए कुछ नहीं है।")
 VOICE_HELLO = "Friday: check your identity to turn on mail cleanup."
+RULES_PASS_SECONDS = 300.0         # a spoken request from the owner's voice lets the mail rules panel's buttons work this long
 VOICE_SAVED = ("Saved your choices.", "आपके चुनाव सेव कर दिए।")
 VOICE_MAIL_ON = ("Mail cleanup is on.", "मेल क्लीनअप चालू है।")
 VOICE_MAIL_STAYS_OFF = ("Mail cleanup stays off.", "मेल क्लीनअप बंद ही रहेगा।")
@@ -396,10 +409,13 @@ def first_look_request(text):
 MAIL_WORDS = re.compile(r"(?<![a-z])(?:mails?|emails?)(?![a-z])|मेल")   # a mail request is never a portfolio question
 PORTFOLIO_ASKS = ("news_escalate", "portfolio_confirm", "unlock_confirm", "sensex_confirm", "portfolio_change", "portfolio_restore",
                   "broker_duplicate", "broker_save", "symbol_confirm", "price_alert", "price_broker", "price_signin",
-                  "cdsl_allow", "cdsl_company")
+                  "cdsl_allow", "cdsl_company", "browsing")
 CDSL_ASKS = ("cdsl_allow", "cdsl_company")
 CDSL_SLOT_SECONDS = 60           # after "portfolio" for a demat company: the next sentence is its share count
 CDSL_NOTICE_TICK_SECONDS = 60    # the mail loop looks again this soon while a new-companies notice waits
+BROWSING_TICK_SECONDS = 60       # browsing learning: one tick a minute (browsing_learn.py)
+BROWSING_ASK = "You have been looking into {name}. Do you know it now, or still learning?"
+BROWSING_OFF = "Learning from browsing is off. Turn it on in Settings."
 NEWS_TICK_SECONDS = 600          # company news: the feeds are read every 600 s (news_watch.py)
 NEWS_SELF = ("Okay. The link is on the screen.", "ठीक है। लिंक स्क्रीन पर है।")
 ALERT_TICK_SECONDS = 15          # how often the watcher looks at the clock; a price check runs every 300 s (portfolio_alerts)
@@ -500,7 +516,10 @@ def google_request(text):
 
 def mark_checked(service):
     """The time of the last read of this service, for the check-first offer (google_offer.py). Set only after a read
-    that worked. Only the time is kept: no mail, sender or subject. A store that cannot be written is logged by type."""
+    that worked. Only the time is kept: no mail, sender or subject. A store that cannot be written is logged by type.
+    A copy (read-only memory) keeps no time: the other PC does."""
+    if kb_store.read_only():
+        return
     try:
         kb_store.meta_set("checked_" + service, str(time.time()))
     except Exception as error:   # the type only: a store error can hold a path
@@ -518,7 +537,9 @@ def last_checked(service):
 
 
 def forget_checked():
-    """A new Google account is connected: the times for the old one are cleared."""
+    """A new Google account is connected: the times for the old one are cleared. Not on a copy (read-only memory)."""
+    if kb_store.read_only():
+        return
     for service in ("mail", "calendar"):
         try:
             kb_store.meta_delete("checked_" + service)
@@ -661,6 +682,7 @@ class Friday:
         self.loop = None
         private_items.GATE.on_change = self._private_changed     # the transcript is resent when private items open or close
         self.calendar_wake = None      # an asyncio.Event: calendar_sync_loop syncs at once when it is set
+        self.rules_pass_until = 0.0    # time.monotonic() until which the mail rules panel's buttons work after a voice pass
         memory.on_change = self.wake_calendar    # a change to the to-do list syncs the Friday calendar at once
         self.state = "idle"
         self.model = settings.claude_model()     # Claude Haiku or Sonnet, as saved
@@ -788,6 +810,12 @@ class Friday:
         self.cdsl_scanned_on = ""
         self.cdsl_notice = False
         self._broker_task = None      # the background sign-in and read of one broker (one at a time)
+        self._signing_in = set()      # broker keys currently waiting on a browser sign-in
+        self.broker_style = broker_style.Style()    # the spoken reply type and when another voice was heard
+        self._trigger_at = None                     # when the Zerodha triggers were last read (monotonic)
+        self._trigger_told = set()                  # what was already told, in memory only
+        self._trigger_waiting = []                  # lines held while private items are locked
+        self._trigger_task = None
         self.declined_words = set()   # lone symbols the user said are not the company: not asked again until restart
         self.local_chat = None       # the Local engine's conversation, made on first use
         self.memory_book = kb_commands.Memory(local_chat.request, settings.local_model)   # the memory's spoken commands
@@ -1271,6 +1299,46 @@ class Friday:
         except Exception as error:               # a failed score log never loses the request; no words or vectors logged
             log.warning("request score not logged: %s", type(error).__name__)
 
+    def _rules_pass_live(self):
+        """True while a voice pass of the owner lets the mail rules panel's buttons work. It ends at once when the
+        Windows screen is locked (or cannot be read)."""
+        if time.monotonic() >= self.rules_pass_until:
+            return False
+        if winhello.locked_screen():
+            self.rules_pass_until = 0.0
+            return False
+        return True
+
+    async def _owner_voice(self, clip):
+        """True when this one spoken clip scores as the owner's voice. Any error, no enrolled print, no embedder or no
+        clip means not the owner. Nothing is written to the score log; the verdict is not kept."""
+        if clip is None:
+            return False
+        try:
+            print_ = await asyncio.to_thread(speakers.load, voicelock.MODEL_PATH.name)
+            embed = await asyncio.to_thread(self._speaker_embedder)
+            if print_ is None or embed is None:
+                return False
+            value = await asyncio.to_thread(speakers.clip_score, embed, clip, talk.SAMPLE_RATE, print_)
+            return speakers.verdict(value) == "owner"
+        except Exception as error:               # the type only: no words, vectors or scores are logged
+            log.warning("owner voice not checked (%s)", type(error).__name__)
+            return False
+
+    async def _rules_access(self, clip=None, hindi=False):
+        """(True, None) when the mail rules panel may show or change: the gate is open, a voice pass is live, this
+        clip is the owner's voice (which starts the pass; the gate stays closed), or Windows Hello verifies. Otherwise
+        (False, the locked reply). Hello is never asked while the voice passes."""
+        if private_items.GATE.unlocked() or self._rules_pass_live():
+            return True, None
+        if await self._owner_voice(clip):
+            self.rules_pass_until = time.monotonic() + RULES_PASS_SECONDS
+            return True, None
+        result = await asyncio.to_thread(private_items.GATE.unlock, self.PRIVATE_PROMPT)
+        if result == winhello.VERIFIED:
+            return True, None
+        return False, private_items.reply("unlock", result, hindi)
+
     async def _log_request_score(self, audio):
         """A spoken request from a wake, one-breath or follow-up round, once a print is enrolled: its score is logged
         as request (speakers.log). The clip itself is not kept. Talk-button and talk-over rounds are not logged."""
@@ -1352,7 +1420,7 @@ class Friday:
             self._finish_turn("other_voice", turn=turn)          # a yes from another voice: nothing runs, the question stays open
             await self.set_state("idle")
             return
-        await self.handle(self._yes_text(text), source="voice", ask_again=self._ask_again_due(text))
+        await self.handle(self._yes_text(text), source="voice", ask_again=self._ask_again_due(text), clip=audio)
         try:
             await self._offer_enrolment(hindi=hindi_replies.wants(text))   # the first spoken request brings the offer once
         except Exception as error:               # the request has already run: an offer failure loses nothing
@@ -1378,10 +1446,10 @@ class Friday:
             return
         text = self._yes_text(text)                              # "Friday yes" -> "yes" when it answers the open question
         if self.asks.current() is not None and websearch.answer_kind(wake.strip_name(text)):
-            await self.handle(text, source="voice")              # "yes" / "no" to the open search question
+            await self.handle(text, source="voice", clip=audio)  # "yes" / "no" to the open search question
             return
         if self.memory_book.answers(wake.strip_name(text)):
-            await self.handle(text, source="voice")              # "yes" / "no" to "Forget this?": not an echo of it
+            await self.handle(text, source="voice", clip=audio)  # "yes" / "no" to "Forget this?": not an echo of it
             return
         if self.pause_hold:
             self._words_at = time.monotonic()            # the user is still talking: silence counts from these words
@@ -1411,7 +1479,7 @@ class Friday:
             self._finish_turn("noise")
             await self._listen_again_in_window("one-word noise")   # ignored, nothing shown; the window stays open
             return
-        await self.handle(text, source="voice", ask_again=self._ask_again_due(text))
+        await self.handle(text, source="voice", ask_again=self._ask_again_due(text), clip=audio)
 
     async def typed_request(self, text, label=None):
         """A typed message is always taken: an open listen is dropped (what the microphone heard is not sent) and a
@@ -2030,7 +2098,7 @@ class Friday:
                 return google_auth.CHANGE_TEXT, None
             if settings.mail_rules():
                 return VOICE_MAIL_ALREADY_ON[hindi], None
-            text = ("मेल क्लीनअप चालू करूँ? तब Friday आपके नियमों से मेल खुद हटा या आर्काइव कर सकता है। हाँ या नहीं?" if hindi
+            text = ("मेल क्लीनअप चालू करूँ? तब Friday आपके नियमों से मेल खुद हटा या आर्काइव कर सकती है। हाँ या नहीं?" if hindi
                     else "Turn on mail cleanup? Friday may then move mail by your rules, on its own. Yes or no?")
             return text, {"text": text, "kind": "mail_rules_on", "query": "", "context": "", "pending": None,
                           "hindi": hindi}
@@ -2038,6 +2106,8 @@ class Friday:
         if held is None:
             return VOICE_LOOK_FIRST[hindi], None
         if name == "save":
+            if kb_store.read_only():                 # a copy: the choices are the primary PC's to save
+                return kb_commands.READ_ONLY[1 if hindi else 0], None
             await asyncio.to_thread(self._first_look_save, held, self._ticked_now(held))
             await self.send({"type": "first_look", "state": "saved", "message": VOICE_SAVED[0]})
             return VOICE_SAVED[hindi], None
@@ -2120,7 +2190,8 @@ class Friday:
         total, senders = message["total"], len(message["senders"])
         trash = message["kind"] == "trash"
         if hindi:
-            text = f"{total} मेल {senders} भेजने वाले से {'ट्रैश में डालूँ' if trash else 'आर्काइव करूँ'}? हाँ या नहीं।"
+            who = f"{senders} {'भेजने वाले' if senders == 1 else 'भेजने वालों'}"
+            text = f"{total} मेल {who} से {'ट्रैश में डालूँ' if trash else 'आर्काइव करूँ'}? हाँ या नहीं।"
         else:
             text = (f"Move {counted(total, 'mail')} from {counted(senders, 'sender')} to Trash? Yes or no." if trash
                     else f"Archive {counted(total, 'mail')} from {counted(senders, 'sender')}? Yes or no.")
@@ -2196,6 +2267,9 @@ class Friday:
                 await self.send(reply)
             return
         if kind == "first_look_save":
+            if kb_store.read_only():                 # a copy: nothing is saved here
+                await self.send(self._first_look_result(kb_commands.READ_ONLY_TEXT))
+                return
             await asyncio.to_thread(self._first_look_save, held, self._ticked(msg))
             await self.send({"type": "first_look", "state": "saved", "message": "Saved your choices."})
         elif kind == "first_look_dismiss":
@@ -3145,6 +3219,11 @@ class Friday:
                     overlapped = time.time() - len(utterance) / talk.SAMPLE_RATE < self._tail_started
                     text = await asyncio.to_thread(talk.transcribe, self.whisper, utterance, "wake")   # local Whisper, logged as a wake check
                     matched = wake.heard_wake_word(text)
+                    if text and text.strip() and self.state != "speaking" and not overlapped:
+                        try:
+                            await asyncio.to_thread(self._note_voice, utterance)
+                        except Exception as error:            # never stops the wake word
+                            log.error("Voice check stopped: %s", type(error).__name__)
                     await self.send({"type": "wake_heard", "text": (text or "")[:60], "matched": matched})
                     if self.state == "speaking":
                         text = await self._heard_as_stop(text, utterance, self._spoken_now(), True, 0.0)
@@ -3517,6 +3596,21 @@ class Friday:
                 log.error("llama-server check error, carrying on: %s", self._safe(error))
             await asyncio.sleep(OLLAMA_SECONDS)
 
+    def _save_broker_settings(self, msg):
+        """The Broker box of Settings. A value that is not one of the choices is ignored."""
+        if msg.get("broker_reply") in settings.BROKER_REPLIES:
+            self.broker_style.choose(msg["broker_reply"], datetime.now(), time.monotonic())
+        hours = msg.get("office_hours")
+        if isinstance(hours, dict):
+            try:
+                settings.save_office_hours(hours.get("on"), hours.get("start"), hours.get("end"))
+            except ValueError:
+                pass
+        if msg.get("silent_with_others") is not None:
+            settings.save_silent_with_others(msg["silent_with_others"])
+        if msg.get("trigger_news") is not None:
+            settings.save_trigger_news(msg["trigger_news"])
+
     def settings_message(self, error=None):
         message = {"type": "settings", "local_voice": settings.local_voice(), "voice_effect": settings.voice_effect(),
                    "speech_speed": settings.speech_speed(), "listen_language": settings.listen_language(),
@@ -3527,6 +3621,9 @@ class Friday:
                    "end_wait": settings.end_wait(), "daily_summary": settings.daily_summary(),
                    "understand_wordings": settings.understand_wordings(), "mail_rules": settings.mail_rules(),
                    "user_name": settings.user_name(), "windows_name": settings.windows_first_name()}
+        on, start, end = settings.office_hours()
+        message.update(broker_reply=settings.broker_reply(), silent_with_others=settings.silent_with_others(),
+                       trigger_news=settings.trigger_news(), office_hours={"on": on, "start": start, "end": end})
         if error:
             message["error"] = error
         return message
@@ -3781,13 +3878,100 @@ class Friday:
         for action, count in sorted(result["moved_by"].items()):
             self._record_mail_change(private_items.what_for(action), [], count)
 
-    async def mail_rules_send(self, kind="mail_rules_open", msg=None):
+    async def sync_message(self, ws, kind, msg):
+        """Settings: the memory sync buttons (kb_sync.py). The answer goes to the asking page only: {"type": "sync"} with
+        the status, and "error" when refused. The passphrase is used once, here, and is never logged, kept or sent back:
+        a failure is logged by its type only."""
+        try:
+            status = await asyncio.to_thread(self._sync_action, kind, msg or {})
+            reply = {"type": "sync", **status}
+        except kb_sync.SyncError as error:
+            reply = {"type": "sync", **(await asyncio.to_thread(kb_sync.status)), "error": str(error)}
+        except Exception as error:
+            log.warning("Memory sync action failed (%s)", type(error).__name__)
+            reply = {"type": "sync", **(await asyncio.to_thread(kb_sync.status)), "error": kb_sync.MEMORY}
+        await ws.send_json(reply)
+
+    @staticmethod
+    def _sync_action(kind, msg):
+        """Runs one sync button in a worker thread. Returns kb_sync.status(); raises SyncError with a sentence."""
+        passphrase = msg.get("passphrase") if isinstance(msg.get("passphrase"), str) else ""
+        repeat = msg.get("repeat") if isinstance(msg.get("repeat"), str) else ""
+        name = msg.get("name") if isinstance(msg.get("name"), str) else ""
+        if kind == "sync_on":
+            if passphrase != repeat:
+                raise kb_sync.SyncError(SYNC_MISMATCH)
+            return kb_sync.turn_on(passphrase, name)
+        if kind == "sync_primary":
+            return kb_sync.make_primary(passphrase)
+        if kind == "sync_passphrase":
+            if passphrase != repeat:
+                raise kb_sync.SyncError(SYNC_MISMATCH)
+            return kb_sync.new_passphrase(passphrase, name)       # a PC with sync off needs its name here
+        if kind == "sync_off":
+            kb_sync.turn_off()
+        return kb_sync.status()
+
+    async def notes_export_message(self, ws, kind, msg):
+        """Settings: work notes export and personal notes import (notes_export.py). Answers the asking page only,
+        runs file/DB work in a worker thread, and logs unexpected errors by type only (never note content)."""
+        payload = msg if isinstance(msg, dict) else {}
+        try:
+            if kind == "export_preview":
+                items = await asyncio.to_thread(notes_export.preview)
+                reply = {"type": "export_items", "items": items}
+            elif kind == "export_build":
+                raw_ids = payload.get("ids")
+                ids = [item_id for item_id in raw_ids if isinstance(item_id, str)] if isinstance(raw_ids, list) else []
+                today = date.today()
+                text = await asyncio.to_thread(notes_export.build, ids, today)
+                reply = {"type": "export_file", "name": f"friday-notes-{today.isoformat()}.json", "text": text}
+            elif kind == "import_preview":
+                items = await asyncio.to_thread(notes_export.import_preview, payload.get("text"))
+                reply = {"type": "import_items", "items": items}
+            elif kind == "import_apply":
+                raw_ids = payload.get("ids")
+                ids = [item_id for item_id in raw_ids if isinstance(item_id, str)] if isinstance(raw_ids, list) else []
+                result = await asyncio.to_thread(notes_export.apply, payload.get("text"), ids)
+                reply = {"type": "import_done", "counts": result["counts"], "message": result["message"]}
+            else:
+                return
+        except notes_export.NotesError as error:
+            reply = {"type": "error", "message": str(error)}
+        except Exception as error:
+            log.warning("Notes export/import failed (%s)", type(error).__name__)
+            reply = {"type": "error", "message": NOTES_EXPORT_FAILED}
+        await ws.send_json(reply)
+
+    async def sync_loop(self):
+        """Memory sync: checks the OneDrive folder at start and every kb_sync.CHECK_SECONDS, in a worker thread. A notice
+        from the check is shown as a toast. A failure is logged by its type only, and the loop goes on."""
+        while True:
+            try:
+                notice = await asyncio.to_thread(kb_sync.tick)
+                if notice:
+                    await self.send({"type": "toast", "text": notice})
+            except Exception as error:
+                log.warning("Memory sync check failed (%s)", type(error).__name__)
+            await asyncio.sleep(kb_sync.CHECK_SECONDS)
+
+    async def mail_rules_send(self, kind="mail_rules_open", msg=None, granted=False, hindi=False):
         """The rules panel: open it (also after an answer or a stop). Only a personal computer with Google connected
-        reads the rules; the rules shown are marked shown after the panel is sent. Nothing goes into the conversation."""
+        reads the rules; the rules shown are marked shown after the panel is sent. Nothing goes into the conversation.
+        The owner must be confirmed (an open gate, a live voice pass, or Windows Hello) unless granted already; when it
+        is not, the panel is sent with no rules and no questions, and nothing is applied."""
         msg = msg or {}
         if not settings.is_personal():
             await self.send(self._mail_rules_panel(text=settings.off_text("Google")))
             return
+        if kind in ("mail_rules_answer", "mail_rules_stop") and kb_store.read_only():
+            await self.send(self._mail_rules_panel(text=kb_commands.READ_ONLY_TEXT))     # a copy changes no rule
+            return
+        if not granted:
+            ok, locked = await self._rules_access(None, hindi=hindi)
+            if not ok:
+                await self.send(self._mail_rules_panel(text=locked))
+                return
         if kind in ("mail_rules_answer", "mail_rules_stop"):
             # a local change only: applied without Google and while a mail job is busy; it moves no mail
             await asyncio.to_thread(self._mail_rules_apply, kind, msg)
@@ -3802,7 +3986,7 @@ class Friday:
         finally:
             self.mail_job_lock.release()
         await self.send(panel)
-        if shown:
+        if shown and not kb_store.read_only():      # a copy marks nothing: the preview is the primary PC's
             await asyncio.to_thread(kb_store.mark_rules_shown, shown, time.time())
 
     def _mail_rules_apply(self, kind, msg):
@@ -3826,7 +4010,7 @@ class Friday:
             log.warning("Mail rules panel failed (%s)", type(error).__name__)     # the type only
             return self._mail_rules_panel(text=MAIL_RULES_FAILED), []
         panel = self._mail_rules_panel(result=result, asks=asks)
-        return panel, [(rule["sender_id"], rule["action"]) for rule in result["preview"]]
+        return panel, [(rule["sender_id"], rule["category"], rule["action"]) for rule in result["preview"]]
 
     def _mail_rules_answer(self, msg):
         """A yes or no to one question on the panel: only a key of a question the panel is asking now counts."""
@@ -3837,20 +4021,22 @@ class Friday:
                 return
 
     def _mail_rules_stop(self, msg):
-        """Stop on a rule: its habits are refused and the rule goes. Only a rule key (sender_id:action) that is on now."""
+        """Stop on a rule: its habit row for that category is refused and the rule goes. Only a rule key
+        (sender_id:action:category) that is on now counts; a key without a category is ignored."""
         parsed = mail_rules.parse_key(msg.get("key"))
-        if parsed is None or parsed[2] is not None:
+        if parsed is None or parsed[2] is None:
             return
-        sid, action, _ = parsed
-        if (sid, action) in {(r["sender_id"], r["action"]) for r in kb_store.rules(time.time())}:
-            kb_store.refuse_rule(sid, action)
+        sid, action, category = parsed
+        if (sid, action, category) in {(r["sender_id"], r["action"], r["category"]) for r in kb_store.rules(time.time())}:
+            kb_store.refuse_rule(sid, action, category)
 
     def _mail_rules_panel(self, result=None, asks=(), text=None):
         """The panel's message. It has display names only: no Gmail ids, and an address only where there is no name."""
         message = {"type": "mail_rules", "enabled": settings.mail_rules(), "rules": [], "asks": []}
         for entry in (result or {}).get("preview", []):
             message["rules"].append({
-                "key": f"{entry['sender_id']}:{entry['action']}", "sender": entry["name"] or entry["address"],
+                "key": f"{entry['sender_id']}:{entry['action']}:{entry['category']}",
+                "sender": entry["name"] or entry["address"], "category": entry["category"],
                 "action": entry["action"], "state": "preview" if entry["days_left"] > 0 else "ready",
                 "days_left": entry["days_left"],
                 "mails": [{"sender": m.get("sender") or m.get("address") or "", "subject": m.get("subject") or ""}
@@ -4667,6 +4853,220 @@ class Friday:
                                                   "drop_accounts": []}))
         await self._say_private(text, hindi, ask_id)
 
+    # ----- broker reads by voice (broker_ask.py, broker_answers.py, broker_style.py) ---------------
+    def _broker_style_now(self, one_off=None):
+        return self.broker_style.current(datetime.now(), time.monotonic(), one_off=one_off, muted=self.muted)
+
+    def _broker_style_command(self, command, hindi):
+        hint = (" इसे Settings में Broker answers से भी बदल सकते हैं।" if hindi
+                else " You can also change this in Settings, under Broker answers.")
+        return self._broker_style_change(command, hindi) + hint
+
+    def _broker_style_change(self, command, hindi):
+        kind, value = command
+        if kind == "style":
+            self.broker_style.choose(value, datetime.now(), time.monotonic())
+            return (f"ब्रोकर के जवाब अब {value}।" if hindi else f"Broker replies are {value} now.")
+        if kind == "triggers":
+            settings.save_trigger_news(value)
+            if value:
+                return "ट्रिगर होने पर बताऊँगी।" if hindi else "I'll tell you when a Zerodha trigger executes."
+            return "ट्रिगर की खबर बंद।" if hindi else "I won't tell you about triggers."
+        if kind in ("office", "hours"):
+            _on, start, end = settings.office_hours()
+            if kind == "hours":
+                (start, end), value = value, True
+            settings.save_office_hours(value, start, end)
+            if not value:
+                return "ऑफिस के समय भी बोलूँगी।" if hindi else "Office hours no longer silence broker replies."
+            return (f"सोमवार से शुक्रवार, {start} से {end} तक ब्रोकर के जवाब चुप रहेंगे।" if hindi
+                    else f"Broker replies are silent on weekdays from {start} to {end}.")
+        settings.save_silent_with_others(value)
+        if not value:
+            return "और लोगों के होने पर भी बोलूँगी।" if hindi else "Others in the room no longer silence broker replies."
+        if speakers.load(voicelock.MODEL_PATH.name) is None:
+            return ("पहले मुझे आपकी आवाज़ सीखनी होगी: कहें meri awaaz yaad rakho।" if hindi
+                    else "Saved, but I need to learn your voice first: say remember my voice.")
+        return ("कोई और सुनाई दे तो ब्रोकर के जवाब चुप रहेंगे।" if hindi
+                else "Broker replies are silent after I hear another voice.")
+
+    async def _broker_read_turn(self, text, hindi):
+        """(reply, silent) when the sentence is a broker read, else None and the turn goes on. The local model sees
+        the sentence only."""
+        stripped, one_off = broker_style.strip_one_off(wake.strip_name(text or ""))
+        if not broker_ask.has_account_word(stripped):
+            return None
+        named = broker_ask.names_broker(stripped)
+
+        def say(english, hindi_line):
+            return (hindi_line if hindi else english), self._broker_style_now(one_off) == "silent"
+
+        if not settings.understand_wordings():
+            return say('Broker reads need "Understand other wordings" turned on in Settings.',
+                       'ब्रोकर पढ़ने के लिए Settings में "Understand other wordings" चालू करें।') if named else None
+        ask = await asyncio.to_thread(broker_ask.pick, stripped)
+        if ask is None:
+            return None
+        if ask == "skipped":
+            return say("I can't work out which broker read you mean right now.",
+                       "अभी समझ नहीं पा रही कि ब्रोकर से क्या पढ़ना है।") if named else None
+        if ask.topic == "change":
+            return say("I can only read your broker account.",
+                       "मैं आपका ब्रोकर खाता सिर्फ़ पढ़ सकती हूँ।") if named else None
+        keys = broker_ask.brokers_for(ask, [key for key in brokers.BROKERS if brokers.has_token(key)])
+        if keys == "say which":
+            return say("Say which: Upstox or Zerodha.", "बताइए: Upstox या Zerodha।")
+        if keys == "lacks":
+            have = brokers.BROKERS[broker_ask.HAS[ask.topic][0]].name
+            lacking = brokers.BROKERS[ask.broker].name
+            what = "IPOs" if ask.topic.startswith("ipo") else "that"
+            return say(f"{lacking} has no {what} here. Ask about {have}.",
+                       f"{lacking} में यह नहीं है। {have} के बारे में पूछें।")
+        if self._broker_task is not None and not self._broker_task.done():
+            return say("A broker request is still running.", "एक ब्रोकर अनुरोध अभी चल रहा है।")
+        if not private_items.GATE.unlocked():
+            result = await asyncio.to_thread(private_items.GATE.unlock, self.PRIVATE_PROMPT)
+            if result != "verified":
+                return private_items.reply("unlock", result, hindi), self._broker_style_now(one_off) == "silent"
+        lowered = stripped.lower()
+        status = "upcoming" if any(word in lowered for word in ("upcoming", "aane wale", "आने वाले")) else "open"
+        signed_out = [brokers.BROKERS[key].name for key in keys if not brokers.has_token(key)]
+        if signed_out and self._price_signin_task is not None and not self._price_signin_task.done():
+            return _pick(broker_sync.SIGNIN_PENDING, hindi), self._broker_style_now(one_off) == "silent"
+        names = " and ".join(brokers.BROKERS[key].name for key in keys)
+        reply = (say(f"Sign in on the {signed_out[0]} page I opened.",
+                     f"{signed_out[0]} के पेज पर साइन इन करें, जो मैंने खोल दिया है।") if signed_out
+                 else say(f"Reading {names} now.", f"{names} से पढ़ रही हूँ।"))
+        self._broker_task = asyncio.create_task(self._broker_read_run(ask, keys, status, hindi, one_off))
+        return reply
+
+    async def _broker_read_run(self, ask, keys, status, hindi, one_off):
+        """The background reads: sign-in if needed, then the answer. Nothing is stored; errors name the step only."""
+        for key in keys:
+            name = brokers.BROKERS[key].name
+            try:
+                if not brokers.has_token(key):
+                    self._signing_in.add(key)
+                read = await asyncio.to_thread(brokers.fetch_read, key, ask.topic, webbrowser.open, status=status,
+                                               name=ask.name)
+            except brokers.BrokerError as error:
+                if error.step == "callback timeout":
+                    line = (f"{name} साइन-इन पाँच मिनट में पूरा नहीं हुआ।" if hindi
+                            else f"{name} sign-in wasn't finished in five minutes.")
+                elif error.step == "ipo name":
+                    line = ("कौन सा IPO? खुले या आने वाले IPO का पूरा नाम बताइए।" if hindi
+                            else "Which IPO? Say the name of one that is open or upcoming.")
+                else:
+                    line = f"{name} चरण {error.step} पर रुका।" if hindi else f"{name} stopped at step {error.step}."
+                await self._say_broker(line, [], [], one_off)
+                continue
+            except Exception as error:                  # only the type is logged, never a message
+                log.error("Broker read stopped: %s", type(error).__name__)
+                await self._say_broker(f"{name} stopped.", [], [], one_off)
+                continue
+            finally:
+                self._signing_in.discard(key)
+            if not private_items.GATE.unlocked():       # locked while the sign-in was open: no names, no numbers
+                await self._say_broker("प्राइवेट आइटम अनलॉक करें, फिर दोबारा पूछें।" if hindi
+                                       else "Unlock private items, then ask again.", [], [], one_off)
+                return
+            try:
+                got = broker_answers.answer(name, ask.topic, read, hindi, status=status)
+            except Exception as error:
+                if not isinstance(error, broker_answers.Unreadable):
+                    log.error("Broker answer stopped: %s", type(error).__name__)
+                await self._say_broker(f"{name} का जवाब मैं पढ़ नहीं पाई।" if hindi
+                                       else f"{name} sent something I couldn't read.", [], [], one_off)
+                continue
+            await self._say_broker(got.total, got.rows, got.shown, one_off)
+
+    async def _say_broker(self, total, rows, shown, one_off=None):
+        """A private line with every row; spoken by the reply type, once Friday is free. Never stored."""
+        await self.say_line("friday", "\n".join([total, *shown]))
+        style = self._broker_style_now(one_off)
+        if style == "silent" or self.pause_hold:
+            return
+        for _ in range(150):                            # up to 30 seconds for the turn or the speech before it
+            if self.is_idle():
+                break
+            await asyncio.sleep(0.2)
+        style = self._broker_style_now(one_off)
+        if (not private_items.GATE.unlocked() or style == "silent"
+                or not self.is_idle() or self.muted or self.pause_hold):
+            return
+        self.busy = True
+        try:
+            await self.set_state("speaking")
+            await asyncio.to_thread(self.speak_reply, " ".join([total, *rows]) if style == "full" else total)
+        finally:
+            self.busy = False
+        await self.set_state("idle")
+
+    def _note_voice(self, audio):
+        """"Silent when others are here": a clip the wake listening heard that is not the owner's voice. Only the
+        time is kept."""
+        if not settings.silent_with_others():
+            return
+        embed, print_ = self._speaker_embedder(), speakers.load(voicelock.MODEL_PATH.name)
+        if embed is None or print_ is None:
+            return
+        score = speakers.clip_score(embed, audio, talk.SAMPLE_RATE, print_)
+        if score is not None and score < voicelock.WAKE_THRESHOLD:
+            self.broker_style.note_other_voice(time.monotonic())
+
+    async def _trigger_step(self, now=None, mono=None):
+        """The trigger pass: held lines first once unlocked, then (weekdays, market hours, every five minutes) one read
+        of GTTs and alerts with the live sign-in. No sign-in page opens here; with none, the sign-in may be asked for
+        once a day when Zerodha holdings are synced."""
+        now = datetime.now() if now is None else now
+        mono = time.monotonic() if mono is None else mono
+        if not settings.is_personal() or not settings.trigger_news():
+            return
+        if self._trigger_waiting and private_items.GATE.unlocked() and self.is_idle() and not self.pause_hold:
+            waiting, self._trigger_waiting = self._trigger_waiting, []
+            await self._say_broker(" ".join(waiting), [], [])
+        if not broker_watch.due(now, self._trigger_at, mono):
+            return
+        self._trigger_at = mono
+        if not brokers.has_token("zerodha"):
+            await self._ask_trigger_signin(now)
+            return
+
+        def no_browser(_url):
+            raise brokers.BrokerError("sign-in needed")
+
+        try:
+            gtts = await asyncio.to_thread(brokers.fetch_read, "zerodha", "gtt", no_browser)
+            alerts = await asyncio.to_thread(brokers.fetch_read, "zerodha", "alerts", no_browser)
+            lines = broker_watch.news(gtts, alerts, self._trigger_told, now.date().isoformat(), False)
+        except Exception as error:                    # only the type is logged; the next pass tries again
+            log.error("Trigger check stopped: %s", type(error).__name__)
+            return
+        if not lines:
+            return
+        if not private_items.GATE.unlocked():
+            self._trigger_waiting.extend(lines)
+            await self._say_broker("Zerodha has an update on your triggers.", [], [])
+            return
+        await self._say_broker(" ".join(lines), [], [])
+
+    async def _ask_trigger_signin(self, now):
+        today = now.date().isoformat()
+        if settings.price_signin_day() == today or self.asks.current() is not None or not self._can_ask():
+            return
+        try:
+            synced = any(held.account == "Zerodha" for held in portfolio_store.holdings())
+        except portfolio_store.StoreError:
+            return
+        if not synced:
+            return
+        settings.save_price_signin_day(today)
+        text = "Shall I open the Zerodha sign-in to watch your triggers today?"
+        ask_id = self.asks.open(self._with_print({"text": text, "kind": "price_signin", "query": "", "context": "",
+                                                  "pending": None, "hindi": False}))
+        asyncio.create_task(self._expire_ask(ask_id))
+        await self._say_private(text, False, ask_id)
+
     def _quote_names(self, rows):
         """One quote-sheet read for every row with no company name: symbol to the sheet's name."""
         symbols = sorted({row.symbol for row in rows if row.symbol and not row.company})
@@ -4675,11 +5075,106 @@ class Friday:
         found = quotes.get(symbols, portfolio_store.sheet_id())
         return {symbol: quote.name for symbol, quote in found.items() if quote is not None and quote.name}
 
+    # ----- learning from Chrome searches (browsing_learn.py): the loop, the word answer, the private phrases, Settings
+    async def browsing_loop(self):
+        """One tick a minute. A tick never ends the loop: its errors are logged by type name only."""
+        while True:
+            await self._browsing_tick()
+            await asyncio.sleep(BROWSING_TICK_SECONDS)
+
+    async def _browsing_tick(self):
+        """Reads Chrome visits when due (in a thread). Then asks one topic only when private items are open, Friday is
+        idle, not muted or paused, no other question is open and browsing is on and not paused."""
+        try:
+            now = time.time()
+            if await asyncio.to_thread(browsing_learn.due, now):
+                await asyncio.to_thread(browsing_learn.run, now)
+            if not self._browsing_may_ask():
+                return
+            name = await asyncio.to_thread(browsing_learn.next_question, datetime.now().date().isoformat())
+            if not name:
+                return
+            if not self._browsing_may_ask():         # something came up while the thread ran: ask no one, undo the mark
+                await asyncio.to_thread(kb_store.browse_set, name, "waiting", asked_day="")
+                return
+            line = BROWSING_ASK.format(name=name)
+            ask_id = self.asks.open(self._with_print({"text": line, "kind": "browsing", "query": "", "context": "",
+                                                      "pending": None, "name": name}))
+            try:
+                await self._say_private(line, False)     # private: never stored, never logged; no Yes/No, a word answers
+            finally:
+                asyncio.create_task(self._expire_ask(ask_id))     # even when speaking fails, the question expires
+        except asyncio.CancelledError:
+            raise
+        except Exception as error:
+            log.warning("Browsing not checked this time: %s", type(error).__name__)
+
+    def _browsing_may_ask(self):
+        """True when browsing is on and not paused, no other question is open, private items are open, Friday is idle,
+        not muted and not on hold."""
+        cfg = settings.browsing()
+        return (cfg["on"] and not cfg["paused"] and self.asks.current() is None
+                and private_items.GATE.unlocked() and self.is_idle() and not self.muted and not self.pause_hold)
+
+    def _browsing_answer(self, asked, word):
+        """The word to "Do you know it now, or still learning?": know, learning or forget. Nothing is saved while locked."""
+        if not private_items.GATE.unlocked():
+            return "Private items are locked, so I didn't save that."
+        name = asked.get("name", "")
+        if not browsing_learn.answer(name, word):
+            return "I don't have that topic any more."
+        if word == "know":
+            return f"Saved: you know {name}."
+        if word == "learning":
+            return f"Saved: you're still learning {name}."
+        return f"Okay, I've dropped {name}."
+
+    def _browsing_command(self, command):
+        """"pause" or "resume" (a short line), "forget" (all learned from browsing) or "list" (needs private items open)."""
+        cfg = settings.browsing()
+        if command in ("pause", "resume"):
+            if not cfg["on"]:
+                return BROWSING_OFF
+            settings.save_browsing(paused=command == "pause")
+            return "Okay. I've paused learning from browsing." if command == "pause" else "Okay. I'm learning from browsing again."
+        if command == "forget":
+            browsing_learn.forget_all()
+            return "I've forgotten what I learned from browsing."
+        gate = private_items.GATE
+        if not (gate.unlocked() or gate.unlock(self.PRIVATE_PROMPT) == "verified"):
+            return "Private items are locked, so I can't say."
+        return browsing_learn.summary()
+
+    def browsing_message(self, error=None):
+        cfg = settings.browsing()
+        message = {"type": "browsing", "on": cfg["on"], "chrome_profile": cfg["chrome_profile"],
+                   "profiles": browsing_history.profiles(), "mode": cfg["mode"], "paused": cfg["paused"],
+                   "skip_sites": cfg["skip_sites"], "work": settings.profile() == "work"}
+        if error:
+            message["error"] = error
+        return message
+
+    def browsing_save(self, changes):
+        """Saves the browsing keys in changes. Turning it on needs a Chrome profile; a ValueError is the error text."""
+        given = {key: value for key, value in changes.items() if key in settings.BROWSING_CHANGES}
+        profile = given["chrome_profile"] if "chrome_profile" in given else settings.browsing()["chrome_profile"]
+        if given.get("on") is True and not profile:
+            return self.browsing_message(error="Choose a Chrome profile first.")
+        try:
+            settings.save_browsing(**given)
+        except ValueError as error:
+            return self.browsing_message(error=str(error))
+        return self.browsing_message()
+
+    def browsing_forget(self):
+        browsing_learn.forget_all()
+        return self.browsing_message()
+
     async def _say_private(self, text, hindi, ask_id=None):
         """A sync result: a private line on the screen, with Yes and No on it when it asks. Never stored, never an
         announcement. Spoken only when Friday is idle, not muted and not paused; otherwise it is shown only."""
         await self.say_line("friday", text, ask_id=ask_id)
-        if self.muted or self.pause_hold or not self.is_idle():
+        if self.muted or self.pause_hold or not self.is_idle() or self._broker_style_now() == "silent":
             return
         self.busy = True
         try:
@@ -4737,6 +5232,9 @@ class Friday:
             if not yes:
                 return _pick(broker_sync.SIGNIN_NO, hindi_flag), local_chat.route_label("instant"), None, None
             return await self._price_signin_now(hindi_flag), local_chat.route_label("instant"), None, None
+        if kind == "browsing":                         # the word to "Do you know it now, or still learning?"
+            reply = await asyncio.to_thread(self._browsing_answer, asked, answer)
+            return reply, local_chat.route_label("instant"), None, None
         if kind == "cdsl_allow":                       # "Friday will read only CDSL mails ... Allow?": only a yes reads
             if not yes or not settings.is_personal():
                 return _pick(cdsl_import.NOT_ALLOWED, hindi_flag), local_chat.route_label("instant"), None, None
@@ -4806,10 +5304,14 @@ class Friday:
         shown = research.transcript_text(turn.reply, turn.sources) if turn.sources else None
         return turn.reply, label, shown, None
 
-    def _store_portfolio(self, question, reply, answered_by, started):
-        """A portfolio turn is stored private on both sides. It is never logged, put in the daily note or sent on."""
-        conversations.append({"role": "user", "text": question, "engine": "local", "model": "", "private": True}, now=started)
-        conversations.append({"role": "assistant", "text": reply, "engine": "local", "model": answered_by or "", "private": True})
+    def _store_portfolio(self, question, reply, answered_by, started, browsed=False):
+        """A portfolio turn is stored private on both sides. It is never logged, put in the daily note or sent on.
+        browsed marks the turns so that no later request offers a web search while they are in the history."""
+        extra = {"browsed": True} if browsed else {}
+        conversations.append({"role": "user", "text": question, "engine": "local", "model": "", "private": True, **extra},
+                             now=started)
+        conversations.append({"role": "assistant", "text": reply, "engine": "local", "model": answered_by or "",
+                              "private": True, **extra})
 
     def start_research(self, topic):
         """Run one research in a thread. The answer is announced when it finishes; the user is not kept waiting."""
@@ -5032,6 +5534,8 @@ class Friday:
                     await self._announce_due_reminders()
                     continue
                 await self._medicine_step()                      # medicines: the news, then the next question (every 15 s)
+                if self._trigger_task is None or self._trigger_task.done():      # a slow broker never holds the loop
+                    self._trigger_task = asyncio.create_task(self._trigger_step())
                 await self._pause_check()                        # the user is finished: the kept part is said
                 if not self.announcements or not idle or self.pause_hold:
                     await asyncio.sleep(0.5)
@@ -5368,7 +5872,9 @@ class Friday:
         """Starts the Zerodha sign-in in the background (one at a time) and returns its line at once."""
         if brokers.has_token("zerodha"):
             return _pick(broker_sync.SIGNIN_ALREADY, hindi)
-        if self._price_signin_task is not None and not self._price_signin_task.done():
+        if ((self._price_signin_task is not None and not self._price_signin_task.done())
+                or (self._broker_task is not None and not self._broker_task.done()
+                    and "zerodha" in self._signing_in)):
             return _pick(broker_sync.SIGNIN_PENDING, hindi)
         self._price_signin_task = asyncio.create_task(self._price_signin_run(hindi))
         return _pick(broker_sync.SIGNIN_OPENED, hindi)
@@ -5409,7 +5915,10 @@ class Friday:
     def _private_changed(self, state):
         """The gate opened or closed (from any thread): the transcript is resent so private lines appear or hide.
         During a turn the resend waits (_resend_for_private), so the turn's own lines are not wiped.
-        The pages are told at once (private_state), even during a turn, so an open Memory view drops its private rows."""
+        The pages are told at once (private_state), even during a turn, so an open Memory view drops its private rows.
+        A closed gate also ends a voice pass for the mail rules panel."""
+        if not state:
+            self.rules_pass_until = 0.0
         if self.loop is not None:
             self.send_from_thread({"type": "private_state", "open": bool(state)})
         if getattr(self, "busy", False):
@@ -5447,6 +5956,7 @@ class Friday:
             result = await asyncio.to_thread(private_items.GATE.unlock, self.PRIVATE_PROMPT)
         else:
             private_items.GATE.lock()
+            self.rules_pass_until = 0.0
             result = "locked"
         return private_items.reply(kind, result, in_hindi)
 
@@ -5470,10 +5980,11 @@ class Friday:
             result = await asyncio.to_thread(private_items.GATE.unlock, self.PRIVATE_PROMPT)
         else:
             private_items.GATE.lock()
+            self.rules_pass_until = 0.0
             result = "locked"
         await self.say_line("friday", private_items.reply(kind, result, in_hindi))
 
-    async def handle(self, text, source="typed", label=None, ask_again=False):
+    async def handle(self, text, source="typed", label=None, ask_again=False, clip=None):
         self.user_spoke = True                   # the user is talking or typing: the logon greeting is skipped
         self.last_request_at = time.time()       # someone is here: medicine questions may be asked for 5 minutes
         if self.voice_session is not None:
@@ -5527,6 +6038,7 @@ class Friday:
         private = keep_private = False           # set in the branches below; read by the finally (_reply_private)
         portfolio_turn = medicine_turn = False   # set in those branches: such a request is never counted as asked (M5b)
         secret = False                           # a refused or confidential item: stored private on both sides, never logged
+        browsed = False                          # a memory answer used a topic learned from Chrome searches: private and browsed
         save_turn = False                        # a save request: its words and read-back are never logged (no user words in a log)
         try:
             if self.stream is not None:          # a follow-up window is open: close it, so the reply is not heard
@@ -5563,7 +6075,11 @@ class Friday:
                         silent = answer is not None and (answer == "silent" or self.muted)
                     if asked["kind"] == "news_escalate":     # "claude", "chatgpt" or self; anything else is None
                         answer = news_escalate.answer(wake.strip_name(text))
-                    if asked["kind"] == "cdsl_company":  # a word; anything else is None and the company waits
+                    if asked["kind"] == "browsing":      # a word answers it; any other sentence is handled as if it were not asked
+                        answer = browsing_learn.answer_word(wake.strip_name(text))
+                        if answer is None:
+                            asked = None
+                    if asked is not None and asked["kind"] == "cdsl_company":  # a word; anything else is None and the company waits
                         answer = cdsl_import.answer_word(wake.strip_name(text))
             # a change request ("I have 50 BEL shares", "sell target 450") is a portfolio change, never a memory or reminder
             change_here = not yes_only and asked is None and portfolio_chat.change_request(text or "")
@@ -5574,11 +6090,13 @@ class Friday:
             portfolio_account = None if yes_only else self._portfolio_account_take(text, asked is None)  # the pending account, first
             cdsl_slot = None if yes_only else self._cdsl_take(text, asked is None)   # the share count after "portfolio"
             cdsl_command = not yes_only and settings.is_personal() and cdsl_import.command(text or "")  # the command
+            browsing_cmd = None if yes_only else browsing_learn.command(text or "")   # pause, resume, forget, list: private
             portfolio_command = None if yes_only else portfolio_change.command(text or "")   # "backup portfolio", "restore portfolio"
             broker_key = None if yes_only or not settings.is_personal() else broker_sync.sync_command(text or "")   # "sync upstox"
             alerts_command = not yes_only and asked is None and settings.is_personal() and portfolio_alerts.command(text or "")
             news_follow = None if yes_only or not self._news_session_live() else news_escalate.follow_up(text or "")   # "ask Claude ..." about a filing shown
             price_cmd = None if yes_only or not settings.is_personal() else broker_sync.price_command(text or "")   # "use zerodha"
+            style_cmd = None if yes_only or not settings.is_personal() else broker_style.command(text or "")   # "broker replies short"
             chosen = None if yes_only else self._take_pick(text)   # a number that answers an open "which one?"
             explain_chosen = None if yes_only else self._explain_take(text)   # the same, for "which one?" about mail
             conv_cmd = None if yes_only or chosen is not None else conversations.parse_command(text)
@@ -5611,8 +6129,8 @@ class Friday:
                     portfolio_turn = True            # M5b: nor is the yes or no to a portfolio question
                     if asked["kind"] == "portfolio_confirm":     # the question itself was stored with its reply
                         self._store_portfolio(asked["text"], reply, answered_by, started)
-                    elif asked["kind"] in CDSL_ASKS:         # the words and the private reply are stored, private
-                        self._store_portfolio(text, reply, answered_by, started)
+                    elif asked["kind"] in CDSL_ASKS or asked["kind"] == "browsing":   # the words and the private reply are stored, private
+                        self._store_portfolio(text, reply, answered_by, started, browsed=asked["kind"] == "browsing")
                     elif reply and asked.get("origin") != "chat":   # a general answer is stored by the local turn
                         self._store_private_answer(reply, answered_by)
                 if asked["kind"] == "reminder":
@@ -5670,6 +6188,11 @@ class Friday:
                 answered_by = local_chat.route_label("instant")
                 reply = await self._broker_request(broker_key, in_hindi)
                 self._store_portfolio(text, reply, answered_by, started)
+            elif style_cmd is not None:          # "broker replies short", "silent in office hours": a setting, no model
+                portfolio_turn = True
+                tier, store_engine = 1, "instant"
+                answered_by = local_chat.route_label("instant")
+                reply = self._broker_style_command(style_cmd, in_hindi)
             elif portfolio_command is not None:  # "backup portfolio" / "restore portfolio": whole sentences, private
                 portfolio_turn = True                # M5b: a portfolio request is never counted
                 private, store_engine, tier = True, "instant", 1
@@ -5677,6 +6200,12 @@ class Friday:
                 reply, ask_id = await asyncio.to_thread(self._portfolio_command, portfolio_command, text,
                                                         portfolio_chat.hindi_question(text))
                 self._store_portfolio(text, reply, answered_by, started)
+            elif browsing_cmd is not None:       # learning from browsing: pause, resume, forget, list; private, never logged
+                portfolio_turn = True                # M5b: a portfolio-style private command is never counted
+                private, store_engine, tier = True, "instant", 1
+                answered_by = local_chat.route_label("instant")
+                reply = await asyncio.to_thread(self._browsing_command, browsing_cmd)
+                self._store_portfolio(text, reply, answered_by, started, browsed=True)
             elif cdsl_command:                   # "import demat mails": permission, scan, one company at a time
                 portfolio_turn = True                # M5b: a portfolio request is never counted
                 private, store_engine, tier = True, "instant", 1
@@ -5716,7 +6245,8 @@ class Friday:
                 if question is not None:
                     ask_id = self.asks.open(self._with_print(question))     # Yes and No on the line; 30 seconds
             elif not yes_only and mail_rules_request(text):
-                # "show my mail rules": the panel opens on the screen; nothing from the rules goes into the reply or a model
+                # "show my mail rules": the panel opens on the screen; nothing from the rules goes into the reply or a model.
+                # The owner must be the one asking (this clip's voice, else Windows Hello) before the reply is decided.
                 private = True
                 store_engine = "instant"
                 answered_by = local_chat.route_label("instant")
@@ -5724,8 +6254,12 @@ class Friday:
                 if not settings.is_personal():
                     reply = settings.off_text("Google")
                 else:
-                    reply = MAIL_RULES_LINE[1 if in_hindi else 0]
-                    asyncio.create_task(self.mail_rules_send())
+                    granted, locked = await self._rules_access(clip, hindi=in_hindi)
+                    if granted:
+                        reply = MAIL_RULES_LINE[1 if in_hindi else 0]
+                        asyncio.create_task(self.mail_rules_send(granted=True))
+                    else:
+                        reply = locked
             elif not yes_only and first_look_request(text):
                 # "look at my mail again": the first look reads in a thread; no model, and nothing is changed
                 private = True
@@ -5855,7 +6389,8 @@ class Friday:
                 reply = await asyncio.to_thread(self.memory_book.handle, text)
                 # "Forget this?" left waiting for yes: keep the caller's print with it, so a spoken yes is checked (v0.2.68)
                 self._memory_print = self._print_for() if self.memory_book.answers("yes") else None
-                keep_private = self.memory_book.last_private     # a private fact was in the answer: stored private
+                browsed = self.memory_book.last_browsed          # a topic learned from Chrome searches was in the answer
+                keep_private = self.memory_book.last_private or browsed   # a private fact was in the answer: stored private
                 secret = self.memory_book.last_secret            # a refused or confidential item: private on both sides
                 answered_by = local_chat.route_label("instant")
                 store_engine = "instant"
@@ -5871,6 +6406,13 @@ class Friday:
                 answered_by = local_chat.route_label("local", settings.local_model()) if used else local_chat.route_label("instant")
                 store_engine = "instant"
                 tier = 1
+            elif not yes_only and asked is None and not change_here and settings.is_personal() and (
+                    broker := await self._broker_read_turn(text, in_hindi)) is not None:
+                # "upstox funds": the local model picks the read. Private, not stored, not logged (like the sync).
+                portfolio_turn = True                # M5b: a portfolio request is never counted
+                private, store_engine, tier = True, "instant", 1
+                answered_by = local_chat.route_label("local", settings.local_model())
+                reply, silent = broker
             elif not yes_only and news_follow is None and (portfolio := await asyncio.to_thread(self._portfolio_turn, text)) is not None:
                 portfolio_turn = True                # M5b: a portfolio request is never counted
                 # Portfolio questions (v0.2.64): the local model only, whatever engine is selected. Private like the mail
@@ -6113,7 +6655,11 @@ class Friday:
                 if self.follow_pending:
                     asyncio.create_task(self._open_follow_up())
                 return
-            if secret and store_engine is not None:    # confidential: both sides private, nothing logged (kb_commands.last_secret)
+            if browsed and store_engine is not None:   # a learned topic was in the answer: both sides private, browsed, never logged
+                conversations.append({"role": "user", "text": text, "engine": store_engine, "model": "", "private": True, "browsed": True}, now=started)
+                conversations.append({"role": "assistant", "text": reply, "engine": store_engine,
+                                      "model": answered_by or "", "private": True, "browsed": True})
+            elif secret and store_engine is not None:    # confidential: both sides private, nothing logged (kb_commands.last_secret)
                 conversations.append({"role": "user", "text": text, "engine": store_engine, "model": "", "private": True}, now=started)
                 conversations.append({"role": "assistant", "text": reply, "engine": store_engine,
                                       "model": answered_by or "", "private": True})
@@ -6944,15 +7490,19 @@ def serve(app):
 @asynccontextmanager
 async def lifespan(app):
     friday.loop = asyncio.get_running_loop()
+    kb_sync.apply_at_start()                # a copy on a second PC is read-only before any loop below can write to memory
     private_items.GATE.start_watch()        # a Windows lock closes private items within 2 seconds (winhello.py)
     friday.wake_task = asyncio.create_task(friday.wake_loop())
     friday.announce_task = asyncio.create_task(friday.announce_loop())
     friday.news_task = asyncio.create_task(friday.news_loop())     # company news: every 600 s (news_watch.py)
     friday.alert_task = asyncio.create_task(friday.alert_loop())      # price alerts: every 300 s in market hours (portfolio_alerts.py)
+    browsing_history.clear_copies()              # once at start: no stale copy of a Chrome History file is left behind
+    friday.browsing_task = asyncio.create_task(friday.browsing_loop())
     friday.ollama_task = asyncio.create_task(friday.ollama_loop())
     friday.sessions_task = asyncio.create_task(friday.sessions_loop())
     friday.sweep_task = asyncio.create_task(friday.sweep_loop())
     friday.mail_task = asyncio.create_task(friday.mail_loop())
+    friday.sync_task = asyncio.create_task(friday.sync_loop())     # memory sync: checks at start, then every 900 s
     friday.calendar_wake = asyncio.Event()
     friday.calendar_task = asyncio.create_task(friday.calendar_sync_loop())
     friday.tray = maybe_start_tray(friday)
@@ -6974,7 +7524,9 @@ async def lifespan(app):
         friday.sessions_task.cancel()
         friday.sweep_task.cancel()
         friday.mail_task.cancel()
+        friday.sync_task.cancel()
         friday.calendar_task.cancel()
+        friday.browsing_task.cancel()
         friday.ollama_task.cancel()
         friday.quitting.set()                          # the wake listener thread sees this in stop() and ends
         friday._close_wake_mic()                       # and its microphone stream is closed
@@ -7091,6 +7643,10 @@ async def websocket_endpoint(ws: WebSocket):
                 await ws.send_json(await asyncio.to_thread(friday.chatgpt_sign_out))
             elif kind == "mail_counts":                                # the new page's mail tile: numbers only
                 asyncio.create_task(friday._send_mail_counts(ws))
+            elif kind in SYNC_MESSAGES:                                # Settings: memory sync; the answer goes to this page only
+                asyncio.create_task(friday.sync_message(ws, kind, msg))
+            elif kind in NOTES_EXPORT_MESSAGES:                        # Settings: notes export/import; the answer goes to this page only
+                asyncio.create_task(friday.notes_export_message(ws, kind, msg))
             elif kind == "memory_list":                                # the Memory panel: current facts, to this page only
                 asyncio.create_task(friday._send_memory(ws))
             elif kind == "image_notes":                                # a picture for lecture notes: local model only
@@ -7161,6 +7717,12 @@ async def websocket_endpoint(ws: WebSocket):
                 await ws.send_json(usage_log.usage_message(msg.get("days")))
             elif kind == "settings_get":
                 await ws.send_json(friday.settings_message())
+            elif kind == "browsing_get":
+                await ws.send_json(friday.browsing_message())
+            elif kind == "browsing_save":
+                await ws.send_json(friday.browsing_save(msg))
+            elif kind == "browsing_forget":
+                await ws.send_json(friday.browsing_forget())
             elif kind == "voice_save":
                 try:
                     if msg.get("local_voice") is not None:
@@ -7176,6 +7738,7 @@ async def websocket_endpoint(ws: WebSocket):
                         settings.save_follow_up(msg["follow_up"])
                     if msg.get("daily_summary") is not None:
                         settings.save_daily_summary(msg["daily_summary"])
+                    friday._save_broker_settings(msg)
                     if msg.get("understand_wordings") is not None:
                         settings.save_understand_wordings(msg["understand_wordings"])
                     if msg.get("mail_rules") is not None:

@@ -32,6 +32,8 @@ BACKGROUND = {"at": None}        # when a background sync last started (see star
 def sync(now=None):
     """Reads the calendar window and stores it. True when stored, False when it failed, None when nothing was done."""
     now = time.time() if now is None else now
+    if kb_store.read_only():         # a copy of another PC's memory: no read, no write
+        return None
     if not LOCK.acquire(blocking=False):
         return None
     try:
@@ -53,6 +55,8 @@ def sync(now=None):
 def due(now=None):
     """True when the calendar was never synced for memory, or was last synced more than 23 hours ago."""
     now = time.time() if now is None else now
+    if kb_store.read_only():
+        return False
     try:
         value = kb_store.meta_get("calendar_synced_at")
         last = float(value) if value is not None else None
@@ -69,6 +73,8 @@ def start_background(now=None):
     """Starts sync() on a worker thread, at most once in SYNC_EVERY seconds. Returns True when it started one.
     Never waits: a calendar reply is not held up by it."""
     now = time.time() if now is None else now
+    if kb_store.read_only():
+        return False
     last = BACKGROUND["at"]
     if last is not None and now - last < SYNC_EVERY:
         return False

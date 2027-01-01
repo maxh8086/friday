@@ -91,7 +91,7 @@ def friday_lines(state, needle):
 def capture_handle(j):
     answered = []
 
-    async def handle(text, source="typed", label=None):
+    async def handle(text, source="typed", label=None, clip=None):
         answered.append(text)
     j.handle = handle
     return answered

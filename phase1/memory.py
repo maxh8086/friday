@@ -81,7 +81,10 @@ def _read(path):
 
 def _append(path, line):
     path.parent.mkdir(parents=True, exist_ok=True)
+    need_nl = path.exists() and path.stat().st_size > 0 and not path.read_bytes().endswith(b"\n")
     with path.open("a", encoding="utf-8") as f:
+        if need_nl:
+            f.write("\n")
         f.write(line + "\n")
 
 
@@ -97,11 +100,34 @@ def similar(a, b):
 # Study
 # ---------------------------------------------------------------------------
 STUDY_LINE = re.compile(r"^- (\d{4}-\d{2}-\d{2})(?: \d{2}:\d{2})? \| (\d+) min(?: \| (.*))?$")
+STUDY_ENTRY_LINE = re.compile(r"^- (\d{4}-\d{2}-\d{2}(?: \d{2}:\d{2})?) \| (\d+) min(?: \| (.*))?$")
 
 
 def log_study(minutes, topic="", when=None):
     when = when or datetime.now()
     line = f"- {when:%Y-%m-%d %H:%M} | {int(minutes)} min"
+    if topic:
+        line += f" | {topic}"
+    _append(STUDY_LOG, line)
+
+
+def study_entries():
+    """All study log lines as dicts: {when, minutes, topic}."""
+    entries = []
+    for line in _read(STUDY_LOG).splitlines():
+        m = STUDY_ENTRY_LINE.match(line.strip())
+        if m:
+            entries.append({
+                "when": m.group(1),
+                "minutes": int(m.group(2)),
+                "topic": (m.group(3) or "").strip(),
+            })
+    return entries
+
+
+def add_study_line(when, minutes, topic=""):
+    """Append one study session line using an already-formatted date/time string."""
+    line = f"- {when} | {int(minutes)} min"
     if topic:
         line += f" | {topic}"
     _append(STUDY_LOG, line)
@@ -243,6 +269,28 @@ def rename_directive(index, text):
 
 
 # roadmap
+def roadmap_items():
+    """All roadmap checklist items in order: [{text, done}]."""
+    return read_checklist(ROADMAP)
+
+
+def merge_roadmap_item(text, done):
+    """Add a roadmap topic if missing, or tick an existing unticked one when done is True. Returns True if changed."""
+    text = text.strip()
+    items = read_checklist(ROADMAP)
+    for idx, item in enumerate(items):
+        if item["text"] == text:
+            if done and not item["done"]:
+                _set_done(ROADMAP, idx, True)
+                return True
+            return False
+    if not ROADMAP.exists():
+        ROADMAP.parent.mkdir(parents=True, exist_ok=True)
+        ROADMAP.write_text("# Python roadmap\n\n", encoding="utf-8")
+    _append(ROADMAP, f"- [{'x' if done else ' '}] {text}")
+    return True
+
+
 def roadmap():
     items = read_checklist(ROADMAP)
     done = sum(it["done"] for it in items)
@@ -302,6 +350,21 @@ JOB_LINE = re.compile(r"^- (found|applied|interview|offer|rejected) \| (.*?) \| 
 def add_job(company, role="", status="applied", today=None):
     today = today or date.today()
     _append(JOBS, f"- {status} | {company.strip()} | {role.strip()} | {today.isoformat()}")
+
+
+def job_entries():
+    """All job lines as dicts: {status, company, role, date}."""
+    entries = []
+    for line in _read(JOBS).splitlines():
+        m = JOB_LINE.match(line.strip())
+        if m:
+            entries.append({
+                "status": m.group(1),
+                "company": m.group(2).strip(),
+                "role": m.group(3).strip(),
+                "date": m.group(4),
+            })
+    return entries
 
 
 def job_counts():

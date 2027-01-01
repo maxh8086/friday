@@ -1,5 +1,34 @@
 # Changelog
 
+## v0.2.129 (branch `feat/notes-export`)
+
+- Export chosen personal notes from a work PC to one readable JSON file in Settings, and add them on a personal PC without replacing existing items.
+
+## v0.2.128 (branch `feat/device-sync`)
+
+- Memory on a second PC: Settings can save an encrypted copy of Friday's memory and voice settings in your OneDrive (your work OneDrive on a work computer), and another PC with the passphrase restores it.
+- Only one PC, the primary, changes the memory; the others have a read-only copy until you make one of them primary.
+- Not tried yet on a real second PC.
+
+## v0.2.127 (branch `feat/broker-reads`)
+
+- Ask about your Upstox and Zerodha accounts in your own words ("upstox funds", "kitna paisa bacha hai", "which IPOs are open"): funds, positions, orders, trades, mutual funds, SIPs, IPOs, GTT triggers, alerts and profile. Read only: nothing is placed, changed or cancelled. The model on this PC picks the read from your sentence and never sees your account data; answers are not saved.
+- Broker answers can be full, short or silent (read in the chat), silent in office hours or when another voice is heard. Change any of these by voice or under Broker answers in Settings.
+- Friday tells you when a Zerodha GTT or alert triggers, while you are signed in to Zerodha.
+- The selected Settings tab glows white, border and text, in both themes.
+
+## v0.2.126 (branch `feat/rules-panel-lock`)
+
+- Mail cleanup rules are kept per category: a promotions rule moves only promotions mail, and a social rule only social mail, each with its own Trash or Archive, restore, Stop and question. A first-look choice covers each category that has no rule of its own.
+- The "show my mail rules" panel needs the owner: private items unlocked, your own voice saying the request (this opens the panel's buttons for 5 minutes and does not unlock private items), or a Windows Hello check. A shared computer never asks.
+- The mail rules panel shows the category of each rule, and Stop refuses only that category of that sender.
+- A restored promotions or social mail asks about its own category in the question ("You restored social mail my rule moved, from ...").
+- Three Hindi replies are corrected: Friday speaks of herself in the feminine, and plurals agree.
+
+## v0.2.125 (branch `docs/release-status`)
+
+- Documents: the master plan and the memory and device-sync designs name the release of each step that was still marked as not released. No behaviour change.
+
 ## v0.2.124 (branch `docs/status-and-archive`)
 
 - Documents: the master plan shows what is released and what is being built; finished design documents moved to docs/design/archive/. No behaviour change.

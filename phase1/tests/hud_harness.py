@@ -305,6 +305,11 @@ def main():
     mail_actions.LOG_FILE = tmp / "google" / "google_actions.bin"
     daily.STATE_FILE = tmp / "daily.json"
     server.reminders.PATH = tmp / "reminders.json"     # the harness never writes data\reminders.json
+    import browsing_history     # the harness never reads your Chrome folder: one made-up profile instead
+    browsing_history.USER_DATA = tmp / "chrome"
+    browsing_history.TMP = tmp / "browsing_tmp"
+    (browsing_history.USER_DATA / "Default").mkdir(parents=True)
+    (browsing_history.USER_DATA / "Default" / "History").write_bytes(b"")
     server.webbrowser.open = lambda *a, **k: None       # do not open a browser tab
 
     if not args.ollama:

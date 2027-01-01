@@ -1,6 +1,6 @@
 # Friday learns from browsing (design outline)
 
-Status: **approved 2026-12-29, not built, unreviewed** (the EGM review has not been run). Not part of the sync work. Checked against the code on 31 December 2026. Plan item 4.2.
+Status: **approved 2026-12-29, reviewed and built 2027-01-01** ([review](2027-01-01-browsing-learning-review.md), [plan](../superpowers/plans/2027-01-01-browsing-learning.md)). Not tried on a real Chrome file or a real model. Where this outline differs from the plan (no first-start question, no primary PC), the plan is what was built. Plan item 4.2.
 
 ## What it is for
 
@@ -36,7 +36,7 @@ The choice is made at first start and can be changed in Settings.
   **Save automatically**. The Work or Personal choice of the sync design is on the same screen.
 - Settings changes all of these later, except Work or Personal, which starts an empty memory.
 - On a Work PC the screen says that reading work browsing should have the company's agreement.
-- A Work PC can turn it on too. What Friday saves stays on the PC and in its OneDrive copies. Web search is different: its words go to public search engines, so nothing learned
+- A Work PC can turn it on too. What Friday saves stays on the PC and, once sync is built, in that profile's memory copies. Web search is different: its words go to public search engines, so nothing learned
   from browsing is ever added to a search.
 
 ## Sources
