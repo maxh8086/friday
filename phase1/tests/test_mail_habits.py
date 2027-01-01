@@ -624,6 +624,11 @@ def test_the_daily_sync_runs_soon_after_start(monkeypatch):
     ticks = []
 
     class Stub:                     # the loop's own step for the mail rules is stubbed here (see test_mail_rules_server)
+        cdsl_notice = False         # the CDSL scan step of the same loop (see test_cdsl_server)
+
+        async def _cdsl_tick(self):
+            pass
+
         async def mail_rules_tick_safely(self):
             ticks.append(1)
 
