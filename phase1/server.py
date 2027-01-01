@@ -623,6 +623,7 @@ class Friday:
         self.loop = None
         private_items.GATE.on_change = self._private_changed     # the transcript is resent when private items open or close
         self.calendar_wake = None      # an asyncio.Event: calendar_sync_loop syncs at once when it is set
+        memory.on_change = self.wake_calendar    # a change to the to-do list syncs the Friday calendar at once
         self.state = "idle"
         self.model = settings.claude_model()     # Claude Haiku or Sonnet, as saved
         self.busy = False
@@ -4412,7 +4413,10 @@ class Friday:
                 raise
             self.calendar_wake.clear()
             try:
+                before = memory.directives()
                 await asyncio.to_thread(calendar_sync.sync)
+                if memory.directives() != before:      # the sync added, renamed or ticked a task: the HUD follows
+                    await self.send({"type": "panels", "data": memory.panels()})
             except asyncio.CancelledError:
                 raise
             except Exception as error:

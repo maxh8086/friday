@@ -10,9 +10,11 @@ cleaned-up text and returns a reply string (or None), and add it to RULES at the
 """
 
 import re
-from datetime import datetime
+from datetime import date, datetime, timedelta
 
 import memory
+
+WEEKDAY_NAMES = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
 
 # ---------------------------------------------------------------------------
 # Understanding spoken numbers and durations
@@ -147,13 +149,49 @@ def ask_shift(t):
     return "You're off this week." if shift == "off" else f"You're on {shift} this week."
 
 
+# A day at the END of a task: "call the bank tomorrow". The longest phrase is tried first (leftmost match wins).
+DAY_AT_END = re.compile(r"\s+(day after tomorrow|tomorrow|today|on (?:monday|tuesday|wednesday|thursday|friday|saturday|sunday))$",
+                        re.I)
+
+
+def _split_day(words):
+    """(the words without the day phrase, the phrase or None). A phrase that would leave no words is not taken."""
+    m = DAY_AT_END.search(words)
+    if not m:
+        return words, None
+    rest = words[:m.start()].strip()
+    return (rest, m.group(1).lower()) if rest else (words, None)
+
+
+def _day_of(phrase, today):
+    """The date a day phrase names: 'on monday' is the next Monday, never today."""
+    if phrase == "today":
+        return today
+    if phrase == "tomorrow":
+        return today + timedelta(days=1)
+    if phrase == "day after tomorrow":
+        return today + timedelta(days=2)
+    weekday = WEEKDAY_NAMES.index(phrase[3:])
+    return today + timedelta(days=(weekday - today.weekday()) % 7 or 7)
+
+
 def add_task(t):
     m = (re.match(r"^(?:add|new)\s+(?:a\s+)?(?:task|directive|to-?do)\s*(?:to my list)?[:,]?\s+(.+)$", said, re.I)
          or re.match(r"^(?:add|put)\s+(.+?)\s+(?:to|on)\s+my\s+(?:list|tasks|directives|to-?do list)$", said, re.I))
     if not m:
         return None
-    text = memory.add_directive(re.sub(r"^to\s+", "", m.group(1), flags=re.I))
-    return f"Added to your list: {text}."
+    words, phrase = _split_day(m.group(1))
+    import tasks      # tasks imports medicines, which imports this module: the import waits until a task is added
+    with memory.directives_lock:
+        text = memory.add_directive(re.sub(r"^to\s+", "", words, flags=re.I))
+        if phrase is None:
+            return f"Added to your list: {text}."     # dated today, as every new line is
+        day = _day_of(phrase, date.today())
+        tasks.set_date(text, day)
+    if phrase == "today":
+        return f"Added to your list: {text}."
+    label = phrase[3:].capitalize() if phrase.startswith("on ") else phrase
+    return f"Added to your list for {label}: {text}."
 
 
 def list_tasks(t):

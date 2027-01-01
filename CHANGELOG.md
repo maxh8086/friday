@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.2.117 (branch `feat/calendar-tasks`)
+
+- Your to-do list is copied to the Friday calendar as all-day events, so your phone and other PCs see it. An all-day event added there joins the list, and deleting one ticks the task off.
+- "Add ... to my list" reads "today", "tomorrow", "day after tomorrow" or "on <weekday>" at the end of the task.
+- A chat turn that names a task or reminder made on Google is no longer sent to Claude or ChatGPT as earlier chat.
+
 ## v0.2.116 (branch `feat/habit-summaries`)
 
 - Ask "what did I do this week?" or "my habits for the last 30 days" (also in Hindi) for a summary of your mail, meetings and what you asked about, for 7, 30, 90, 180 or 365 days. It needs the private-items unlock and is never sent to Claude or ChatGPT.
