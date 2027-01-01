@@ -62,6 +62,13 @@ def test_blocked_wanted_and_overridden_read_only_on_rows():
     assert not mt.blocked([], "trash") and not mt.wanted([], "archive") and not mt.overridden([])
 
 
+def test_summarize_and_trash_or_archive_tags():
+    rows = [("do", "summarize_trash", "on"), ("not", "summarize_archive", "on")]
+    assert mt.clean(rows, LABELS) == rows
+    assert mt.wanted(rows, "trash") and not mt.wanted(rows, "archive")
+    assert mt.blocked(rows, "archive") and not mt.blocked(rows, "trash")
+
+
 # ---------------------------------------------------------------------------
 # kb_store: storage
 # ---------------------------------------------------------------------------

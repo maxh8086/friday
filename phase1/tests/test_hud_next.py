@@ -461,3 +461,12 @@ def test_only_effective_tags_and_selected_tabs_glow():
     assert 'body #first-look-table button:not(.tag-active),body.lt #first-look-table button:not(.tag-active)' in text
     assert 'body .mailpane #first-look-table .tag-chip.tag-default,body.lt .mailpane #first-look-table .tag-chip.tag-default,body .mailpane #first-look-table button.tag-active,body.lt .mailpane #first-look-table button.tag-active' in text
     assert "btn.className = 'tag-active';" in text
+
+
+def test_first_look_dropdown_theme_and_summarize_options():
+    for name in ("next.html", "index.html"):
+        page = (Path(__file__).parent.parent / "hud" / name).read_text(encoding="utf-8")
+        assert "['summarize_trash', 'Summarize & Trash']" in page, name
+        assert "['summarize_archive', 'Summarize & Archive']" in page, name
+        assert "body:not(.lt) .mailpane select{" in page and "color-scheme:dark" in page, name
+        assert "body.lt .mailpane select{" in page and "color-scheme:light" in page, name

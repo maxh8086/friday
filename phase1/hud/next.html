@@ -2866,6 +2866,8 @@ function firstLookSameTag(a, b) { return a[0] === b[0] && a[1] === b[1] && a[2] 
 function firstLookTagText(tag) {
   if (tag === 'trash') return 'Trash';
   if (tag === 'archive') return 'Archive';
+  if (tag === 'summarize_trash') return 'Summarize & Trash';
+  if (tag === 'summarize_archive') return 'Summarize & Archive';
   if (tag.startsWith('label:')) {
     const id = tag.slice(6);
     const label = (firstLook && firstLook.labels || []).find(l => l.id === id);
@@ -2946,7 +2948,7 @@ function firstLookTagEditor(row, col, tags, who) {
   wrap.className = 'tag-editor';
   const select = document.createElement('select');
   select.setAttribute('aria-label', `Tag for ${who}`);
-  const options = [['trash', 'Trash'], ['archive', 'Archive']];
+  const options = [['trash', 'Trash'], ['archive', 'Archive'], ['summarize_trash', 'Summarize & Trash'], ['summarize_archive', 'Summarize & Archive']];
   (firstLook.labels || []).forEach(l => options.push([`label:${l.id}`, `Label: ${l.name}`]));
   options.push(['note', 'Note']);
   options.forEach(([value, text]) => {
@@ -4386,6 +4388,10 @@ body.lt .log .msg.me:not(:has(~ .msg.me)){border-color:rgba(70,135,255,.9)!impor
 body.lt .log .msg.fri:not(:has(~ .msg.fri)){border-color:rgba(145,85,240,.9)!important;box-shadow:0 0 0 1px rgba(145,85,240,.55),0 0 12px 2px rgba(145,85,240,.55),inset 0 0 8px rgba(190,150,255,.35)!important}
 body #first-look-table button:not(.tag-active),body.lt #first-look-table button:not(.tag-active),body #first-look-table select,body.lt #first-look-table select{box-shadow:none!important;text-shadow:none!important}
 body .mailpane #first-look-table .tag-chip.tag-default,body.lt .mailpane #first-look-table .tag-chip.tag-default,body .mailpane #first-look-table button.tag-active,body.lt .mailpane #first-look-table button.tag-active{border-color:#fff!important;box-shadow:0 0 0 1px rgba(190,225,255,.75),0 0 10px 2px rgba(140,175,255,.65),inset 0 0 8px rgba(255,255,255,.2)!important}
+body:not(.lt) .mailpane select{color-scheme:dark;background:#1a1732!important;color:#f5f5f7!important;border-color:rgba(190,225,255,.35)!important}
+body:not(.lt) .mailpane select option{background:#1a1732;color:#f5f5f7}
+body.lt .mailpane select{color-scheme:light;background:#eef0fb!important;color:#14163a!important;border-color:rgba(80,85,150,.32)!important}
+body.lt .mailpane select option{background:#eef0fb;color:#14163a}
 </style>
 </body>
 </html>

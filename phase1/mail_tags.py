@@ -9,7 +9,7 @@ you overrode) or "refused" (a rejected suggestion). Made-up examples only in the
 
 COLS = ("do", "not")
 STATES = ("on", "off", "refused")
-ACTIONS = ("trash", "archive")
+ACTIONS = ("trash", "archive", "summarize_trash", "summarize_archive")
 NOTE_MAX = 60
 
 
@@ -45,14 +45,20 @@ def clean(tags, labels):
     return [(col, tag, state) for col, tag, state in out if not (col == "do" and state == "on" and tag in blocked_on)]
 
 
+def _matches(tag, action):
+    if tag == action:
+        return True
+    return (action == "trash" and tag == "summarize_trash") or (action == "archive" and tag == "summarize_archive")
+
+
 def blocked(tags, action):
     """True when "Not to do" holds this action for the sender: every bulk or automatic move of it is left out."""
-    return any(col == "not" and tag == action and state == "on" for col, tag, state in tags)
+    return any(col == "not" and _matches(tag, action) and state == "on" for col, tag, state in tags)
 
 
 def wanted(tags, action):
     """True when "To do" holds this action for the sender."""
-    return any(col == "do" and tag == action and state == "on" for col, tag, state in tags)
+    return any(col == "do" and _matches(tag, action) and state == "on" for col, tag, state in tags)
 
 
 def overridden(tags):
