@@ -3653,11 +3653,15 @@ class Friday:
                                                   "pending": None}))
         return "Send this to Claude?", ask_id, f"Send this to Claude?\n\n{sent}"
 
-    def _stays_here(self, question):
-        """True when the question is about private items or the portfolio: it is never sent to Claude, approved or not."""
+    def _private_question(self, question):
+        """The private checks of _stays_here, without the company-name match: a filing's follow-up may name a company."""
         if medicines.is_request(question) or medicines.names_medicine(question):
             return True                                       # a medicine sentence is never sent to Claude
-        if private_items.phrase(question) is not None or local_chat._private_facts_present(question):
+        return private_items.phrase(question) is not None or local_chat._private_facts_present(question)
+
+    def _stays_here(self, question):
+        """True when the question is about private items or the portfolio: it is never sent to Claude, approved or not."""
+        if self._private_question(question):
             return True
         try:
             return portfolio_chat.match(question, self._portfolio_known(), [], False) is not None
@@ -4621,7 +4625,7 @@ class Friday:
         state["waiting"] = waiting
         portfolio_store.save_alert_state(state)
         self._news_unclear = next((item for item in told if item["kind"] == "news" and item.get("unclear")
-                                   and news_escalate.should_ask(item.get("filing", ""))), None)
+                                   and news_escalate.should_ask(item.get("filing", ""))), None) if mode == "full" else None
         if not told:
             text = _pick(portfolio_alerts.NOTHING_WAITING, hindi)
             return text, text
@@ -4700,6 +4704,7 @@ class Friday:
             reply = engine.ask(text)
         finally:
             engine.end_conversation()
+            engine.stop()
         return None if reply in (chatgpt.SORRY, chatgpt.NOT_SIGNED_IN) or not reply.strip() else reply
 
     def _news_session_live(self):
@@ -4724,7 +4729,7 @@ class Friday:
             return "Okay.", label, None
         if not question:
             return "What should I ask?", label, None
-        if not news_escalate.may_send(question):
+        if not news_escalate.may_send(question) or self._private_question(question):
             return news_escalate.STAYS_HERE, label, None
         sent = news_escalate.followup(session, question)
         reply = await asyncio.to_thread(self._ask_news_service, service, sent)
@@ -5294,7 +5299,7 @@ class Friday:
                 answered_by = local_chat.route_label("local", settings.local_model()) if used else local_chat.route_label("instant")
                 store_engine = "instant"
                 tier = 1
-            elif not yes_only and (portfolio := await asyncio.to_thread(self._portfolio_turn, text)) is not None:
+            elif not yes_only and news_follow is None and (portfolio := await asyncio.to_thread(self._portfolio_turn, text)) is not None:
                 portfolio_turn = True                # M5b: a portfolio request is never counted
                 # Portfolio questions (v0.2.64): the local model only, whatever engine is selected. Private like the mail
                 # turns above: stored private on both sides, never logged, never the "ask Claude" text.

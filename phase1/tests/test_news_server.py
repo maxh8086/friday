@@ -219,3 +219,81 @@ def test_claude_failure_tries_no_other_service(env, alerts, gate, monkeypatch):
     ask(env, "Claude")
     assert len(sent) == 1
     assert "Claude is unavailable." in friday_lines(env)[-1]
+
+
+def test_short_answer_opens_no_question(env, alerts, gate):
+    alerts["alerts"]["waiting"] = [dict(NEWS, unclear=True, filing="Filing text", asked=True, full_after="")]
+    run(env, lambda: env.j._alert_answer("short", False))
+    assert env.j.asks.current() is None
+
+
+def test_follow_up_is_not_answered_as_a_portfolio_question(env, alerts, gate, monkeypatch):
+    portfolio_calls, sent = [], []
+    monkeypatch.setattr(env.j, "_portfolio_turn", lambda text: portfolio_calls.append(text), raising=False)
+    monkeypatch.setattr(env.j.brain, "ask_once", lambda text: sent.append(text) or "It said a dividend.", raising=False)
+    monkeypatch.setattr(portfolio_store, "known", lambda: [Instrument("INE000000001", "NSE:EXAMPLE",
+                                                                       "Example Industries Limited")])
+    env.j.news_session = news_escalate.Session(service="claude", filing="Filing text", turns=[],
+                                               last=__import__("time").monotonic())
+    ask(env, "ask Claude what Example Industries Limited said")
+    assert portfolio_calls == []
+    assert len(sent) == 1 and "Filing text" in sent[0]
+
+
+def test_follow_up_about_my_target_stays_here(env, alerts, gate, monkeypatch):
+    sent = []
+    monkeypatch.setattr(env.j.brain, "ask_once", lambda text: sent.append(text) or "x", raising=False)
+    env.j.news_session = news_escalate.Session(service="claude", filing="Filing text", turns=[],
+                                               last=__import__("time").monotonic())
+    ask(env, "ask Claude what is my target for this")
+    assert sent == []
+    assert news_escalate.STAYS_HERE in friday_lines(env)[-1]
+
+
+class _FakeChatGPT:
+    """Stands in for chatgpt.ChatGPT: records each call, answers with the text the test gives, and whether it stopped."""
+    answer = "Dividend of Rs 2 declared."
+    stopped = []
+
+    def __init__(self, system_prompt=""):
+        self.system_prompt = system_prompt
+
+    def ask(self, text, context="", on_sentence=None, cancel=None):
+        return type(self).answer
+
+    def end_conversation(self):
+        pass
+
+    def stop(self):
+        type(self).stopped.append(True)
+
+
+@pytest.fixture
+def fake_chatgpt(monkeypatch):
+    import chatgpt
+    _FakeChatGPT.stopped = []
+    _FakeChatGPT.answer = "Dividend of Rs 2 declared."
+    monkeypatch.setattr(chatgpt, "ChatGPT", _FakeChatGPT)
+    return _FakeChatGPT
+
+
+def test_chatgpt_success_is_returned_and_the_client_is_stopped(env, fake_chatgpt):
+    assert env.j._ask_news_service("chatgpt", "prompt") == "Dividend of Rs 2 declared."
+    assert fake_chatgpt.stopped == [True]
+
+
+def test_chatgpt_sorry_is_a_failure_and_the_client_is_stopped(env, fake_chatgpt):
+    import chatgpt
+    fake_chatgpt.answer = chatgpt.SORRY
+    assert env.j._ask_news_service("chatgpt", "prompt") is None
+    assert fake_chatgpt.stopped == [True]
+
+
+def test_chatgpt_flow_says_unavailable_on_failure(env, alerts, gate, fake_chatgpt):
+    import chatgpt
+    fake_chatgpt.answer = chatgpt.NOT_SIGNED_IN
+    alerts["alerts"]["waiting"] = [dict(NEWS, unclear=True, filing="Filing text", asked=True, full_after="")]
+    run(env, lambda: env.j._alert_answer("yes", False))
+    ask(env, "chatgpt")
+    assert "ChatGPT is unavailable." in friday_lines(env)[-1]
+    assert fake_chatgpt.stopped

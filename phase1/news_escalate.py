@@ -23,6 +23,8 @@ CLAUDE_WORDS = {"claude", "ask claude", "claude se"}
 CHATGPT_WORDS = {"chatgpt", "chat gpt", "ask chatgpt"}
 PRIVATE = re.compile(r"portfolio|holding|demat|quantity|my shares|mere shares|how many shares|kitne shares|shares do i"
                      r"|buy price|sell price|average price|my stock|मेरे शेयर|होल्डिंग|डीमैट|पोर्टफोलियो|मात्रा", re.IGNORECASE)
+OWN = re.compile(r"\bmy (target|level|price|quantity|average|loss|profit)\b|\bi (hold|bought|sold)\b|\bi have \d"
+                 r"|\bmaine\b|\bmera\b|\bmere\b|\bmeri\b|मेरा|मेरे|मेरी|मैंने", re.IGNORECASE)
 ADVICE_QUESTION = re.compile(r"should i (buy|sell|hold)|buy or sell|sell or hold|kharid|bech|khareed|becho|खरीद|बेच",
                              re.IGNORECASE)
 FOLLOW = re.compile(r"^\s*ask\s+(claude|chatgpt|chat\s*gpt)\b[\s,:.!?।]*(?P<rest>.*?)[\s.!?।]*$",
@@ -72,7 +74,7 @@ def prompt(filing):
 def may_send(question):
     """False for a question about the owner's portfolio, holdings or prices, and for advice questions."""
     text = str(question or "")
-    return not (PRIVATE.search(text) or ADVICE_QUESTION.search(text))
+    return not (PRIVATE.search(text) or OWN.search(text) or ADVICE_QUESTION.search(text))
 
 
 def follow_up(text):

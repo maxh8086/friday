@@ -83,3 +83,18 @@ def test_session_ends_after_10_minutes_and_on_lock():
     session = _session()
     assert news_escalate.live(session, 1000.0 + 599) is True
     assert news_escalate.live(session, 1000.0 + 601) is False
+
+
+def test_may_send_blocks_the_owners_own_numbers_and_trades():
+    for question in ("what is my target here", "is my level safe", "what is my price", "my quantity is 50",
+                     "what is my average", "my loss this year", "my profit this quarter", "I hold this stock",
+                     "I have 500 shares", "I bought it last week", "I sold it yesterday",
+                     "maine kharida tha", "mera target kya hai", "mere shares kitne hain", "मेरा लक्ष्य क्या है",
+                     "मेरे शेयर"):
+        assert news_escalate.may_send(question) is False, question
+
+
+def test_may_send_allows_the_filing_questions():
+    for question in ("what did the company say about the board", "summarise the dividend",
+                     "what changed in the rating"):
+        assert news_escalate.may_send(question) is True, question
