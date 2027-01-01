@@ -119,3 +119,8 @@ def test_words_inside_longer_words_do_not_match(subject):
 def test_a_missing_subject_gives_no_reason():
     assert mail.keeping_reason({}) == ""
     assert mail.keeping_reason({"subject": None}) == ""
+
+
+@pytest.mark.parametrize("subject", ["आपका भुगतान।", "आपका भुगतान॥", "।प्रीमियम"])
+def test_a_hindi_full_stop_ends_a_word(subject):
+    assert mail.keeping_reason({"subject": subject}) == "payment"

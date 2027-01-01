@@ -271,7 +271,7 @@ def protected(mail_row, replied):
 # Mail about money due, a renewal, an account, a ticket, support, an order, a course or a job reply. Subject words only,
 # English, Hindi (Devanagari) and Hinglish, whole words, any case. Kinds are tried in this order: "Premium due" is a
 # reminder, "Offer letter" a job reply, "Renew now, 10% off your premium" a payment.
-_EDGE = r"A-Za-z0-9\u0900-\u097F"
+_EDGE = r"A-Za-z0-9\u0900-\u0963\u0966-\u097F"   # not the danda full stops
 _KEEPING = (
     ("reminder", ("due", "renewal", "expiry", "last date", "appointment", "नवीनीकरण", "बकाया", "देय", "समाप्ति",
                   "आखिरी तारीख", "अपॉइंटमेंट", "akhiri tarikh")),
