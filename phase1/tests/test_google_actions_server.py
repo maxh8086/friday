@@ -138,12 +138,12 @@ def test_review_social_opens_the_promotions_filter(env, mailbox, no_model, text)
     assert posts(mailbox) == []
 
 
-def test_undo_request_offers_the_button_and_changes_nothing(env, mailbox, no_model):
+def test_undo_request_opens_the_table_and_changes_nothing(env, mailbox, no_model):
+    # A spoken undo asks yes or no with the count (mail_voice.py); with nothing to put back it says so, and the
+    # table (with its Undo button) still opens. The old "Press Undo" line is gone.
     ask(env, "undo today's cleanup")
-    assert friday_lines(env) == ["Press Undo today, below the table, to put them back."]
-    result = last_result(env)
-    assert result == {"type": "google_result", "message": "Press Undo today, below the table, to put them back.",
-                      "undo": False, "removed": [], "changed": {}, "finished": True}
+    assert friday_lines(env) == ["Nothing to put back."]
+    assert sent(env, "google_result") == []
     assert posts(mailbox) == []
 
 

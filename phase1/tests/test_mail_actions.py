@@ -346,6 +346,26 @@ def test_undo_last_takes_only_the_newest_batch(box):
     assert box.labels[ID_A] == {"INBOX"}
 
 
+def test_pending_undo_counts_the_scope_and_changes_nothing(box):
+    mail_actions.apply("read", [box.mail(ID_A)], "old")
+    time.sleep(0.01)
+    mail_actions.apply("read", [box.mail(ID_C)], "new")
+    before = [dict(e) for e in mail_actions._load()]
+    assert mail_actions.pending_undo("last") == ({"new"}, 1)
+    assert mail_actions.pending_undo("today") == ({"old", "new"}, 2)
+    assert mail_actions._load() == before and box.labels[ID_C] == {"INBOX", "STARRED"}
+
+
+def test_undo_with_batches_takes_only_the_counted_batches(box):
+    mail_actions.apply("read", [box.mail(ID_A)], "old")
+    time.sleep(0.01)
+    mail_actions.apply("read", [box.mail(ID_C)], "new")
+    count, _ = mail_actions.undo("today", batches={"old"})
+    assert count == 1 and box.labels[ID_A] == {"INBOX", "UNREAD"}
+    assert box.labels[ID_C] == {"INBOX", "STARRED"}              # the newer batch is not undone
+    assert mail_actions.undo("today", batches=set()) == (0, 0)
+
+
 def test_undo_today_takes_every_batch_since_midnight_and_keeps_failures(box):
     mail_actions.apply("read", [box.mail(ID_A)], "one")
     mail_actions.apply("trash", [box.mail(ID_B)], "two")
