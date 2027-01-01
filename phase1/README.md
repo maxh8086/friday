@@ -41,7 +41,7 @@ While the HUD server runs, Friday has a tray icon (`tray.py`). Right-click it fo
 
 Friday can read today's calendar and mail, and change mail when you press a button on the HUD. Nothing is sent. "Delete" means Trash, never a permanent delete.
 
-- The mail table (from "check my mail", "clean up my mail", or the Mail pop-up) has filters (Today, All, Unread, LinkedIn, Promotions and social, search), a tick box and an action per row (Trash, Archive, Mark read, Mark unread, Remind me), and "all in this filter", which asks for the count first. Starred, important, replied, bills and LinkedIn comment or request mail are left alone by "all".
+- The mail table (from "check my mail", "clean up my mail", or the Mail pop-up) has filters (Today, All, Unread, LinkedIn, Promotions and social, search), a tick box and an action per row (Trash, Archive, Mark read, Mark unread, Remind me), and "all in this filter", which asks for the count first. Starred, important, replied, bills and LinkedIn comment or request mail are left alone by "all". So is mail about money due, a renewal, an account, a ticket, support, an order, a course or a job reply, whether by "all", a bulk button, or a cleanup rule; the offers from the same sender still move.
 - Voice never changes mail. "Clean up my mail" and "delete my mail" open the table; "undo today's cleanup" offers the Undo button.
 - Undo puts back the last change, or today's changes, as they were. Friday keeps an encrypted list of its own changes for 45 days, so an undo touches only what Friday did.
 - "Daily summary", or the first greeting of the day, says today's event and mail counts and what Friday moved or archived. Settings can turn off the greeting part.

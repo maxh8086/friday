@@ -26,7 +26,8 @@ OWN = frozenset(("SENT", "DRAFT", "CHAT"))   # your own mail: never part of the 
 DAY = 86400
 GROUP_ORDER = ("tag", "trash", "archive", "usually_trash", "usually_archive", "unread", "read", "never_trashed")
 FIT_ORDER = ("trash", "archive", "usually_trash", "usually_archive", "unread", "read")
-REASON_ORDER = ("starred", "marked important", "you replied", "bill or security", "LinkedIn", "job mail")
+REASON_ORDER = ("starred", "marked important", "you replied", "bill or security", "LinkedIn", "job mail", "payment",
+                "reminder", "account", "ticket", "support", "order", "learning", "job reply")
 JOB = re.compile(r"\b(?:jobs?|hiring|interviews?|recruiters?|opportunit(?:y|ies)|applications?|offer letters?|"
                  r"careers?)\b", re.I)
 # group -> (action, ticked at the start (None: ticked unless protected), the share the row shows, matched field)
@@ -174,10 +175,12 @@ def _shares(counts, total):
 
 
 def _why(mail_row, replied):
-    """Why one mail is protected ("" when it is not): mail.protection, then the job-mail rule."""
+    """Why one mail is kept ("" when it is not): mail.protection, the job-mail rule, then the kind of mail."""
     if mail.protection(mail_row, replied):
         return mail.protection(mail_row, replied)
-    return "job mail" if JOB.search(mail_row.get("subject") or "") else ""
+    if JOB.search(mail_row.get("subject") or ""):
+        return "job mail"
+    return mail.keeping_reason(mail_row)
 
 
 def _sender(address, mails, replied, tags):
@@ -348,7 +351,7 @@ def fresh_mails(rows, kind, replied, should_stop=None):
             if kind == "trash":
                 keep = "TRASH" not in labels and "SPAM" not in labels and not _why(m, replied)
             elif kind == "archive":
-                keep = "INBOX" in labels
+                keep = "INBOX" in labels and not mail.keeping_reason(m)
             else:
                 keep = label not in labels and "TRASH" not in labels and "SPAM" not in labels
             if keep:

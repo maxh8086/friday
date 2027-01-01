@@ -2490,8 +2490,9 @@ class Friday:
             fetched = self._fetch_many(found_ids[start:start + CONFIRM_CHUNK])
             found = [m for m in fetched if m is not None]
             failed_total += len(fetched) - len(found)
-            if action == "trash":
-                keep = [m for m in found if not mail.protected(m, replied)]
+            if action in ("trash", "archive"):      # the kept mail stays: protection for trash, the kinds for both
+                keep = [m for m in found if not (action == "trash" and mail.protected(m, replied))
+                        and not mail.keeping_reason(m)]
                 left += len(found) - len(keep)
             else:
                 keep = found
@@ -2627,9 +2628,10 @@ class Friday:
             else:
                 wanted = rows
             protected = 0
-            if name == "trash":                    # the same protection as "all in this filter"
-                replied = mail.replied_threads()
-                kept = [item for item in wanted if not mail.protection(item, replied)]
+            if name in ("trash", "archive"):       # the same checks as "all in this filter": the kept mail stays
+                replied = mail.replied_threads() if name == "trash" else set()
+                kept = [item for item in wanted if not (name == "trash" and mail.protection(item, replied))
+                        and not mail.keeping_reason(item)]
                 protected, wanted = len(wanted) - len(kept), kept
             if not wanted:
                 return (mail_groups.NOTHING_TO_CHANGE_HI if hindi else mail_groups.NOTHING_TO_CHANGE), None

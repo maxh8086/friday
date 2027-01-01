@@ -48,7 +48,7 @@ def kept(mail_row, categories, replied):
     if PROTECTED_LINKEDIN.search(subject) or PROTECTED_LINKEDIN_SENDER.search(local) or \
             PROTECTED_LINKEDIN.search(local):
         return "LinkedIn"
-    return ""
+    return mail.keeping_reason(mail_row)     # money due, a renewal, an account, a ticket, an order, a job reply: kept
 
 
 def _search_ids(query, limit):
