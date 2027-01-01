@@ -45,9 +45,9 @@ For where the model picks (our call):
 
 ## How one request runs
 
-1. Personal computer only, no question of Friday's open, and the sentence has an account word (a broker name, funds, margin, balance, paisa, position, order, trade, mutual fund, SIP, IPO, GTT, alert, profile, and their Hindi forms).
+1. Personal computer only, no question of Friday's open, no fixed command of Friday's matched (price alerts, sync, price source, portfolio change, memory, reminder, mail and calendar all win; the branch sits after them and before portfolio questions), and the sentence has an account word (a broker name, funds, margin, balance, paisa, position, order, trade, mutual fund, SIP, IPO, GTT, alert, profile, and their Hindi forms).
 2. Gemma on this PC (llama-server) gets only the sentence and one tool, `read_broker(topic, broker, name)`. `topic` is from the table, or `change` for a request to buy, sell, cancel or move money. `broker` is `upstox`, `zerodha` or `any`. `name` is the IPO's name. No tool call means the sentence goes on as usual.
-3. `change` gets the fixed line "I can only read your broker account." 
+3. `change` gets the fixed line "I can only read your broker account." only when the sentence names Upstox or Zerodha; otherwise it goes on as usual. Alerts are read only when Zerodha is named, since "alerts" alone are Friday's own. 
 4. Otherwise: the Windows Hello unlock, then the sign-in if that broker has no live token (as for the holdings sync), then the read, in the background.
 5. Fixed code writes the answer. It is shown as private lines and spoken when Friday is idle and not muted. A long list is spoken as a count and the first three; all rows are shown.
 
@@ -61,6 +61,24 @@ Cases:
 * An answer whose shape Friday does not know: "Zerodha sent something I couldn't read." Nothing from it is shown.
 * An empty list is said as empty. Locked again during the sign-in: nothing is said from the data.
 * One background broker task at a time, shared with the sync.
+
+## What each answer says (our call)
+
+| Topic | Said (total first, then at most three rows) | Rows shown on screen |
+|---|---|---|
+| funds and margin | money available and margin used, per segment | the same |
+| positions, margin-funded | how many are open and total profit or loss; three largest by value | symbol, quantity, average, last price, profit or loss |
+| orders | how many done, waiting, rejected; rejected and waiting first | time, buy or sell, symbol, quantity, price, status, broker's reason |
+| trades | how many; newest three | time, buy or sell, symbol, quantity, price |
+| mutual funds | total current value; three largest | fund, units, value, profit or loss |
+| MF orders, SIPs | how many; SIPs: next dates | fund, amount, date, status |
+| IPOs | names open (or upcoming) | name, price band, lot, closing date |
+| one IPO | price band, lot, closing, allotment and listing dates | the same |
+| IPO applications | how many; each one's status and shares allotted | name, bid, status, allotted |
+| GTT, alerts | how many active | symbol, trigger, quantity |
+| profile | name and exchanges | the same |
+
+Lists are read to the last page (up to 20 pages); if more remain, Friday says "at least". Neither the question nor the answer is stored or logged.
 
 ## Safety
 
@@ -76,8 +94,10 @@ The guard is the allow-list in `brokers.py`, because a Zerodha sign-in can place
 
 ## Open risk
 
-The tool lists give the arguments, not the shape of the answers. The first build step is the shape script, so the answer code is written against real field names; tests use made-up data in those shapes.
+The tool lists give the arguments, not the shape of the answers. The first build step is the shape script, so the answer code is written against real field names; tests use made-up data in those shapes. A list that is empty on the day of that run takes its field names from the broker's published API documents; if they turn out wrong, Friday says she couldn't read it.
 
 ## Testing
 
-Tests come first, with fake brokers and a fake picker: every allow-list entry, every refused variation (order modes, extra arguments, bad ids), each formatter including empty and unknown shapes, the private handling (nothing logged or stored, nothing said when locked). A list of English, Hindi and Hinglish phrases scores the picker against the real Gemma by hand, including order requests that must give `change`, and joins the benchmark suite. The live try stays with the owner as a new row in the plan.
+Tests come first, with fake brokers and a fake picker: every allow-list entry, every refused variation (order modes, extra arguments, bad ids), each formatter including empty and unknown shapes, the private handling (nothing logged or stored, nothing said when locked). A list of English, Hindi and Hinglish phrases scores the picker against the real Gemma by hand, including order requests that must give `change`, and joins the benchmark suite. Pass mark (our call): at least 90% right, every order request refused or ignored, and no ordinary sentence taken; short of that, we come back to the owner. The live try stays with the owner as a new row in the plan.
+
+Before ship, the privacy page's broker wording is extended to funds, orders, mutual funds, IPOs and profile; the owner sees it and it is published only after a yes.
