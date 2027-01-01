@@ -300,11 +300,13 @@ def _apply(timed, now):
         done, delete = state["done"], set(state["delete"])
         items = reminders._load()
         by_id = {item["id"]: item for item in items}
-        kept = []
+        kept, learned = [], []            # learned: titles made on Google, kept out of the chat's context
         for item in items:
             if item.get("synced") and item["id"] in timed:
                 due, title, _ = timed[item["id"]]
                 if due != item["due"] or title != item["text"]:
+                    if title != item["text"]:
+                        learned.append(title)
                     item["due"], item["text"] = due, title
             elif item.get("synced") and low <= item["due"] <= high:
                 continue     # its event is gone from the calendar: cancelled elsewhere
@@ -313,10 +315,12 @@ def _apply(timed, now):
             if event_id in by_id or event_id in done or event_id in delete:
                 continue     # on the list already, announced here, or cancelled here
             added = {"id": event_id, "text": title, "due": due, "created": int(now), "synced": True}
+            learned.append(title)
             if detail:
                 added["private"] = base64.b64encode(google_auth.protect(detail.encode("utf-8"))).decode("ascii")
             kept.append(added)
         reminders._save(kept)
+        calendar_state.add_foreign(learned)     # after the save, still under the list lock
 
 
 def _title(summary):
