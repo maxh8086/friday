@@ -19,6 +19,7 @@ screen. The owner wants both by voice as well.
 |---|---|
 | "save my mail choices" | the ticked rows are saved, as the Save button does |
 | "trash their mail now" / "archive their mail now" | Friday says how many mails from how many senders and asks yes or no; yes does it, as Confirm does |
+| "trash these mails now" / "archive these mails now" (added on the owner's request, 1 January) | the same, only while the first look is open; otherwise handled as before |
 | "turn mail cleanup on" | Friday says what it allows and asks yes or no; on yes, Windows Hello; only then on |
 | "turn mail cleanup off" | off at once |
 
