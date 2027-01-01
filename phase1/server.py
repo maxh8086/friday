@@ -6245,12 +6245,17 @@ app = FastAPI(lifespan=lifespan)
 
 @app.get("/")
 async def page():
-    return FileResponse(HUD_PAGE)
+    return FileResponse(HUD_NEXT)
 
 
 @app.get("/next")
 async def next_page():
     return FileResponse(HUD_NEXT)
+
+
+@app.get("/classic")
+async def classic_page():
+    return FileResponse(HUD_PAGE)
 
 
 async def run_self_test(ws):

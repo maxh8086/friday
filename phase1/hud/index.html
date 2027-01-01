@@ -1187,19 +1187,11 @@ function answererLabel() {
 }
 // Engine info from the status, hello and engine messages.
 // Personal or work (v0.2.42). Until the server says "personal", the page acts as on a work computer (fail closed).
-// Work or not chosen: Claude and Google are off, and the Google Fonts stylesheet is not loaded (no request to Google).
-const FONTS_URL = 'https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@300;400;500&display=swap';
+// Work or not chosen: Claude and Google are off. Nothing is loaded from the web (no Google Fonts).
 let profileKind = '';            // '' until chosen; then 'personal' or 'work'
-function loadFonts(kind) {
-  if (kind !== 'personal' || document.querySelector('link[data-fonts]')) return;
-  const link = document.createElement('link');
-  link.rel = 'stylesheet'; link.href = FONTS_URL; link.dataset.fonts = '1';
-  document.head.appendChild(link);
-}
 function applyProfile(value) {
   profileKind = value || '';
   const personal = profileKind === 'personal';
-  loadFonts(profileKind);
   $('profile-panel').hidden = profileKind !== '';              // shown until chosen; it cannot be dismissed
   document.querySelectorAll('[data-claude-only], [data-chatgpt-only]').forEach(el => { el.hidden = !personal; });
   $('google-connect').disabled = !personal;

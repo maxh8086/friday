@@ -48,12 +48,22 @@ def test_next_loads_nothing_from_the_web():
     assert "@import" not in text
 
 
-def test_server_serves_next_on_slash_next_and_index_on_slash():
+def test_server_serves_next_on_slash_and_slash_next_and_index_on_classic():
     server = SERVER.read_text(encoding="utf-8")
 
     assert 'HUD_NEXT = HERE / "hud" / "next.html"' in server
-    route = re.search(r'@app\.get\("/next"\)\s*\nasync def \w+\(\):\s*\n\s*return FileResponse\(HUD_NEXT\)', server)
-    assert route, "/next must return HUD_NEXT"
+    assert 'HUD_PAGE = HERE / "hud" / "index.html"' in server
+    for path, name in (("/", "HUD_NEXT"), ("/next", "HUD_NEXT"), ("/classic", "HUD_PAGE")):
+        route = re.search(
+            r'@app\.get\("' + re.escape(path) + r'"\)\s*\nasync def \w+\(\):\s*\n\s*return FileResponse\(' + name + r'\)',
+            server,
+        )
+        assert route, f"{path} must return {name}"
+
+
+def test_index_html_the_classic_page_loads_nothing_from_google_fonts():
+    text = INDEX.read_text(encoding="utf-8")
+    assert "fonts.googleapis" not in text and "fonts.gstatic" not in text
 
 
 def test_every_websocket_message_type_is_in_next():
@@ -278,6 +288,48 @@ def test_a_narrow_window_uses_the_short_clock_so_it_clears_the_model_buttons():
     assert "const small = matchMedia('(max-width: 1000px)').matches;" in _next()
 
 
+def test_the_claude_model_can_be_picked_on_the_main_screen():
+    text = _next()
+    assert 'id="claude-models" role="group" aria-label="Claude model"' in text
+    assert 'data-model="haiku"' in text and 'data-model="sonnet"' in text
+    assert "$('claude-models').hidden = engine.engine !== 'claude'" in text
+
+
+def test_the_reason_for_being_offline_is_on_screen():
+    text = _next()
+    assert 'id="conn-note"' in text
+    assert "$('conn-note').hidden = cls === 'ok'" in text
+
+
+def test_study_this_week_is_on_screen():
+    text = _next()
+    hidden = text.index('<div id="legacy"')
+    for i in ("g-hours", "g-of", "g-target", "g-fill", "g-ticks"):
+        assert text.count(f'id="{i}"') == 1 and text.index(f'id="{i}"') < hidden, i
+    assert "log 45 minutes of Python" in text
+
+
+def test_the_keys_are_said_on_screen():
+    assert "<kbd>Space</kbd>" in _next() and "<kbd>Esc</kbd>" in _next()
+
+
+def test_space_presses_the_focused_control_and_dialogs_keep_their_keys():
+    text = _next()
+    assert "if (document.querySelector('dialog[open]')) return;" in text
+    assert "if (e.code === 'Space' && e.target.closest('button, select, a[href], summary, [role=tab], [tabindex]:not(.mailpane), .google-explain-mail')) return;" in text
+
+
+def test_arrows_move_between_the_mail_and_tasks_tabs():
+    text = _next()
+    block = text[text.index("querySelectorAll('.tabs [role=tab]')"):][:600]
+    assert "ArrowRight" in block and "ArrowLeft" in block and "tabIndex" in block
+
+
+def test_a_skip_link_leads_to_the_message_box():
+    text = _next()
+    assert '<a class="skip" href="#ask-input">Skip to the message box</a>' in text
+
+
 CALENDAR_NOTE = ("Friday also keeps the titles, dates and guests of your calendar events on this computer, to link "
                  "them to people and projects. They are never sent to Claude or ChatGPT.")
 
@@ -286,3 +338,17 @@ CALENDAR_NOTE = ("Friday also keeps the titles, dates and guests of your calenda
 def test_the_google_settings_notes_say_calendar_events_stay_on_this_computer():
     for page in (INDEX, NEXT):
         assert CALENDAR_NOTE in page.read_text(encoding="utf-8"), page.name
+
+
+def test_a_phone_shows_vitals_and_study_with_the_tasks():
+    assert 'body[data-view="tasks"] .grid .t.vit{display:flex' in _next()
+
+
+def test_the_vitals_tile_has_room_for_study_this_week():
+    text = _next()
+    assert ".d2{grid-area:1/4/7/5!important}" in text and ".d3{grid-area:7/4/13/" in text
+    assert "body .vit.t .vr{padding:3px 0}" in text
+
+
+def test_three_panel_buttons_clear_the_clock_on_a_phone():
+    assert "@media (max-width: 420px) { body .nav { gap: 4px; } body .nav button { padding-left: 8px!important; padding-right: 8px!important; } }" in _next()

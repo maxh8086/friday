@@ -361,16 +361,6 @@ def test_hud_head_has_no_google_fonts_link():
     assert "fonts.gstatic.com" not in head
 
 
-def test_hud_loads_google_fonts_only_when_personal():
-    html = HUD.read_text(encoding="utf-8")
-    scripts = re.findall(r"<script>(.*?)</script>", html, flags=re.S)
-    script = "\n".join(scripts)
-    assert "fonts.googleapis.com/css2" in script
-    body = re.search(r"function loadFonts\(kind\) \{(.*?)\n\}", script, flags=re.S)
-    assert body, "the Google Fonts loader must be a function"
-    assert "kind !== 'personal'" in body.group(1), "the stylesheet must be added only when the profile is personal"
-
-
 def test_hud_fonts_have_system_fallbacks():
     html = HUD.read_text(encoding="utf-8")
     mono = re.search(r"--mono:\s*([^;]+);", html)
