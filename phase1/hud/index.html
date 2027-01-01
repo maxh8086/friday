@@ -518,6 +518,11 @@
     body.mail-open .right .talk { padding: 8px; font-size: 10px; margin-bottom: 6px; }
   }
   [data-personal-only][hidden] { display: none !important; }
+  .notes-list { max-height: 220px; overflow: auto; display: flex; flex-direction: column; gap: 4px; margin: 6px 0; }
+  .notes-list .check { display: flex; align-items: flex-start; gap: 8px; font-size: 11px; color: var(--text); text-transform: none; letter-spacing: 0; margin-bottom: 4px; }
+  .notes-list input[type="checkbox"] { width: auto; flex: none; margin-top: 2px; padding: 0; }
+  .notes-sec { font-size: 10px; font-weight: 600; color: var(--dim); text-transform: uppercase; letter-spacing: 0.1em; margin: 6px 0 2px; }
+  .notes-warn { color: #e8b44c; margin: 0 0 2px 22px; }
 </style>
 </head>
 <body>
@@ -965,6 +970,26 @@
       <button id="sync-off" type="button">Turn off</button>
     </div>
     </div>
+    <div id="notes-export-block" style="display:none">
+    <label>Export my notes</label>
+    <p class="settings-note">Check your company allows this before you take the file away.</p>
+    <p class="note" id="notes-export-status" role="status"></p>
+    <div id="notes-export-list" class="notes-list"></div>
+    <div class="settings-actions">
+      <button id="notes-export-show" type="button">Show</button>
+      <button id="notes-export-save" type="button" hidden>Save file</button>
+    </div>
+    </div>
+    <div id="notes-import-block" style="display:none">
+    <label for="notes-import-file">Import my notes</label>
+    <input id="notes-import-file" type="file" accept=".json,application/json">
+    <p class="note" id="notes-import-status" role="status"></p>
+    <p class="note" id="notes-import-note" hidden>Delete the file on both PCs.</p>
+    <div id="notes-import-list" class="notes-list"></div>
+    <div class="settings-actions">
+      <button id="notes-import-apply" type="button" hidden>Import</button>
+    </div>
+    </div>
     <div data-personal-only hidden>
     <label>Broker answers</label>
     <label for="set-broker-reply">Reply</label>
@@ -1152,6 +1177,11 @@ function onMessage(m) {
     case 'google': renderGoogleState(m); break;
     case 'chatgpt': renderChatGPTState(m); break;
     case 'sync': renderSync(m); break;
+    case 'export_items': renderExportItems(m); break;
+    case 'export_file': saveExportFile(m); break;
+    case 'import_items': renderImportItems(m); break;
+    case 'import_done': renderImportDone(m); break;
+    case 'error': renderNotesError(m); break;
     case 'conversations': renderConversations(m); break;
     case 'sessions': S.sessions = m.items || []; renderSessions(); break;
     case 'usage': if (m.days === usageDays) renderUsage(m); break;
@@ -1233,6 +1263,8 @@ function applyProfile(value) {
     : "Google is off until you choose Personal or Work in Friday's window.";
   if (profileKind === '') $('profile-personal').focus();
   $('sync-block').style.display = profileKind !== '' ? '' : 'none';      // the memory block waits for the kind of computer
+  $('notes-export-block').style.display = profileKind === 'work' ? '' : 'none';
+  $('notes-import-block').style.display = profileKind === 'personal' ? '' : 'none';
   renderEngine();
 }
 $('profile-personal').onclick = () => send({ type: 'set_profile', profile: 'personal' });
@@ -1579,6 +1611,151 @@ $('sync-new-passphrase').onclick = () => {
 };
 $('sync-off').onclick = () => send({ type: 'sync_off' });
 /* ---------- end of memory on another PC (sync) ---------- */
+
+/* ---------- notes export and import ---------- */
+const NOTES_SECTIONS = {
+  roadmap: 'Python roadmap',
+  study_log: 'Study log',
+  jobs: 'Job search',
+  words: 'Hearing words',
+  settings: 'Voice and reply settings',
+  facts: 'Facts',
+};
+let notesImportText = '';
+let notesPendingKind = '';
+
+function renderNotesGroupedList(container, items, isImport) {
+  container.textContent = '';
+  const groups = new Map();
+  for (const item of items || []) {
+    const sec = item.section || 'other';
+    if (!groups.has(sec)) groups.set(sec, []);
+    groups.get(sec).push(item);
+  }
+  for (const [sec, rows] of groups.entries()) {
+    const head = document.createElement('div');
+    head.className = 'notes-sec';
+    head.textContent = NOTES_SECTIONS[sec] || sec;
+    container.appendChild(head);
+    for (const item of rows) {
+      const label = document.createElement('label');
+      label.className = 'check';
+      const box = document.createElement('input');
+      box.type = 'checkbox';
+      box.checked = !!item.ticked;
+      box.dataset.id = item.id || '';
+      const span = document.createElement('span');
+      span.textContent = item.text || '';
+      label.appendChild(box);
+      label.appendChild(span);
+      if (isImport) {
+        const badge = document.createElement('span');
+        badge.className = 'note';
+        badge.textContent = item.new ? ' (new)' : ' (already there)';
+        label.appendChild(badge);
+      }
+      container.appendChild(label);
+      if (isImport && item.warning) {
+        const warn = document.createElement('p');
+        warn.className = 'note notes-warn';
+        warn.textContent = item.warning;
+        container.appendChild(warn);
+      }
+    }
+  }
+}
+
+function checkedNoteIds(container) {
+  return [...container.querySelectorAll('input[type="checkbox"]:checked')].map(el => el.dataset.id).filter(Boolean);
+}
+
+function renderExportItems(m) {
+  notesPendingKind = '';
+  const items = m.items || [];
+  renderNotesGroupedList($('notes-export-list'), items, false);
+  $('notes-export-status').textContent = items.length ? '' : 'Nothing to export.';
+  $('notes-export-save').hidden = items.length === 0;
+}
+
+function saveExportFile(m) {
+  notesPendingKind = '';
+  const name = m.name || 'friday-notes.json';
+  const blob = new Blob([m.text || ''], { type: 'application/json;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = name;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+  $('notes-export-status').textContent = `Saved ${name}.`;
+}
+
+function renderImportItems(m) {
+  notesPendingKind = '';
+  const items = m.items || [];
+  $('notes-import-note').hidden = true;
+  renderNotesGroupedList($('notes-import-list'), items, true);
+  $('notes-import-status').textContent = items.length ? '' : 'This file has no items.';
+  $('notes-import-apply').hidden = items.length === 0;
+}
+
+function renderImportDone(m) {
+  notesPendingKind = '';
+  notesImportText = '';
+  $('notes-import-list').textContent = '';
+  $('notes-import-apply').hidden = true;
+  $('notes-import-status').textContent = m.message || '';
+  $('notes-import-note').hidden = false;
+}
+
+function renderNotesError(m) {
+  const target = (notesPendingKind === 'import' || (notesPendingKind === '' && profileKind === 'personal'))
+    ? $('notes-import-status')
+    : $('notes-export-status');
+  notesPendingKind = '';
+  target.textContent = m.message || '';
+}
+
+$('notes-export-show').onclick = () => {
+  notesPendingKind = 'export';
+  $('notes-export-status').textContent = '';
+  send({ type: 'export_preview' });
+};
+$('notes-export-save').onclick = () => {
+  notesPendingKind = 'export';
+  $('notes-export-status').textContent = '';
+  send({ type: 'export_build', ids: checkedNoteIds($('notes-export-list')) });
+};
+$('notes-import-file').onchange = e => {
+  const file = e.target.files && e.target.files[0];
+  notesImportText = '';
+  $('notes-import-list').textContent = '';
+  $('notes-import-apply').hidden = true;
+  $('notes-import-note').hidden = true;
+  $('notes-import-status').textContent = '';
+  if (!file) return;
+  if (file.size > 2 * 1024 * 1024) {
+    e.target.value = '';
+    $('notes-import-status').textContent = 'That file is too large (over 2 MB).';
+    return;
+  }
+  file.text().then(text => {
+    notesImportText = text;
+    notesPendingKind = 'import';
+    send({ type: 'import_preview', text });
+  }).catch(() => {
+    $('notes-import-status').textContent = 'That file could not be read as text.';
+  });
+  e.target.value = '';
+};
+$('notes-import-apply').onclick = () => {
+  notesPendingKind = 'import';
+  $('notes-import-status').textContent = '';
+  send({ type: 'import_apply', text: notesImportText, ids: checkedNoteIds($('notes-import-list')) });
+};
+/* ---------- end of notes export and import ---------- */
 
 /* ---------- settings (default model, voice) ---------- */
 const settingsPanel = $('settings');
