@@ -201,13 +201,16 @@ class Ear:
     """The microphone's ear for the wake loop: the barge-in detector while Friday speaks (or is capturing),
     otherwise the ordinary utterance detector. barged is True when the returned audio is a barge-in."""
 
-    def __init__(self, utterance_detector, barge, active):
+    def __init__(self, utterance_detector, barge, active, scan=None):
         self.detector = utterance_detector
         self.barge = barge
         self.active = active
         self.barged = False
+        self.scan = scan              # (block) -> None, called with each block first (the stop-sound scan); None: no scan
 
     def feed(self, block):
+        if self.scan is not None:
+            self.scan(block)
         if self.barge.capturing or self.active():
             audio = self.barge.feed(block)
             if audio is None:

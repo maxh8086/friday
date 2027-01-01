@@ -1,5 +1,19 @@
 # Changelog
 
+## v0.2.122 (branch `fix/mail-summary`)
+
+- Explaining a newsletter or market news now reads the mail's visible text when its plain part is only a stub, gives the names, numbers and dates, and gives up to six points. Bare links no longer use up the length limit; sign-in codes and resets are still kept from the model.
+
+## v0.2.121 (branch `fix/hindi-mail-actions`)
+
+- Hindi and Hinglish commands like "इस मेल को डिलीट कर दो" now work on the mail on screen, for delete, archive, mark read and skip. A yes or no is still asked first.
+- Such a command with no mail on screen asks you to say "check my mail" first.
+- Friday no longer tells you to edit a to-do file.
+
+## v0.2.120 (branch `feat/voice-mail-these`)
+
+- While the mail first look is open, "archive these mails now" and "trash these mails now" work like "archive their mail now" and "trash their mail now" (also in Hindi and Hinglish).
+
 ## v0.2.119 (branch `feat/company-news`)
 
 - Friday tells you exchange announcements and business news for companies in your portfolio and watchlist: right away for orders, rating changes, management and auditor changes, and in the evening, next morning and weekly summaries.

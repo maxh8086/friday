@@ -26,7 +26,8 @@ def vault(tmp_path):
 def test_context_names_the_task_file_and_marks_the_examples(vault):
     text = memory.context()
 
-    assert "data\\vault\\directives.md" in text
+    assert "directives" not in text.lower() and "vault" not in text.lower()   # the model is never given the file
+    assert "to-do list" in text
     assert "not from past conversations" in text
     assert "examples written on first start: Push Friday to GitHub; 45 min Python: lists and dictionaries" in text
     assert "]" not in text                      # brain.PREFIX cuts the context at the first "]"

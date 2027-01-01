@@ -14,6 +14,7 @@ import mail
 HINDI = re.compile(r"[\u0900-\u097F]")
 MAIL = r"(?:mails?|emails?|मेल|ईमेल)"
 THEIR = r"(?:their|unka|unke|unki|उनका|उनके|उनकी)"
+THESE = r"(?:these|ye|yeh|in|ये|इन)"
 
 # (name, whole-sentence pattern). Patterns match the cleaned sentence: lower case, no "Friday", no final punctuation.
 PATTERNS = (
@@ -34,6 +35,18 @@ PATTERNS = (
                                r"|turn off mail cleanup"
                                r"|mail cleanup (?:off|band) karo"
                                r"|मेल क्लीनअप बंद करो")),
+)
+
+
+# "these mails now": the first look's trash and archive only (the same word orders as "their", with "now" required).
+# command(text, these=True) takes them; the server asks for them only while the first look is open on a personal computer.
+THESE_PATTERNS = (
+    ("trash", re.compile(rf"trash {THESE} {MAIL} now"
+                         rf"|{THESE} {MAIL} (?:now|abhi|अभी) (?:trash|ट्रैश) (?:karo|करो)"
+                         rf"|(?:trash|ट्रैश) (?:karo|करो) {THESE} {MAIL} (?:now|abhi|अभी)")),
+    ("archive", re.compile(rf"archive {THESE} {MAIL} now"
+                           rf"|{THESE} {MAIL} (?:now|abhi|अभी) (?:archive|आर्काइव) (?:karo|करो)"
+                           rf"|(?:archive|आर्काइव) (?:karo|करो) {THESE} {MAIL} (?:now|abhi|अभी)")),
 )
 
 
@@ -68,12 +81,14 @@ def undo_command(text):
     return None
 
 
-def command(text):
-    """(name, hindi) for one of the five commands, else None. hindi is True when the sentence is in Hindi script."""
+def command(text, these=False):
+    """(name, hindi) for one of the five commands, else None. hindi is True when the sentence is in Hindi script.
+    these=True also takes the "these mails now" trash and archive (THESE_PATTERNS)."""
     t = _clean(text)
     if not t:
         return None
-    for name, pattern in PATTERNS:
+    patterns = PATTERNS + (THESE_PATTERNS if these else ())
+    for name, pattern in patterns:
         if pattern.fullmatch(t):
             return name, HINDI.search(t) is not None
     return None

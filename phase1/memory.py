@@ -371,7 +371,7 @@ def context(today=None):
     if todo:
         parts.append("Open tasks: " + "; ".join(todo) + ".")
         # Say where they come from, so a model that is asked does not invent a source.
-        parts.append("These tasks are read from the to-do list file data\\vault\\directives.md, not from past conversations.")
+        parts.append("These tasks are read from the to-do list, not from past conversations.")
         examples = [task for task in todo if task in STARTER_TASKS + OLD_STARTER_TASKS]
         if examples:
             parts.append("Friday added these itself, as examples written on first start: " + "; ".join(examples) + ".")
