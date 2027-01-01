@@ -74,6 +74,7 @@ import pause_words     # "wait", "ruko", "sorry" pause Friday over a reply or in
 import mail_groups     # mail by group: the sorting, "next" and the spoken actions on a group (v0.2.53)
 import portfolio_chat  # portfolio questions on the local model, checked before they are said (portfolio_chat.py)
 import portfolio_store  # the companies the user confirmed, and the quote sheet's id (portfolio_store.py)
+import cdsl_import      # CDSL companies to follow from demat mail (cdsl_import.py)
 import portfolio_change  # proposed holding, level and watch changes: read back, saved only on yes (portfolio_change.py)
 import portfolio_alerts  # price alert rules and the waiting alerts: checked every 300 s, asked first (portfolio_alerts.py)
 import price_source      # where prices come from for alerts and price questions (price_source.py)
@@ -336,7 +337,11 @@ def first_look_request(text):
 
 MAIL_WORDS = re.compile(r"(?<![a-z])(?:mails?|emails?)(?![a-z])|मेल")   # a mail request is never a portfolio question
 PORTFOLIO_ASKS = ("portfolio_confirm", "unlock_confirm", "sensex_confirm", "portfolio_change", "portfolio_restore",
-                  "broker_duplicate", "broker_save", "symbol_confirm", "price_alert", "price_broker", "price_signin")
+                  "broker_duplicate", "broker_save", "symbol_confirm", "price_alert", "price_broker", "price_signin",
+                  "cdsl_allow", "cdsl_company")
+CDSL_ASKS = ("cdsl_allow", "cdsl_company")
+CDSL_SLOT_SECONDS = 60           # after "portfolio" for a demat company: the next sentence is its share count
+CDSL_NOTICE_TICK_SECONDS = 60    # the mail loop looks again this soon while a new-companies notice waits
 ALERT_TICK_SECONDS = 15          # how often the watcher looks at the clock; a price check runs every 300 s (portfolio_alerts)
 ALERT_NO = ("Okay. I'll keep them until you ask.", "ठीक है। आप पूछेंगे तब बताऊँगी।")
 PORTFOLIO_RECENT_SECONDS = 120   # after a portfolio turn, a follow-up is read as one (portfolio_chat.match)
@@ -707,6 +712,13 @@ class Friday:
         self.last_portfolio_at = None   # when the last portfolio turn was answered (monotonic), for follow-ups
         # the proposed changes waiting for "Which demat account?": (changes, hindi, monotonic), or None (PENDING_ACCOUNT_SECONDS)
         self.portfolio_pending = None
+        # CDSL follows (cdsl_import.py): the company awaiting its share count, the company whose save goes on,
+        # the ISINs with no symbol this run, the day of the last scan, and a notice that waits
+        self.cdsl_slot = None
+        self.cdsl_after = ""
+        self.cdsl_skipped = set()
+        self.cdsl_scanned_on = ""
+        self.cdsl_notice = False
         self._broker_task = None      # the background sign-in and read of one broker (one at a time)
         self.declined_words = set()   # lone symbols the user said are not the company: not asked again until restart
         self.local_chat = None       # the Local engine's conversation, made on first use
@@ -3164,9 +3176,31 @@ class Friday:
                 await asyncio.to_thread(mail_habits.sync)
             if await asyncio.to_thread(kb_calendar.due):
                 await asyncio.to_thread(kb_calendar.sync)
-            await self.mail_rules_tick_safely()
-            await self.summaries_tick_safely()
-            await asyncio.sleep(3600)
+            if self is not None:              # None only when a test runs the loop alone (test_mail_habits)
+                await self.mail_rules_tick_safely()
+                await self.summaries_tick_safely()
+                await self._cdsl_tick()
+            notice = self is not None and self.cdsl_notice
+            await asyncio.sleep(CDSL_NOTICE_TICK_SECONDS if notice else 3600)
+
+    async def _cdsl_tick(self):
+        """Once a day, and only when allowed on this PC: the CDSL mails are scanned and new companies are counted. One
+        private notice, with no names, is said when new ones wait and Friday is idle, not muted or paused.
+        A store or scan error is logged by its type only and never stops the loop."""
+        try:
+            allowed = settings.is_personal() and portfolio_store.cdsl_allowed()
+            today = datetime.now().date().isoformat()
+            if allowed and today != self.cdsl_scanned_on:
+                self.cdsl_scanned_on = today
+                found = await asyncio.to_thread(cdsl_import.scan)
+                new = await asyncio.to_thread(portfolio_store.add_cdsl, found.mail_ids, found.companies)
+                self.cdsl_notice = self.cdsl_notice or new > 0
+        except Exception as error:
+            log.warning("Demat mail scan stopped: %s", type(error).__name__)
+            return
+        if allowed and self.cdsl_notice and self.is_idle() and not self.muted and not self.pause_hold:
+            self.cdsl_notice = False
+            await self._say_private(_pick(cdsl_import.NOTICE, False), False)
 
     async def summaries_tick_safely(self):
         """Habit summaries are recomputed once a day, whether or not Google is connected: its own step, so an error
@@ -3451,6 +3485,9 @@ class Friday:
             return True
         if open_ask is not None and open_ask["kind"] == "portfolio_change" and _save_yes(words):
             return True
+        if (open_ask is not None and open_ask["kind"] == "cdsl_company"
+                and cdsl_import.answer_word(words) in ("watchlist", "portfolio", "neither")):
+            return True
         if open_ask is not None and websearch.answer_kind(words) == "yes":
             return True
         found = kb_commands.match(words, pending=True, save=True)     # "private" and "open" answer a save question too
@@ -3496,6 +3533,9 @@ class Friday:
             self._spoken_refused.add(key)
             if key == "memory":
                 line = "Say 'Friday, yes'."
+            elif self.asks.current() is not None and self.asks.current()["kind"] == "cdsl_company":
+                line = ("'Friday, वॉचलिस्ट' कहिए, या टाइप करें।" if self.asks.current().get("hindi")
+                        else "Say 'Friday, watchlist', or type it.")
             elif hindi_replies.wants(text_of_question):
                 line = "'Friday, हाँ' कहिए, या Yes दबाइए।"
             else:
@@ -3745,6 +3785,160 @@ class Friday:
         return portfolio_chat.Result(reply=portfolio_change.readback(changes, hindi_flag), table="", confirm=None,
                                      choices=[], changes=changes)
 
+    def _cdsl_take(self, text, open_question):
+        """The share count after "portfolio" for a demat company: (name, hindi) while the slot is open, else None.
+        The slot is cleared whatever the words are; it counts for CDSL_SLOT_SECONDS. Another command ends it."""
+        slot, self.cdsl_slot = self.cdsl_slot, None
+        if slot is None or not open_question:
+            return None
+        name, hindi_flag, started = slot
+        if time.monotonic() - started > CDSL_SLOT_SECONDS:
+            return None
+        if (cdsl_import.command(text or "") or private_items.phrase(wake.strip_name(text or "")) is not None
+                or mute_command.phrase(text) is not None or portfolio_change.command(text or "") is not None
+                or conversations.parse_command(text) is not None):
+            return None
+        return name, hindi_flag
+
+    def _cdsl_label(self, name, item):
+        """The company as it is said: "Bharat Electronics Limited (NSE:BEL)" once its symbol is known, else the name."""
+        return f"{name} ({item.symbol})" if item is not None else name
+
+    async def _cdsl_start(self, hindi):
+        """"import demat mails": the Hello check when the private items are locked, then the one-time permission,
+        then the scan. Nothing is read before the yes. Returns (reply, ask_id)."""
+        self.cdsl_skipped.clear()
+        self.cdsl_slot, self.cdsl_after = None, ""
+        if not private_items.GATE.unlocked():
+            result = await asyncio.to_thread(private_items.GATE.unlock, self.PRIVATE_PROMPT)
+            if result != "verified":
+                return private_items.reply("unlock", result, hindi), None
+        if not portfolio_store.cdsl_allowed():
+            ask_id = self.asks.open(self._with_print({"text": _pick(cdsl_import.ALLOW, hindi), "kind": "cdsl_allow",
+                                                      "query": "", "context": "", "pending": None, "hindi": hindi}))
+            return _pick(cdsl_import.ALLOW, hindi), ask_id
+        return await self._cdsl_scan_and_ask(hindi)
+
+    async def _cdsl_scan_and_ask(self, hindi):
+        """Reads the CDSL mails (worker thread) and stores what they name; then the count and the first question.
+        A mail the reader cannot parse is only counted by its date; a Google or store error is said as it is. Returns
+        (reply, ask_id)."""
+        try:
+            found = await asyncio.to_thread(cdsl_import.scan)
+            new = await asyncio.to_thread(portfolio_store.add_cdsl, found.mail_ids, found.companies)
+        except (google_auth.GoogleError, portfolio_store.StoreError) as error:
+            return str(error), None
+        except Exception as error:      # only the type is logged: never a mail text or a company
+            log.warning("Demat mail read stopped: %s", type(error).__name__)
+            return _pick(cdsl_import.UNAVAILABLE, hindi), None
+        lines = [_pick(cdsl_import.SUMMARY, hindi).format(mails=len(found.mail_ids), new=new)]
+        if found.unreadable_dates:
+            lines.append(_pick(cdsl_import.UNREAD, hindi).format(dates=", ".join(found.unreadable_dates)))
+        next_line, ask_id = await self._cdsl_next(hindi)
+        lines.append(next_line)
+        return "\n".join(line for line in lines if line), ask_id
+
+    async def _cdsl_next(self, hindi):
+        """The question for the first waiting company not skipped this run: "{name}: watchlist or portfolio?", with no
+        Yes or No. Its symbol comes from the local model and is checked against the quote sheet. Returns (line, ask_id);
+        ("", None) when nothing may be asked (locked, or not a personal computer)."""
+        if not private_items.GATE.unlocked() or not settings.is_personal():
+            return "", None
+        waiting = [(isin, name) for isin, name in portfolio_store.waiting_companies() if isin not in self.cdsl_skipped]
+        if not waiting:
+            return _pick(cdsl_import.NO_MORE, hindi), None
+        isin, name = waiting[0]
+        item = await asyncio.to_thread(cdsl_import.symbol_for, name)
+        if not private_items.GATE.unlocked():      # locked during the lookup: no question is opened and no name is said
+            return "", None
+        if item is not None:
+            item = dataclasses.replace(item, isin=isin)
+        line = _pick(cdsl_import.QUESTION, hindi).format(name=self._cdsl_label(name, item))
+        ask_id = self.asks.open(self._with_print({"text": line, "kind": "cdsl_company", "query": "", "context": "",
+                                                  "pending": None, "hindi": hindi, "isin": isin, "name": name,
+                                                  "instrument": item}))
+        return line, ask_id
+
+    def _line_ask_id(self, ask_id):
+        """The id a line carries for its Yes and No buttons. A company question has none: its answer is a word."""
+        open_ask = self.asks.current()
+        if (ask_id is not None and open_ask is not None and open_ask["id"] == ask_id
+                and open_ask["kind"] == "cdsl_company"):
+            return None
+        return ask_id
+
+    async def _cdsl_answer(self, asked, word, hindi):
+        """The word to "watchlist or portfolio?". stop keeps it waiting; anything locked or not personal saves nothing.
+        neither and watchlist record the choice (watchlist sets the drop watch when a price is read); portfolio confirms
+        the company and opens the 60-second slot for its share count. Then the next company is asked, except after
+        portfolio. A store error is said as it is. Returns (reply, answered_by, shown, ask_id)."""
+        instant = local_chat.route_label("instant")
+        if word == "stop":
+            return _pick(cdsl_import.STOPPED, hindi), instant, None, None
+        if not private_items.GATE.unlocked() or not settings.is_personal():
+            return _pick(cdsl_import.LOCKED, hindi), instant, None, None
+        isin, name, item = asked["isin"], asked["name"], asked.get("instrument")
+        label = self._cdsl_label(name, item)
+        try:
+            if word == "portfolio":
+                if item is None:
+                    self.cdsl_skipped.add(isin)
+                    line = _pick(cdsl_import.NO_SYMBOL, hindi).format(name=name)
+                else:
+                    await asyncio.to_thread(portfolio_store.confirm, item)
+                    await asyncio.to_thread(portfolio_store.choose, isin, "portfolio", item.symbol)
+                    self.cdsl_slot = (item.name, hindi, time.monotonic())
+                    asyncio.create_task(self._cdsl_slot_end(self.cdsl_slot))
+                    return _pick(cdsl_import.HOW_MANY, hindi).format(name=label), instant, None, None
+            elif word == "neither":
+                await asyncio.to_thread(portfolio_store.choose, isin, "neither")
+                line = _pick(cdsl_import.DROPPED, hindi).format(name=label)
+            else:
+                line = await self._cdsl_watch(isin, label, item, hindi)
+        except portfolio_store.StoreError as error:
+            return str(error), instant, None, None
+        next_line, ask_id = await self._cdsl_next(hindi)
+        return "\n".join(part for part in (line, next_line) if part), instant, None, ask_id
+
+    async def _cdsl_watch(self, isin, label, item, hindi):
+        """"watchlist": the company is followed. With a symbol and a usable price it gets the usual drop alert from that
+        price; without either it is still followed and the alert is said to be unavailable. Then one backup."""
+        await asyncio.to_thread(portfolio_store.choose, isin, "watchlist", item.symbol if item is not None else "")
+        line = await self._cdsl_price_line(item, label, hindi)
+        status, message = await asyncio.to_thread(portfolio_backup.backup)
+        if status != "saved":
+            line += "\n" + _backup_line(status, message, hindi)
+        return line
+
+    async def _cdsl_price_line(self, item, label, hindi):
+        """Sets the drop watch from today's price when a usable one is read; returns the line that says so."""
+        if item is None:
+            return _pick(cdsl_import.NO_ALERT, hindi).format(name=label)
+        try:
+            found = await asyncio.to_thread(price_source.get, [item], portfolio_store.sheet_id())
+        except google_auth.GoogleError:
+            found = {}
+        quote = found.get(item.symbol)
+        if (quote is None or quote.status not in portfolio_change.USABLE_QUOTE or not quote.price or quote.price <= 0
+                or quote.time is None):
+            return _pick(cdsl_import.NO_ALERT, hindi).format(name=label)
+        change = portfolio_change.Change("watch", item, drop=float(portfolio_change.DEFAULT_DROP),
+                                         reference=float(quote.price), time=portfolio_change._clock(quote.time))
+        await asyncio.to_thread(portfolio_change.apply, [change])
+        return _pick(cdsl_import.WATCHING, hindi).format(name=label, price=f"{quote.price:,.2f}")
+
+    async def _cdsl_slot_end(self, slot):
+        """The 60 seconds after "portfolio" ran out with no share count: the next company is asked, if Friday can."""
+        await asyncio.sleep(CDSL_SLOT_SECONDS)
+        if self.cdsl_slot is not slot:
+            return
+        self.cdsl_slot = None
+        if self.asks.current() is None and self._can_ask():
+            line, ask_id = await self._cdsl_next(slot[1])
+            if ask_id:
+                asyncio.create_task(self._expire_ask(ask_id))
+                await self._say_private(line, slot[1])
+
     def _portfolio_command(self, command, text, hindi_flag):
         """"backup portfolio" or "restore portfolio" (whole sentences). Returns (reply, ask_id). Backup needs the private
         items unlocked; restore asks a yes first (its yes checks the unlock)."""
@@ -3993,8 +4187,26 @@ class Friday:
             if not yes:
                 return _pick(broker_sync.SIGNIN_NO, hindi_flag), local_chat.route_label("instant"), None, None
             return await self._price_signin_now(hindi_flag), local_chat.route_label("instant"), None, None
+        if kind == "cdsl_allow":                       # "Friday will read only CDSL mails ... Allow?": only a yes reads
+            if not yes or not settings.is_personal():
+                return _pick(cdsl_import.NOT_ALLOWED, hindi_flag), local_chat.route_label("instant"), None, None
+            if not private_items.GATE.unlocked():
+                result = await asyncio.to_thread(private_items.GATE.unlock, self.PRIVATE_PROMPT)
+                if result != "verified":
+                    return private_items.reply("unlock", result, hindi_flag), None, None, None
+            await asyncio.to_thread(portfolio_store.allow_cdsl)
+            reply, ask_id = await self._cdsl_scan_and_ask(hindi_flag)
+            return reply, local_chat.route_label("instant"), None, ask_id
+        if kind == "cdsl_company":                     # watchlist, portfolio, neither or stop: a word, not a yes
+            return await self._cdsl_answer(asked, answer, hindi_flag)
         if kind == "portfolio_change":
-            return await self._portfolio_save(asked, yes, hindi_flag)
+            reply, answered_by, shown, ask_id = await self._portfolio_save(asked, yes, hindi_flag)
+            names = [change.item.name for change in asked["changes"]]
+            if self.cdsl_after and ask_id is None and self.cdsl_after in names:
+                self.cdsl_after = ""                   # a demat company's save is answered: the next is asked
+                line, ask_id = await self._cdsl_next(hindi_flag)
+                reply = "\n".join(part for part in (reply, line) if part)
+            return reply, answered_by, shown, ask_id
         if kind == "portfolio_restore":
             return await self._portfolio_restore_answer(asked, yes, hindi_flag)
         if kind in ("broker_duplicate", "broker_save"):
@@ -4648,6 +4860,8 @@ class Friday:
                     if asked["kind"] == "price_alert":   # yes, no, short or silent; any other request is None
                         answer = portfolio_alerts.answer_word(wake.strip_name(text))
                         silent = answer is not None and (answer == "silent" or self.muted)
+                    if asked["kind"] == "cdsl_company":  # a word; anything else is None and the company waits
+                        answer = cdsl_import.answer_word(wake.strip_name(text))
             # a change request ("I have 50 BEL shares", "sell target 450") is a portfolio change, never a memory or reminder
             change_here = not yes_only and asked is None and portfolio_chat.change_request(text or "")
             # a memory request ("remember ...", "forget ...", yes or no to a forget question): kb_commands answers it
@@ -4655,6 +4869,8 @@ class Friday:
             if not memory_here:
                 self.memory_book.drop_pending()  # any other request ends an open forget question
             portfolio_account = None if yes_only else self._portfolio_account_take(text, asked is None)  # the pending account, first
+            cdsl_slot = None if yes_only else self._cdsl_take(text, asked is None)   # the share count after "portfolio"
+            cdsl_command = not yes_only and settings.is_personal() and cdsl_import.command(text or "")  # the command
             portfolio_command = None if yes_only else portfolio_change.command(text or "")   # "backup portfolio", "restore portfolio"
             broker_key = None if yes_only or not settings.is_personal() else broker_sync.sync_command(text or "")   # "sync upstox"
             alerts_command = not yes_only and asked is None and settings.is_personal() and portfolio_alerts.command(text or "")
@@ -4688,8 +4904,11 @@ class Friday:
                 tier = 2
                 if asked["kind"] in PORTFOLIO_ASKS:
                     tier, store_engine = 1, "instant"
+                    portfolio_turn = True            # M5b: nor is the yes or no to a portfolio question
                     if asked["kind"] == "portfolio_confirm":     # the question itself was stored with its reply
                         self._store_portfolio(asked["text"], reply, answered_by, started)
+                    elif asked["kind"] in CDSL_ASKS:         # the words and the private reply are stored, private
+                        self._store_portfolio(text, reply, answered_by, started)
                     elif reply and asked.get("origin") != "chat":   # a general answer is stored by the local turn
                         self._store_private_answer(reply, answered_by)
                 if asked["kind"] == "reminder":
@@ -4697,31 +4916,62 @@ class Friday:
                 if asked["kind"] in ("medicine", "check_google"):
                     tier, store_engine = 1, "instant"
             elif portfolio_account is not None:  # the answer to "Which demat account?": the readback, before any other branch
+                portfolio_turn = True                # M5b: a portfolio request is never counted
                 private, store_engine, tier = True, "instant", 1
                 self.last_portfolio_at = time.monotonic()
                 reply, shown = portfolio_account.reply, _portfolio_shown(portfolio_account)
                 answered_by = local_chat.route_label("local", settings.local_model())
                 ask_id = self._portfolio_ask(text, portfolio_account, portfolio_chat.hindi_question(text))
                 self._store_portfolio(text, reply, answered_by, started)
+            elif cdsl_slot is not None:          # the share count after "portfolio": the change flow, private
+                portfolio_turn = True                # M5b: a portfolio request is never counted
+                private, store_engine, tier = True, "instant", 1
+                self.last_portfolio_at = time.monotonic()
+                slot_name, slot_hindi = cdsl_slot
+                if cdsl_import.answer_word(text) == "stop":
+                    answered_by = local_chat.route_label("instant")
+                    reply = _pick(cdsl_import.STOPPED, slot_hindi)
+                else:
+                    result = await asyncio.to_thread(self._portfolio_run, f"{slot_name}: {text}", "strong",
+                                                     _last_answer(), slot_hindi)
+                    answered_by = local_chat.route_label("local", settings.local_model())
+                    self.cdsl_after = slot_name
+                    ask_id = self._portfolio_ask(text, result, slot_hindi)
+                    reply, shown = result.reply, _portfolio_shown(result)
+                    if ask_id is None and self.portfolio_pending is None:   # no save question: the next company now
+                        self.cdsl_after = ""
+                        line, ask_id = await self._cdsl_next(slot_hindi)
+                        reply = "\n".join(part for part in (reply, line) if part)
+                self._store_portfolio(text, reply, answered_by, started)
             elif alerts_command:                 # "price alerts": what waits, after the Hello check; private, no model
+                portfolio_turn = True                # M5b: a portfolio request is never counted
                 private, store_engine, tier = True, "instant", 1
                 answered_by = local_chat.route_label("instant")
                 reply = await self._alerts_now(in_hindi)
                 self._store_portfolio(text, reply, answered_by, started)
             elif price_cmd is not None:          # "use zerodha", "login zerodha": the price source; no company named, no model
+                portfolio_turn = True                # M5b: a portfolio request is never counted
                 tier, store_engine = 1, "instant"
                 answered_by = local_chat.route_label("instant")
                 reply = await self._price_command(price_cmd, in_hindi)
             elif broker_key is not None:         # "sync upstox": private; the reply is at once, the sign-in runs in the background
+                portfolio_turn = True                # M5b: a portfolio request is never counted
                 private, store_engine, tier = True, "instant", 1
                 answered_by = local_chat.route_label("instant")
                 reply = await self._broker_request(broker_key, in_hindi)
                 self._store_portfolio(text, reply, answered_by, started)
             elif portfolio_command is not None:  # "backup portfolio" / "restore portfolio": whole sentences, private
+                portfolio_turn = True                # M5b: a portfolio request is never counted
                 private, store_engine, tier = True, "instant", 1
                 answered_by = local_chat.route_label("instant")
                 reply, ask_id = await asyncio.to_thread(self._portfolio_command, portfolio_command, text,
                                                         portfolio_chat.hindi_question(text))
+                self._store_portfolio(text, reply, answered_by, started)
+            elif cdsl_command:                   # "import demat mails": permission, scan, one company at a time
+                portfolio_turn = True                # M5b: a portfolio request is never counted
+                private, store_engine, tier = True, "instant", 1
+                answered_by = local_chat.route_label("instant")
+                reply, ask_id = await self._cdsl_start(in_hindi)
                 self._store_portfolio(text, reply, answered_by, started)
             elif private_kind is not None:       # "unlock/lock private items": the gate's words; no engine, not stored or logged
                 reply = await self.private_reply(private_kind, in_hindi)
@@ -5138,7 +5388,8 @@ class Friday:
                 self.last_search_text = ""
                 await self.send(conversation_message())
             await self._resend_for_private(label or original)     # a gate change during this turn: resend, then the line
-            await self.say_line("friday", shown or reply, secs, tier, model=answered_by, ask_id=ask_id)   # full text, before speech
+            await self.say_line("friday", shown or reply, secs, tier, model=answered_by,
+                                ask_id=self._line_ask_id(ask_id))   # full text; a company question has no buttons
             if rcmd is None and not private and not keep_private and not secret and not save_turn:     # research topics, results, Google mail and private answers are never logged
                 # the proposed search words are never written to disk: only the count is logged, in the Claude/local usage
                 logged = "Asked before searching the web." if ask_id is not None and ask_question is None and not reminder_question else reply

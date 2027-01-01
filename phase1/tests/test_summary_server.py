@@ -92,3 +92,17 @@ def test_normal_request_naming_a_saved_person_counts_once(env, no_model):
     ravi = _thing("Ravi Kumar")
     ask(env, "what do you know about Ravi Kumar")
     assert _asked(ravi) == 1
+
+
+@pytest.mark.parametrize("request_text", ["backup portfolio", "restore portfolio", "import demat mails"])
+def test_a_portfolio_command_is_not_counted(env, no_model, monkeypatch, request_text):
+    counted = []
+    monkeypatch.setattr(kb_store, "count_asked", lambda text, now: counted.append(text))
+    monkeypatch.setattr(server.settings, "is_personal", lambda: True)
+
+    async def cdsl_start(self, hindi):
+        return "ok", None
+    monkeypatch.setattr(server.Friday, "_cdsl_start", cdsl_start)
+    monkeypatch.setattr(server.Friday, "_portfolio_command", lambda self, *a: ("ok", None))
+    ask(env, request_text)
+    assert counted == []

@@ -1,5 +1,5 @@
 """Friday's portfolio store: the companies the user confirmed, accounts, holdings, levels, watches and the id of its
-quote sheet. Standard library only.
+quote sheet, the CDSL follows (mails and companies) and this PC's CDSL permission. Standard library only.
 
 - The file is data\\portfolio.bin, encrypted with Windows DPAPI for the current user (google_auth.protect).
 - A damaged or unreadable file raises StoreError and is never overwritten.
@@ -8,6 +8,7 @@ quote sheet. Standard library only.
   local only and never exported.
 """
 
+import copy
 import datetime
 import json
 import math
@@ -17,12 +18,14 @@ from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 
 import google_auth
-from instruments import Instrument
+from instruments import Instrument, normal_words
 
 FILE = google_auth.DATA / "portfolio.bin"   # read at call time; tests point it at a temporary folder
 VERSION = 2
 SHEET_TITLE = "Friday quotes"
-EXPORTED = ("instruments", "accounts", "holdings", "levels", "watches", "revision")
+EXPORTED = ("instruments", "accounts", "holdings", "levels", "watches", "follows", "revision")
+CHOICES = ("", "watchlist", "portfolio", "neither", "known")
+CHOOSABLE = ("watchlist", "portfolio", "neither")
 
 
 class StoreError(Exception):
@@ -56,9 +59,16 @@ class Watch:
     state: str = "armed"
 
 
+@dataclass(frozen=True)
+class Follow:
+    isin: str
+    name: str
+    symbol: str
+
+
 def _empty():
     return {"version": VERSION, "sheet_id": "", "instruments": {}, "accounts": {}, "holdings": [], "levels": {},
-            "watches": {}, "revision": 0, "backup_revision": 0}
+            "watches": {}, "follows": {"mails": [], "companies": {}}, "revision": 0, "backup_revision": 0}
 
 
 def _bad():
@@ -86,6 +96,18 @@ def _check(data):
         raise _bad()
     if not isinstance(data.get("revision"), int) or isinstance(data["revision"], bool) or data["revision"] < 0:
         raise _bad()
+    follows = data.get("follows")
+    if not isinstance(follows, dict) or not isinstance(follows.get("mails"), list) \
+            or not isinstance(follows.get("companies"), dict):
+        raise _bad()
+    if not all(isinstance(mail_id, str) for mail_id in follows["mails"]):
+        raise _bad()
+    for isin, fields in follows["companies"].items():
+        if not isinstance(isin, str) or not isinstance(fields, dict) or set(fields) != {"name", "symbol", "choice"}:
+            raise _bad()
+        if not all(isinstance(fields[key], str) for key in ("name", "symbol", "choice")) \
+                or fields["choice"] not in CHOICES:
+            raise _bad()
     try:
         for symbol, fields in data["instruments"].items():
             if not isinstance(symbol, str) or not symbol or not isinstance(fields, dict):
@@ -143,6 +165,7 @@ def load():
     if not isinstance(data, dict) or not isinstance(data.get("instruments"), dict):
         raise _bad()
     for key, default in (("accounts", {}), ("holdings", []), ("levels", {}), ("watches", {}),
+                         ("follows", {"mails": [], "companies": {}}),
                          ("revision", 0), ("backup_revision", 0), ("synced_at", {})):
         data.setdefault(key, default)
     if not isinstance(data.get("backup_revision"), int) or not isinstance(data.get("synced_at"), dict):
@@ -324,19 +347,24 @@ def export():
 
 def restore(data):
     """Replaces the store with a backup. Validates first; the old file is copied aside before anything is written.
-    A local sheet id is kept; the backup revision becomes the restored revision."""
-    _check(data)
-    if any(key not in data for key in EXPORTED):
+    A local sheet id is kept; the backup revision becomes the restored revision. A backup from before the follows
+    existed is read as no follows. The caller's dict is not changed."""
+    incoming = copy.deepcopy(data)
+    if isinstance(incoming, dict):
+        incoming.setdefault("follows", {"mails": [], "companies": {}})
+    _check(incoming)
+    if any(key not in incoming for key in EXPORTED):
         raise _bad()
     current = load() if FILE.exists() else _empty()
     if FILE.exists():
         shutil.copyfile(FILE, FILE.with_name(FILE.name + ".before-restore"))
-    restored = {key: data[key] for key in EXPORTED}
+    restored = {key: incoming[key] for key in EXPORTED}
     restored["sheet_id"] = current["sheet_id"]
     restored["synced_at"] = current.get("synced_at", {})      # this PC's own sync times; never in a backup
+    restored["cdsl_allowed"] = current.get("cdsl_allowed", False)   # this PC's own permission; never in a backup
     if "alerts" in current:
         restored["alerts"] = current["alerts"]                 # this PC's own alert state; never in a backup
-    restored["backup_revision"] = data["revision"]
+    restored["backup_revision"] = incoming["revision"]
     save(restored)
 
 
@@ -368,3 +396,75 @@ def mark_backed_up(revision):
     data = load()
     data["backup_revision"] = revision
     save(data)
+
+
+# --- CDSL follows (stage 3): the mails read and the companies the user chooses to follow. This PC's permission is
+# local: never exported, and it does not change the revision.
+
+def cdsl_allowed():
+    """Whether this PC may read CDSL's transaction mail. Off until the user allows it here."""
+    return bool(load().get("cdsl_allowed", False))
+
+
+def allow_cdsl():
+    """Allows CDSL's transaction mail to be read on this PC."""
+    data = load()
+    data["cdsl_allowed"] = True
+    save(data)
+
+
+def cdsl_mails():
+    """The ids of the CDSL mails already read."""
+    return set(load()["follows"]["mails"])
+
+
+def add_cdsl(mail_ids, companies):
+    """Records the mail ids read (no duplicates) and the companies they name, as (ISIN, name) pairs. An ISIN already
+    followed is left as it is. A new company is "known" when its ISIN or its name words match a confirmed company or a
+    holding; otherwise it waits for the user's choice. Returns how many new companies are waiting."""
+    waiting = []
+
+    def mutate(data):
+        follows = data["follows"]
+        for mail_id in mail_ids:
+            if mail_id not in follows["mails"]:
+                follows["mails"].append(mail_id)
+        isins = {fields["isin"] for fields in data["instruments"].values()} | {h["isin"] for h in data["holdings"]}
+        words = [normal_words(fields["name"]) for fields in data["instruments"].values()]
+        words += [normal_words(h["company"]) for h in data["holdings"]]
+        for isin, name in companies:
+            if isin in follows["companies"]:
+                continue
+            same = bool(isin and isin in isins) or bool(normal_words(name) and normal_words(name) in words)
+            choice = "known" if same else ""
+            follows["companies"][isin] = {"name": name, "symbol": "", "choice": choice}
+            if not choice:
+                waiting.append(isin)
+    _change(mutate)
+    return len(waiting)
+
+
+def waiting_companies():
+    """The (ISIN, name) pairs still waiting for the user's choice, in the order added."""
+    return [(isin, fields["name"]) for isin, fields in load()["follows"]["companies"].items() if fields["choice"] == ""]
+
+
+def choose(isin, choice, symbol=""):
+    """Records the user's choice for a company: watchlist, portfolio or neither. An unknown ISIN raises KeyError."""
+    if choice not in CHOOSABLE:
+        raise ValueError("A CDSL choice is watchlist, portfolio or neither.")
+
+    def mutate(data):
+        companies = data["follows"]["companies"]
+        if isin not in companies:
+            raise KeyError(isin)
+        companies[isin]["choice"] = choice
+        if symbol:
+            companies[isin]["symbol"] = symbol
+    _change(mutate)
+
+
+def followed():
+    """The companies the user chose to watch or hold, in the order added."""
+    return [Follow(isin=isin, name=fields["name"], symbol=fields["symbol"])
+            for isin, fields in load()["follows"]["companies"].items() if fields["choice"] in ("watchlist", "portfolio")]

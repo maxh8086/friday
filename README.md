@@ -373,7 +373,7 @@ Ask "what did I do this week?", "my habits for the last 30 days" or "पिछ�
 
 ### Portfolio quotes
 
-Ask "market ka kya status hai?" or "BEL ka kya haal hai?" and Friday reads the price with the time it was quoted. Prices come from a Google Sheet that Friday creates in your Drive; the sheet holds only company symbols and Google's price formulas. Friday downloads the NSE equity and ETF lists to match names to symbols, and NSE sees this computer's address. A company Friday has not seen before is confirmed with yes or no first. Only the local model answers these turns, and they are stored private. Needs Google connected. Prices can lag by up to about 11 minutes; older quotes in market hours are reported as unavailable. Holdings, CDSL mail, alerts and news are not built yet, and BSE-only companies are unavailable.
+Ask "market ka kya status hai?" or "BEL ka kya haal hai?" and Friday reads the price with the time it was quoted. Prices come from a Google Sheet that Friday creates in your Drive; the sheet holds only company symbols and Google's price formulas. Friday downloads the NSE equity and ETF lists to match names to symbols, and NSE sees this computer's address. A company Friday has not seen before is confirmed with yes or no first. Only the local model answers these turns, and they are stored private. Needs Google connected. Prices can lag by up to about 11 minutes; older quotes in market hours are reported as unavailable. News is not built yet, and BSE-only companies are unavailable. Say "import demat mails" to follow the companies named in CDSL's transaction mail of the last year: Friday asks your permission first, reads those mails with program code only, and asks "watchlist or portfolio?" for each new company.
 
 ### Notes and known gaps
 
