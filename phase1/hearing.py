@@ -31,6 +31,8 @@ SAMPLE_RATE = 16000
 MAX_CLIP_SECONDS = 28        # Gemma hears at most 30 s of audio at a time
 TIMEOUT_SECONDS = 8          # Gemma gets this long, then the English model hears the clip
 WORDS_PER_SECOND = 8         # a longer reply cannot be a transcript of the clip
+GAIN_TARGET = 0.7            # a quiet clip is raised so its loud part (99.9th percentile) reaches this level for Gemma
+MAX_GAIN = 10.0              # never raised more than this, so background hiss is not made loud
 PROMPT = ("Transcribe this audio verbatim. The speaker is Indian and may mix Hindi and English, often talking about programming or study. "
           "Rules: every Hindi word MUST be in Devanagari script, never romanised. Every English or technical word stays in Latin letters. "
           "Do not translate and do not answer. If there is no clear speech, output exactly NOSPEECH. Never guess or make up words. "
@@ -77,6 +79,21 @@ def has_speech(audio):
     """True when the voice-activity detector (faster-whisper's VAD) finds speech in the clip."""
     from faster_whisper.vad import VadOptions, get_speech_timestamps
     return bool(get_speech_timestamps(audio, VadOptions()))
+
+
+def _gained(audio):
+    """(audio, gain): the clip raised for Gemma. The reference is the 99.9th percentile of the absolute level; the gain
+    is GAIN_TARGET / reference, at most MAX_GAIN. A clip that is empty, silent, or needs no more than gain 1 comes back
+    as it is (never quieter). The input array is not changed."""
+    if len(audio) == 0:
+        return audio, 1.0
+    reference = float(np.percentile(np.abs(audio), 99.9))
+    if reference <= 0:
+        return audio, 1.0
+    gain = min(GAIN_TARGET / reference, MAX_GAIN)
+    if gain <= 1:
+        return audio, 1.0
+    return (audio * gain).clip(-1, 1).astype(np.float32), gain
 
 
 def _wav_base64(audio):
@@ -222,12 +239,15 @@ def _hear(audio, info):
         info["engine"] = "gemma"
         return " ".join(part for part in parts if part)
     try:
-        if not has_speech(audio):
+        if not has_speech(audio):                  # the original clip: noise must not be made loud into speech
             info["engine"] = "gemma"
             return ""
+        gained, gain = _gained(audio)
+        if gain > 1:
+            log.info("hearing: clip gain x%.1f", gain)
         raw = local_chat.request("/v1/chat/completions", {
             "model": settings.DEFAULT_LOCAL_MODEL,
-            "messages": [{"role": "user", "content": llama.user_content(prompt(), [_wav_base64(audio)])}],
+            "messages": [{"role": "user", "content": llama.user_content(prompt(), [_wav_base64(gained)])}],
             "stream": False,
             "chat_template_kwargs": {"enable_thinking": False},
             "temperature": 0,
