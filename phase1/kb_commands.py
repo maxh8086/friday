@@ -350,6 +350,7 @@ class Memory:
         self._now = now
         self._gate = gate                    # the private items gate (private_items.GATE unless a test gives one)
         self.last_private = False            # the last answer showed a private fact: the server stores it private
+        self.last_browsed = False            # the last answer showed a fact learned from Chrome searches: stored browsed
         self._hidden = False                 # the last answer left private facts out: the locked note is added
         self._pending = None     # (fact ids, time) while a forget question waits for yes or no
         self._last = None        # (fact id, time) of the fact last mentioned: remember, ask with one, why, correct
@@ -415,6 +416,7 @@ class Memory:
         fact would be shown) and the reply says what was left out."""
         self.last_private = False
         self.last_secret = False
+        self.last_browsed = False
         self._hidden = False
         reply = self._handle(text)
         if reply is not None and self._hidden:
@@ -428,6 +430,8 @@ class Memory:
 
     def _gated(self, facts):
         """The facts to show: private ones only when the gate is open (or the check verifies). Marks what it did."""
+        if any(fact.source_kind == "browsing" for fact in facts):   # a topic learned from Chrome searches: never web-searched
+            self.last_browsed = True
         if not any(fact.private for fact in facts):
             return facts
         if self._private_open():
