@@ -11,6 +11,7 @@ numbered list of "sender | subject" lines that the model is told are data. Any f
 
 import json
 import re
+import unicodedata
 
 import google_auth
 import intent
@@ -65,6 +66,26 @@ _ACTIONS = [(re.compile(p), action) for p, action in (
     (r"इन्हें पढ़ा हुआ करो", "read"),
     (r"इन्हें छोड़ दो", "skip"),
 )]
+# Hindi and Hinglish verbs for the four actions, shared by the singular (mail_followup) and the plural forms.
+_VERBS = {
+    "archive": (r"आर्काइव (?:करो|कर दो|कर दीजिए)", r"archive (?:karo|kar do|kar dijiye)"),
+    "trash": (r"(?:डिलीट|delete|trash) (?:करो|कर दो|कर दीजिए)|हटाओ|हटा दो|हटा दीजिए", r"(?:delete|trash) (?:karo|kar do|kar dijiye)|hatao|hata do|hata dijiye"),
+    "read": (r"पढ़ा हुआ (?:करो|कर दो|कर दीजिए)", r"padha hua (?:karo|kar do|kar dijiye)"),
+    "skip": (r"छोड़ (?:दो|दीजिए)", r"chhod (?:do|dijiye)"),
+}
+# "इस मेल को", "इसे", "ise", "is mail ko" and the plural "इन्हें", "इन मेल को", "inhe", "in mails ko"
+SINGULAR_OBJECT = r"(?:इसे|(?:इस|ये|यह) (?:मेल|ईमेल) को|ise|is (?:mail|email|mel) ko|yeh (?:mail|email|mel) ko)"
+PLURAL_OBJECT = r"(?:इन्हें|इन (?:मेल|ईमेल|मेलों) को|inhe|in (?:mails|emails|mel|mels) ko)"
+
+
+def _verb(name):
+    hindi, hinglish = _VERBS[name]
+    return f"(?:{hindi}|{hinglish})"
+
+
+# A singular action may have no object ("डिलीट करो"); the plural always names its mails.
+SINGULAR_ACTIONS = [(rf"(?:{SINGULAR_OBJECT} )?{_verb(name)}", name) for name in _VERBS]
+_ACTIONS += [(re.compile(rf"{PLURAL_OBJECT} {_verb(name)}"), name) for name in _VERBS]
 
 # Sentences. The labels: English, then Hindi.
 LABEL_EN = {"bank": "bank", "bills": "bill", "health": "health", "linkedin": "LinkedIn", "social": "social",
@@ -175,7 +196,8 @@ def sort(mails):
 # Spoken requests
 # ---------------------------------------------------------------------------
 def _clean(text):
-    t = google_auth.tidy_request(text)
+    t = unicodedata.normalize("NFC", google_auth.tidy_request(text))   # composed Hindi letters, as typed
+    t = re.sub(r"[।\s]+$", "", t)                                       # the Hindi full stop at the end
     return re.sub(r"^friday\b[ ,]*", "", t).strip()
 
 

@@ -2470,6 +2470,9 @@ class Friday:
         Sync and cheap: it reads no mail and changes nothing."""
         focus = self._fresh_focus()
         if focus is None:
+            # no mail on the screen: an action that names a mail gets one fixed sentence (no model, nothing changed)
+            if mail_followup.names_mail_action(text) and google_auth.status() == "connected":
+                return ("say", "check_first", 0)
             return None
         asked = mail_followup.request(text)
         if asked is None:
@@ -5147,9 +5150,14 @@ class Friday:
                 tier = 1
                 keep_focus = True
                 if follow[0] == "say":
-                    reply = (mail_followup.only(follow[2], in_hindi) if follow[1] == "only" else
-                             mail_followup.which(in_hindi) if follow[1] == "which" else
-                             mail_followup.no_more(in_hindi))
+                    if follow[1] == "only":
+                        reply = mail_followup.only(follow[2], in_hindi)
+                    elif follow[1] == "check_first":
+                        reply = mail_followup.check_first(in_hindi)
+                    elif follow[1] == "which":
+                        reply = mail_followup.which(in_hindi)
+                    else:
+                        reply = mail_followup.no_more(in_hindi)
                     explain_window = follow[1] == "which"        # "which one?" opens the window, as the mail picker's does
                 elif follow[0] == "explain":
                     reply, shown, view = await asyncio.to_thread(
