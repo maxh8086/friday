@@ -231,6 +231,16 @@ def no_picker(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def no_broker_picker(request, monkeypatch):
+    """No test reaches llama-server through the broker picker: it answers "not a broker question" unless a test
+    replaces broker_ask.pick (test_broker_ask.py keeps the real one)."""
+    if request.module.__name__ != "test_broker_ask":
+        import broker_ask
+        monkeypatch.setattr(broker_ask, "pick", lambda text: None)
+    yield
+
+
+@pytest.fixture(autouse=True)
 def no_ollama(monkeypatch):
     """No test reaches the real Ollama (and so never loads Gemma). A test that needs Ollama replaces request.
     The streamed Local reply (llama.stream_chat) is guarded the same way."""

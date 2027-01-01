@@ -694,3 +694,115 @@ def test_a_401_on_quotes_drops_the_token_and_signs_nothing_in():
     assert info.value.status == 401
     assert not brokers.has_token("zerodha")
     assert [c[1] for c in server.calls if c[1].endswith("/token")] == []
+
+
+# ---- the other reads (plan item P.6) --------------------------------------
+
+def read(server, broker, topic, **kwargs):
+    return brokers.fetch_read(broker, topic, lambda url: None, transport=server, make_callback=FakeCallback, **kwargs)
+
+
+def read_server(broker, topic, results):
+    tool = brokers.READS[(broker, topic)][0]
+    host = UPSTOX_HOST if broker == "upstox" else ZERODHA_HOST
+    tools = [{"name": tool}, {"name": "get-ipos"}]
+    return FakeServer(host=host, tools=tools, call_results=results)
+
+
+def sent(server):
+    return [(c["params"]["name"], c["params"]["arguments"]) for c in server.tool_calls()]
+
+
+@pytest.mark.parametrize("key", [k for k in brokers.READS if k[1] != "ipo"])
+def test_every_read_sends_its_exact_call(key):
+    server = read_server(*key, [{"structuredContent": {"data": []}}])
+    got = read(server, *key)
+    assert sent(server) == [brokers.READS[key]]
+    assert got.pages == [{"data": []}] and got.complete
+
+
+@pytest.mark.parametrize("broker, name, arguments", [
+    ("zerodha", "orders", {"mode": "place"}), ("zerodha", "orders", {"mode": "modify"}),
+    ("zerodha", "orders", {"mode": "cancel"}), ("zerodha", "orders", {"mode": "permissions"}),
+    ("zerodha", "gtt", {"mode": "place"}), ("zerodha", "gtt", {"mode": "delete"}),
+    ("zerodha", "alerts", {"mode": "create"}), ("zerodha", "alerts", {"mode": "delete"}),
+    ("zerodha", "session", {"mode": "logout"}),
+    ("zerodha", "orders", {"mode": "list", "limit": 500, "order_id": "1"}),
+    ("zerodha", "orders", {"mode": "list", "limit": 500, "from": True}),
+    ("zerodha", "orders", {"mode": "list", "limit": 500, "from": -1}),
+    ("upstox", "get-ipos", {"status": "x", "records": 30}),
+    ("upstox", "get-ipo-details", {"ipoId": "../a"}), ("upstox", "get-ipo-details", {}),
+    ("upstox", "get-positions", {"segment": "SEC"}), ("upstox", "place-order", {}),
+    ("zerodha", "get-positions", {}), ("upstox", "orders", {"mode": "list", "limit": 500}),
+])
+def test_refused_calls_send_nothing(broker, name, arguments):
+    server = FakeServer()
+    cfg = brokers.BROKERS[broker]
+    session = brokers.McpSession(brokers.Client(server, cfg.host), "TOKEN", cfg)
+    with pytest.raises(brokers.BrokerError) as error:
+        session.call(name, arguments)
+    assert error.value.step == "tool allow-list" and server.calls == []
+
+
+def test_zerodha_pages_are_followed_until_there_are_no_more():
+    first = {"structuredContent": {"data": [1], "pagination": {"has_more": True}}}
+    last = {"structuredContent": {"data": [2], "pagination": {"has_more": False}}}
+    server = read_server("zerodha", "orders", [first, last])
+    got = read(server, "zerodha", "orders")
+    assert [page["data"] for page in got.pages] == [[1], [2]] and got.complete
+    assert sent(server)[1][1] == {"mode": "list", "limit": 500, "from": 500}
+
+
+def test_upstox_full_page_asks_for_the_next_one():
+    full = {"structuredContent": {"data": [{"n": i} for i in range(30)]}}
+    last = {"structuredContent": {"data": [{"n": 30}]}}
+    server = read_server("upstox", "sips", [full, last])
+    got = read(server, "upstox", "sips")
+    assert len(got.pages) == 2 and got.complete
+    assert sent(server)[1][1] == {"records": 30, "page_number": 2}
+
+
+def test_pages_stop_at_the_maximum_and_say_incomplete():
+    more = {"structuredContent": {"data": [1], "pagination": {"has_more": True}}}
+    got = read(read_server("zerodha", "orders", [more]), "zerodha", "orders")
+    assert len(got.pages) == brokers.MAX_PAGES and not got.complete
+
+
+def test_upcoming_ipos_are_asked_by_status():
+    server = read_server("upstox", "ipos", [{"structuredContent": {"data": []}}])
+    read(server, "upstox", "ipos", status="upcoming")
+    assert sent(server) == [("get-ipos", {"status": "upcoming", "records": 30})]
+
+
+def test_one_ipo_is_found_by_name_then_read_by_its_id():
+    listed = {"structuredContent": {"data": [{"id": "acme-limited-ipo", "name": "Acme Limited"}]}}
+    empty = {"structuredContent": {"data": []}}
+    detail = {"structuredContent": {"data": {"lot_size": 10}}}
+    server = read_server("upstox", "ipo", [listed, empty, detail])
+    got = read(server, "upstox", "ipo", name="acme")
+    assert sent(server)[-1] == ("get-ipo-details", {"ipoId": "acme-limited-ipo"})
+    assert got.pages == [{"data": {"lot_size": 10}}]
+
+
+@pytest.mark.parametrize("name", ["", "zzz"])
+def test_an_ipo_name_that_finds_none_or_is_empty_reads_no_detail(name):
+    listed = {"structuredContent": {"data": [{"id": "acme-ipo", "name": "Acme"}]}}
+    server = read_server("upstox", "ipo", [listed])
+    with pytest.raises(brokers.BrokerError) as error:
+        read(server, "upstox", "ipo", name=name)
+    assert error.value.step == "ipo name"
+    assert "get-ipo-details" not in [tool for tool, _ in sent(server)]
+
+
+def test_an_error_reply_is_an_error():
+    server = read_server("upstox", "funds", [{"isError": True, "content": []}])
+    with pytest.raises(brokers.BrokerError):
+        read(server, "upstox", "funds")
+
+
+def test_a_read_signs_in_once_more_after_401():
+    server = read_server("upstox", "funds", [{"structuredContent": {"data": {}}}])
+    read(server, "upstox", "funds")
+    server.unauthorized = 1
+    assert read(server, "upstox", "funds").pages == [{"data": {}}]
+    assert server.tokens_seen[-1] != server.tokens_seen[0]
