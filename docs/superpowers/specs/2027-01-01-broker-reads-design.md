@@ -80,6 +80,21 @@ Cases:
 
 Lists are read to the last page (up to 20 pages); if more remain, Friday says "at least". Neither the question nor the answer is stored or logged.
 
+## Reply type: full, short or silent (owner, 1 January)
+
+The owner can choose silent replies during office hours, and change the reply type by voice. It applies to broker answers and trigger news (our call: other replies of Friday's stay as they are).
+
+| Type | Spoken | Shown |
+|---|---|---|
+| full (default) | the total and at most three rows | all rows |
+| short | the total only | all rows |
+| silent | nothing | all rows |
+
+* By voice, with fixed phrases in English, Hindi and Hinglish: "broker replies short" (or full, silent). The choice is kept. One request can carry it too: "upstox funds silent".
+* Office hours are off until turned on, in Settings, with a start and end time (09:00 to 18:00, Monday to Friday, to begin with), or by voice: "silent in office hours". Inside them the type is silent.
+* Inside office hours, a spoken change of type holds until those hours end. A word in the request holds for that request only.
+* The mute button still wins: muted is silent. The Windows Hello unlock is unchanged.
+
 ## Telling when a trigger executes (owner, 1 January)
 
 The owner wants status only, never execution, and to be told once something executes, especially GTT triggers. Funds are told only when asked. Positions profit and loss is told when asked (our reading of "profit and loss track for open position", to be confirmed).
