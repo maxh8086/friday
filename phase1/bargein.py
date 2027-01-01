@@ -37,7 +37,9 @@ FOLLOWUP_ECHO_MAX_WORDS = 5  # a follow-up with no name this short, mostly in th
 NOISE = {"", "you", "thank you", "bye", "thanks for watching"}
 STOP_PHRASES = ("stop", "stop it", "stop talking", "ok stop", "okay stop", "please stop", "wait",
                 "hold on", "quiet", "be quiet", "shut up", "enough", "thats enough", "thats all",
-                "never mind", "thanks", "ruko", "रुको", "bas", "बस", "chup", "चुप")
+                "never mind", "thanks", "ruko", "रुको", "bas", "बस", "chup", "चुप",
+                "रुक", "रुक जाओ", "रुक जा", "ruk", "ruk jao", "ruk ja",              # stop and hold: cut the reply
+                "बस करो", "bas karo", "चुप हो जाओ", "chup ho jao", "चुप रहो", "chup raho")   # stop and close
 SEARCH_WORDS = ("ok", "okay", "search")
 
 
@@ -81,6 +83,8 @@ class BargeDetector:
         self.trigger_phase = None       # the phase when the last capture was triggered
         self.aborts = 0                 # counts abort() calls: a capture heard before an abort is dropped
         self.capture_gen = 0            # the abort count when the last capture was triggered
+        self.threshold = None           # the loud threshold the last playing block was judged by (None: no estimate)
+        self.stats = None               # talk-over numbers of the reply playing now (take_stats)
 
     def feed(self, block):
         block = np.asarray(block, np.float32)
@@ -90,6 +94,7 @@ class BargeDetector:
         phase = self.phase()
         if phase == "playing":
             triggered = self._playing(rms)
+            self._count(rms, triggered)
         elif phase == "quiet":
             triggered = self._quiet(rms)
         else:                           # tail: the last of the reply, nothing triggers
@@ -102,18 +107,37 @@ class BargeDetector:
             self.pre.append((block, phase))
         return None
 
+    def _count(self, rms, triggered):
+        """Numbers of the playing reply for the log (take_stats): never words or audio."""
+        if self.stats is None:
+            self.stats = {"blocks": 0, "peak": -1.0, "threshold": None, "loud": 0, "triggered": False}
+        stats = self.stats
+        stats["blocks"] += 1
+        if rms > stats["peak"]:
+            stats["peak"], stats["threshold"] = rms, self.threshold
+        stats["loud"] = max(stats["loud"], sum(self.loud))
+        stats["triggered"] = stats["triggered"] or triggered
+
+    def take_stats(self):
+        """The talk-over numbers since the last call: blocks, peak, threshold of the peak block, most loud blocks in
+        one window, triggered. None when no playing block was seen. Taking them resets them."""
+        stats, self.stats = self.stats, None
+        return stats
+
     def _playing(self, rms):
         ref = self.ref()
         if self.trusted and self.trusted():
             # The echo is cancelled and proven so: what is left of it is below CANCELLED_LEVEL, and a louder block
             # is a voice. No echo estimate is needed, so loud blocks do not feed the gain history.
+            self.threshold = CANCELLED_LEVEL
             loud = rms > CANCELLED_LEVEL
             if loud:
                 self.loud.append(True)
                 return sum(self.loud) >= LOUD_NEEDED
         else:
             gain = max(self.history) if len(self.history) >= MIN_GAIN_SAMPLES else None
-            loud = gain is not None and rms > max(LOUD_FLOOR, 1.8 * gain * ref)
+            self.threshold = max(LOUD_FLOOR, 1.8 * gain * ref) if gain is not None else None
+            loud = gain is not None and rms > self.threshold
             if loud:
                 self.loud.append(True)
                 self.trigger_ratios.append(rms / max(ref, GAIN_REF_FLOOR))
