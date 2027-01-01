@@ -27,7 +27,7 @@ import time
 import webbrowser
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 import numpy as np
@@ -116,6 +116,7 @@ import kb_summaries    # habit summaries for 7 to 365 days, written by code from
 import mail_first_look  # the mail first look: the last 30 days read once, the screen, the choices (mail_first_look.py)
 import mail_voice       # the spoken commands for the first look and the cleanup switch (mail_voice.py)
 import mail_rules       # the mail cleanup rules (M5): the run, the panel's questions and stops (mail_rules.py)
+import notes_export     # one-way transfer of personal notes from a work PC to a personal PC (notes_export.py)
 
 HERE = Path(__file__).parent
 HUD_PAGE = HERE / "hud" / "index.html"
@@ -340,6 +341,8 @@ FIRST_LOOK_REQUEST = re.compile(r"look at my (?:mail|emails) again|learn from my
 MAIL_RULES_MESSAGES = ("mail_rules_open", "mail_rules_answer", "mail_rules_stop")   # the rules panel (mail_rules.py)
 SYNC_MESSAGES = ("sync_status", "sync_on", "sync_primary", "sync_passphrase", "sync_off")   # Settings: memory sync (kb_sync.py)
 SYNC_MISMATCH = "The two passphrases don't match."
+NOTES_EXPORT_MESSAGES = ("export_preview", "export_build", "import_preview", "import_apply")
+NOTES_EXPORT_FAILED = "Notes export or import failed."
 MAIL_RULES_LINE = ("Your mail rules are on the screen.", "आपके मेल के नियम स्क्रीन पर हैं।")
 MAIL_RULES_NOT_CONNECTED = "Google isn't connected. Open Settings and press Connect Google."
 MAIL_RULES_FAILED = "I couldn't read your mail rules from Google. Nothing has changed."
@@ -3748,6 +3751,37 @@ class Friday:
         if kind == "sync_off":
             kb_sync.turn_off()
         return kb_sync.status()
+
+    async def notes_export_message(self, ws, kind, msg):
+        """Settings: work notes export and personal notes import (notes_export.py). Answers the asking page only,
+        runs file/DB work in a worker thread, and logs unexpected errors by type only (never note content)."""
+        payload = msg if isinstance(msg, dict) else {}
+        try:
+            if kind == "export_preview":
+                items = await asyncio.to_thread(notes_export.preview)
+                reply = {"type": "export_items", "items": items}
+            elif kind == "export_build":
+                raw_ids = payload.get("ids")
+                ids = [item_id for item_id in raw_ids if isinstance(item_id, str)] if isinstance(raw_ids, list) else []
+                today = date.today()
+                text = await asyncio.to_thread(notes_export.build, ids, today)
+                reply = {"type": "export_file", "name": f"friday-notes-{today.isoformat()}.json", "text": text}
+            elif kind == "import_preview":
+                items = await asyncio.to_thread(notes_export.import_preview, payload.get("text"))
+                reply = {"type": "import_items", "items": items}
+            elif kind == "import_apply":
+                raw_ids = payload.get("ids")
+                ids = [item_id for item_id in raw_ids if isinstance(item_id, str)] if isinstance(raw_ids, list) else []
+                result = await asyncio.to_thread(notes_export.apply, payload.get("text"), ids)
+                reply = {"type": "import_done", "counts": result["counts"], "message": result["message"]}
+            else:
+                return
+        except notes_export.NotesError as error:
+            reply = {"type": "error", "message": str(error)}
+        except Exception as error:
+            log.warning("Notes export/import failed (%s)", type(error).__name__)
+            reply = {"type": "error", "message": NOTES_EXPORT_FAILED}
+        await ws.send_json(reply)
 
     async def sync_loop(self):
         """Memory sync: checks the OneDrive folder at start and every kb_sync.CHECK_SECONDS, in a worker thread. A notice
@@ -7329,6 +7363,8 @@ async def websocket_endpoint(ws: WebSocket):
                 asyncio.create_task(friday._send_mail_counts(ws))
             elif kind in SYNC_MESSAGES:                                # Settings: memory sync; the answer goes to this page only
                 asyncio.create_task(friday.sync_message(ws, kind, msg))
+            elif kind in NOTES_EXPORT_MESSAGES:                        # Settings: notes export/import; the answer goes to this page only
+                asyncio.create_task(friday.notes_export_message(ws, kind, msg))
             elif kind == "memory_list":                                # the Memory panel: current facts, to this page only
                 asyncio.create_task(friday._send_memory(ws))
             elif kind == "image_notes":                                # a picture for lecture notes: local model only
