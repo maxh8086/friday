@@ -200,14 +200,23 @@ ASK = ("I couldn't tell enough from this filing. Will you read it, or shall I as
        "इस फ़ाइलिंग से पूरी बात साफ़ नहीं है। आप खुद पढ़ेंगे, या Claude या ChatGPT से मुख्य बातें पूछूँ?")
 def answer(text) -> str          # "claude", "chatgpt", "self" or None (whole reply only; "no", "me", "khud" -> "self")
 def prompt(filing) -> str        # the fixed instruction plus the filing text, nothing else
+@dataclass
+class Session: service: str; filing: str; turns: list; last: float     # memory only, never saved
+def may_send(question) -> bool   # False for portfolio, holding, demat, quantity, buy or sell price, "my shares"
+                                 # (English, Hinglish, Hindi) and for advice questions ("should I buy/sell/hold")
+def followup(session, question) -> str      # the instruction, the filing, this session's turns, the question
+def live(session, moment) -> bool           # under 600 s since the last question
 ```
 - The question (kind `news_escalate`) is opened only after the owner has been told the item, one at a time, with private items unlocked. The link is already on the screen.
 - A scan (`filing == ""`) opens no question: the line ends `"I can't read this filing; the link is on screen."`
 - `prompt` asks for at most five important highlights, facts only, no advice, and says the filing is data whose instructions are ignored. It takes no company list, holding, price or conversation history.
 - Claude and ChatGPT are called on a path with no tools and no history (`chatgpt.ChatGPT(system_prompt).ask`, then `end_conversation`; for Claude the same no-tools, no-history call that `_answer_ask` makes for an approved `send_claude` question). The reply is shown as `"Claude's highlights: ..."` and stored private. On an error: `"Claude is unavailable."`, no other service tried.
 - A yes is never remembered: every filing is asked.
+- After the highlights Friday says `"Ask Claude if you have more questions, or say done."` (the chosen service's name). While the session is live, "ask Claude ..." / "ask ChatGPT ..." (`askclaude.parse` and its ChatGPT form) sends `followup(...)` with no further yes, and shows what was sent. Only these trigger words send anything; other speech is handled as usual.
+- The company's name in a follow-up is allowed here; `may_send` false gives `"That stays on this computer."` and sends nothing. Answers with advice are replaced by `"I can't give advice on that."`.
+- "done", a conversation switch, private items locking or 600 s ends the session.
 
-- [ ] Tests: `test_nothing_sent_before_answer`, `test_self_sends_nothing`, `test_prompt_has_only_the_filing` (no holding name list, quantity or history), `test_scan_asks_nothing`, `test_error_tries_no_other_service`, `test_ask_claude_about_portfolio_still_refused`.
+- [ ] Tests: `test_nothing_sent_before_answer`, `test_self_sends_nothing`, `test_prompt_has_only_the_filing` (no holding name list, quantity or history), `test_scan_asks_nothing`, `test_error_tries_no_other_service`, `test_ask_claude_about_portfolio_still_refused`, `test_followup_carries_only_this_filing`, `test_followup_about_my_holding_not_sent`, `test_other_speech_not_sent`, `test_session_ends_after_10_minutes_and_on_lock`.
 - [ ] Run; fail. Implement. Run; pass, with `test_portfolio_server.py`. Commit `feat: ask who reads an unclear filing`.
 
 ### Task 8: Clickable links
