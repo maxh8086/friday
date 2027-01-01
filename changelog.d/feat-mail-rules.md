@@ -1,3 +1,0 @@
-- Friday can clean up mail by your rules. When you nearly always delete or archive one sender's promotions or social mail, she asks; a yes starts a 7-day preview.
-- Say "show my mail rules" to see each rule, the mail it would move, and a Stop button.
-- Nothing moves until you switch on "Clean up mail by my rules" in Settings (off by default). Restore a moved mail and the rule pauses.
