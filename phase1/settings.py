@@ -227,6 +227,19 @@ def save_daily_summary(flag):
     return bool(flag)
 
 
+MAIL_RULES_KEY = "mail_rules"
+
+
+def mail_rules():
+    """True when the mail cleanup rules may move mail by themselves (off unless turned on; see mail_rules.py)."""
+    return _read_preferences().get(MAIL_RULES_KEY) is True
+
+
+def save_mail_rules(flag):
+    _save_preference(MAIL_RULES_KEY, bool(flag))
+    return bool(flag)
+
+
 UNDERSTAND_WORDINGS_KEY = "understand_wordings"
 
 

@@ -10,6 +10,7 @@ Only current facts are returned: confirmed, and not ended by a replace.
 """
 
 import hashlib
+import json
 import logging
 import sqlite3
 import time
@@ -79,6 +80,15 @@ SCHEMA = [
     # confirmed rows are offered to the model; from_types and to_types are comma-separated text (links only).
     "CREATE TABLE IF NOT EXISTS type_def (name TEXT, kind TEXT, from_types TEXT, to_types TEXT, description TEXT, "
     "status TEXT, created_at REAL, UNIQUE(name, kind))",
+    # Mail cleanup rules (M5): a confirmed habit that moves mail from now on. since starts the 7-day preview; shown is
+    # the first time the preview was on screen (NULL until then).
+    "CREATE TABLE IF NOT EXISTS mail_rule (sender_id INTEGER, action TEXT, since REAL, shown REAL, "
+    "UNIQUE(sender_id, action))",
+    # Every mail a rule moved, once: msg_id is never moved again, even after you restore it (restored is set then).
+    "CREATE TABLE IF NOT EXISTS mail_moved (msg_id TEXT PRIMARY KEY, sender_id INTEGER, action TEXT, at REAL, "
+    "restored REAL)",
+    # Saved habit summaries (M5b): days is the period (7, 30, 90, 180, 365); month '' is the latest, 'YYYY-MM' a monthly copy.
+    "CREATE TABLE IF NOT EXISTS summary (days INTEGER, month TEXT, made_at REAL, data TEXT, UNIQUE(days, month))",
 ]
 DAY = 86400
 SUBJECT_DAYS = 90            # subjects of older mail are blanked
@@ -98,6 +108,10 @@ def _ensure_schema(conn):
     with conn:
         for statement in SCHEMA:
             conn.execute(statement)
+        # the day this memory database first counted anything: summaries are complete only from here on (M5b)
+        conn.execute("INSERT INTO meta (key, value) SELECT 'counting_since', COALESCE((SELECT MIN(day) FROM daily_count "
+                     "WHERE what IN ('received', 'read', 'trash', 'archive')), ?) WHERE NOT EXISTS "
+                     "(SELECT 1 FROM meta WHERE key = 'counting_since')", (_day(time.time()),))
         row = conn.execute("SELECT value FROM meta WHERE key = 'schema_version'").fetchone()
         if row is None:
             conn.execute("INSERT INTO meta (key, value) VALUES ('schema_version', ?)", (str(SCHEMA_VERSION),))
@@ -417,8 +431,12 @@ def forget(fact_ids):
         conn.execute(f"DELETE FROM search_vec WHERE link_id IN ({emarks})", every)
         touched = sorted({r[1] for r in rows + extra} | {r[2] for r in rows + extra if r[2] is not None})
         if touched:
-            # only the things these facts used, and only when no fact uses them any more
             tmarks = ",".join("?" * len(touched))
+            # the questions counted about these things (M5b) and their names in saved summaries go too
+            _strip_summaries(conn, [r[0] for r in conn.execute(f"SELECT name FROM thing WHERE id IN ({tmarks})",
+                                                               touched)])
+            conn.execute(f"DELETE FROM daily_count WHERE what = 'asked' AND thing_id IN ({tmarks})", touched)
+            # only the things these facts used, and only when no fact uses them any more
             used = "SELECT src FROM link UNION SELECT dst FROM link WHERE dst IS NOT NULL"
             gone = [r[0] for r in conn.execute(f"SELECT id FROM thing WHERE id IN ({tmarks}) AND id NOT IN ({used})",
                                                touched)]
@@ -631,6 +649,119 @@ def add_friday_changes(msg_ids, at):
                          [(m, at) for m in msg_ids])
 
 
+ASKED_TYPES = ("Person", "Project", "Topic")
+
+
+def _strings(value):
+    """Every text inside a stored summary (parsed JSON), casefolded."""
+    if isinstance(value, str):
+        yield value.casefold()
+    elif isinstance(value, dict):
+        for item in value.values():
+            yield from _strings(item)
+    elif isinstance(value, list):
+        for item in value:
+            yield from _strings(item)
+
+
+def _strip_summaries(conn, names):
+    """Deletes the saved summaries that name one of these (a forgotten sender or thing). Recompute writes them again
+    from the counts that are left. Only whole names count: a name inside another word does not match."""
+    wanted = {n.casefold() for n in names if n and n.strip() and not _is_you(n)}
+    if not wanted:
+        return
+    for rid, data in conn.execute("SELECT rowid, data FROM summary").fetchall():
+        try:
+            found = set(_strings(json.loads(data or "null")))
+        except ValueError:
+            found = {(data or "").casefold()}
+        if found & wanted:
+            conn.execute("DELETE FROM summary WHERE rowid = ?", (rid,))
+
+
+def _bump_asked(conn, day, tid):
+    updated = conn.execute("UPDATE daily_count SET count = count + 1 WHERE day = ? AND what = 'asked' "
+                           "AND thing_id = ? AND category IS NULL AND sender_id IS NULL", (day, tid)).rowcount
+    if not updated:
+        conn.execute("INSERT INTO daily_count (day, what, category, sender_id, thing_id, count) "
+                     "VALUES (?, 'asked', NULL, NULL, ?, 1)", (day, tid))
+
+
+def count_asked(text, now):
+    """Counts one 'asked' for each Person, Project or Topic the request names (whole words, once per request).
+    Called once per typed or spoken request, never for Friday's replies. Never raises: returns how many were counted."""
+    try:
+        tokens = _words(text)
+        if not tokens:
+            return 0
+        with _db() as conn:
+            ids = _match_ids(conn, tokens, types=ASKED_TYPES)
+            for tid in ids:
+                _bump_asked(conn, _day(now), tid)
+        return len(ids)
+    except Exception as error:
+        log.warning("Counting a request failed (%s)", type(error).__name__)
+        return 0
+
+
+def counting_since():
+    """The day this memory started counting (set when the database is first opened), or None."""
+    return meta_get("counting_since")
+
+
+def period_figures(start, end):
+    """What was counted from start to end (days as YYYY-MM-DD, both included), read from daily_count only."""
+    actions = "('received', 'read', 'trash', 'archive')"
+    with _db() as conn:
+        mail = {w: n for w, n in conn.execute(
+            f"SELECT what, SUM(count) FROM daily_count WHERE day >= ? AND day <= ? AND what IN {actions} "
+            "GROUP BY what", (start, end))}
+        by_category = {}
+        for category, what, n in conn.execute(
+                f"SELECT category, what, SUM(count) FROM daily_count WHERE day >= ? AND day <= ? "
+                f"AND what IN {actions} AND category IS NOT NULL GROUP BY category, what", (start, end)):
+            row = by_category.setdefault(category, {"received": 0, "read": 0, "trash": 0, "archive": 0})
+            row[what] = n
+        top = [{"name": name, "count": n} for name, n in conn.execute(
+            "SELECT COALESCE(NULLIF(m.name, ''), m.address), SUM(d.count) FROM daily_count d "
+            "JOIN mail_sender m ON m.id = d.sender_id WHERE d.day >= ? AND d.day <= ? AND d.what IN " + actions +
+            " GROUP BY d.sender_id ORDER BY SUM(d.count) DESC, 1 LIMIT 3", (start, end))]
+        meetings = conn.execute("SELECT COALESCE(SUM(count), 0) FROM daily_count WHERE what = 'meeting' "
+                                "AND day >= ? AND day <= ?", (start, end)).fetchone()[0]
+        with_ = [name for name, _n in conn.execute(
+            "SELECT t.name, SUM(d.count) FROM daily_count d JOIN thing t ON t.id = d.thing_id "
+            "WHERE d.what = 'meeting' AND d.day >= ? AND d.day <= ? GROUP BY d.thing_id "
+            "ORDER BY SUM(d.count) DESC, 1 LIMIT 3", (start, end))]
+        asked_rows = conn.execute(
+            "SELECT t.name, SUM(d.count) FROM daily_count d JOIN thing t ON t.id = d.thing_id "
+            "WHERE d.what = 'asked' AND d.day >= ? AND d.day <= ? GROUP BY d.thing_id "
+            "ORDER BY SUM(d.count) DESC, 1 LIMIT 3", (start, end)).fetchall()
+        asked_total = conn.execute("SELECT COALESCE(SUM(count), 0) FROM daily_count WHERE what = 'asked' "
+                                   "AND day >= ? AND day <= ?", (start, end)).fetchone()[0]
+    return {"mail": {"received": mail.get("received", 0), "read": mail.get("read", 0),
+                     "trash": mail.get("trash", 0), "archive": mail.get("archive", 0), "top": top,
+                     "by_category": by_category},
+            "meetings": {"count": meetings, "with": with_},
+            "asked": [name for name, _n in asked_rows], "asked_total": asked_total}
+
+
+def summary_has(days, month):
+    with _db() as conn:
+        return conn.execute("SELECT 1 FROM summary WHERE days = ? AND month = ?", (days, month)).fetchone() is not None
+
+
+def summary_put(days, month, made_at, data):
+    with _db() as conn:
+        conn.execute("INSERT OR REPLACE INTO summary (days, month, made_at, data) VALUES (?, ?, ?, ?)",
+                     (days, month, made_at, data))
+
+
+def summary_prune(oldest_month):
+    """Deletes the monthly copies older than oldest_month ('YYYY-MM'). The latest rows ('') are kept."""
+    with _db() as conn:
+        conn.execute("DELETE FROM summary WHERE month != '' AND month < ?", (oldest_month,))
+
+
 def recount_habits():
     """Rebuilds the counts per sender and category: mails held (seen) and mails you trashed or archived (matched).
     A habit that is already suggested, confirmed, refused or paused keeps its status."""
@@ -664,6 +795,7 @@ def prune(now=None):
         conn.execute("DELETE FROM mail_item WHERE received_at < ?", (now - MAIL_DAYS * DAY,))
         conn.execute("DELETE FROM mail_action WHERE actor = 'friday' AND at < ?", (now - FRIDAY_DAYS * DAY,))
         conn.execute("DELETE FROM daily_count WHERE day < ?", (_day(now - MAIL_DAYS * DAY),))
+        conn.execute("DELETE FROM mail_moved WHERE at < ?", (now - MAIL_DAYS * DAY,))
 
 
 def senders_matching(text):
@@ -689,11 +821,16 @@ def forget_senders(sender_ids):
         return 0
     marks = ",".join("?" * len(ids))
     with _db() as conn:
+        _strip_summaries(conn, [r[0] for r in conn.execute(
+            f"SELECT name FROM mail_sender WHERE id IN ({marks}) UNION SELECT address FROM mail_sender "
+            f"WHERE id IN ({marks})", ids + ids)])
         conn.execute(f"DELETE FROM mail_action WHERE msg_id IN "
                      f"(SELECT msg_id FROM mail_item WHERE sender_id IN ({marks}))", ids)
         removed = conn.execute(f"DELETE FROM mail_item WHERE sender_id IN ({marks})", ids).rowcount
         conn.execute(f"DELETE FROM habit WHERE sender_id IN ({marks})", ids)
         conn.execute(f"DELETE FROM daily_count WHERE sender_id IN ({marks})", ids)
+        conn.execute(f"DELETE FROM mail_rule WHERE sender_id IN ({marks})", ids)
+        conn.execute(f"DELETE FROM mail_moved WHERE sender_id IN ({marks})", ids)
         conn.execute(f"DELETE FROM mail_sender WHERE id IN ({marks})", ids)
     return removed
 
@@ -701,19 +838,36 @@ def forget_senders(sender_ids):
 CHOICE_STATUSES = ("confirmed", "refused")
 
 
+def _action_state(conn, sid, action):
+    """The statuses of every habit row of this sender and action, as a sorted tuple (its state for a rule)."""
+    return tuple(sorted(r[0] for r in conn.execute("SELECT DISTINCT status FROM habit "
+                                                   "WHERE sender_id = ? AND action = ?", (sid, action))))
+
+
 def save_choices(items):
     """Saves what you decided on the first look: items {"address", "name", "action", "status", "seen", "matched"}.
     action is trash, archive or tag:<label id>; status is confirmed or refused. One habit row per sender and action
-    (category "any"); a later choice replaces an earlier one."""
+    (category "any"); a later choice replaces an earlier one. A refusal refuses every habit row of that sender and
+    action; a confirmation un-pauses the paused ones. A change of state drops the sender's rule, so its preview
+    restarts; saying the same again keeps it."""
     with _db() as conn:
         for item in items:
             if item["status"] not in CHOICE_STATUSES:
                 raise ValueError("unknown choice status")
             sid = _sender_id(conn, item["address"], item.get("name") or "")
+            action = item["action"]
+            before = _action_state(conn, sid, action)
             conn.execute("INSERT INTO habit (sender_id, category, action, seen, matched, status) "
                          "VALUES (?, 'any', ?, ?, ?, ?) ON CONFLICT(sender_id, category, action) DO UPDATE SET "
                          "seen = excluded.seen, matched = excluded.matched, status = excluded.status",
-                         (sid, item["action"], int(item["seen"]), int(item["matched"]), item["status"]))
+                         (sid, action, int(item["seen"]), int(item["matched"]), item["status"]))
+            if item["status"] == "refused":
+                conn.execute("UPDATE habit SET status = 'refused' WHERE sender_id = ? AND action = ?", (sid, action))
+            else:
+                conn.execute("UPDATE habit SET status = 'confirmed' WHERE sender_id = ? AND action = ? "
+                             "AND status = 'paused'", (sid, action))
+            if _action_state(conn, sid, action) != before:
+                conn.execute("DELETE FROM mail_rule WHERE sender_id = ? AND action = ?", (sid, action))
 
 
 def choices():
@@ -723,6 +877,159 @@ def choices():
                             "JOIN mail_sender s ON s.id = h.sender_id "
                             "WHERE h.category = 'any' AND h.status IN ('confirmed', 'refused')").fetchall()
     return {(address, action): status for address, action, status in rows}
+
+
+# ---------------------------------------------------------------------------
+# Mail cleanup rules (M5). A habit becomes a rule when you confirm it; the rule engine (mail_rules.py) reads these
+# and writes mail_moved. Only trash and archive are rules.
+# ---------------------------------------------------------------------------
+RULE_ACTIONS = ("trash", "archive")
+HABIT_CATEGORIES = ("promotions", "social")
+HABIT_MIN_SEEN = 10
+HABIT_MIN_SPAN = 7 * DAY
+HABIT_STATUSES = ("counting", "suggested", "confirmed", "refused", "paused")
+ASKED_STATUSES = ("suggested", "confirmed", "refused", "paused")
+
+
+def habit_candidates():
+    """The habits to ask about: a counting row of promotions or social mail, trashed or archived for at least 90% of
+    at least 10 mails from one sender, over at least 7 days, with no reply to that sender and no habit of that sender
+    and action already asked about, confirmed, refused or paused."""
+    out = []
+    marks = ",".join("?" * len(ASKED_STATUSES))
+    with _db() as conn:
+        rows = conn.execute(
+            "SELECT h.sender_id, s.address, s.name, h.category, h.action, h.seen, h.matched FROM habit h "
+            "JOIN mail_sender s ON s.id = h.sender_id "
+            "WHERE h.status = 'counting' AND h.category IN (?, ?) AND h.action IN (?, ?) "
+            "AND h.seen >= ? AND h.matched * 10 >= h.seen * 9 ORDER BY h.sender_id, h.category, h.action",
+            (*HABIT_CATEGORIES, *RULE_ACTIONS, HABIT_MIN_SEEN)).fetchall()
+        for sid, address, name, category, action, seen, matched in rows:
+            span = conn.execute("SELECT MAX(received_at) - MIN(received_at) FROM mail_item "
+                                "WHERE sender_id = ? AND category = ?", (sid, category)).fetchone()[0] or 0
+            if span < HABIT_MIN_SPAN:
+                continue
+            if conn.execute("SELECT 1 FROM mail_action a JOIN mail_item m ON m.msg_id = a.msg_id "
+                            "WHERE m.sender_id = ? AND a.action = 'replied' LIMIT 1", (sid,)).fetchone():
+                continue
+            if conn.execute(f"SELECT 1 FROM habit WHERE sender_id = ? AND action = ? AND status IN ({marks}) LIMIT 1",
+                            (sid, action, *ASKED_STATUSES)).fetchone():
+                continue
+            out.append({"sender_id": sid, "address": address, "name": name or "", "category": category,
+                        "action": action, "seen": seen, "matched": matched})
+    return out
+
+
+def set_habit(sender_id, category, action, status):
+    """Sets the status of one habit row (created with no counts if it is not there yet)."""
+    if status not in HABIT_STATUSES:
+        raise ValueError("unknown habit status")
+    with _db() as conn:
+        conn.execute("INSERT INTO habit (sender_id, category, action, seen, matched, status) "
+                     "VALUES (?, ?, ?, 0, 0, ?) ON CONFLICT(sender_id, category, action) DO UPDATE SET "
+                     "status = excluded.status", (int(sender_id), category, action, status))
+
+
+def rules(now):
+    """The confirmed rules: one per sender and action (trash or archive), one entry per sender (archive wins over
+    trash). A sender with a paused row for an action has no rule for it. A rule that has no mail_rule row gets one
+    with since=now; rows of rules that no longer apply are deleted. Returns dicts with sender_id, address, name,
+    action, categories (set), since and shown."""
+    out = []
+    with _db() as conn:
+        paused = {(sid, action) for sid, action in conn.execute(
+            "SELECT DISTINCT sender_id, action FROM habit WHERE status = 'paused'")}
+        found = {}
+        for sid, address, name, action, category in conn.execute(
+                "SELECT h.sender_id, s.address, s.name, h.action, h.category FROM habit h "
+                "JOIN mail_sender s ON s.id = h.sender_id "
+                "WHERE h.status = 'confirmed' AND h.action IN (?, ?) ORDER BY h.sender_id, h.action, h.category",
+                RULE_ACTIONS):
+            if (sid, action) in paused:
+                continue
+            entry = found.setdefault((sid, action), {"sender_id": sid, "address": address, "name": name or "",
+                                                     "action": action, "categories": set()})
+            entry["categories"].add(category)
+        chosen = {}
+        for (sid, action), entry in sorted(found.items()):
+            if sid not in chosen or action == "archive":      # archive wins over trash
+                chosen[sid] = entry
+        keys = {(sid, entry["action"]) for sid, entry in chosen.items()}
+        for sid, action in conn.execute("SELECT sender_id, action FROM mail_rule").fetchall():
+            if (sid, action) not in keys:
+                conn.execute("DELETE FROM mail_rule WHERE sender_id = ? AND action = ?", (sid, action))
+        for sid in sorted(chosen):
+            entry = chosen[sid]
+            conn.execute("INSERT OR IGNORE INTO mail_rule (sender_id, action, since, shown) VALUES (?, ?, ?, NULL)",
+                         (sid, entry["action"], now))
+            since, shown = conn.execute("SELECT since, shown FROM mail_rule WHERE sender_id = ? AND action = ?",
+                                        (sid, entry["action"])).fetchone()
+            out.append(dict(entry, since=since, shown=shown))
+    return out
+
+
+def paused_rules():
+    """One entry per sender and action that has a paused habit row: sender_id, address, name, action."""
+    with _db() as conn:
+        rows = conn.execute("SELECT DISTINCT h.sender_id, s.address, s.name, h.action FROM habit h "
+                            "JOIN mail_sender s ON s.id = h.sender_id "
+                            "WHERE h.status = 'paused' AND h.action IN (?, ?) ORDER BY h.sender_id, h.action",
+                            RULE_ACTIONS).fetchall()
+    return [{"sender_id": sid, "address": address, "name": name or "", "action": action}
+            for sid, address, name, action in rows]
+
+
+def mark_rules_shown(keys, now):
+    """Records that the preview of each (sender_id, action) was on screen (the first time only)."""
+    with _db() as conn:
+        for sid, action in keys:
+            conn.execute("UPDATE mail_rule SET shown = COALESCE(shown, ?) WHERE sender_id = ? AND action = ?",
+                         (now, int(sid), action))
+
+
+def add_moved(rows, now):
+    """Records mails a rule moved: rows are (msg_id, sender_id, action). A mail already recorded keeps its first row."""
+    with _db() as conn:
+        conn.executemany("INSERT OR IGNORE INTO mail_moved (msg_id, sender_id, action, at, restored) "
+                         "VALUES (?, ?, ?, ?, NULL)", [(mid, int(sid), action, now) for mid, sid, action in rows])
+
+
+def moved_since(since):
+    """The mails moved at or after since: dicts msg_id, sender_id, action, at, restored."""
+    with _db() as conn:
+        rows = conn.execute("SELECT msg_id, sender_id, action, at, restored FROM mail_moved WHERE at >= ? "
+                            "ORDER BY at", (since,)).fetchall()
+    return [{"msg_id": mid, "sender_id": sid, "action": action, "at": at, "restored": restored}
+            for mid, sid, action, at, restored in rows]
+
+
+def moved_ids():
+    """Every mail id a rule has moved (kept after a restore, so it is never moved again)."""
+    with _db() as conn:
+        return {r[0] for r in conn.execute("SELECT msg_id FROM mail_moved")}
+
+
+def mark_restored(msg_id, now):
+    """You restored a mail a rule moved: it is marked restored, the habit rows of that sender and action become
+    paused, and the rule's mail_rule row goes. An unknown id does nothing."""
+    with _db() as conn:
+        row = conn.execute("SELECT sender_id, action FROM mail_moved WHERE msg_id = ?", (msg_id,)).fetchone()
+        if row is None:
+            return
+        sid, action = row
+        conn.execute("UPDATE mail_moved SET restored = ? WHERE msg_id = ?", (now, msg_id))
+        conn.execute("UPDATE habit SET status = 'paused' WHERE sender_id = ? AND action = ? AND status = 'confirmed'",
+                     (sid, action))
+        conn.execute("DELETE FROM mail_rule WHERE sender_id = ? AND action = ?", (sid, action))
+
+
+def resume_rule(sender_id, action, yes):
+    """Your answer to a paused rule: yes confirms it again (a new preview starts), no refuses it."""
+    status = "confirmed" if yes else "refused"
+    with _db() as conn:
+        conn.execute("UPDATE habit SET status = ? WHERE sender_id = ? AND action = ? AND status = 'paused'",
+                     (status, int(sender_id), action))
+        conn.execute("DELETE FROM mail_rule WHERE sender_id = ? AND action = ?", (int(sender_id), action))
 
 
 # ---------------------------------------------------------------------------
@@ -1027,15 +1334,25 @@ def suggest(suggestion, from_types=(), to_types=()):
 # Only suggested rows are asked about; a yes or no is written here, once.
 # ---------------------------------------------------------------------------
 def next_suggestion():
-    """The next question, or None. A new type or link (oldest first) comes before a same-person question:
-    {"kind": "type"|"link", "id", "name", "description"} or {"kind": "person", "id", "address", "calendar_id",
-    "calendar_name", "existing_id", "existing_name"}. A same-person row that is stale (its address no thing holds any
-    more, its two things are the same, or its target is gone) is deleted and the next one is taken."""
+    """The next question, or None. Order: a new type or link (oldest first), then a paused mail rule, then a mail habit,
+    then a same-person question. Shapes: {"kind": "type"|"link", "id", "name", "description"}; {"kind": "paused",
+    "sender_id", "name", "action"}; {"kind": "habit", "sender_id", "name", "category", "action", "seen", "matched"};
+    {"kind": "person", "id", "address", "calendar_id", "calendar_name", "existing_id", "existing_name"}. The name of a
+    mail sender falls back to its address. A same-person row that is stale (its address no thing holds any more, its
+    two things are the same, or its target is gone) is deleted and the next one is taken."""
     with _db() as conn:
         row = conn.execute("SELECT rowid, name, kind, description FROM type_def WHERE status = 'suggested' "
                            "ORDER BY rowid LIMIT 1").fetchone()
         if row is not None:
             return {"kind": row[2], "id": row[0], "name": row[1], "description": row[3]}
+    for paused in paused_rules():                  # these open their own connections: called outside _db()
+        return {"kind": "paused", "sender_id": paused["sender_id"], "name": paused["name"] or paused["address"],
+                "action": paused["action"]}
+    for habit in habit_candidates():
+        return {"kind": "habit", "sender_id": habit["sender_id"], "name": habit["name"] or habit["address"],
+                "category": habit["category"], "action": habit["action"], "seen": habit["seen"],
+                "matched": habit["matched"]}
+    with _db() as conn:
         while True:
             row = conn.execute("SELECT id, thing_id, text FROM alias WHERE status = 'suggested' "
                                "ORDER BY id LIMIT 1").fetchone()
@@ -1075,11 +1392,27 @@ def _move_counts(conn, src, dst):
             conn.execute("UPDATE daily_count SET thing_id = ? WHERE rowid = ?", (dst, rid))
 
 
+def refuse_rule(sender_id, action):
+    """You pressed Stop on a mail rule: every habit row of that sender and action becomes refused, and its mail_rule
+    row goes. Mail already moved stays moved (Undo is still on the mails)."""
+    with _db() as conn:
+        conn.execute("UPDATE habit SET status = 'refused' WHERE sender_id = ? AND action = ?",
+                     (int(sender_id), action))
+        conn.execute("DELETE FROM mail_rule WHERE sender_id = ? AND action = ?", (int(sender_id), action))
+
+
 def answer_suggestion(item, yes):
-    """Writes a yes or no to a question from next_suggestion, in one transaction. A type or link becomes confirmed or
-    refused. A same-person yes moves the calendar person's links (current and ended), its confirmed address alias
+    """Writes a yes or no to a question from next_suggestion. A mail habit: yes confirms it (its preview starts), no
+    refuses it. A paused mail rule: yes resumes it (a new preview), no refuses it. A type or link becomes confirmed or
+    refused, in one transaction. A same-person yes moves the calendar person's links (current and ended), its confirmed address alias
     (still private) and its daily counts to the known person, deletes the other suggested rows for that address, and
     deletes the calendar person when nothing uses it. Its privacy does not change. A no refuses that one row."""
+    if item["kind"] == "habit":                    # these open their own connections: before _db()
+        set_habit(item["sender_id"], item["category"], item["action"], "confirmed" if yes else "refused")
+        return
+    if item["kind"] == "paused":
+        resume_rule(item["sender_id"], item["action"], yes)
+        return
     with _db() as conn:
         if item["kind"] in ("type", "link"):
             conn.execute("UPDATE type_def SET status = ? WHERE rowid = ?",

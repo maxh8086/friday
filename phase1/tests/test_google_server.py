@@ -250,8 +250,8 @@ def test_the_pop_up_and_settings_have_their_ids():
     page = PAGE.read_text(encoding="utf-8")
     for needle in ('id="google-state"', 'id="google-connect"', 'id="google-popup"', 'role="dialog"',
                    'aria-labelledby="google-popup-title"', 'id="google-table"', 'id="google-close"',
-                   "Friday reads your calendar and mail, and changes mail only when you press a button or say yes "
-                   "to a question Friday asks you."):
+                   "Friday reads your calendar and mail, and changes mail only when you press a button, say yes to a "
+                   "question Friday asks you, or through a mail rule while \"Clean up mail by my rules\" is on."):
         assert needle in page, needle
 
 
