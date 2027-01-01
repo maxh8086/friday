@@ -12,6 +12,7 @@ Only current facts are returned: confirmed, and not ended by a replace.
 import hashlib
 import json
 import logging
+import re
 import sqlite3
 import time
 import unicodedata
@@ -20,6 +21,8 @@ from collections import namedtuple
 from contextlib import contextmanager
 from pathlib import Path
 from urllib.parse import urlsplit
+
+import mail
 
 log = logging.getLogger("kb_store")
 HERE = Path(__file__).resolve().parent
@@ -65,7 +68,7 @@ SCHEMA = [
     "CREATE TABLE IF NOT EXISTS mail_sender (id INTEGER PRIMARY KEY, address TEXT UNIQUE, name TEXT, "
     "thing_id INTEGER NULL)",
     "CREATE TABLE IF NOT EXISTS mail_item (msg_id TEXT PRIMARY KEY, thread_id TEXT, sender_id INTEGER, "
-    "category TEXT, subject TEXT, received_at REAL, unread INTEGER, inbox INTEGER, trash INTEGER)",
+    "category TEXT, subject TEXT, received_at REAL, unread INTEGER, inbox INTEGER, trash INTEGER, kind TEXT)",
     "CREATE TABLE IF NOT EXISTS mail_action (id INTEGER PRIMARY KEY, msg_id TEXT, action TEXT, actor TEXT, at REAL)",
     "CREATE INDEX IF NOT EXISTS mail_action_msg ON mail_action (msg_id)",
     "CREATE INDEX IF NOT EXISTS mail_item_thread ON mail_item (thread_id)",
@@ -103,6 +106,10 @@ SCHEMA = [
     # Browsing topics (private): visit counts and dates per topic, and where it is in learning it. Names ignore case.
     "CREATE TABLE IF NOT EXISTS browse_topic (name TEXT PRIMARY KEY COLLATE NOCASE, visits INTEGER, days TEXT, "
     "last_at REAL, state TEXT, fact_id INTEGER, asked_day TEXT)",
+    # Friday-internal tags decoupled from Gmail label ids, with optional 0-or-1 mapping per provider.
+    "CREATE TABLE IF NOT EXISTS friday_tag (key TEXT PRIMARY KEY, name TEXT NOT NULL, created_at REAL NOT NULL)",
+    "CREATE TABLE IF NOT EXISTS tag_map (tag_key TEXT NOT NULL, provider TEXT NOT NULL, external_id TEXT NOT NULL, "
+    "external_name TEXT, PRIMARY KEY (tag_key, provider))",
 ]
 DAY = 86400
 SUBJECT_DAYS = 90            # subjects of older mail are blanked
@@ -125,6 +132,9 @@ def _ensure_schema(conn):
         # a mail_moved table made before the per-category rules gets its category column in place
         if "category" not in {row[1] for row in conn.execute("PRAGMA table_info(mail_moved)")}:
             conn.execute("ALTER TABLE mail_moved ADD COLUMN category TEXT")
+        # an existing mail_item table gets its nullable kind column in place
+        if "kind" not in {row[1] for row in conn.execute("PRAGMA table_info(mail_item)")}:
+            conn.execute("ALTER TABLE mail_item ADD COLUMN kind TEXT")
         # the day this memory database first counted anything: summaries are complete only from here on (M5b)
         conn.execute("INSERT INTO meta (key, value) SELECT 'counting_since', COALESCE((SELECT MIN(day) FROM daily_count "
                      "WHERE what IN ('received', 'read', 'trash', 'archive')), ?) WHERE NOT EXISTS "
@@ -777,11 +787,13 @@ def _day(moment):
 
 
 def _mail_row(r):
+    raw_kind = r[8]
+    kind = raw_kind if raw_kind in mail.VALID_KINDS else "other"
     return {"msg_id": r[0], "thread": r[1], "category": r[2], "address": r[3] or "", "unread": bool(r[4]),
-            "inbox": bool(r[5]), "trash": bool(r[6]), "received": r[7]}
+            "inbox": bool(r[5]), "trash": bool(r[6]), "received": r[7], "kind": kind}
 
 
-_MAIL_SQL = ("SELECT m.msg_id, m.thread_id, m.category, s.address, m.unread, m.inbox, m.trash, m.received_at "
+_MAIL_SQL = ("SELECT m.msg_id, m.thread_id, m.category, s.address, m.unread, m.inbox, m.trash, m.received_at, m.kind "
              "FROM mail_item m LEFT JOIN mail_sender s ON s.id = m.sender_id")
 
 
@@ -812,10 +824,13 @@ def write_sync(mails=(), states=(), actions=(), counts=(), meta=None):
     with _db() as conn:
         for m in mails:
             sid = _sender_id(conn, m["address"], m["name"])
+            kind = m.get("kind")
+            if kind not in mail.VALID_KINDS:
+                kind = mail.classify_kind(m)
             conn.execute("INSERT OR REPLACE INTO mail_item (msg_id, thread_id, sender_id, category, subject, "
-                         "received_at, unread, inbox, trash) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                         "received_at, unread, inbox, trash, kind) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                          (m["msg_id"], m["thread_id"], sid, m["category"], m["subject"], m["received_at"],
-                          int(m["unread"]), int(m["inbox"]), int(m["trash"])))
+                          int(m["unread"]), int(m["inbox"]), int(m["trash"]), kind))
         for s in states:
             conn.execute("UPDATE mail_item SET unread = ?, inbox = ?, trash = ? WHERE msg_id = ?",
                          (int(s["unread"]), int(s["inbox"]), int(s["trash"]), s["msg_id"]))
@@ -857,6 +872,27 @@ def known_mails_since(since, limit):
     with _db() as conn:
         return [_mail_row(r) for r in conn.execute(f"{_MAIL_SQL} WHERE m.received_at >= ? AND m.trash = 0 "
                                                    "ORDER BY m.received_at DESC LIMIT ?", (since, int(limit)))]
+
+
+def backfill_mail_kinds(classifier=None):
+    """Backfills kind on mail_item rows where kind IS NULL and subject is still present (non-null/non-empty)."""
+    classify = classifier or mail.classify_kind
+    with _db() as conn:
+        rows = conn.execute(
+            "SELECT m.msg_id, m.category, m.subject, s.address, s.name "
+            "FROM mail_item m LEFT JOIN mail_sender s ON s.id = m.sender_id "
+            "WHERE m.kind IS NULL AND m.subject IS NOT NULL AND m.subject != ''"
+        ).fetchall()
+        updates = []
+        for msg_id, category, subject, address, name in rows:
+            kind = classify({"msg_id": msg_id, "category": category, "subject": subject,
+                             "address": address or "", "sender": name or ""})
+            if kind not in mail.VALID_KINDS:
+                kind = "other"
+            updates.append((kind, msg_id))
+        if updates:
+            conn.executemany("UPDATE mail_item SET kind = ? WHERE msg_id = ?", updates)
+        return len(updates)
 
 
 def friday_ids_since(since):
@@ -1086,6 +1122,90 @@ def set_sender_tags(address, name, tags):
         conn.execute("DELETE FROM sender_tag WHERE sender_id = ?", (sid,))
         conn.executemany("INSERT OR REPLACE INTO sender_tag (sender_id, col, tag, state) VALUES (?, ?, ?, ?)",
                          [(sid, col, tag, state) for col, tag, state in tags])
+
+
+def _normalize_tag_key(key):
+    slug = re.sub(r"[^a-z0-9_-]+", "-", str(key or "").strip().lower()).strip("-")
+    if not slug:
+        raise ValueError("invalid friday tag key")
+    return slug
+
+
+def list_friday_tags():
+    """Returns all Friday-internal tags ordered by key."""
+    with _db() as conn:
+        rows = conn.execute("SELECT key, name, created_at FROM friday_tag ORDER BY key").fetchall()
+    return [{"key": r[0], "name": r[1], "created_at": r[2]} for r in rows]
+
+
+def upsert_friday_tag(key, name, now=None):
+    """Creates or updates a Friday-internal tag with a normalized lowercase slug key."""
+    norm_key = _normalize_tag_key(key)
+    clean_name = str(name or "").strip()
+    if not clean_name:
+        raise ValueError("friday tag name is required")
+    created_at = time.time() if now is None else float(now)
+    with _db() as conn:
+        conn.execute(
+            "INSERT INTO friday_tag (key, name, created_at) VALUES (?, ?, ?) "
+            "ON CONFLICT(key) DO UPDATE SET name = excluded.name",
+            (norm_key, clean_name, created_at),
+        )
+        row = conn.execute("SELECT key, name, created_at FROM friday_tag WHERE key = ?", (norm_key,)).fetchone()
+    return {"key": row[0], "name": row[1], "created_at": row[2]}
+
+
+def delete_friday_tag(key):
+    """Deletes a Friday-internal tag, its provider mappings, and any sender_tag references."""
+    try:
+        norm_key = _normalize_tag_key(key)
+    except ValueError:
+        return False
+    with _db() as conn:
+        conn.execute("DELETE FROM tag_map WHERE tag_key = ?", (norm_key,))
+        conn.execute("DELETE FROM sender_tag WHERE tag = ?", (f"ftag:{norm_key}",))
+        deleted = conn.execute("DELETE FROM friday_tag WHERE key = ?", (norm_key,)).rowcount
+    return deleted > 0
+
+
+def set_tag_map(tag_key, provider, external_id, external_name=None):
+    """Sets the 0-or-1 provider mapping for a Friday-internal tag."""
+    norm_key = _normalize_tag_key(tag_key)
+    norm_provider = str(provider or "").strip().lower()
+    ext_id = str(external_id or "").strip()
+    if not norm_provider or not ext_id:
+        raise ValueError("provider and external_id are required")
+    ext_name = str(external_name).strip() if external_name is not None else None
+    with _db() as conn:
+        conn.execute(
+            "INSERT INTO tag_map (tag_key, provider, external_id, external_name) VALUES (?, ?, ?, ?) "
+            "ON CONFLICT(tag_key, provider) DO UPDATE SET external_id = excluded.external_id, "
+            "external_name = excluded.external_name",
+            (norm_key, norm_provider, ext_id, ext_name),
+        )
+    return {"tag_key": norm_key, "provider": norm_provider, "external_id": ext_id, "external_name": ext_name}
+
+
+def get_tag_maps(tag_key=None, provider=None):
+    """Returns provider mappings optionally filtered by tag_key and/or provider."""
+    clauses, params = [], []
+    if tag_key is not None:
+        try:
+            norm_key = _normalize_tag_key(tag_key)
+        except ValueError:
+            return []
+        clauses.append("tag_key = ?")
+        params.append(norm_key)
+    if provider is not None:
+        clauses.append("provider = ?")
+        params.append(str(provider).strip().lower())
+    sql = "SELECT tag_key, provider, external_id, external_name FROM tag_map"
+    if clauses:
+        sql += " WHERE " + " AND ".join(clauses)
+    sql += " ORDER BY tag_key, provider"
+    with _db() as conn:
+        rows = conn.execute(sql, params).fetchall()
+    return [{"tag_key": r[0], "provider": r[1], "external_id": r[2], "external_name": r[3]} for r in rows]
 
 
 CHOICE_STATUSES = ("confirmed", "refused")

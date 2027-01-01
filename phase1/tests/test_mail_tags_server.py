@@ -151,9 +151,9 @@ def test_the_table_has_to_do_and_not_to_do_after_what_you_did(page):
 
 
 @pytest.mark.parametrize("page", PAGES)
-def test_group_rows_span_all_six_columns(page):
+def test_group_rows_span_all_seven_columns(page):
     text = (HUD / page).read_text(encoding="utf-8")
-    assert "td.colSpan = 6;" in text and "td.colSpan = 4;" not in text
+    assert "td.colSpan = 7;" in text and "td.colSpan = 6;" not in text and "td.colSpan = 4;" not in text
 
 
 @pytest.mark.parametrize("page", PAGES)

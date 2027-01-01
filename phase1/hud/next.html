@@ -723,6 +723,9 @@ body.lt .conv textarea,body.lt .conv select,body.lt .setgrid select,body.lt .set
   .mailpane #first-look-table th:nth-child(-n+3), .mailpane #first-look-table td:nth-child(-n+3) { width: 1%; }
   .mailpane #first-look-table td.first-look-group { width: auto; }
   .mailpane #first-look-table td.col-tags { white-space: normal; min-width: 170px; vertical-align: top; }
+  .mailpane #first-look-table td.col-content { white-space: normal; min-width: 160px; overflow-wrap: anywhere; }
+  .mailpane #first-look-table tr[hidden] { display: none; }
+  .mailpane .first-look-filter-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
   .mailpane .tag-chips { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
   .mailpane .tag-chip { display: inline-flex; align-items: center; border: 1px solid currentColor; border-radius: 999px; padding: 0 8px; font-size: 12px; line-height: 20px; }
   .mailpane .tag-chip.tag-default { opacity: .85; }
@@ -924,6 +927,9 @@ body #panel-sessions .panel::before,body #panel-sessions .panel::after,body #pan
   .mailpane #first-look-table th:nth-child(-n+3), .mailpane #first-look-table td:nth-child(-n+3) { width: 1%; }
   .mailpane #first-look-table td.first-look-group { width: auto; }
   .mailpane #first-look-table td.col-tags { white-space: normal; min-width: 170px; vertical-align: top; }
+  .mailpane #first-look-table td.col-content { white-space: normal; min-width: 160px; overflow-wrap: anywhere; }
+  .mailpane #first-look-table tr[hidden] { display: none; }
+  .mailpane .first-look-filter-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
   .mailpane .tag-chips { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
   .mailpane .tag-chip { display: inline-flex; align-items: center; border: 1px solid currentColor; border-radius: 999px; padding: 0 8px; font-size: 12px; line-height: 20px; }
   .mailpane .tag-chip.tag-default { opacity: .85; }
@@ -1368,9 +1374,26 @@ setInterval(askMailCounts, 300000);
       </div>
       <p class="note" id="first-look-state" role="status"></p>
       <div class="first-look-lines" id="first-look-head"></div>
+      <div class="google-bar-row first-look-filter-bar">
+        <label for="first-look-kind-filter">Filter by kind</label>
+        <select id="first-look-kind-filter" aria-label="Filter by kind">
+          <option value="all">All</option>
+          <option value="offers">Offers (moves)</option>
+          <option value="kept">Kept</option>
+          <option value="payment">Payment</option>
+          <option value="reminder">Reminder</option>
+          <option value="account">Account</option>
+          <option value="ticket">Ticket</option>
+          <option value="support">Support</option>
+          <option value="order">Order</option>
+          <option value="learning">Learning</option>
+          <option value="job reply">Job reply</option>
+          <option value="other">Other</option>
+        </select>
+      </div>
       <div class="google-scroll">
         <table class="google-table" id="first-look-table">
-          <thead><tr><th class="col-tick">Tick</th><th class="col-from">From</th><th>Mails</th><th>What you did</th><th>To do</th><th>Not to do</th></tr></thead>
+          <thead><tr><th class="col-tick">Tick</th><th class="col-from">From</th><th>Mails</th><th>Content / Filter</th><th>What you did</th><th>To do</th><th>Not to do</th></tr></thead>
           <tbody id="first-look-rows"></tbody>
         </table>
       </div>
@@ -1771,6 +1794,7 @@ function onMessage(m) {
     case 'first_look': renderFirstLook(m); break;
     case 'first_look_tags': firstLookTagsReply(m); break;
     case 'first_look_suggestions': firstLookSuggestionsReply(m); break;
+    case 'first_look_protections': firstLookProtectionsReply(m); break;
     case 'mail_rules': renderMailRules(m); break;
     case 'first_look_confirm': firstLookConfirmAsk(m); break;
     case 'google': renderGoogleState(m); break;
@@ -2810,6 +2834,7 @@ let firstLookTicked = new Set();  // row keys ticked on the panel
 let firstLookBusy = false;        // a change is running on the server
 let firstLookPending = null;      // {token} while the Confirm line is open
 let firstLookUndo = false;        // the next google_result answers this panel's Undo
+let firstLookFilter = 'all';      // active kind filter on the First Look table (never clears firstLookTicked)
 const FIRST_LOOK_HEADS = {
   tag: 'TAG (you put these under the same tag)',
   trash: 'TRASH (you almost always trash these)',
@@ -2857,8 +2882,23 @@ function firstLookCheck(label, checked, onChange) {
 function firstLookSendTicks() {
   if (firstLook) send({ type: 'first_look_ticks', look: firstLook.look, ticked: [...firstLookTicked] });
 }
+function firstLookContentSummary(row) {
+  if (row.content_summary) return row.content_summary;
+  const kept = Number(row.kept_count || 0);
+  const moves = Number(row.moves_count || 0);
+  if (moves > 0) return kept > 0 ? `${moves} offers (moves) | ${kept} kept` : `${moves} offers (moves)`;
+  return kept > 0 ? `${kept} kept` : '';
+}
+function firstLookMatchesFilter(row, filter) {
+  if (!filter || filter === 'all') return true;
+  const kinds = row.kinds || {};
+  if (filter === 'offers') return Number(row.moves_count || 0) > 0 || Number(kinds.offer || 0) > 0;
+  if (filter === 'kept') return Number(row.kept_count || 0) > 0;
+  return Number(kinds[filter] || 0) > 0;
+}
 function firstLookRowEl(row) {
   const tr = document.createElement('tr');
+  tr.dataset.key = row.key || '';
   const tick = document.createElement('td');
   tick.className = 'col-tick';
   if (row.action) {
@@ -2871,6 +2911,9 @@ function firstLookRowEl(row) {
   tr.appendChild(tick);
   tr.appendChild(googleCell(row.sender));
   tr.appendChild(googleCell(`${row.count} mails`));
+  const contentTd = googleCell(firstLookContentSummary(row));
+  contentTd.className = 'col-content';
+  tr.appendChild(contentTd);
   tr.appendChild(googleCell(firstLookWhat(row)));
   tr.appendChild(firstLookTagCell(row, 'do'));
   tr.appendChild(firstLookTagCell(row, 'not'));
@@ -2928,6 +2971,29 @@ function firstLookSuggestionsReply(m) {
   if (!firstLook || m.look !== firstLook.look) return;
   firstLook.suggestions = m.suggestions || {};
   drawFirstLook();
+}
+function firstLookProtectionsReply(m) {
+  if (!firstLook || m.look !== firstLook.look) return;
+  const updates = m.protections || {};
+  if (!Object.keys(updates).length) return;
+  firstLook.screen.groups.forEach(g => g.rows.forEach(r => {
+    const p = updates[r.address];
+    if (!p) return;
+    if (p.kinds) r.kinds = p.kinds;
+    if (typeof p.moves_count === 'number') r.moves_count = p.moves_count;
+    if (typeof p.kept_count === 'number') r.kept_count = p.kept_count;
+    if (typeof p.content_summary === 'string') r.content_summary = p.content_summary;
+    if (p.protected) r.protected = true;
+    if (typeof p.reason === 'string' && p.reason) {
+      if (g.key !== 'tag') r.reason = p.reason;
+      const defs = Array.isArray(r.defaults) ? r.defaults.map(d => Object.assign({}, d)) : [];
+      const existing = defs.find(d => d.col === 'not' && d.tag === 'trash');
+      if (existing) existing.why = p.reason;
+      else defs.unshift({ col: 'not', tag: 'trash', why: p.reason });
+      r.defaults = defs;
+    }
+  }));
+  if (firstLookOpen()) drawFirstLook();
 }
 // Step 3: a suggestion is a dashed chip with Accept and Reject. Accept holds the tag on and Reject holds it refused, both
 // through first_look_tags; nothing is saved or ticked until Save. Text is set with textContent only.
@@ -3110,16 +3176,36 @@ function drawFirstLook() {
   firstLookLine(head, gmail);
   firstLookLine(head, 'A mail in Trash, or out of the inbox, may have been put there by a Gmail filter, not by you. Friday cannot tell.');
   firstLookLine(head, 'Gmail empties Trash after 30 days, so there is nothing older to learn from.');
+  let visibleTotal = 0;
   s.groups.forEach(group => {
     const tr = document.createElement('tr');
     const td = document.createElement('td');
     td.className = 'first-look-group';
-    td.colSpan = 6;
+    td.colSpan = 7;
     td.textContent = FIRST_LOOK_HEADS[group.key] || group.key;
     tr.appendChild(td);
     table.appendChild(tr);
-    group.rows.forEach(row => table.appendChild(firstLookRowEl(Object.assign({ group: group.key }, row))));
+    let groupVisible = 0;
+    group.rows.forEach(row => {
+      const fullRow = Object.assign({ group: group.key }, row);
+      const rowTr = firstLookRowEl(fullRow);
+      const matches = firstLookMatchesFilter(fullRow, firstLookFilter);
+      rowTr.hidden = !matches;
+      if (matches) groupVisible += 1;
+      table.appendChild(rowTr);
+    });
+    tr.hidden = groupVisible === 0;
+    visibleTotal += groupVisible;
   });
+  if (s.groups.length && visibleTotal === 0) {
+    const emptyTr = document.createElement('tr');
+    const emptyTd = document.createElement('td');
+    emptyTd.className = 'note';
+    emptyTd.colSpan = 7;
+    emptyTd.textContent = 'No senders match this filter.';
+    emptyTr.appendChild(emptyTd);
+    table.appendChild(emptyTr);
+  }
   drawFirstLookButtons();
 }
 function drawFirstLookButtons() {
@@ -3148,7 +3234,9 @@ function firstLookAct(kind) {
 }
 function firstLookConfirmAsk(m) {
   firstLookPending = { token: m.token };
-  const verb = { trash: `Move ${m.total} mails to Trash: `, archive: `Archive ${m.total} mails: `, tag: `Tag ${m.total} mails: ` }[m.kind] || '';
+  const scope = m.scope || 'all ticked rows';
+  const countText = `${m.total} ${m.total === 1 ? 'mail' : 'mails'} (${scope})`;
+  const verb = { trash: `Move ${countText} to Trash: `, archive: `Archive ${countText}: `, tag: `Tag ${countText}: ` }[m.kind] || '';
   const parts = (m.senders || []).map(s => `${s.count} from ${s.sender}${s.tag ? ` (tag ${s.tag})` : ''}`);
   $('first-look-confirm-text').textContent = verb + parts.join('; ') + '.';
   $('first-look-confirm').hidden = false;
@@ -3185,6 +3273,8 @@ function renderFirstLook(m) {
   }
   if (m.state === 'ready') {
     firstLook = m;
+    firstLookFilter = 'all';
+    if ($('first-look-kind-filter')) $('first-look-kind-filter').value = 'all';
     firstLookTicked = new Set(m.screen.groups.flatMap(g => g.rows).filter(r => r.ticked).map(r => r.key));
     firstLookSendTicks();                    // the server's held ticks match the panel (same look)
     firstLookBusy = false;
@@ -3209,6 +3299,8 @@ function renderFirstLook(m) {
   if (m.state === 'saved') { firstLookStatus(m.message || 'Saved your choices.'); return; }
   if (m.state === 'closed') {
     firstLook = null;
+    firstLookFilter = 'all';
+    if ($('first-look-kind-filter')) $('first-look-kind-filter').value = 'all';
     firstLookTicked = new Set();
     firstLookSendTicks();                    // no look on the panel now: sends nothing
     firstLookBusy = false;
@@ -3310,6 +3402,10 @@ $('first-look-save').onclick = () => {
   if (!firstLook || firstLookBusy) return;
   firstLookStatus('Saving…');
   send({ type: 'first_look_save', look: firstLook.look, ticked: [...firstLookTicked] });
+};
+$('first-look-kind-filter').onchange = () => {
+  firstLookFilter = $('first-look-kind-filter').value || 'all';
+  drawFirstLook();
 };
 $('first-look-later').onclick = () => { if (firstLook && !firstLookBusy) send({ type: 'first_look_dismiss', look: firstLook.look }); };
 $('first-look-trash').onclick = () => firstLookAct('trash');

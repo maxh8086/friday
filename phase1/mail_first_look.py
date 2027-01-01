@@ -20,6 +20,7 @@ PROFILE_URL = "https://gmail.googleapis.com/gmail/v1/users/me/profile"
 LABELS_URL = "https://gmail.googleapis.com/gmail/v1/users/me/labels"
 DAYS = 30                 # the window
 CAP = 5000                # the newest mails read at most
+MIN_SENDER_MAILS = 3      # senders with fewer mails in the window are excluded from First Look
 WORKERS = 4               # reads from Google at the same time
 LIST_PAGE = 500           # mails per list call
 CHUNK = 100               # mails handed to the workers between two checks of should_stop
@@ -184,13 +185,51 @@ def _why(mail_row, replied):
     return mail.keeping_reason(mail_row)
 
 
+_KIND_LABELS = {
+    "offer": ("offer", "offers"),
+    "payment": ("payment", "payments"),
+    "reminder": ("reminder", "reminders"),
+    "account": ("account", "accounts"),
+    "ticket": ("ticket", "tickets"),
+    "support": ("support", "support"),
+    "order": ("order", "orders"),
+    "learning": ("learning", "learning"),
+    "job reply": ("job reply", "job replies"),
+    "other": ("other", "other"),
+}
+_KEPT_KIND_ORDER = ("payment", "reminder", "account", "ticket", "support", "order", "learning", "job reply", "other")
+
+
+def _plural_kind(kind, count):
+    singular, plural = _KIND_LABELS[kind]
+    return f"{count} {singular if count == 1 else plural}"
+
+
+def _content_summary(kind_counts, moves_count, kept_count):
+    if moves_count > 0:
+        parts = [f"{_plural_kind('offer', moves_count)} (moves)"]
+        if kept_count > 0:
+            kept_bits = [_plural_kind(k, kind_counts[k]) for k in _KEPT_KIND_ORDER if kind_counts.get(k)]
+            parts.append(f"{', '.join(kept_bits)} (kept)")
+        return " | ".join(parts)
+    named_kept = [_plural_kind(k, kind_counts[k]) for k in _KEPT_KIND_ORDER if k != "other" and kind_counts.get(k)]
+    if named_kept:
+        if kind_counts.get("other"):
+            named_kept.append(_plural_kind("other", kind_counts["other"]))
+        return f"{', '.join(named_kept)} (kept)"
+    return f"{kept_count} kept"
+
+
 def _sender(address, mails, replied, tags):
     """What the screen needs about one sender's mails in the window."""
     times = [m["received"] for m in mails]
     tag_counts = Counter(label for m in mails for label in set(m["labels"]) if label in tags)
     top_id, top_count = max(sorted(tag_counts.items()), key=lambda kv: kv[1]) if tag_counts else (None, 0)
     reasons = [why for why in (_why(m, replied) for m in mails) if why]
+    kind_counts = Counter(mail.classify_kind(m) for m in mails)
     n = len(mails)
+    moves_count = sum(c for k, c in kind_counts.items() if mail.is_movable_kind(k))
+    kept_count = n - moves_count
     unread = sum(1 for m in mails if m["unread"])
     states = Counter(_state(m["labels"]) for m in mails)
     return {
@@ -201,6 +240,8 @@ def _sender(address, mails, replied, tags):
         "promo": sum(1 for m in mails if m["category"] in ("promotions", "social")),
         "top_id": top_id, "top_count": top_count, "tag_name": tags.get(top_id, "") if top_id else "",
         "reason": min(reasons, key=REASON_ORDER.index) if reasons else "",
+        "kinds": dict(kind_counts), "moves_count": moves_count, "kept_count": kept_count,
+        "content_summary": _content_summary(kind_counts, moves_count, kept_count),
     }
 
 
@@ -230,7 +271,9 @@ def _row(group, s, tags_for_row=None):
     row = {"key": f"{group}:{s['address']}", "address": s["address"], "sender": s["name"], "count": n,
            "percent": _percent(s[share_field], n), "action": action, "tag": "", "reason": s["reason"],
            "ids": list(s["ids"]), "refused_before": False,
-           "matched": s[matched_field] if matched_field else 0}
+           "matched": s[matched_field] if matched_field else 0,
+           "kinds": dict(s["kinds"]), "moves_count": s["moves_count"], "kept_count": s["kept_count"],
+           "content_summary": s["content_summary"]}
     if group == "archive":
         row["ticked"] = not s["reason"]
     else:
@@ -243,7 +286,9 @@ def _tag_row(s, tags):
     return {"key": f"tag:{s['address']}", "address": s["address"], "sender": s["name"], "count": n,
             "percent": _percent(s["top_count"], n), "action": f"tag:{s['top_id']}", "tag": s["tag_name"],
             "ticked": n >= 10 and s["span"] and _at_least(s["top_count"], n, 90), "refused_before": False,
-            "reason": "", "ids": list(s["ids"]), "matched": s["top_count"]}
+            "reason": "", "ids": list(s["ids"]), "matched": s["top_count"],
+            "kinds": dict(s["kinds"]), "moves_count": s["moves_count"], "kept_count": s["kept_count"],
+            "content_summary": s["content_summary"]}
 
 
 def _with_choice(row, choices):
@@ -281,7 +326,8 @@ def analyse(rows, replied, tags, choices, sender_tags=None):
     by_address = {}
     for row in rows:
         by_address.setdefault(row["address"], []).append(row)
-    senders = [_sender(address, mails, replied, tags) for address, mails in by_address.items()]
+    eligible = {address: mails for address, mails in by_address.items() if len(mails) >= MIN_SENDER_MAILS}
+    senders = [_sender(address, mails, replied, tags) for address, mails in eligible.items()]
     states = Counter(_state(row["labels"]) for row in rows)
     total = len(rows)
     shares = _shares({k: states[k] for k in ("trash", "inbox", "archived", "spam")}, total)

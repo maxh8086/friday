@@ -304,6 +304,38 @@ def keeping_reason(mail_row):
     return ""
 
 
+KEEPING_KINDS = tuple(kind for kind, _terms in _KEEPING)
+VALID_KINDS = KEEPING_KINDS + ("offer", "other")
+_OFFER_TERMS = ("offer", "sale", "discount", "coupon", "voucher", "promo", "promo code", "deal", "clearance",
+                "cashback", "flash sale", "mega sale", "ऑफ़र", "ऑफर", "सेल", "छूट", "कूपन")
+_OFFER_PATTERNS = [re.compile(rf"(?<![{_EDGE}]){re.escape(term)}s?(?![{_EDGE}])", re.IGNORECASE)
+                   for term in _OFFER_TERMS] + [
+    re.compile(rf"(?<![{_EDGE}])\d+\s*%\s*off(?![{_EDGE}])", re.IGNORECASE),
+]
+
+
+def classify_kind(mail_row):
+    """Pure mail content classifier returning one of VALID_KINDS.
+    Checks keeping_reason first; then explicit offer terms or promotions category; defaults safely to 'other'."""
+    row = mail_row or {}
+    reason = keeping_reason(row)
+    if reason:
+        return reason
+    category = str(row.get("category") or "").lower()
+    labels = set(row.get("labels") or ())
+    subject = str(row.get("subject") or "")
+    if category == "promotions" or "CATEGORY_PROMOTIONS" in labels:
+        return "offer"
+    if any(pattern.search(subject) for pattern in _OFFER_PATTERNS):
+        return "offer"
+    return "other"
+
+
+def is_movable_kind(kind):
+    """True only for explicit 'offer' mail; 'other' and all keeping kinds stay kept."""
+    return kind == "offer"
+
+
 def today(now=None):
     """Today's inbox mails as {"mails": [...], "more": bool}: one list call, then one metadata call per mail."""
     now = google_auth.naive_local(now) if now is not None else datetime.now()
