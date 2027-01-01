@@ -212,3 +212,36 @@ def test_informed_exchange_line_is_bare_and_summarised():
                       pdf=lambda url: "Filing text", summarise=lambda text, model: "Summary of the filing.")
     assert "Summary of the filing." in waiting["line"]
     assert waiting["unclear"] is False
+
+
+OCR = "[scanned, OCR] "
+
+
+def test_summary_from_ocr_is_marked_and_the_prefix_is_not_spoken():
+    seen = []
+
+    def summarise(text, model):
+        seen.append(text)
+        return "Example Industries Limited declared a dividend of Rs 2 per share."
+    item = _item(text="Example Industries Limited has informed the Exchange about Dividend", category="Dividend")
+    [waiting] = _poll({"nse": [item]}, datetime(2027, 1, 5, 10, 0, tzinfo=IST), _state(),
+                      pdf=lambda url: OCR + "Example dividend Rs 2", summarise=summarise)
+    assert seen == ["Example dividend Rs 2"]
+    assert " (scanned, read by OCR) (NSE, " in waiting["line"]
+    assert "OCR]" not in waiting["line"] and "[scanned" not in waiting["line"]
+
+
+def test_text_layer_summary_is_not_marked():
+    item = _item(text="Example Industries Limited has informed the Exchange about Dividend", category="Dividend")
+    [waiting] = _poll({"nse": [item]}, datetime(2027, 1, 5, 10, 0, tzinfo=IST), _state(),
+                      pdf=lambda url: "Filing text", summarise=lambda text, model: "Summary of the filing.")
+    assert "scanned" not in waiting["line"]
+
+
+def test_rating_direction_from_ocr_is_marked_and_the_prefix_is_not_spoken():
+    item = _item(text="Credit Rating assigned to the bank facilities", category="Credit Rating", link=PDF_LINK)
+    [waiting] = _poll({"nse": [item]}, datetime(2027, 1, 5, 10, 0, tzinfo=IST), _state(),
+                      pdf=lambda url: OCR + "the rating has been upgraded to AA-")
+    assert "Rating upgrade. " in waiting["line"]
+    assert "(scanned, read by OCR) (NSE, 10:00)" in waiting["line"]
+    assert "OCR]" not in waiting["line"]

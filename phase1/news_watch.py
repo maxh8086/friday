@@ -23,6 +23,7 @@ BARE = 25        # feed text shorter than this, after the company's name, is "ba
 INFORMED = re.compile(r"^.*?has (?:informed|submitted)(?: to)? the exchange(?: about| regarding)?", re.IGNORECASE)
 NOISE = re.compile(r"[\"'“”‘’.,:;()\[\]\-–—]")
 PREFIX = {"downgrade": "WARNING, rating downgrade. ", "upgrade": "Rating upgrade. ", "reaffirmed": "Rating reaffirmed. "}
+OCR_MARK = "(scanned, read by OCR)"   # after a line whose detail or direction came from OCR text
 LEAD = {"evening": "Company news for today.", "morning": "Company news since last evening.",
         "weekly": "Company news for the week."}
 LEAD_HI = {"evening": "आज की कंपनी खबरें।", "morning": "कल शाम से की कंपनी खबरें।",
@@ -81,31 +82,38 @@ def _bare(item, company):
 
 def _line(item, company, moment, model, pdf, summarise):
     """(line, unclear, filing) for one item: its detail, a PDF summary when the text is bare, and the rating prefix.
-    An Economic Times item is never bare-checked: it has no PDF."""
+    An Economic Times item is never bare-checked: it has no PDF. Text read by OCR is marked in the line and its prefix
+    is never spoken."""
     bare = item.source != "et" and _bare(item, company)
     rating = item.category.startswith("Credit Rating")
     direction = news_rules.rating_direction(item.text) if rating else ""
     filing = ""
     if (bare or (rating and not direction)) and item.source != "et" and item.link.lower().endswith(".pdf"):
         filing = pdf(item.link)
+    scanned = filing.startswith(news_text.OCR_PREFIX)
+    body = filing[len(news_text.OCR_PREFIX):] if scanned else filing
+    ocr = False
     detail = item.text
     unclear = False
     if bare:
-        summary = summarise(filing, model) if filing else ""
+        summary = summarise(body, model) if filing else ""
         if summary:
             detail = summary
+            ocr = scanned
         else:
             unclear = True
     prefix = ""
     if rating:
         if not direction and filing:
-            direction = news_rules.rating_direction(filing)
+            direction = news_rules.rating_direction(body)
+            ocr = ocr or (scanned and bool(direction))
         if direction:
             prefix = PREFIX[direction]
         else:
             prefix = "Rating direction unavailable. "
             unclear = True
-    text = f"{company.name}: {news_rules.label(item)}. {prefix}{detail} " \
+    marker = f" {OCR_MARK}" if ocr else ""
+    text = f"{company.name}: {news_rules.label(item)}. {prefix}{detail}{marker} " \
            f"({news_feeds.NAMES[item.source]}, {_hhmm(item.at, moment)})"
     return text, unclear, (filing[:8000] if unclear else "")
 

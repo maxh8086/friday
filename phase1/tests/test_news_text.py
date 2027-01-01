@@ -93,3 +93,164 @@ def test_pdf_feed_error_is_empty():
         raise news_feeds.FeedError("too large")
 
     assert news_text.pdf_text("https://nsearchives.nseindia.com/corporate/EXAMPLE_x.pdf", fetch=fetch) == ""
+
+
+# Filing PDFs: pdfplumber reads the text layer, pypdfium2 renders scans, docTR reads them. Every library is a fake here.
+
+import io
+import sys
+import types
+
+import numpy as np
+
+URL = "https://nsearchives.nseindia.com/corporate/EXAMPLE_x.pdf"
+PDF = b"%PDF-1.4 fake"
+
+
+def _fetch(data=PDF):
+    return lambda url, limit: data
+
+
+class _Page:
+    def __init__(self, text):
+        self._text = text
+
+    def extract_text(self):
+        return self._text
+
+
+class _Doc:
+    def __init__(self, pages, encryption=None):
+        self.pages = pages
+        self.doc = types.SimpleNamespace(encryption=encryption)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+
+def _fake_pdfplumber(monkeypatch, pages, encryption=None):
+    module = types.ModuleType("pdfplumber")
+    module.open = lambda stream: _Doc([_Page(text) for text in pages], encryption)
+    monkeypatch.setitem(sys.modules, "pdfplumber", module)
+
+
+def _no_ocr(monkeypatch):
+    monkeypatch.setattr(news_text, "_render", lambda data: pytest.fail("OCR must not run"))
+    monkeypatch.setattr(news_text, "_recognise", lambda images: pytest.fail("OCR must not run"))
+
+
+def test_text_layer_is_read_and_whitespace_collapsed(monkeypatch):
+    _fake_pdfplumber(monkeypatch, ["Example   Industries\n Limited", "dividend Rs 2"])
+    _no_ocr(monkeypatch)
+    assert news_text.pdf_text(URL, fetch=_fetch()) == "Example Industries Limited dividend Rs 2"
+
+
+def test_only_the_first_ten_pages_are_read(monkeypatch):
+    _fake_pdfplumber(monkeypatch, [f"page{i}" for i in range(1, 13)])
+    _no_ocr(monkeypatch)
+    text = news_text.pdf_text(URL, fetch=_fetch())
+    assert "page10" in text and "page11" not in text
+
+
+def test_text_is_capped_at_8000_characters(monkeypatch):
+    _fake_pdfplumber(monkeypatch, ["word " * 5000])
+    _no_ocr(monkeypatch)
+    assert len(news_text.pdf_text(URL, fetch=_fetch())) == 8000
+
+
+def test_encrypted_pdf_is_empty_without_ocr(monkeypatch):
+    _fake_pdfplumber(monkeypatch, ["secret"], encryption=("R", "O"))
+    _no_ocr(monkeypatch)
+    assert news_text.pdf_text(URL, fetch=_fetch()) == ""
+
+
+def test_missing_pdfplumber_is_empty(monkeypatch):
+    monkeypatch.setitem(sys.modules, "pdfplumber", None)
+    assert news_text.pdf_text(URL, fetch=_fetch()) == ""
+
+
+def test_scan_is_ocr_read_with_prefix(monkeypatch):
+    _fake_pdfplumber(monkeypatch, ["", "  "])
+    monkeypatch.setattr(news_text, "_render", lambda data: ["page-image-1", "page-image-2"])
+    monkeypatch.setattr(news_text, "_recognise", lambda images: "Example  dividend Rs 2")
+    assert news_text.pdf_text(URL, fetch=_fetch()) == "[scanned, OCR] Example dividend Rs 2"
+
+
+def test_ocr_text_with_prefix_stays_within_8000(monkeypatch):
+    _fake_pdfplumber(monkeypatch, [""])
+    monkeypatch.setattr(news_text, "_render", lambda data: ["image"])
+    monkeypatch.setattr(news_text, "_recognise", lambda images: "word " * 5000)
+    text = news_text.pdf_text(URL, fetch=_fetch())
+    assert text.startswith(news_text.OCR_PREFIX) and len(text) <= 8000
+
+
+def test_ocr_failure_is_empty(monkeypatch):
+    _fake_pdfplumber(monkeypatch, [""])
+    monkeypatch.setattr(news_text, "_render", lambda data: ["image"])
+
+    def broken(images):
+        raise RuntimeError("model download failed")
+    monkeypatch.setattr(news_text, "_recognise", broken)
+    assert news_text.pdf_text(URL, fetch=_fetch()) == ""
+
+
+def test_render_takes_five_pages_at_about_200_dpi(monkeypatch):
+    rendered = []
+
+    class _Bitmap:
+        def to_pil(self):
+            return self
+
+        def convert(self, mode):
+            return f"rgb-{mode}"
+
+    class _Page:
+        def __init__(self, index):
+            self.index = index
+
+        def render(self, scale):
+            rendered.append((self.index, round(scale * 72)))
+            return _Bitmap()
+
+    class _PdfDocument:
+        def __init__(self, data):
+            self.pages = [_Page(i) for i in range(9)]
+
+        def __len__(self):
+            return len(self.pages)
+
+        def __getitem__(self, index):
+            return self.pages[index]
+
+        def close(self):
+            pass
+
+    module = types.ModuleType("pypdfium2")
+    module.PdfDocument = _PdfDocument
+    monkeypatch.setitem(sys.modules, "pypdfium2", module)
+    images = news_text._render(PDF)
+    assert images == ["rgb-RGB"] * 5
+    assert [index for index, _ in rendered] == [0, 1, 2, 3, 4]
+    assert all(dpi == 200 for _, dpi in rendered)
+
+
+def test_predictor_is_built_once_and_lazily(monkeypatch):
+    built = []
+    models = types.ModuleType("doctr.models")
+
+    def ocr_predictor(pretrained):
+        built.append(pretrained)
+        return lambda images: types.SimpleNamespace(render=lambda: f"read {len(images)} pages")
+    models.ocr_predictor = ocr_predictor
+    doctr = types.ModuleType("doctr")
+    doctr.models = models
+    monkeypatch.setitem(sys.modules, "doctr", doctr)
+    monkeypatch.setitem(sys.modules, "doctr.models", models)
+    monkeypatch.setattr(news_text, "_PREDICTOR", [])
+    assert built == []
+    assert news_text._recognise([np.zeros((4, 4, 3), dtype=np.uint8)]) == "read 1 pages"
+    assert news_text._recognise([np.zeros((4, 4, 3), dtype=np.uint8)]) == "read 1 pages"
+    assert built == [True]
