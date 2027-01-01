@@ -161,3 +161,12 @@ def test_the_mail_pane_follows_the_system_theme():
     assert names
     for name in names:
         assert mail_css.count(f"{name}:") == 2, name     # one light value, one dark value
+
+
+def test_first_look_columns_sit_together_and_scroll_sideways_when_narrow():
+    for name in ("next.html", "index.html"):
+        text = (Path(__file__).parent.parent / "hud" / name).read_text(encoding="utf-8")
+        assert ".mailpane #first-look-table { table-layout: auto; }" in text, name
+        assert "#first-look-table td { white-space: nowrap;" in text, name
+        assert "#first-look-table td:nth-child(-n+3) { width: 1%; }" in text, name
+        assert "#first-look-table td:nth-child(4) { width: 30%; }" not in text, name

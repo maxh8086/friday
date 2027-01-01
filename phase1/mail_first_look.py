@@ -14,6 +14,7 @@ from concurrent.futures import ThreadPoolExecutor
 import google_auth
 import kb_store
 import mail
+import mail_tags as mt
 
 PROFILE_URL = "https://gmail.googleapis.com/gmail/v1/users/me/profile"
 LABELS_URL = "https://gmail.googleapis.com/gmail/v1/users/me/labels"
@@ -255,9 +256,28 @@ def _with_choice(row, choices):
     return row
 
 
-def analyse(rows, replied, tags, choices):
+def _tag_action(action):
+    """The action as mail_tags names it: tag:<id> is label:<id>."""
+    return "label:" + action[len("tag:"):] if action.startswith("tag:") else action
+
+
+def _defaults(s, action):
+    """What Friday concluded for one row: the protection of a protected sender (its "Not to do" default), and what the
+    row would do (its "To do" default) unless the protection already names that action."""
+    out = []
+    if s["reason"]:
+        out.append({"col": "not", "tag": "trash", "why": s["reason"]})
+    if action and not (s["reason"] and _tag_action(action) == "trash"):
+        out.append({"col": "do", "tag": _tag_action(action), "why": "what you did"})
+    return out
+
+
+def analyse(rows, replied, tags, choices, sender_tags=None):
     """The screen for the window's mail (see the design's "The template"). rows are mail.fetch rows, replied the
-    thread ids you answered, tags {label id: name}, choices {(address, action): "confirmed" | "refused"}."""
+    thread ids you answered, tags {label id: name}, choices {(address, action): "confirmed" | "refused"}, sender_tags
+    {address: [(col, tag, state), ...]} (kb_store.sender_tags). Each row gains its saved "tags" and its "defaults";
+    your tags set the start state (blocked unticked, wanted ticked) whatever the choices say."""
+    sender_tags = sender_tags or {}
     by_address = {}
     for row in rows:
         by_address.setdefault(row["address"], []).append(row)
@@ -278,6 +298,16 @@ def analyse(rows, replied, tags, choices):
         fit = _fit(s)
         if fit is not None:
             grouped[fit].append(_with_choice(_row(fit, s), choices))
+    sender_of = {s["address"]: s for s in senders}
+    for group_rows in grouped.values():
+        for row in group_rows:
+            mine = [tuple(t) for t in sender_tags.get(row["address"], [])]
+            row["tags"] = mine
+            row["defaults"] = _defaults(sender_of[row["address"]], row["action"])
+            if row["action"] and mt.blocked(mine, _tag_action(row["action"])):
+                row["ticked"] = False
+            elif row["action"] and mt.wanted(mine, _tag_action(row["action"])):
+                row["ticked"] = True
     out_groups = []
     for group in GROUP_ORDER:
         members = sorted(grouped[group], key=lambda r: (-r["count"], r["address"]))
@@ -327,31 +357,36 @@ def picked(screen, kind, ticked_keys):
     return out
 
 
-def fresh_mails(rows, kind, replied, should_stop=None):
+def fresh_mails(rows, kind, replied, should_stop=None, tags=None):
     """Re-reads the mails of the rows for one button now and keeps those that still need the change:
     [(action, label or None, [mail rows])]. trash: not already in Trash or Spam, not protected, not job mail.
     archive: still in the inbox. tag: not already carrying the tag, not in Trash or Spam. A mail that is gone or
-    cannot be read is skipped. Reads only."""
+    cannot be read is skipped. tags is {address: [(col, tag, state), ...]}: a sender with "Not to do" for the action
+    is left out whole; with your override (mail_tags.overridden) trash and archive ignore the protection and the
+    keeping checks. Reads only."""
     wanted = {"trash": lambda r: r["action"] == "trash", "archive": lambda r: r["action"] == "archive",
               "tag": lambda r: (r["action"] or "").startswith("tag:")}
     if kind not in wanted:
         raise ValueError("unknown button")
-    chosen = [r for r in rows if wanted[kind](r)]
+    tags = tags or {}
+    chosen = [r for r in rows if wanted[kind](r)
+              and not mt.blocked(tags.get(r.get("address") or "", []), _tag_action(r["action"]))]
     ids = list(dict.fromkeys(mid for r in chosen for mid in r["ids"]))
     fetched, _missed = _fetch_all(ids, should_stop)
     by_id = {m["id"]: m for m in fetched}
     out = {}
     for row in chosen:
         label = row["action"][4:] if kind == "tag" else None
+        skip_checks = kind in ("trash", "archive") and mt.overridden(tags.get(row.get("address") or "", []))
         for mid in row["ids"]:
             m = by_id.get(mid)
             if m is None:
                 continue
             labels = m["labels"]
             if kind == "trash":
-                keep = "TRASH" not in labels and "SPAM" not in labels and not _why(m, replied)
+                keep = "TRASH" not in labels and "SPAM" not in labels and (skip_checks or not _why(m, replied))
             elif kind == "archive":
-                keep = "INBOX" in labels and not mail.keeping_reason(m)
+                keep = "INBOX" in labels and (skip_checks or not mail.keeping_reason(m))
             else:
                 keep = label not in labels and "TRASH" not in labels and "SPAM" not in labels
             if keep:

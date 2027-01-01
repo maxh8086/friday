@@ -298,7 +298,7 @@ def test_the_claude_model_can_be_picked_on_the_main_screen():
 def test_the_reason_for_being_offline_is_on_screen():
     text = _next()
     assert 'id="conn-note"' in text
-    assert "$('conn-note').hidden = cls === 'ok'" in text
+    assert "if (cls === 'ok' || cls === 'demo') note.hidden = cls === 'ok';" in text
 
 
 def test_study_this_week_is_on_screen():
@@ -368,3 +368,82 @@ def test_friday_lines_link_only_the_exchange_and_economic_times_hosts():
 def test_addline_linkifies_friday_text_after_escaping_and_not_the_owners():
     text = NEXT.read_text(encoding="utf-8")
     assert "m.who === 'you' ? esc(m.text) : linkify(esc(m.text))" in text
+
+
+def test_clock_is_slim_and_the_mail_panel_starts_below_the_top_bar():
+    text = (Path(__file__).parent.parent / "hud" / "next.html").read_text(encoding="utf-8")
+    assert "body .clock .t,body .clock .d{line-height:1!important}" in text
+    assert "body .clock .d{font-size:11px!important" in text
+    assert "top:58px!important" not in text
+    assert "['body>.nav', 'body>.eng', 'body>.clock', 'body>.gear']" in text
+
+
+def test_light_theme_borders_are_white_with_a_soft_glow():
+    text = (Path(__file__).parent.parent / "hud" / "next.html").read_text(encoding="utf-8")
+    block = text[text.index('<style id="next-white">'):]
+    block = block[:block.index("</style>")]
+    for part in ("body.lt .clock", 'body.lt button[aria-pressed="true"]:not(.unread-zero)', "body.lt .log .msg.me",
+                 "body.lt select", "border-color:#fff!important"):
+        assert part in block, part
+    assert "#3d47b8" not in block
+    assert "--bar-low" in text
+
+
+def test_selected_tabs_and_clock_text_glow_in_the_light_theme():
+    text = (Path(__file__).parent.parent / "hud" / "next.html").read_text(encoding="utf-8")
+    block = text[text.index('<style id="next-white">'):]
+    block = block[:block.index("</style>")]
+    rule = next(line for line in block.splitlines() if "text-shadow:" in line)
+    for part in ("body.lt .clock .t", "body.lt .clock .d", 'button[aria-selected="true"]', 'button[aria-pressed="true"]'):
+        assert part in rule, part
+
+
+def test_a_button_text_glows_while_it_is_clicked():
+    text = (Path(__file__).parent.parent / "hud" / "next.html").read_text(encoding="utf-8")
+    assert "body button:active:not(:disabled),body.lt button:active:not(:disabled){text-shadow:" in text
+
+
+def test_the_top_frame_border_curves_around_the_globe():
+    text = (Path(__file__).parent.parent / "hud" / "next.html").read_text(encoding="utf-8")
+    assert "function heroArc(" in text
+    assert ".hero-arc{position:absolute;overflow:hidden;pointer-events:none" in text
+    body = text[text.index("function notch()"):]
+    assert "heroArc(cx,cy,z)" in body[:body.index("new ResizeObserver(notch)")]
+
+
+def test_offline_is_said_once_in_thin_neon_red_on_the_talk_button():
+    text = (Path(__file__).parent.parent / "hud" / "next.html").read_text(encoding="utf-8")
+    assert "disconnected: 'Offline' };" in text
+    assert '.mode-pill[data-mode="offline"]{display:none!important}' in text
+    assert "body #talk.off #talk-word,body.lt #talk.off #talk-word{color:#c8002f!important;font-weight:400!important" in text
+
+
+def test_the_bridge_line_shows_in_red_only_while_the_server_answers():
+    text = (Path(__file__).parent.parent / "hud" / "next.html").read_text(encoding="utf-8")
+    body = text[text.index("function setConn(cls, text)"):]
+    body = body[:body.index("\n}")]
+    assert "fetch('/', { method: 'HEAD', cache: 'no-store' })" in body
+    assert "note.hidden = !up" in body
+    assert "body .conn-note,body.lt .conn-note{color:#ff1744!important;font-weight:300" in text
+
+
+def test_the_offline_button_has_a_crossed_red_mic():
+    text = _next()
+    assert '<path class="slash" d="M4 4l16 16"/></svg> <span id="talk-word">' in text
+    assert "#talk:not(.off) svg .slash{display:none}" in text
+    assert "body #talk.off svg,body.lt #talk.off svg{stroke:#ff1744!important" in text
+
+
+def test_the_top_frame_hint_uses_the_width_and_is_hidden_offline():
+    text = _next()
+    assert 'speaking to interrupt.<br>Headphones work best.</span>' in text
+    assert "body .hero .hint2{max-width:none!important;align-self:stretch" in text
+    assert "body.off .hero .hint2,body.off .hero .heard{visibility:hidden}" in text
+
+
+def test_services_turn_red_while_offline_on_both_pages():
+    for name in ("next.html", "index.html"):
+        page = (Path(__file__).parent.parent / "hud" / name).read_text(encoding="utf-8")
+        assert "body:has(#talk.off) .services .svc i{background:#ff1744!important" in page, name
+        assert "body:has(#talk.off) .services .svc{color:#d50032!important}" in page, name
+    assert 'body.lt .services .svc[data-state="down"] i' in _next()

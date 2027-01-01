@@ -109,6 +109,8 @@ import kb_embed        # the embedding server for meaning search, stopped when F
 import kb_store        # the saved choices of the mail first look, and the habit counts (kb_store.py)
 import kb_summaries    # habit summaries for 7 to 365 days, written by code from the counts; private (kb_summaries.py)
 import mail_first_look  # the mail first look: the last 30 days read once, the screen, the choices (mail_first_look.py)
+import mail_tags        # sender tags: "To do" and "Not to do" per sender (mail_tags.py, no model)
+import mail_tag_suggest  # sender tag suggestions from the local model, held until accepted (mail_tag_suggest.py)
 import mail_voice       # the spoken commands for the first look and the cleanup switch (mail_voice.py)
 import mail_rules       # the mail cleanup rules (M5): the run, the panel's questions and stops (mail_rules.py)
 
@@ -326,6 +328,20 @@ MAIL_MESSAGES = ("google_list", "google_action", "google_confirm_yes", "google_s
 CHANGE_LIMIT = 10                                  # mails a reminder can be made for at once
 CONFIRM_CHUNK = 50                                 # "all in this filter" is changed this many mails at a time
 CONFIRM_CAP = 1000                                 # "all in this filter" covers at most this many mails
+
+
+def _bulk_may_move(mail_row, action, replied, tags):
+    """True when "all in this filter" or a spoken group action may move this trash or archive mail. A sender with
+    "Not to do" for the action is left out whole; your override lets protected mail go; otherwise the protection (for
+    trash) and the kinds of mail that are kept stay. tags is kb_store.sender_tags(), read once per request."""
+    mine = tags.get(mail_row.get("address") or "", [])
+    if mail_tags.blocked(mine, action):
+        return False
+    if mail_tags.overridden(mine):
+        return True
+    if action == "trash" and mail.protected(mail_row, replied):
+        return False
+    return not mail.keeping_reason(mail_row)
 STALE_TEXT = "That list is out of date. Open your mail again."
 BUSY_MAIL_TEXT = "I'm still working on the last mail action."
 FIRST_LOOK_LINE = "I'm reading your last 30 days of mail. Nothing will be changed."
@@ -342,7 +358,7 @@ MAIL_RULES_REQUEST = re.compile(
     r"|(?:mere )?(?:mail|email)s? ke niyam dikhao"
     r"|(?:mail|email)s? rules dikhao")
 FIRST_LOOK_MESSAGES = ("first_look_run", "first_look_save", "first_look_dismiss", "first_look_act",
-                       "first_look_confirm_yes", "first_look_ticks")
+                       "first_look_confirm_yes", "first_look_ticks", "first_look_tags")
 # The spoken commands for the first look and the cleanup switch (mail_voice.py; spec 2027-01-01): the look must be open
 VOICE_LOOK_FIRST = ("Say \"look at my mail again\" first.", "पहले \"look at my mail again\" कहिए।")
 VOICE_MAIL_ASKS = ("first_look_voice", "mail_rules_on", "undo_voice")     # the yes or no questions of these commands (private turns)
@@ -1744,10 +1760,16 @@ class Friday:
         return thread
 
     def _first_look_thread(self):
+        held_lock = [True]
+
+        def release():               # once: after the read, so a new look can start while the model suggests
+            if held_lock:
+                held_lock.pop()
+                self.first_look_lock.release()
         try:
-            self._first_look_run()
+            self._first_look_run(release)
         finally:
-            self.first_look_lock.release()
+            release()
 
     def _after_connect(self):
         """Google just connected (a worker thread): a first look that waits for this account starts."""
@@ -1766,14 +1788,15 @@ class Friday:
         if await asyncio.to_thread(mail_first_look.pending):
             self.start_first_look()
 
-    def _first_look_run(self):
+    def _first_look_run(self, read_done=None):
         """The read and the screen (worker thread): reading, then ready or failed. Changes nothing in Gmail."""
         if not settings.is_personal():
             return
         self.send_from_thread({"type": "first_look", "state": "reading"})
         try:
             data = mail_first_look.read(lambda: self.quitting.is_set())   # only a server quit stops the read
-            screen = mail_first_look.analyse(data["rows"], data["replied"], data["tags"], kb_store.choices())
+            screen = mail_first_look.analyse(data["rows"], data["replied"], data["tags"], kb_store.choices(),
+                                             sender_tags=kb_store.sender_tags())
             mark_checked("mail")
         except mail_first_look.Stopped:
             self.send_from_thread({"type": "first_look", "state": "failed", "message": "Stopped reading your mail."})
@@ -1786,12 +1809,79 @@ class Friday:
             self.send_from_thread({"type": "first_look", "state": "failed", "message": FIRST_LOOK_FAILED})
             return
         self.first_look = {"id": secrets.token_hex(16), "screen": screen, "replied": data["replied"],
-                           "tags": data["tags"], "capped": data["capped"], "missed": data["missed"]}
+                           "tags": data["tags"], "capped": data["capped"], "missed": data["missed"], "tag_drafts": {},
+                           "suggestions": {}}
+        held = self.first_look
         self.send_from_thread(self.first_look_message())
         if self.clients:      # a window is open: said once, through the same path as the background announcements
             text = (f"I looked at your last 30 days of mail: {screen['total']} mails from {screen['senders']} senders. "
                     "Nothing has been changed. My suggestions are on the screen.")
             asyncio.run_coroutine_threadsafe(self._say_first_look(text), self.loop).result(timeout=10)
+        if read_done:
+            read_done()
+        self._first_look_suggest(held, data["rows"])     # the same worker thread, after the screen is sent
+
+    def _first_look_suggest(self, held, rows):
+        """Asks the local model for tag suggestions on the held look (worker thread), then sends them. Nothing is saved
+        or ticked. A newer look discards these results."""
+        try:
+            raw = mail_tag_suggest.suggest(self._suggest_senders(held, rows),
+                                           should_stop=lambda: self.quitting.is_set() or self.first_look is not held)
+            kept = self._kept_suggestions(held, raw)
+        except Exception as error:   # the type only: an error text can hold a sender or a subject
+            log.error("Tag suggestions failed: %s", type(error).__name__)
+            kept = {}
+        if self.first_look is not held:
+            return
+        held["suggestions"] = kept
+        self.send_from_thread({"type": "first_look_suggestions", "look": held["id"],
+                               "suggestions": {a: [list(p) for p in ps] for a, ps in kept.items()}})
+
+    @staticmethod
+    def _suggest_senders(held, rows):
+        """The senders on the held screen, for the model: address, name, mail count, what you did, and the subjects."""
+        did = {}
+        for group in held["screen"]["groups"]:
+            for row in group["rows"]:
+                action = row.get("action") or ""
+                did.setdefault(row["address"], "label" if action.startswith("tag:") else (action or "none"))
+        senders = {}
+        for row in rows:
+            address = row.get("address") or ""
+            if not address or address not in did:
+                continue
+            s = senders.setdefault(address, {"address": address, "name": row.get("sender") or "", "count": 0,
+                                             "did": did[address], "subjects": []})
+            s["count"] += 1
+            if row.get("subject"):
+                s["subjects"].append(row["subject"])
+        return list(senders.values())
+
+    def _kept_suggestions(self, held, raw):
+        """The suggestions that are offered: not a tag the sender already has in any state (refused ones included),
+        not a default that is already shown, and never a "do" next to a "not" for the same action (not wins)."""
+        tags = self._sender_tags_now(held)
+        defaults = {}
+        for group in held["screen"]["groups"]:
+            for row in group["rows"]:
+                for d in row.get("defaults") or []:
+                    defaults.setdefault(row["address"], set()).add((d["col"], d["tag"]))
+        out = {}
+        for address, pairs in raw.items():
+            have = {tag for _col, tag, _state in tags.get(address, [])}
+            known = defaults.get(address, set())
+            keep = []
+            for col, tag in pairs:
+                if tag in have or (col, tag) in known or (col, tag) in keep:
+                    continue
+                if not mail_tags.clean([(col, tag, "on")], held["tags"]):
+                    continue
+                keep.append((col, tag))
+            nots = {tag for col, tag in keep if col == "not"}
+            keep = [(col, tag) for col, tag in keep if not (col == "do" and tag in nots)]
+            if keep:
+                out[address] = [[col, tag] for col, tag in keep]
+        return out
 
     async def _say_first_look(self, text):
         """Queues the spoken line. Not a background task: no toast, and announce_loop does not store it."""
@@ -1805,8 +1895,11 @@ class Friday:
                   for group in held["screen"]["groups"]]
         screen = {k: v for k, v in held["screen"].items() if k != "groups"}
         screen["groups"] = groups
-        return {"type": "first_look", "state": "ready", "look": held["id"], "screen": screen,
-                "can_change": google_auth.can_change_mail(), "capped": held["capped"], "missed": held["missed"]}
+        labels = [{"id": label_id, "name": name} for label_id, name in held["tags"].items()]
+        suggestions = {a: [list(p) for p in ps] for a, ps in (held.get("suggestions") or {}).items()}
+        return {"type": "first_look", "state": "ready", "look": held["id"], "screen": screen, "labels": labels,
+                "suggestions": suggestions, "can_change": google_auth.can_change_mail(),
+                "capped": held["capped"], "missed": held["missed"]}
 
     @staticmethod
     def _first_look_result(message, undo=False):
@@ -1839,8 +1932,64 @@ class Friday:
         return {row["key"] for group in held["screen"]["groups"] for row in group["rows"]
                 if row["action"] and row.get("ticked")}
 
+    @staticmethod
+    def _tag_action(action):
+        """The row's action as a sender tag: tag:<id> is label:<id>; trash and archive stay."""
+        return "label:" + action[len("tag:"):] if action.startswith("tag:") else action
+
+    @staticmethod
+    def _hold_tags(held, msg):
+        """A first_look_tags message: cleans the tags of one address on the held screen and holds them as a draft.
+        Nothing is saved. Returns the reply, or None when the address is not on the screen."""
+        address = msg.get("address")
+        rows = [row for group in held["screen"]["groups"] for row in group["rows"] if row["address"] == address]
+        raw = msg.get("tags")
+        if not isinstance(address, str) or not rows or not isinstance(raw, list):
+            return None
+        given = [tuple(t) for t in raw if isinstance(t, (list, tuple)) and len(t) == 3
+                 and all(isinstance(x, str) for x in t)]
+        tags = mail_tags.clean(given, held["tags"])
+        held.setdefault("tag_drafts", {})[address] = tags
+        now = {tag for _col, tag, _state in tags}      # a suggestion is dropped once its tag is accepted or refused
+        if held.get("suggestions", {}).get(address):
+            held["suggestions"][address] = [p for p in held["suggestions"][address] if p[1] not in now]
+            if not held["suggestions"][address]:
+                del held["suggestions"][address]
+        ticked = {}
+        for row in rows:
+            row["tags"] = [list(t) for t in tags]
+            if not row["action"]:
+                continue
+            action = Friday._tag_action(row["action"])
+            if mail_tags.blocked(tags, action):
+                row["ticked"] = False
+            elif mail_tags.wanted(tags, action):
+                row["ticked"] = True
+            ticked[row["key"]] = bool(row["ticked"])
+        return {"type": "first_look_tags", "address": address, "tags": [list(t) for t in tags], "ticked": ticked}
+
+    @staticmethod
+    def _blocked_keys(held):
+        """The keys of the held rows whose action "Not to do" holds (drafts included): never saved as confirmed."""
+        return {row["key"] for group in held["screen"]["groups"] for row in group["rows"] if row["action"]
+                and mail_tags.blocked(row.get("tags") or [], Friday._tag_action(row["action"]))}
+
+    @staticmethod
+    def _sender_tags_now(held):
+        """kb_store.sender_tags() with this look's drafts over it (the pick reads these)."""
+        tags = kb_store.sender_tags()
+        for address, draft in held.get("tag_drafts", {}).items():
+            tags[address] = list(draft)
+        return tags
+
     def _first_look_save(self, held, ticked):
-        """The Save button and "save my mail choices": the ticks are kept as the choices. Worker thread."""
+        """The Save button and "save my mail choices": the drafts of the tags are saved first, then the ticks are kept
+        as the choices (a blocked row is never saved as confirmed). Worker thread."""
+        names = {row["address"]: row["sender"] for group in held["screen"]["groups"] for row in group["rows"]}
+        for address, draft in held.get("tag_drafts", {}).items():
+            kb_store.set_sender_tags(address, names.get(address, ""), list(draft))
+        held["tag_drafts"] = {}
+        ticked = set(ticked) - self._blocked_keys(held)
         kb_store.save_choices(mail_first_look.choice_items(held["screen"], ticked))
         mail_first_look.answered()
         self._set_ticks(held, ticked)
@@ -2041,6 +2190,11 @@ class Friday:
         if held is None or (kind != "first_look_confirm_yes" and msg.get("look") != held["id"]):
             await self.send(self._first_look_result(STALE_TEXT))
             return
+        if kind == "first_look_tags":           # a tag changed on the screen: held as a draft, nothing saved
+            reply = self._hold_tags(held, msg)
+            if reply is not None:
+                await self.send(reply)
+            return
         if kind == "first_look_save":
             await asyncio.to_thread(self._first_look_save, held, self._ticked(msg))
             await self.send({"type": "first_look", "state": "saved", "message": "Saved your choices."})
@@ -2095,7 +2249,8 @@ class Friday:
     def _first_look_pick(self, emit, held, button, ticked):
         """Re-reads the ticked mails of one button and holds them for the Confirm. Reads only."""
         rows = mail_first_look.picked(held["screen"], button, ticked)
-        groups = mail_first_look.fresh_mails(rows, button, held["replied"], lambda: self.quitting.is_set()) if rows else []
+        groups = mail_first_look.fresh_mails(rows, button, held["replied"], lambda: self.quitting.is_set(),
+                                             tags=self._sender_tags_now(held)) if rows else []
         if not groups:
             emit(self._first_look_result(FIRST_LOOK_NOTHING))
             return
@@ -2481,6 +2636,7 @@ class Friday:
         self.mail_confirm = None                       # one use
         action, found_ids, total = pending["action"], pending["ids"], len(pending["ids"])
         replied = mail.replied_threads() if action == "trash" else set()
+        tags = kb_store.sender_tags()                 # read once for this request
         batch = mail_actions.new_batch()
         done_all, failed_total, left, stopped, processed = [], 0, 0, False, 0
         for start in range(0, total, CONFIRM_CHUNK):
@@ -2490,9 +2646,8 @@ class Friday:
             fetched = self._fetch_many(found_ids[start:start + CONFIRM_CHUNK])
             found = [m for m in fetched if m is not None]
             failed_total += len(fetched) - len(found)
-            if action in ("trash", "archive"):      # the kept mail stays: protection for trash, the kinds for both
-                keep = [m for m in found if not (action == "trash" and mail.protected(m, replied))
-                        and not mail.keeping_reason(m)]
+            if action in ("trash", "archive"):      # the kept mail stays: "Not to do", protection, the kinds
+                keep = [m for m in found if _bulk_may_move(m, action, replied, tags)]
                 left += len(found) - len(keep)
             else:
                 keep = found
@@ -2630,8 +2785,8 @@ class Friday:
             protected = 0
             if name in ("trash", "archive"):       # the same checks as "all in this filter": the kept mail stays
                 replied = mail.replied_threads() if name == "trash" else set()
-                kept = [item for item in wanted if not (name == "trash" and mail.protection(item, replied))
-                        and not mail.keeping_reason(item)]
+                tags = kb_store.sender_tags()      # read once for this request
+                kept = [item for item in wanted if _bulk_may_move(item, name, replied, tags)]
                 protected, wanted = len(wanted) - len(kept), kept
             if not wanted:
                 return (mail_groups.NOTHING_TO_CHANGE_HI if hindi else mail_groups.NOTHING_TO_CHANGE), None

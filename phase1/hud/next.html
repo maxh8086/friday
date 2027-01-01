@@ -711,10 +711,22 @@ body.lt .conv textarea,body.lt .conv select,body.lt .setgrid select,body.lt .set
   .mailpane .row-act:hover:not(:disabled) { background: var(--g-line-soft); color: var(--g-text); }
   .mailpane .google-table td.first-look-group { padding-top: 12px; height: auto; color: var(--g-blue); font-size: 12px; font-weight: 500; letter-spacing: 0; text-transform: none; border-bottom: 0; }
   .mailpane .first-look-lines p { margin: 2px 0; font-size: 12px; color: var(--g-muted); overflow-wrap: anywhere; }
-  .mailpane #first-look-table th.col-tick, .mailpane #first-look-table td.col-tick { width: 3.5em; min-width: 3.5em; white-space: nowrap; }
-  .mailpane #first-look-table th:nth-child(2), .mailpane #first-look-table td:nth-child(2) { width: auto; }
-  .mailpane #first-look-table th:nth-child(3), .mailpane #first-look-table td:nth-child(3) { width: 6.5em; white-space: nowrap; }
-  .mailpane #first-look-table th:nth-child(4), .mailpane #first-look-table td:nth-child(4) { width: 30%; }
+  .mailpane #first-look-table { table-layout: auto; }
+  .mailpane #first-look-table th, .mailpane #first-look-table td { white-space: nowrap; overflow-wrap: normal; padding: 0 14px; }
+  .mailpane #first-look-table th.col-tick, .mailpane #first-look-table td.col-tick { padding: 0 4px; }
+  .mailpane #first-look-table th:nth-child(-n+3), .mailpane #first-look-table td:nth-child(-n+3) { width: 1%; }
+  .mailpane #first-look-table td.first-look-group { width: auto; }
+  .mailpane #first-look-table td.col-tags { white-space: normal; min-width: 170px; vertical-align: top; }
+  .mailpane .tag-chips { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+  .mailpane .tag-chip { display: inline-flex; align-items: center; border: 1px solid currentColor; border-radius: 999px; padding: 0 8px; font-size: 12px; line-height: 20px; }
+  .mailpane .tag-chip.tag-default { opacity: .85; }
+  .mailpane .tag-chip.tag-off { text-decoration: line-through; opacity: .6; }
+  .mailpane .tag-why { font-size: 11px; color: var(--g-muted); white-space: normal; }
+  .mailpane .tag-editor { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+  .mailpane .tag-confirm { white-space: normal; margin-top: 4px; }
+  .mailpane .tag-confirm p { margin: 0 0 4px; font-size: 12px; color: var(--g-muted); overflow-wrap: anywhere; }
+  .mailpane .tag-chip.tag-suggested { border-style: dashed; }
+  .mailpane .tag-chip.tag-suggested > * { margin-left: 5px; opacity: .75; }
   .mailpane .google-explain { margin: 0; padding: 14px 18px; border-radius: 8px; background: var(--g-surface); box-shadow: 0 1px 2px rgba(60, 64, 67, 0.3); font-size: 13px; }
   .mailpane .google-explain p { margin: 0 0 6px; }
   .mailpane .google-explain #google-explain-head { font-size: 12px; color: var(--g-muted); }
@@ -900,10 +912,22 @@ body #panel-sessions .panel::before,body #panel-sessions .panel::after,body #pan
   .mailpane .row-act:hover:not(:disabled) { background: var(--g-line-soft); color: var(--g-text); }
   .mailpane .google-table td.first-look-group { padding-top: 12px; height: auto; color: var(--g-blue); font-size: 12px; font-weight: 500; letter-spacing: 0; text-transform: none; border-bottom: 0; }
   .mailpane .first-look-lines p { margin: 2px 0; font-size: 12px; color: var(--g-muted); overflow-wrap: anywhere; }
-  .mailpane #first-look-table th.col-tick, .mailpane #first-look-table td.col-tick { width: 3.5em; min-width: 3.5em; white-space: nowrap; }
-  .mailpane #first-look-table th:nth-child(2), .mailpane #first-look-table td:nth-child(2) { width: auto; }
-  .mailpane #first-look-table th:nth-child(3), .mailpane #first-look-table td:nth-child(3) { width: 6.5em; white-space: nowrap; }
-  .mailpane #first-look-table th:nth-child(4), .mailpane #first-look-table td:nth-child(4) { width: 30%; }
+  .mailpane #first-look-table { table-layout: auto; }
+  .mailpane #first-look-table th, .mailpane #first-look-table td { white-space: nowrap; overflow-wrap: normal; padding: 0 14px; }
+  .mailpane #first-look-table th.col-tick, .mailpane #first-look-table td.col-tick { padding: 0 4px; }
+  .mailpane #first-look-table th:nth-child(-n+3), .mailpane #first-look-table td:nth-child(-n+3) { width: 1%; }
+  .mailpane #first-look-table td.first-look-group { width: auto; }
+  .mailpane #first-look-table td.col-tags { white-space: normal; min-width: 170px; vertical-align: top; }
+  .mailpane .tag-chips { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+  .mailpane .tag-chip { display: inline-flex; align-items: center; border: 1px solid currentColor; border-radius: 999px; padding: 0 8px; font-size: 12px; line-height: 20px; }
+  .mailpane .tag-chip.tag-default { opacity: .85; }
+  .mailpane .tag-chip.tag-off { text-decoration: line-through; opacity: .6; }
+  .mailpane .tag-why { font-size: 11px; color: var(--g-muted); white-space: normal; }
+  .mailpane .tag-editor { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+  .mailpane .tag-confirm { white-space: normal; margin-top: 4px; }
+  .mailpane .tag-confirm p { margin: 0 0 4px; font-size: 12px; color: var(--g-muted); overflow-wrap: anywhere; }
+  .mailpane .tag-chip.tag-suggested { border-style: dashed; }
+  .mailpane .tag-chip.tag-suggested > * { margin-left: 5px; opacity: .75; }
   .mailpane .google-explain { margin: 0; padding: 14px 18px; border-radius: 8px; background: var(--g-surface); box-shadow: 0 1px 2px rgba(60, 64, 67, 0.3); font-size: 13px; }
   .mailpane .google-explain p { margin: 0 0 6px; }
   .mailpane .google-explain #google-explain-head { font-size: 12px; color: var(--g-muted); }
@@ -1145,6 +1169,12 @@ body .skip:focus { position: absolute; left: 8px; top: 8px; z-index: 50; display
 /* the reason for being offline, shown under the service dots (hidden while connected) */
 body .conn-note { margin: 4px 0 8px; font: 400 12px/1.4 'Segoe UI', system-ui, sans-serif; color: var(--dim); text-align: center; }
 body .conn-note[hidden] { display: none; }
+/* a slim clock: tight lines, a small date and a thin ring */
+body .clock{padding:3px 12px!important;box-shadow:0 0 0 1px #dbe6ff,0 0 8px 1px rgba(140,175,255,.6)!important}
+body.lt .clock{border-width:1px!important;box-shadow:0 2px 6px rgba(28,30,80,.25)!important}
+body .clock .t,body .clock .d{line-height:1!important}
+body .clock .t{font-size:16px!important}
+body .clock .d{font-size:11px!important;margin-top:2px}
 /* three panel buttons must clear the clock on a narrow phone */
 @media (max-width: 420px) { body .nav { gap: 4px; } body .nav button { padding-left: 8px!important; padding-right: 8px!important; } }
 </style>
@@ -1157,9 +1187,9 @@ body .conn-note[hidden] { display: none; }
 <main class="grid">
  <section class="t a1 conv" aria-label="Chat"><b>Chat</b><div class="log" id="transcript"><div class="empty">Nothing yet. Press Talk or type below.</div></div><div class="cmd-cards" id="cmd-cards" aria-label="Command approvals"></div><form class="ask" id="ask"><textarea rows="3" id="ask-input" aria-label="Message" placeholder="Ask or continue… (Enter sends, Shift+Enter for a new line)"></textarea><div id="shot-preview" hidden><img alt="Picture to make notes from"><button type="button" id="shot-remove" title="Remove picture" aria-label="Remove picture">&#10005;</button></div><div class="ask-row"><button type="button" id="shot-screen" class="shot" title="Share a screenshot" aria-label="Share a screenshot"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v11H3zM8 20h8M12 16v4"/></svg></button><button type="button" id="shot-camera" class="shot" title="Take a photo" aria-label="Take a photo"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-2h6l2 2h3v11H4z"/><circle cx="12" cy="13" r="3"/></svg></button><button type="submit">Send</button></div></form></section>
  <div class="vreset"><button type="button" id="voice-reset" disabled>Reset voice lock</button><span role="status" id="voice-lock">Voice lock: waiting for someone to say Friday</span></div>
- <section class="t hero n"><p class="heard" id="heard" hidden></p><span class="hint2">Say "<span id="hint-name">Friday</span>" to talk, also while it is speaking to interrupt. Headphones work best.</span><span class="hint2 keys-hint">Tap or press <kbd>Space</kbd> to talk. <kbd>Esc</kbd> cancels.</span></section>
+ <section class="t hero n"><p class="heard" id="heard" hidden></p><span class="hint2">Say "<span id="hint-name">Friday</span>" to talk, also while it is speaking to interrupt.<br>Headphones work best.</span><span class="hint2 keys-hint">Tap or press <kbd>Space</kbd> to talk. <kbd>Esc</kbd> cancels.</span></section>
   <section class="t d2 vit" aria-label="System vitals"><b>System vitals</b><div class="vr"><div><span class="dim">Requests today</span><b id="v-today">0</b></div><svg id="sp-hourly" viewBox="0 0 92 30" aria-hidden="true"></svg></div><div class="vr"><div><span class="dim">Avg Claude reply</span><b id="v-avg">--<small>s</small></b></div><svg id="sp-replies" viewBox="0 0 92 30" aria-hidden="true"></svg></div><div class="vr"><div><span class="dim">Study streak</span><b id="v-streak">0<small>days</small></b></div><svg id="sp-streak" viewBox="0 0 92 30" aria-hidden="true"></svg></div><div class="vr"><div><span class="dim">Applications</span><b id="v-apps">0<small>sent</small></b></div><svg id="sp-pipe" viewBox="0 0 92 30" aria-hidden="true"></svg></div><div class="study"><div class="vr"><div><span class="dim">Study · this week</span> <i id="g-target">target 14h</i></div><b><span id="g-hours">0</span> <small id="g-of">of 14 hours</small></b></div><div class="bar"><div class="fill" id="g-fill" style="width:0%"></div></div><div class="ticks" id="g-ticks"></div><p class="study-hint">Say "log 45 minutes of Python" to add time.</p></div></section>
- <div class="who"><button id="mute" type="button" class="mute" aria-pressed="false" disabled><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"></svg> <span>Mute</span></button><button id="talk" type="button" class="talk"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6a3 3 0 0 1 6 0v5a3 3 0 0 1-6 0zM5 11a7 7 0 0 0 14 0M12 18v3"/></svg> <span id="talk-word">Talk</span></button><h1 id="core-name" aria-label="Friday">F.R.I.D.A.Y.</h1><div class="pills" id="pills"><span data-s="idle">Idle</span><span data-s="listening">Listening</span><span data-s="working">Thinking</span><span data-s="speaking">Speaking</span><span data-s="error">Error</span></div>
+ <div class="who"><button id="mute" type="button" class="mute" aria-pressed="false" disabled><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"></svg> <span>Mute</span></button><button id="talk" type="button" class="talk"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6a3 3 0 0 1 6 0v5a3 3 0 0 1-6 0zM5 11a7 7 0 0 0 14 0M12 18v3"/><path class="slash" d="M4 4l16 16"/></svg> <span id="talk-word">Talk</span></button><h1 id="core-name" aria-label="Friday">F.R.I.D.A.Y.</h1><div class="pills" id="pills"><span data-s="idle">Idle</span><span data-s="listening">Listening</span><span data-s="working">Thinking</span><span data-s="speaking">Speaking</span><span data-s="error">Error</span></div>
  </div>
  <div class="ring" aria-hidden="true"><i></i><b></b></div>
  <div class="orbw"><canvas id="orb" aria-hidden="true"></canvas><canvas id="brain" aria-hidden="true"></canvas></div>
@@ -1318,7 +1348,7 @@ setInterval(askMailCounts, 300000);
       <div class="first-look-lines" id="first-look-head"></div>
       <div class="google-scroll">
         <table class="google-table" id="first-look-table">
-          <thead><tr><th class="col-tick">Tick</th><th class="col-from">From</th><th>Mails</th><th>What you did</th></tr></thead>
+          <thead><tr><th class="col-tick">Tick</th><th class="col-from">From</th><th>Mails</th><th>What you did</th><th>To do</th><th>Not to do</th></tr></thead>
           <tbody id="first-look-rows"></tbody>
         </table>
       </div>
@@ -1629,7 +1659,11 @@ function send(msg) {
 const SERVER_OFFLINE_TEXT = 'Friday server is not running. Start run_hud.ps1, then try again.';
 function setConn(cls, text) {
   const c = $('conn'); c.className = 'conn ' + cls; c.textContent = text;
-  $('conn-note').hidden = cls === 'ok'; $('conn-note').textContent = text;
+  const note = $('conn-note'); note.textContent = text;
+  if (cls === 'ok' || cls === 'demo') note.hidden = cls === 'ok';
+  // the bridge line is worth showing only while the server itself answers; any reply counts
+  else fetch('/', { method: 'HEAD', cache: 'no-store' }).then(() => true, () => false)
+    .then(up => { if ($('talk').classList.contains('off')) note.hidden = !up; });
   const talk = $('talk');
   const offline = cls !== 'ok' && cls !== 'demo';
   talk.classList.toggle('off', offline);
@@ -1693,6 +1727,8 @@ function onMessage(m) {
     case 'google_progress': if (m.first_look) firstLookProgress(m); else googleProgress(m); break;
     case 'google_result': setTimeout(askMailCounts, 1500); if (m.first_look || firstLookUndo) { firstLookUndo = false; firstLookResult(m); } else googleResult(m); break;
     case 'first_look': renderFirstLook(m); break;
+    case 'first_look_tags': firstLookTagsReply(m); break;
+    case 'first_look_suggestions': firstLookSuggestionsReply(m); break;
     case 'mail_rules': renderMailRules(m); break;
     case 'first_look_confirm': firstLookConfirmAsk(m); break;
     case 'google': renderGoogleState(m); break;
@@ -1730,7 +1766,7 @@ function onMessage(m) {
 
 /* ---------- state ---------- */
 const STATUS_WORDS = { disconnected: 'server not running', idle: 'ready', listening: 'listening', working: 'thinking', speaking: 'speaking', error: 'error' };
-const TALK_WORDS = { listening: 'Send', speaking: 'Stop', disconnected: 'Server offline' };
+const TALK_WORDS = { listening: 'Send', speaking: 'Stop', disconnected: 'Offline' };
 function setState(s) {
   S.state = s;
   if (s !== 'listening') S.followUp = false;          // the follow-up flag only lasts for its listen
@@ -2576,7 +2612,217 @@ function firstLookRowEl(row) {
   tr.appendChild(googleCell(row.sender));
   tr.appendChild(googleCell(`${row.count} mails`));
   tr.appendChild(googleCell(firstLookWhat(row)));
+  tr.appendChild(firstLookTagCell(row, 'do'));
+  tr.appendChild(firstLookTagCell(row, 'not'));
   return tr;
+}
+// Sender tags (spec 2027-01-01, Step 2): "To do" and "Not to do" per sender. The server holds the drafts; this page
+// only shows them. Text is set with textContent only.
+let firstLookTagEdit = null;      // {address, col, from}: the open editor; from is the chip it changes, null for Add
+let firstLookTagConfirm = null;   // {address, col, tag, why, sender, tags}: the inline Confirm for a protected default
+let firstLookTagPending = false;  // a first_look_tags message is on its way
+const FIRST_LOOK_TAG_COLS = { do: 'To do', not: 'Not to do' };
+function firstLookRowByAddress(address) { return firstLookRows().find(r => r.address === address) || null; }
+function firstLookSameTag(a, b) { return a[0] === b[0] && a[1] === b[1] && a[2] === b[2]; }
+function firstLookTagText(tag) {
+  if (tag === 'trash') return 'Trash';
+  if (tag === 'archive') return 'Archive';
+  if (tag.startsWith('label:')) {
+    const id = tag.slice(6);
+    const label = (firstLook && firstLook.labels || []).find(l => l.id === id);
+    return `Label: ${label ? label.name : id}`;
+  }
+  return tag.startsWith('note:') ? tag.slice(5) : tag;
+}
+function firstLookReplaceTag(tags, from, tag) {
+  const out = tags.filter(t => !(from && firstLookSameTag(t, from)) && t[1] !== tag);
+  return out;
+}
+function firstLookSendTags(address, tags) {
+  if (!firstLook || firstLookTagPending) return;
+  firstLookTagPending = true;
+  firstLookTagEdit = null;
+  firstLookTagConfirm = null;
+  drawFirstLook();
+  send({ type: 'first_look_tags', look: firstLook.look, address, tags });
+}
+// The server's answer: the tags and ticks of every row of that address.
+function firstLookTagsReply(m) {
+  firstLookTagPending = false;
+  if (firstLook) {
+    firstLook.screen.groups.forEach(g => g.rows.forEach(r => {
+      if (r.address !== m.address) return;
+      r.tags = m.tags.map(t => t.slice());
+      if (r.action && m.ticked && Object.prototype.hasOwnProperty.call(m.ticked, r.key)) {
+        r.ticked = !!m.ticked[r.key];
+        if (r.ticked) firstLookTicked.add(r.key); else firstLookTicked.delete(r.key);
+      }
+    }));
+  }
+  drawFirstLook();
+}
+// Step 3: the server's suggestions for the look on screen. A newer look has its own, so another look's answer is ignored.
+function firstLookSuggestionsReply(m) {
+  if (!firstLook || m.look !== firstLook.look) return;
+  firstLook.suggestions = m.suggestions || {};
+  drawFirstLook();
+}
+// Step 3: a suggestion is a dashed chip with Accept and Reject. Accept holds the tag on and Reject holds it refused, both
+// through first_look_tags; nothing is saved or ticked until Save. Text is set with textContent only.
+function firstLookSuggestedCells(box, row, col, tags, who, busy) {
+  const list = (firstLook && firstLook.suggestions && firstLook.suggestions[row.address]) || [];
+  list.filter(p => p[0] === col).forEach(p => {
+    const tag = p[1];
+    const text = firstLookTagText(tag);
+    const chip = firstLookTagChip(text, 'tag-suggested');
+    const word = document.createElement('span');
+    word.className = 'tag-why';
+    word.textContent = ' suggested';
+    chip.appendChild(word);
+    box.appendChild(chip);
+    const rest = firstLookReplaceTag(tags, null, tag);
+    box.appendChild(firstLookTagButton('Accept', `Accept suggested ${text} for ${who}`,
+      () => firstLookSendTags(row.address, [...rest, [col, tag, 'on']]), busy));
+    box.appendChild(firstLookTagButton('Reject', `Reject suggested ${text} for ${who}`,
+      () => firstLookSendTags(row.address, [...rest, [col, tag, 'refused']]), busy));
+  });
+}
+function firstLookTagChip(text, extraClass) {
+  const chip = document.createElement('span');
+  chip.className = `tag-chip ${extraClass}`;
+  chip.textContent = text;
+  return chip;
+}
+function firstLookTagButton(text, label, onClick, busy) {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.textContent = text;
+  b.setAttribute('aria-label', label);
+  b.disabled = busy;
+  b.addEventListener('click', onClick);
+  return b;
+}
+function firstLookTagEditor(row, col, tags, who) {
+  const wrap = document.createElement('div');
+  wrap.className = 'tag-editor';
+  const select = document.createElement('select');
+  select.setAttribute('aria-label', `Tag for ${who}`);
+  const options = [['trash', 'Trash'], ['archive', 'Archive']];
+  (firstLook.labels || []).forEach(l => options.push([`label:${l.id}`, `Label: ${l.name}`]));
+  options.push(['note', 'Note']);
+  options.forEach(([value, text]) => {
+    const o = document.createElement('option');
+    o.value = value;
+    o.textContent = text;
+    select.appendChild(o);
+  });
+  const from = firstLookTagEdit.from;
+  if (from) {
+    const isNote = from[1].startsWith('note:');
+    select.value = isNote ? 'note' : from[1];
+  }
+  const note = document.createElement('input');
+  note.type = 'text';
+  note.maxLength = 60;
+  note.setAttribute('aria-label', `Note for ${who}`);
+  note.placeholder = 'Note, 60 characters';
+  if (from && from[1].startsWith('note:')) note.value = from[1].slice(5);
+  const sync = () => { note.hidden = select.value !== 'note'; };
+  select.addEventListener('change', sync);
+  sync();
+  const busy = firstLookBusy || firstLookTagPending;
+  const ok = firstLookTagButton(from ? 'Save' : 'Add', `${from ? 'Save' : 'Add'} ${FIRST_LOOK_TAG_COLS[col]} for ${who}`, () => {
+    let tag = select.value;
+    if (tag === 'note') {
+      const text = note.value.replace(/\s+/g, ' ').trim().slice(0, 60).trim();
+      if (!text) { note.focus(); return; }
+      tag = `note:${text}`;
+    }
+    firstLookSendTags(row.address, [...firstLookReplaceTag(tags, from, tag), [col, tag, 'on']]);
+  }, busy);
+  const cancel = firstLookTagButton('Cancel', `Cancel for ${who}`, () => { firstLookTagEdit = null; drawFirstLook(); }, busy);
+  wrap.append(select, note, ok, cancel);
+  return wrap;
+}
+// One cell of "To do" or "Not to do": Friday's default chips (locked, with an override), your chips (remove, or press
+// the text to change), an Add editor, and the inline Confirm for overriding the protected trash default.
+function firstLookTagCell(row, col) {
+  const td = document.createElement('td');
+  td.className = 'col-tags';
+  const tags = (row.tags || []).map(t => t.slice());
+  const who = row.sender || 'sender';
+  const busy = firstLookBusy || firstLookTagPending;
+  const box = document.createElement('div');
+  box.className = 'tag-chips';
+  (row.defaults || []).filter(d => d.col === col).forEach(d => {
+    const text = firstLookTagText(d.tag);
+    const overridden = tags.some(t => firstLookSameTag(t, [col, d.tag, 'off']));
+    if (overridden) {
+      box.appendChild(firstLookTagChip(text, 'tag-off'));
+      box.appendChild(firstLookTagButton('Restore', `Restore Friday's default ${text} for ${who}`,
+        () => firstLookSendTags(row.address, tags.filter(t => !firstLookSameTag(t, [col, d.tag, 'off']))), busy));
+      return;
+    }
+    box.appendChild(firstLookTagChip(text, 'tag-default'));
+    const why = document.createElement('span');
+    why.className = 'tag-why';
+    why.textContent = d.why || '';
+    box.appendChild(why);
+    box.appendChild(firstLookTagButton('Override', `Override Friday's default ${text} for ${who}`, () => {
+      if (col === 'not' && d.tag === 'trash') {
+        firstLookTagEdit = null;
+        firstLookTagConfirm = { address: row.address, col, tag: d.tag, why: d.why || '', sender: who, tags };
+        drawFirstLook();
+        return;
+      }
+      firstLookSendTags(row.address, [...firstLookReplaceTag(tags, null, d.tag), [col, d.tag, 'off']]);
+    }, busy));
+  });
+  tags.filter(t => t[0] === col && t[2] === 'on').forEach(t => {
+    const text = firstLookTagText(t[1]);
+    const editing = firstLookTagEdit && firstLookTagEdit.address === row.address && firstLookTagEdit.col === col
+      && firstLookTagEdit.from && firstLookSameTag(firstLookTagEdit.from, t);
+    if (editing) { box.appendChild(firstLookTagEditor(row, col, tags, who)); return; }
+    box.appendChild(firstLookTagButton(text, `Change ${text} for ${who}`, () => {
+      firstLookTagConfirm = null;
+      firstLookTagEdit = { address: row.address, col, from: t };
+      drawFirstLook();
+    }, busy));
+    box.appendChild(firstLookTagButton('Remove', `Remove ${text} from ${FIRST_LOOK_TAG_COLS[col]} for ${who}`,
+      () => firstLookSendTags(row.address, tags.filter(x => !firstLookSameTag(x, t))), busy));
+  });
+  firstLookSuggestedCells(box, row, col, tags, who, busy);
+  td.appendChild(box);
+  const adding = firstLookTagEdit && firstLookTagEdit.address === row.address && firstLookTagEdit.col === col
+    && !firstLookTagEdit.from;
+  if (adding) {
+    td.appendChild(firstLookTagEditor(row, col, tags, who));
+  } else {
+    td.appendChild(firstLookTagButton('Add', `Add to ${FIRST_LOOK_TAG_COLS[col]} for ${who}`, () => {
+      firstLookTagConfirm = null;
+      firstLookTagEdit = { address: row.address, col, from: null };
+      drawFirstLook();
+    }, busy));
+  }
+  if (firstLookTagConfirm && firstLookTagConfirm.address === row.address && firstLookTagConfirm.col === col) {
+    const c = firstLookTagConfirm;
+    const line = document.createElement('div');
+    line.className = 'tag-confirm';
+    line.setAttribute('role', 'group');
+    line.setAttribute('aria-label', 'Confirm');
+    const text = document.createElement('p');
+    text.textContent = `Let Friday trash ${c.sender}'s mail although it is ${c.why}?`;
+    line.appendChild(text);
+    line.appendChild(firstLookTagButton('Confirm', `Confirm: let Friday trash ${c.sender}'s mail`, () => {
+      firstLookSendTags(row.address, [...firstLookReplaceTag(c.tags, null, c.tag), [c.col, c.tag, 'off']]);
+    }, busy));
+    line.appendChild(firstLookTagButton('Cancel', `Cancel: keep ${c.sender}'s mail protected`, () => {
+      firstLookTagConfirm = null;
+      drawFirstLook();
+    }, busy));
+    td.appendChild(line);
+  }
+  return td;
 }
 function firstLookLine(parent, text) {
   const p = document.createElement('p');
@@ -2604,7 +2850,7 @@ function drawFirstLook() {
     const tr = document.createElement('tr');
     const td = document.createElement('td');
     td.className = 'first-look-group';
-    td.colSpan = 4;
+    td.colSpan = 6;
     td.textContent = FIRST_LOOK_HEADS[group.key] || group.key;
     tr.appendChild(td);
     table.appendChild(tr);
@@ -2650,6 +2896,7 @@ function firstLookProgress(m) {
 }
 function firstLookResult(m) {
   firstLookBusy = false;
+  firstLookTagPending = false;
   firstLookPending = null;
   $('first-look-confirm').hidden = true;
   firstLookStatus(m.message || '', { undo: !!m.undo });
@@ -3057,7 +3304,17 @@ const orb = (() => {
   requestAnimationFrame(draw)})()})();
 function notch(){const w=document.querySelector('.orbw').getBoundingClientRect(),cx=w.x+w.width/2,cy=w.y+w.height*.43;const z=+document.querySelector('.wrap').style.zoom||1;   // large screens: the mask is drawn before the zoom
 
- document.querySelectorAll('.n').forEach(e=>{const r=e.getBoundingClientRect(),m=`radial-gradient(circle at ${(cx-r.x)/z}px ${(cy-r.y)/z}px,transparent 124px,var(--ln) 125px,#000 127px)`;e.style.mask=`radial-gradient(circle at ${(cx-r.x)/z}px ${(cy-r.y)/z}px,transparent 142px,#000 143px)`;e.style.webkitMask=e.style.mask})}
+ document.querySelectorAll('.n').forEach(e=>{const r=e.getBoundingClientRect(),m=`radial-gradient(circle at ${(cx-r.x)/z}px ${(cy-r.y)/z}px,transparent 124px,var(--ln) 125px,#000 127px)`;e.style.mask=`radial-gradient(circle at ${(cx-r.x)/z}px ${(cy-r.y)/z}px,transparent 142px,#000 143px)`;e.style.webkitMask=e.style.mask});heroArc(cx,cy,z)}
+// the cutout removes the top frame's border around the globe: this draws it again along the curve
+function heroArc(cx,cy,z){
+  const hero=document.querySelector('.grid .hero'); if(!hero)return;
+  let box=hero.parentElement.querySelector('.hero-arc');
+  if(!box){box=document.createElement('div');box.className='hero-arc';box.setAttribute('aria-hidden','true');box.appendChild(document.createElement('i'));hero.parentElement.appendChild(box)}
+  box.hidden=getComputedStyle(hero).maskImage==='none';   // phones have no cutout
+  const r=hero.getBoundingClientRect();
+  Object.assign(box.style,{left:hero.offsetLeft+'px',top:hero.offsetTop+'px',width:hero.offsetWidth+'px',height:hero.offsetHeight+'px'});
+  Object.assign(box.firstChild.style,{left:((cx-r.x)/z-143)+'px',top:((cy-r.y)/z-143)+'px'});
+}
 new ResizeObserver(notch).observe(document.querySelector('.grid'));addEventListener('resize',()=>{notch();});
 /* =====================================================================
    DEMO MODE — sample data, no server needed
@@ -3563,7 +3820,11 @@ body.lt #panel-sessions .panel,body.lt #panel-usage .panel,body.lt #panel-usage 
     if (!open && buttons[0].parentElement === row) { buttons.forEach(b => who.insertBefore(b, before)); row.remove(); }
     const r = conv.getBoundingClientRect();
     document.body.style.setProperty('--mail-left', Math.round(r.right + 12) + 'px');
-    document.body.style.setProperty('--mail-top', Math.max(58, Math.round(r.top)) + 'px');
+    // never over the top bar: start under the lowest of the clock, the pills and the buttons
+    const bar = ['body>.nav', 'body>.eng', 'body>.clock', 'body>.gear'].map(q => document.querySelector(q)).filter(Boolean);
+    const low = Math.max(50, ...bar.map(e => e.getBoundingClientRect().bottom));
+    document.body.style.setProperty('--bar-low', Math.round(low + 8) + 'px');
+    document.body.style.setProperty('--mail-top', Math.round(Math.max(low + 8, r.top)) + 'px');
   };
   // A click outside the mail panel closes it; the conversation and the voice buttons stay usable without closing.
   document.addEventListener('click', e => {
@@ -3724,7 +3985,7 @@ body #shot-preview button{position:absolute;top:4px;right:4px;width:26px;height:
   body .grid .t.vit{grid-area:13/2/14/3!important}
   body .grid .t.d3{grid-area:14/2/15/3!important}
   body .grid .vreset{grid-area:15/1/16/2!important}
-  body.mail-open .mailpane{left:14px!important;top:58px!important}
+  body.mail-open .mailpane{left:14px!important;top:var(--bar-low,58px)!important}
 }
 .mail-counts th,.mail-counts td{white-space:nowrap}
 </style>
@@ -3786,5 +4047,42 @@ document.querySelector('.skip').addEventListener('click', e => {
   ask.focus();
 });
 </script>
+<style id="next-white">
+/* light theme: white borders with a light glow instead of the blue ones */
+body.lt button:not(.unread-zero),body.lt select,body.lt dialog.pnl button:not(.unread-zero),body.lt .unread-glow:not(.unread-zero),body.lt .clock,body.lt #dock i,body.lt .who #pills span.on,body.lt .log .msg.me:not(:has(~ .msg.me)),body.lt .log .msg.fri:not(:has(~ .msg.fri)){border-color:#fff!important;box-shadow:0 0 0 1px rgba(255,255,255,.7),0 0 9px 2px rgba(255,255,255,.9),0 2px 8px rgba(50,45,110,.16)!important}
+/* the chosen one keeps a thicker border and a wider glow, so it still stands out */
+body.lt button[aria-pressed="true"]:not(.unread-zero),body.lt button[aria-selected="true"],body.lt dialog.pnl button[aria-pressed="true"],body.lt dialog.pnl button[aria-selected="true"],body.lt .eb[aria-pressed="true"]+.em,body.lt .who #pills span.on{border:2px solid #fff!important;box-shadow:0 0 0 1px rgba(255,255,255,.9),0 0 14px 5px #fff,0 3px 10px rgba(50,45,110,.28)!important;font-weight:700}
+body.lt .unread-zero{box-shadow:none!important}
+/* the text of the clock and of the selected tab glows */
+body.lt .clock,body.lt .clock .t,body.lt .clock .d,body.lt button[aria-selected="true"],body.lt button[aria-pressed="true"]:not(.unread-zero),body.lt .mailpane .mail-tabs button[aria-pressed="true"],body.lt dialog.pnl button[aria-selected="true"],body.lt .who #pills span.on{text-shadow:0 0 3px #fff,0 0 8px #fff,0 0 14px rgba(110,120,255,.95)!important}
+/* any button or tab lights up while it is clicked */
+body button:active:not(:disabled),body.lt button:active:not(:disabled){text-shadow:0 0 4px #fff,0 0 10px #fff,0 0 18px rgba(110,120,255,1)!important}
+/* the top frame's border, carried around the globe */
+.hero-arc{position:absolute;overflow:hidden;pointer-events:none;margin:0}.hero-arc[hidden]{display:none}
+.hero-arc i{position:absolute;width:286px;height:286px;box-sizing:border-box;border-radius:50%;border:1px solid var(--ln);box-shadow:0 0 12px 2px rgba(190,225,255,.35)}
+body.lt .hero-arc i{border:2px solid #fff;box-shadow:0 0 16px 4px rgba(255,255,255,.85),0 0 0 3px rgba(130,140,240,.28)}
+/* offline is said once: on the talk button, thin neon red */
+.mode-pill[data-mode="offline"]{display:none!important}
+body #talk.off{opacity:1!important}
+body #talk.off #talk-word,body.lt #talk.off #talk-word{color:#c8002f!important;font-weight:400!important;font-size:14px;letter-spacing:.04em;text-shadow:0 0 3px #fff,0 0 7px rgba(255,23,68,.55)!important}
+body:not(.lt) #talk.off #talk-word{color:#ffe3e8!important;text-shadow:0 0 2px #ff1744,0 0 6px #ff1744,0 0 12px #ff1744!important}
+body .conn-note,body.lt .conn-note{color:#ff1744!important;font-weight:300!important;text-shadow:0 0 6px rgba(255,23,68,.6)!important}
+/* offline: the mic is red and crossed out */
+#talk:not(.off) svg .slash{display:none}
+body #talk.off svg,body.lt #talk.off svg{stroke:#ff1744!important;fill:none;width:17px;height:17px;stroke-width:2;filter:drop-shadow(0 0 3px rgba(255,23,68,.9))}
+/* the top frame's hint uses the whole width, in two rows; no text while offline */
+body .hero .hint2{max-width:none!important;align-self:stretch;text-align:center;padding:0 16px;font-size:17px!important;line-height:1.7}
+body .hero .hint2 span{font-size:inherit!important}
+body .hero .hint2.keys-hint{font-size:14px!important;opacity:.85;margin-top:10px}
+body.off .hero .hint2,body.off .hero .heard{visibility:hidden}
+/* the light theme painted every dot green: keep the real state */
+body.lt .services .svc[data-state="warn"] i{background:#e8b44c!important;box-shadow:0 0 6px #e8b44c!important}
+body.lt .services .svc[data-state="down"] i{background:#d9534f!important;box-shadow:0 0 6px #d9534f!important}
+body.lt .services .svc[data-state="off"] i{background:#8a8aa0!important;box-shadow:none!important}
+/* offline: every service is red */
+body:has(#talk.off) .services .svc i{background:#ff1744!important;box-shadow:0 0 5px 1px rgba(255,23,68,.8)!important}
+body:has(#talk.off) .services .svc{color:#d50032!important}
+body:not(.lt):has(#talk.off) .services .svc{color:#ff5c77!important}
+</style>
 </body>
 </html>
