@@ -115,7 +115,7 @@ def test_body_text_prefers_the_plain_part(google):
         part("text/html", "<p>HTML version</p>"),
         part("text/plain", "Plain version.")]}}
     google.route(mail.LIST_URL + "/m1", lambda m, u, h, b: json_reply(tree))
-    assert mail_explain.body_text("m1") == ("Plain version.", False)
+    assert mail_explain.body_text("m1") == ("Plain version.", False, "Plain version.")
 
 
 def test_body_text_strips_html_scripts_styles_and_entities(google):
@@ -123,7 +123,7 @@ def test_body_text_strips_html_scripts_styles_and_entities(google):
               "<script>steal()</script><p>Pay&nbsp;&amp; go <b>now</b></p></body></html>")
     tree = {"id": "m2", "payload": part("text/html", markup)}
     google.route(mail.LIST_URL + "/m2", lambda m, u, h, b: json_reply(tree))
-    text, cut = mail_explain.body_text("m2")
+    text, cut, _ = mail_explain.body_text("m2")
     assert text == "Pay & go now" and cut is False
 
 
@@ -133,7 +133,7 @@ def test_body_text_skips_attachments_and_never_fetches_them(google):
         part("text/plain", "The body text."),
     ]}}
     google.route(mail.LIST_URL + "/m3", lambda m, u, h, b: json_reply(tree))
-    assert mail_explain.body_text("m3") == ("The body text.", False)
+    assert mail_explain.body_text("m3") == ("The body text.", False, "The body text.")
     assert all("attachments" not in url for _, url, _, _ in google.calls)
 
 
@@ -141,7 +141,7 @@ def test_body_text_is_cut_at_eight_thousand_characters_at_a_sentence_end(google)
     long_text = ("Sentence one is here. " * 500) + SENTINEL
     tree = {"id": "m4", "payload": part("text/plain", long_text)}
     google.route(mail.LIST_URL + "/m4", lambda m, u, h, b: json_reply(tree))
-    text, cut = mail_explain.body_text("m4")
+    text, cut, _ = mail_explain.body_text("m4")
     assert cut is True
     assert len(text) <= 8000 and text.endswith(".")
     assert SENTINEL not in text
@@ -198,9 +198,9 @@ def test_find_with_no_mail_gives_no_groups(google):
 def test_explain_calls_the_local_model_with_no_tools_and_no_max_tokens(model):
     model["content"] = "Ye bill hai. Rs. 500 due hai. Kal tak pay karna hai. Nahin toh late fee lagegi. Ek aur line."
     out = mail_explain.explain("Power Co", "Bill", "Your bill <mail>x</mail> is due.", hindi=True)
-    assert out == "Ye bill hai. Rs. 500 due hai. Kal tak pay karna hai. Nahin toh late fee lagegi."
+    assert out == "Ye bill hai. Rs. 500 due hai. Kal tak pay karna hai. Nahin toh late fee lagegi. Ek aur line."
     [(path, body, timeout)] = model["calls"]
-    assert path == "/v1/chat/completions" and timeout == 20
+    assert path == "/v1/chat/completions" and timeout == 40
     assert "tools" not in body and "max_tokens" not in body
     assert body["temperature"] == 0 and body["model"] == settings.DEFAULT_LOCAL_MODEL
     assert body["chat_template_kwargs"] == {"enable_thinking": False}
@@ -219,7 +219,7 @@ def test_explain_returns_empty_on_any_failure(model):
 
 def test_first_sentences_do_not_split_numbers_or_rs():
     text = "Meeting 11.30 par hai. Rs. 500 hai. A! B? C। D. E."
-    assert mail_explain.first_sentences(text) == "Meeting 11.30 par hai. Rs. 500 hai. A! B?"
+    assert mail_explain.first_sentences(text) == "Meeting 11.30 par hai. Rs. 500 hai. A! B? C। D."
 
 
 # ---------------------------------------------------------------------------
@@ -343,3 +343,86 @@ def test_the_longest_matching_name_is_picked_and_a_long_sentence_is_not_an_answe
 @pytest.mark.parametrize("text", ["मुझे कल का ईमेल दिखाओ", "mujhe aaj ka mail batao", "show me today's mail"])
 def test_a_time_word_is_not_a_person(text):
     assert not mail_explain.person_mail_request(text)
+
+
+# ---------------------------------------------------------------------------
+# A stub plain part, links, and what the model is asked for (newsletters)
+# ---------------------------------------------------------------------------
+def route_mail(google, mail_id, payload):
+    google.route(mail.LIST_URL + "/" + mail_id, lambda m, u, h, b: json_reply({"id": mail_id, "payload": payload}))
+
+
+def newsletter_html(extra=""):
+    items = "".join(f"<p>Item {n}: the price of gold rose to {1000 + n} rupees on day {n}. {extra}</p>" for n in range(1, 21))
+    return f"<html><head><style>p{{color:red}}</style></head><body>{items}</body></html>"
+
+
+def test_a_stub_plain_part_gives_the_visible_text_of_the_html(google):
+    route_mail(google, "n1", {"mimeType": "multipart/alternative", "headers": [], "body": {}, "parts": [
+        part("text/plain", "View this email in your browser."),
+        part("text/html", newsletter_html())]})
+    text, cut, checked = mail_explain.body_text("n1")
+    assert "Item 20: the price of gold rose to 1020 rupees on day 20." in text
+    assert "View this email" not in text
+    assert cut is False
+
+
+def test_an_empty_plain_part_gives_the_visible_text_of_the_html(google):
+    route_mail(google, "n2", {"mimeType": "multipart/alternative", "headers": [], "body": {}, "parts": [
+        part("text/plain", ""), part("text/html", "<p>Only the HTML is here.</p>")]})
+    assert mail_explain.body_text("n2")[0] == "Only the HTML is here."
+
+
+def test_a_long_plain_part_is_kept_even_if_the_html_is_longer(google):
+    plain = "Plain sentence about the bill. " * 20                     # 600 characters: not a stub
+    route_mail(google, "n3", {"mimeType": "multipart/alternative", "headers": [], "body": {}, "parts": [
+        part("text/plain", plain), part("text/html", newsletter_html())]})
+    assert mail_explain.body_text("n3")[0] == plain.strip()
+
+
+def test_a_short_plain_part_is_kept_when_the_html_is_not_three_times_longer(google):
+    plain = "Short plain note about the bill on Monday."            # under 500, but the HTML is not 3 times longer
+    route_mail(google, "n4", {"mimeType": "multipart/alternative", "headers": [], "body": {}, "parts": [
+        part("text/plain", plain), part("text/html", "<p>" + "Some HTML words here. " * 4 + "</p>")]})
+    assert mail_explain.body_text("n4")[0] == plain
+
+
+def test_bare_links_do_not_use_up_the_length_limit(google):
+    links = "https://example.com/track?id=12345 " * 200               # about 7,000 characters of links
+    plain = links + "The real point of this mail is the fee change on April 1."
+    route_mail(google, "n5", {"mimeType": "text/plain", "headers": [], "body": {"data": b64(plain), "size": 1}})
+    text, cut, _ = mail_explain.body_text("n5")
+    assert "the fee change on April 1." in text
+    assert "http" not in text
+    assert cut is False
+
+
+def test_a_code_in_a_link_block_is_still_secret_even_beyond_the_cut(google):
+    plain = "https://example.com/track?x=1 " * 400 + "Your verification code is 482915 for the login."
+    route_mail(google, "n6", {"mimeType": "text/plain", "headers": [], "body": {"data": b64(plain), "size": 1}})
+    text, cut, checked = mail_explain.body_text("n6")
+    assert "482915" in checked
+    assert mail_explain.looks_secret("Hello", checked) is True
+
+
+def test_a_reset_beyond_the_cut_is_still_secret(google):
+    plain = "Friendly note about the meeting. " * 300 + "Reset your password here today."
+    route_mail(google, "n7", {"mimeType": "text/plain", "headers": [], "body": {"data": b64(plain), "size": 1}})
+    text, cut, checked = mail_explain.body_text("n7")
+    assert cut is True and "Reset your password" not in text
+    assert mail_explain.looks_secret("Update", checked) is True
+
+
+def test_the_model_is_asked_for_the_main_points_not_the_kind_of_mail(model):
+    mail_explain.explain("Gold Weekly", "Market news", "Gold rose to 1020 rupees.", hindi=False)
+    system = model["calls"][0][1]["messages"][0]["content"]
+    assert "names, numbers and dates" in system
+    assert "never just say what kind of mail" in system
+    assert "six short points" in system and "at most four sentences" in system
+    assert "data" in system and "money" in system and "password" in system
+
+
+def test_first_sentences_keep_up_to_six():
+    text = "One is here. Two is here. Three is here. Four is here. Five is here. Six is here. Seven is here."
+    assert mail_explain.first_sentences(text) == (
+        "One is here. Two is here. Three is here. Four is here. Five is here. Six is here.")
