@@ -268,6 +268,42 @@ def protected(mail_row, replied):
     return bool(protection(mail_row, replied))
 
 
+# Mail about money due, a renewal, an account, a ticket, support, an order, a course or a job reply. Subject words only,
+# English, Hindi (Devanagari) and Hinglish, whole words, any case. Kinds are tried in this order: "Premium due" is a
+# reminder, "Offer letter" a job reply, "Renew now, 10% off your premium" a payment.
+_EDGE = r"A-Za-z0-9\u0900-\u097F"
+_KEEPING = (
+    ("reminder", ("due", "renewal", "expiry", "last date", "appointment", "नवीनीकरण", "बकाया", "देय", "समाप्ति",
+                  "आखिरी तारीख", "अपॉइंटमेंट", "akhiri tarikh")),
+    ("payment", ("premium", "receipt", "invoice", "emi", "paid", "refund", "payment", "भुगतान", "प्रीमियम", "रसीद",
+                 "चालान", "ईएमआई", "पेमेंट", "bhugtan", "rasid", "challan")),
+    ("account", ("policy", "claim", "statement", "contract note", "security", "otp", "kyc", "पॉलिसी", "दावा",
+                 "स्टेटमेंट", "सुरक्षा", "ओटीपी", "केवाईसी", "suraksha")),
+    ("ticket", ("pnr", "booking", "e-ticket", "itinerary", "boarding pass", "बुकिंग", "बोर्डिंग पास",
+                "यात्रा विवरण")),
+    ("support", ("ticket number", "complaint", "your case", "case number", "case id", "your request", "शिकायत",
+                 "टिकट नंबर", "आपका अनुरोध", "shikayat")),
+    ("order", ("order", "shipped", "out for delivery", "delivered", "return", "ऑर्डर", "शिप", "डिलीवर", "डिलीवरी",
+               "वापसी")),
+    ("learning", ("enrolment", "enrollment", "class schedule", "class timetable", "assignment", "certificate",
+                  "नामांकन", "असाइनमेंट", "सर्टिफिकेट")),
+    ("job reply", ("interview", "your application", "shortlisted", "offer letter", "इंटरव्यू", "साक्षात्कार",
+                   "आवेदन", "शॉर्टलिस्ट", "नियुक्ति पत्र")),
+)
+_KEEPING_PATTERNS = [(kind, [re.compile(rf"(?<![{_EDGE}]){re.escape(term)}s?(?![{_EDGE}])", re.IGNORECASE)
+                             for term in terms]) for kind, terms in _KEEPING]
+
+
+def keeping_reason(mail_row):
+    """The kind of mail that a rule or a bulk button keeps ("payment", "reminder", "account", "ticket", "support",
+    "order", "learning", "job reply"), or "" for any other mail, such as an offer. Reads the subject only."""
+    subject = str((mail_row or {}).get("subject") or "")
+    for kind, patterns in _KEEPING_PATTERNS:
+        if any(pattern.search(subject) for pattern in patterns):
+            return kind
+    return ""
+
+
 def today(now=None):
     """Today's inbox mails as {"mails": [...], "more": bool}: one list call, then one metadata call per mail."""
     now = google_auth.naive_local(now) if now is not None else datetime.now()
