@@ -21,6 +21,7 @@ RUNTIME_PINS = {
     "sherpa-onnx": "2.0.4",
     "sqlite-vec": "0.1.9",          # meaning search (M3); the vector search in kb_store.py
     "openai-codex": "0.180.0",
+    "pypdf": "7.4.2",             # filing PDFs for company news (news_text.py)
 }
 
 # Model names the code asks for by default (settings.py); the sample must provide each as a section or alias.
