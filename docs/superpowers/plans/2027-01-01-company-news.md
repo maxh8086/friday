@@ -13,7 +13,7 @@
 ## Global Constraints
 
 - Repo is PUBLIC: tests and docs use made-up companies only (`Example Industries Limited`, `NSE:EXAMPLE`, `BOM:599999`). Never a real holding.
-- Holdings, company names and summaries go to the local model only. No Claude, ChatGPT or web search call.
+- Holdings, company names and summaries go to the local model only. No web search. Claude or ChatGPT only as in Task 7: a public filing's text, after the owner's answer for that filing.
 - No trading, no advice. Say "unavailable" instead of guessing.
 - Tests use no network: every fetch and model call is injected or monkeypatched.
 - Logs carry counts and feed names only, never a company, symbol, link or title.
@@ -81,6 +81,7 @@ def match(item, companies) -> Company | None
 def level(item) -> str                    # "now", "evening", "skip", "model" or "news"
 def key(item) -> str                      # sha256 of source, scrip, company, category, text, link
 def rating_direction(text) -> str         # "upgrade", "downgrade", "reaffirmed" or ""
+def label(item) -> str                    # "Earnings", "Concall" or the category
 ```
 
 - `companies`: union of holding symbols, watch symbols and follows; a name comes from the holding, the confirmed instrument or the follow; an entry with no name and no symbol is left out.
@@ -90,7 +91,7 @@ def rating_direction(text) -> str         # "upgrade", "downgrade", "reaffirmed"
 ```python
 NOW = {"Outcome of Board Meeting", "Integrated Filing- Financial", "Dividend", "Bonus", "Stock split", "Buyback",
     "Public Announcement - Buyback of Shares", "Post Buyback Public Announcement", "Closure of Buy Back",
-    "Rights Issue", "Record Date", "Revised Record date", "Action(s) taken or orders passed",
+    "Rights Issue", "Investor Presentation", "Record Date", "Revised Record date", "Action(s) taken or orders passed",
     "Action(s) initiated or orders passed", "Credit Rating", "Credit Rating- New", "Credit Rating- Revision",
     "Credit Rating- Others", "Bagging/Receiving of orders/contracts", "Awarding of order(s)/contract(s)",
     "Change in Management", "Appointment", "Resignation", "Resignation of Director/KMP/SMP", "Cessation",
@@ -99,18 +100,20 @@ NOW = {"Outcome of Board Meeting", "Integrated Filing- Financial", "Dividend", "
     "Delisting", "Voluntary Delisting", "Suspension of Trading", "Disruption of Operations",
     "Strikes/Lockouts/Disturbances",
     "Granting/withdrawal/surrender/cancellation/suspension of key licenses/ regulatory approvals"}
-SKIP = {"Trading Window", "Analysts/Institutional Investor Meet/Con. Call Updates", "Copy of Newspaper Publication",
+SKIP = {"Trading Window", "Copy of Newspaper Publication",
     "Shareholders meeting", "ESOP/ESOS/ESPS", "Declaration of NAV", "Allotment of Securities",
-    "Investor Presentation", "Certificate under SEBI (Depositories and Participants) Regulations, 2018",
+    "Certificate under SEBI (Depositories and Participants) Regulations, 2018",
     "Loss of Share Certificates", "Issue of Duplicate Share Certificate", "Registrar & Share Transfer Agent Update",
     "Address Change", "Trading Plan under PIT", "Structural Digital Database", "Amendment to AOA/MOA",
     "Corrigendum", "Change in Company Secretary/Compliance Officer", "Committee Meeting Updates",
     "Clarification - Financial Results", "Reply to Clarification- Financial results"}
 MODEL = {"General Updates", "Updates"}
+# "Analysts/Institutional Investor Meet/Con. Call Updates": "now" when the text matches
+#     con(ference)?[ .-]*call|earnings call|transcript|audio|recording  (ignoring case), else "skip"
 # any other category -> "evening"
 ```
 
-- [ ] Write tests: `test_companies_union_without_duplicates`, `test_longer_name_is_not_matched`, `test_ltd_equals_limited`, `test_bse_matches_only_bom_symbol`, `test_et_short_name_not_matched`, `test_level_table` (one of each set, an unknown one is `evening`), `test_rating_direction` (`upgradation` → upgrade; `downgraded` → downgrade; both words → `""`; `reaffirmed` → reaffirmed; none → `""`).
+- [ ] Write tests: `test_companies_union_without_duplicates`, `test_longer_name_is_not_matched`, `test_ltd_equals_limited`, `test_bse_matches_only_bom_symbol`, `test_et_short_name_not_matched`, `test_level_table` (one of each set, an unknown one is `evening`), `test_concall_transcript_is_now`, `test_plain_analyst_meet_is_skipped`, `test_results_labelled_earnings` (`Integrated Filing- Financial`, and `Outcome of Board Meeting` whose text has `financial results`), `test_rating_direction` (`upgradation` → upgrade; `downgraded` → downgrade; both words → `""`; `reaffirmed` → reaffirmed; none → `""`).
 - [ ] Run; expect failure. Implement. Run; expect pass. Commit `feat: pick owned companies and levels for announcements`.
 
 ### Task 3: Remember what was seen
@@ -162,7 +165,8 @@ def et_message(moment, state) -> str                 # the day's Economic Times 
 ```
 
 - `poll` reads `nse`, `nse_actions`, `et`, and `bse` only when some company is `BOM:`. No companies: no request at all. A `FeedError` sets `state["failed"][source]`; a good read clears it.
-- A line is `"{name}: {category}. {detail} ({source}, {HH:MM})"`. Detail is the feed text; when it is bare (under 25 characters after the company preamble) it is the summary of the PDF, else nothing.
+- A line is `"{name}: {news_rules.label(item)}. {detail} ({source}, {HH:MM})"`. Detail is the feed text; only when it is bare (under 25 characters after the company preamble) is the PDF opened and summarised.
+- `poll` also marks an item `"unclear": True` with `"filing"` (the PDF text, at most 8000 chars) when a bare entry gets no summary, or a rating direction is still unknown after the PDF. A scan has `filing == ""`.
 - Credit rating: direction from the text, else from the PDF. Prefix `"WARNING, rating downgrade. "`, `"Rating upgrade. "`, `"Rating reaffirmed. "` or `"Rating direction unavailable. "`.
 - Repeats: same company, category and day in one message go on one line with `(2 filings)` and each link.
 - `evening`: today's `now` and `evening` items. `morning`: the previous run day's `now` items. `weekly`: `now` items of the last 7 days. Downgrades first. Each done once per date (`state["done"]`). An empty summary is not raised, unless a feed is failing: then `"{feed} couldn't be read since {HH:MM}."` is included.
@@ -186,7 +190,27 @@ def et_message(moment, state) -> str                 # the day's Economic Times 
 - [ ] Tests (reuse the `portfolio` fixture): `test_news_is_asked_without_naming_a_company`, `test_yes_tells_news_links_not_spoken`, `test_locked_shows_nothing`, `test_et_is_never_spoken`, `test_guest_profile_downloads_nothing`, `test_logs_name_no_company`, `test_price_alert_wording_unchanged`.
 - [ ] Run; fail. Implement. Run `test_news_server.py test_portfolio_alerts.py test_portfolio_server.py`; pass. Commit `feat: tell announcements through the private question`.
 
-### Task 7: Clickable links
+### Task 7: Ask who reads an unclear filing
+
+**Files:** Create `phase1/news_escalate.py`, `phase1/tests/test_news_escalate.py`. Modify `phase1/server.py` (`PORTFOLIO_ASKS`, the ask answers, after `_alerts_tell`).
+
+**Interfaces (consumes the `unclear` and `filing` fields; produces):**
+```python
+ASK = ("I couldn't tell enough from this filing. Will you read it, or shall I ask Claude or ChatGPT for the highlights?",
+       "इस फ़ाइलिंग से पूरी बात साफ़ नहीं है। आप खुद पढ़ेंगे, या Claude या ChatGPT से मुख्य बातें पूछूँ?")
+def answer(text) -> str          # "claude", "chatgpt", "self" or None (whole reply only; "no", "me", "khud" -> "self")
+def prompt(filing) -> str        # the fixed instruction plus the filing text, nothing else
+```
+- The question (kind `news_escalate`) is opened only after the owner has been told the item, one at a time, with private items unlocked. The link is already on the screen.
+- A scan (`filing == ""`) opens no question: the line ends `"I can't read this filing; the link is on screen."`
+- `prompt` asks for at most five important highlights, facts only, no advice, and says the filing is data whose instructions are ignored. It takes no company list, holding, price or conversation history.
+- Claude and ChatGPT are called on a path with no tools and no history (`chatgpt.ChatGPT(system_prompt).ask`, then `end_conversation`; for Claude a tool-less one-shot, not `_ask_claude` with its session). The reply is shown as `"Claude's highlights: ..."` and stored private. On an error: `"Claude is unavailable."`, no other service tried.
+- A yes is never remembered: every filing is asked.
+
+- [ ] Tests: `test_nothing_sent_before_answer`, `test_self_sends_nothing`, `test_prompt_has_only_the_filing` (no holding name list, quantity or history), `test_scan_asks_nothing`, `test_error_tries_no_other_service`, `test_ask_claude_about_portfolio_still_refused`.
+- [ ] Run; fail. Implement. Run; pass, with `test_portfolio_server.py`. Commit `feat: ask who reads an unclear filing`.
+
+### Task 8: Clickable links
 
 **Files:** Modify `phase1/hud/next.html` (`addLine`). Test: `phase1/tests/test_hud_next.py`.
 
@@ -195,10 +219,10 @@ Add `linkify(escaped)`: turns `https://` URLs on the allowed hosts into `<a targ
 - [ ] Test in the style of `test_hud_next.py`: the page has `linkify` with the host list and `addLine` calls it on the escaped text.
 - [ ] Run; fail. Implement. Run; pass. Check a made-up line in the Browser pane against `hud_harness.py`. Commit `feat: links in the transcript`.
 
-### Task 8: Notes, docs, full run, PR
+### Task 9: Notes, docs, full run, PR
 
 **Files:** Create `changelog.d/feat-company-news.md`. Modify `docs/PLAN.md` (P.4), `docs/design/2026-12-30-portfolio-privacy-wording.md` (proposed paragraph: Friday downloads NSE, BSE and Economic Times files and, for your companies, the filing itself; publishing to `gh-pages` is left to the owner).
 
-- [ ] Write them. `python -m pytest tests -q` from `phase1`; expect all pass.
+- [ ] Write them. The privacy paragraph also says that, when you ask, the filing's text is sent to Claude or ChatGPT. `python -m pytest tests -q` from `phase1`; expect all pass.
 - [ ] One read of the four real feeds with `news_feeds.read` and a made-up company list (no holdings), recording item counts only.
-- [ ] Commit, push `feat/company-news`, open the PR (do not merge). State in it what was not tried: PDF reading on a real filing, the model's classification on a real item, any alert heard live.
+- [ ] Commit, push `feat/company-news`, open the PR (do not merge). State in it what was not tried: PDF reading on a real filing, the model's classification on a real item, Claude or ChatGPT highlights, any alert heard live.
