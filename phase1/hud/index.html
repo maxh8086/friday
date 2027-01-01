@@ -3100,10 +3100,8 @@ setSvc('server', 'off', 'Connecting to server.py');
 connect();
 </script>
 <style>
-/* offline: every service is red */
+/* offline: every service dot is red; the names keep their colour */
 body:has(#talk.off) .services .svc i{background:#ff1744!important;box-shadow:0 0 5px 1px rgba(255,23,68,.8)!important}
-body:has(#talk.off) .services .svc{color:#d50032!important}
-@media (prefers-color-scheme:dark){body:not(.lt):has(#talk.off) .services .svc{color:#ff5c77!important}}
 </style>
 </body>
 </html>

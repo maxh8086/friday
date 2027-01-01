@@ -445,5 +445,5 @@ def test_services_turn_red_while_offline_on_both_pages():
     for name in ("next.html", "index.html"):
         page = (Path(__file__).parent.parent / "hud" / name).read_text(encoding="utf-8")
         assert "body:has(#talk.off) .services .svc i{background:#ff1744!important" in page, name
-        assert "body:has(#talk.off) .services .svc{color:#d50032!important}" in page, name
+        assert "body:has(#talk.off) .services .svc{color:" not in page, name      # the names keep their colour
     assert 'body.lt .services .svc[data-state="down"] i' in _next()

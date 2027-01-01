@@ -8,6 +8,6 @@
 - "Bridge offline" now shows in red, and only while the Friday server itself is running.
 - The offline talk button shows a red crossed-out mic and easier to read text.
 - The hint in the top frame uses its full width, and is hidden while offline.
-- While offline, the service dots and names are red, on both pages. The light theme no longer shows a stopped service as green.
+- While offline, the service dots are red on both pages. The light theme no longer shows a stopped service as green.
 - The first-look screen has To do and Not to do columns per sender: Friday's defaults, your own tags and suggestions from the local model, which act only when you accept them.
 - "Not to do" stops every bulk or automatic move for that sender.
