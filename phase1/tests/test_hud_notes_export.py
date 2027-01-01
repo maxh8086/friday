@@ -1,8 +1,8 @@
 """
-Settings blocks "Export my notes" and "Import my notes" on both HUD pages (hud\\next.html and hud\\index.html).
+Settings "Export / Import" section on both HUD pages (hud\\next.html and hud\\index.html).
 
-- Both pages have the required element IDs, buttons, file chooser, and notes.
-- Export is shown only on a work computer; import is shown only on a personal computer.
+- Both pages have the required element IDs, headings, buttons, file chooser, and notes.
+- Both Export (#notes-export-block) and Import (#notes-import-block) stay visible inside "Export / Import".
 - Both pages send the 4 export/import messages and handle all replies including error.
 - Note content is rendered with textContent only (never innerHTML / insertAdjacentHTML),
   and never stored in localStorage/sessionStorage or logged to console/transcript.
@@ -55,8 +55,12 @@ def test_both_pages_have_notes_export_and_import_ids():
 def test_both_pages_have_headings_buttons_and_required_notes():
     for name in PAGES:
         text = read(name)
-        assert "Export my notes" in text, name
-        assert "Import my notes" in text, name
+        assert "<h3>Export / Import</h3>" in text, name
+        assert "<h4>Export</h4>" in text, name
+        assert "<h4>Import</h4>" in text, name
+        assert "Export my notes" not in text, name
+        assert "Import my notes" not in text, name
+        assert "Choose exported file" in text, name
         assert EXPORT_NOTE in text, name
         assert IMPORT_DELETE_NOTE in text, name
         assert 'type="file"' in text and ".json" in text, name
@@ -72,19 +76,33 @@ def test_both_pages_send_and_handle_all_export_import_messages():
             assert f"'{message}'" in text, f"{name} lacks message {message!r}"
 
 
-def test_export_is_work_only_and_import_is_personal_only():
+def test_export_import_tab_contains_both_blocks_visible_on_both_pages():
     next_text = read("next")
     classic_text = read("classic")
 
-    assert "notesExportVisible(profileKind === 'work')" in next_text
-    assert "notesImportVisible(profileKind === 'personal')" in next_text
-    assert "notesExportVisible(false);" in next_text
-    assert "notesImportVisible(false);" in next_text
+    for name, text in (("next", next_text), ("classic", classic_text)):
+        start = text.index("<h3>Export / Import</h3>")
+        end = text.index("Browsing", start)
+        section = text[start:end]
+        assert 'id="notes-export-block"' in section, name
+        assert 'id="notes-import-block"' in section, name
+        assert "<h4>Export</h4>" in section, name
+        assert "<h4>Import</h4>" in section, name
+        assert 'id="notes-export-block" style="display:none"' not in section, name
+        assert 'id="notes-import-block" style="display:none"' not in section, name
 
-    assert "$('notes-export-block').style.display = profileKind === 'work' ? '' : 'none'" in classic_text
-    assert "$('notes-import-block').style.display = profileKind === 'personal' ? '' : 'none'" in classic_text
-    assert 'id="notes-export-block" style="display:none"' in classic_text
-    assert 'id="notes-import-block" style="display:none"' in classic_text
+    assert '<div class="box"><h3>Export / Import</h3>' in next_text
+    assert "notesExportVisible(true);" in next_text
+    assert "notesImportVisible(true);" in next_text
+    assert "notesExportVisible(profileKind === 'work')" not in next_text
+    assert "notesImportVisible(profileKind === 'personal')" not in next_text
+    assert "notesExportVisible(false);" not in next_text
+    assert "notesImportVisible(false);" not in next_text
+
+    assert "$('notes-export-block').style.display = '';" in classic_text
+    assert "$('notes-import-block').style.display = '';" in classic_text
+    assert "profileKind === 'work' ? '' : 'none'" not in classic_text
+    assert "profileKind === 'personal' ? '' : 'none'" not in classic_text
 
 
 def test_notes_script_uses_textcontent_only_and_never_logs_or_stores():

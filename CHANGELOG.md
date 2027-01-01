@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.2.137 (branch `fix/export-import-tab`)
+
+- **Unified Export / Import Settings tab:** Combined `Export my notes` and `Import my notes` into a single **Export / Import** Settings tab in `next.html` and `index.html`, keeping both `#notes-export-block` and `#notes-import-block` visible together.
+
 ## v0.2.136 (branch `fix/browsing-profiles-theme`)
 
 - **Browsing Settings dropdown theme & multi-profile checkboxes:** Fixed `.setgrid select` / `option` dark and light theme styling in `next.html` and `index.html`, added Chrome + Edge friendly profile discovery from `Local State` (`browsing_history.all_profiles()`), and replaced the single profile `<select>` with a themed multi-select checkbox dropdown supporting multiple Chrome and Edge profiles (`chrome_profiles`).
