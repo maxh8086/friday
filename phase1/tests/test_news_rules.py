@@ -51,22 +51,22 @@ def test_ltd_equals_limited():
     assert news_rules.match(item, [EXAMPLE]) == EXAMPLE
 
 
-def test_coal_india_is_not_matched_by_a_word_of_it():
-    coal_india = Company("NSE:COALINDIA", "Coal India Limited")
-    item = _item(source="et", company="", scrip="", category="", text="Coal prices rise sharply this week")
-    assert news_rules.match(item, [coal_india]) is None
-    named = _item(company="Coal India Ltd", scrip="", category="")
-    assert news_rules.match(named, [coal_india]) == coal_india
+def test_sample_india_is_not_matched_by_a_word_of_it():
+    sample_india = Company("NSE:SAMPLEIND", "Sample India Limited")
+    item = _item(source="et", company="", scrip="", category="", text="Sample prices rise sharply this week")
+    assert news_rules.match(item, [sample_india]) is None
+    named = _item(company="Sample India Ltd", scrip="", category="")
+    assert news_rules.match(named, [sample_india]) == sample_india
 
 
 def test_different_names_do_not_compare_equal():
-    coal_india = Company("NSE:COALINDIA", "Coal India Limited")
-    assert news_rules.match(_item(company="Coal Ltd", scrip="", category=""), [coal_india]) is None
+    sample_india = Company("NSE:SAMPLEIND", "Sample India Limited")
+    assert news_rules.match(_item(company="Sample Ltd", scrip="", category=""), [sample_india]) is None
 
 
 def test_ampersand_and_and_are_alike():
-    tata = Company("NSE:TATA", "Tata & Sons Limited")
-    assert news_rules.match(_item(company="Tata and Sons Ltd", scrip="", category=""), [tata]) == tata
+    sons = Company("NSE:SAMPLESONS", "Sample & Sons Limited")
+    assert news_rules.match(_item(company="Sample and Sons Ltd", scrip="", category=""), [sons]) == sons
 
 
 def test_company_and_co_are_alike():

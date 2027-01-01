@@ -58,8 +58,8 @@ class Company:
 
 
 def name_words(name):
-    """A company name's words for matching. Only limited, ltd and the are dropped: "India" and "Coal" stay, so
-    "Coal India Limited" is not "Coal". A standalone & is "and"; company is co; corporation and corpn are corp."""
+    """A company name's words for matching. Only limited, ltd and the are dropped: "India" and "Sample" stay, so
+    "Sample India Limited" is not "Sample". A standalone & is "and"; company is co; corporation and corpn are corp."""
     text = STANDALONE_AMPERSAND.sub(" and ", str(name or "").lower())
     words = [NAME_SAME.get(word, word) for word in WORD.findall(text)]
     return [word for word in words if word not in NAME_DROP]
