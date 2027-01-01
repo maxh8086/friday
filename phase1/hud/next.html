@@ -2195,7 +2195,7 @@ document.addEventListener('keydown', e => {
   if (paneOpen && e.key === 'Escape') {
     if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') { e.target.blur(); return; }
     if (!$('google-popup').hidden) closeGoogle(); else if (firstLookOpen()) $('first-look-popup').hidden = true;
-    else $('mail-rules-popup').hidden = true;
+    else { closeMailRules(); return; }
     syncMailPane();
     return;
   }
@@ -2721,8 +2721,15 @@ function renderGoogle(m) {
   $('google-popup').querySelector('.mail-card').scrollTop = 0;   // a new view starts at its top
 }
 /* ---------- my mail rules: "Show my mail rules" or the spoken request; the server sends the rules and the questions ---------- */
+let mailRulesFromSettings = false;
+function closeMailRules() {
+  $('mail-rules-popup').hidden = true;
+  syncMailPane();
+  if (mailRulesFromSettings) { mailRulesFromSettings = false; openSettings(); }
+}
 function mailRulesOpen() { return !$('mail-rules-popup').hidden; }
 function mailRulesReading() {
+  mailRulesFromSettings = $('settings').open;
   $('mail-rules-state').textContent = 'Reading your mail rules. Nothing will be changed.';
   $('mail-rules-list').replaceChildren();
   $('mail-rules-asks').replaceChildren();
@@ -3272,7 +3279,7 @@ $('google-close').onclick = closeGoogle;
 $('google-connect').onclick = () => send({ type: 'google_connect' });
 $('first-look-again').onclick = () => send({ type: 'first_look_run' });
 $('mail-rules-show').onclick = () => { mailRulesReading(); send({ type: 'mail_rules_open' }); };
-$('mail-rules-close').onclick = () => { $('mail-rules-popup').hidden = true; syncMailPane(); };
+$('mail-rules-close').onclick = closeMailRules;
 $('mail-rules-on').onchange = e => send({ type: 'voice_save', mail_rules: e.target.checked });
 $('first-look-save').onclick = () => {
   if (!firstLook || firstLookBusy) return;

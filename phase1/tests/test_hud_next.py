@@ -483,3 +483,11 @@ def test_browsing_profile_dropdown_defaults_to_default_when_empty():
     text = _next()
     assert '<select id="browsing-profile"><option value="">Choose a profile</option><option value="Default">Default</option></select>' in text
     assert "Array.isArray(m.profiles) && m.profiles.length ? m.profiles : ['Default']" in text
+
+
+def test_closing_mail_rules_opened_from_settings_returns_to_settings():
+    text = _next()
+    assert "let mailRulesFromSettings = false;" in text
+    assert "mailRulesFromSettings = $('settings').open;" in text
+    assert "if (mailRulesFromSettings) { mailRulesFromSettings = false; openSettings(); }" in text
+    assert "$('mail-rules-close').onclick = closeMailRules;" in text
