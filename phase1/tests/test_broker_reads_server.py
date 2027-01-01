@@ -244,3 +244,25 @@ def test_another_voice_heard_makes_replies_silent(broker, monkeypatch, score, se
     j._note_voice(audio)
     turn(broker, "upstox funds")
     assert (broker["speech"] == []) is silent
+
+
+def test_the_settings_message_and_the_screen_save_carry_the_broker_settings(env):
+    message = env.j.settings_message()
+    assert (message["broker_reply"], message["silent_with_others"], message["trigger_news"]) == ("full", False, True)
+    assert message["office_hours"] == {"on": False, "start": "09:00", "end": "18:00"}
+    env.j._save_broker_settings({"broker_reply": "short", "silent_with_others": True, "trigger_news": False,
+                                 "office_hours": {"on": True, "start": "10:00", "end": "19:00"}})
+    assert settings.broker_reply() == "short" and settings.silent_with_others() is True
+    assert settings.trigger_news() is False and settings.office_hours() == (True, "10:00", "19:00")
+    env.j._save_broker_settings({"broker_reply": "loud", "office_hours": {"on": True, "start": "9", "end": "x"}})
+    env.j._save_broker_settings({"office_hours": "yes"})
+    assert settings.broker_reply() == "short" and settings.office_hours() == (True, "10:00", "19:00")
+
+
+@pytest.mark.parametrize("page", ["index.html", "next.html"])
+def test_both_screens_have_the_broker_controls_hidden_until_personal(page):
+    html = (Path(__file__).parent.parent / "hud" / page).read_text(encoding="utf-8")
+    for control in ("set-broker-reply", "set-office-hours", "set-office-start", "set-office-end",
+                    "set-silent-others", "set-trigger-news"):
+        assert f'id="{control}"' in html and f"$('{control}')" in html
+    assert "data-personal-only hidden" in html and "[data-personal-only]" in html

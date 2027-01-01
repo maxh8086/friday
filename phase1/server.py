@@ -3376,6 +3376,21 @@ class Friday:
                 log.error("llama-server check error, carrying on: %s", self._safe(error))
             await asyncio.sleep(OLLAMA_SECONDS)
 
+    def _save_broker_settings(self, msg):
+        """The Broker box of Settings. A value that is not one of the choices is ignored."""
+        if msg.get("broker_reply") in settings.BROKER_REPLIES:
+            self.broker_style.choose(msg["broker_reply"], datetime.now(), time.monotonic())
+        hours = msg.get("office_hours")
+        if isinstance(hours, dict):
+            try:
+                settings.save_office_hours(hours.get("on"), hours.get("start"), hours.get("end"))
+            except ValueError:
+                pass
+        if msg.get("silent_with_others") is not None:
+            settings.save_silent_with_others(msg["silent_with_others"])
+        if msg.get("trigger_news") is not None:
+            settings.save_trigger_news(msg["trigger_news"])
+
     def settings_message(self, error=None):
         message = {"type": "settings", "local_voice": settings.local_voice(), "voice_effect": settings.voice_effect(),
                    "speech_speed": settings.speech_speed(), "listen_language": settings.listen_language(),
@@ -3386,6 +3401,9 @@ class Friday:
                    "end_wait": settings.end_wait(), "daily_summary": settings.daily_summary(),
                    "understand_wordings": settings.understand_wordings(), "mail_rules": settings.mail_rules(),
                    "user_name": settings.user_name(), "windows_name": settings.windows_first_name()}
+        on, start, end = settings.office_hours()
+        message.update(broker_reply=settings.broker_reply(), silent_with_others=settings.silent_with_others(),
+                       trigger_news=settings.trigger_news(), office_hours={"on": on, "start": start, "end": end})
         if error:
             message["error"] = error
         return message
@@ -7244,6 +7262,7 @@ async def websocket_endpoint(ws: WebSocket):
                         settings.save_follow_up(msg["follow_up"])
                     if msg.get("daily_summary") is not None:
                         settings.save_daily_summary(msg["daily_summary"])
+                    friday._save_broker_settings(msg)
                     if msg.get("understand_wordings") is not None:
                         settings.save_understand_wordings(msg["understand_wordings"])
                     if msg.get("mail_rules") is not None:
