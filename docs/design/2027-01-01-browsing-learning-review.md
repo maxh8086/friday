@@ -12,7 +12,7 @@ implementation readiness, structural), combined and checked against the code by 
 | 2 | Nothing stops a learned topic reaching a web search: the local model sees private facts while unlocked and writes the search words itself. Earlier replies in the chat carry topics too. | `local_chat.py` (`_advance`, `_search`) | No web search in a reply that holds browsing material (decision D3) |
 | 3 | "Local model only" is not enforced: the model server's address can be changed by a setting of the computer, and a cloud model tag is only hidden from the list. | `llama.py:14`, `local_chat.is_cloud` | Browsing material is used only with a loopback address and a model that is not a cloud tag |
 | 4 | "Skip banking, health and sign-in sites" does not cover search words: a health search on a search engine is on no health site. | design only | Skip by site **and** by words, and tell the model to leave such topics out. Word lists are never complete |
-| 5 | A browsing fact would be shown to the model under "Known facts the user told you", and "where did you learn that" would answer "You told me". | `kb_search.py:18`, `kb_commands.py` (`_source`) | Its own heading and wording |
+| 5 | A browsing fact would be shown to the model under "Known facts the user told you", and "where did you learn that" would answer "You told me". | `kb_search.py:18`, `kb_commands.py` (the "where did you learn that" answer) | Its own heading and wording |
 
 ## Missing from the design
 
