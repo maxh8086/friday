@@ -272,3 +272,19 @@ def test_the_profile_never_hides_or_shows_a_settings_tab_box():
     """next.html's tabs use a box's own `hidden`: the profile must hide the controls inside the box, not the box."""
     html = (Path(__file__).parent.parent / "hud" / "next.html").read_text(encoding="utf-8")
     assert 'class="box" data-personal-only' not in html
+
+
+def test_office_times_and_trigger_news_are_set_by_voice(broker):
+    turn(broker, "office hours 10 to 7")
+    assert settings.office_hours() == (True, "10:00", "19:00") and "10:00" in lines(broker)[-1]
+    turn(broker, "trigger news off")
+    assert settings.trigger_news() is False
+    turn(broker, "trigger news on")
+    assert settings.trigger_news() is True and broker["picked"] == []
+
+
+@pytest.mark.parametrize("sentence", ["broker replies short", "silent in office hours", "office hours 10 to 7",
+                                      "silent when others are here", "trigger news off"])
+def test_a_voice_change_says_it_can_be_changed_in_settings(broker, sentence):
+    turn(broker, sentence)
+    assert lines(broker)[-1].endswith(" You can also change this in Settings, under Broker answers.")

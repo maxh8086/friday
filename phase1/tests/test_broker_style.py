@@ -118,3 +118,18 @@ def test_a_change_made_in_an_overnight_window_holds_past_midnight():
     style.choose("full", datetime(2027, 1, 5, 23), 0)
     assert style.current(datetime(2027, 1, 6, 1), 10) == "full"
     assert style.current(datetime(2027, 1, 6, 23), 99999) == "silent"
+
+
+@pytest.mark.parametrize("text, want", [
+    ("office hours 9 to 6", ("hours", ("09:00", "18:00"))),
+    ("set office hours from 10 to 7.30", ("hours", ("10:00", "19:30"))),
+    ("office hours 9:30 se 6 tak", ("hours", ("09:30", "18:00"))),
+    ("office hours 10 pm to 6 am", ("hours", ("22:00", "06:00"))),
+    ("ऑफिस का समय ९ से ६ तक", ("hours", ("09:00", "18:00"))),
+    ("office hours 25 to 6", None), ("office hours 9 to 9", None), ("office hours", None),
+    ("tell me when triggers execute", ("triggers", True)), ("trigger news on", ("triggers", True)),
+    ("trigger news off", ("triggers", False)), ("stop telling me about triggers", ("triggers", False)),
+    ("trigger ki khabar do", ("triggers", True)), ("ट्रिगर की खबर बंद करो", ("triggers", False)),
+])
+def test_times_and_trigger_news_by_voice(text, want):
+    assert broker_style.command(text) == want

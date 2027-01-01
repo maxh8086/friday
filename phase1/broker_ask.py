@@ -29,6 +29,14 @@ _DEVANAGARI = ("अपस्टॉक्स", "अपस्टोक्स", "�
                "पोजीशन", "पोज़ीशन", "पोजिशन", "ऑर्डर", "आर्डर", "ट्रेड", "म्यूचुअल", "एसआईपी", "आईपीओ", "जीटीटी",
                "अलर्ट", "प्रोफाइल", "प्रोफ़ाइल")
 
+# An order to change something, whatever the model says: it begins with the verb ("delete my GTT"), or gives it as a
+# command ("cancel karo", "हटा दो"). "was my order cancelled" is a question and does not match.
+_CHANGE = re.compile(
+    r"^(please )?(buy|sell|delete|remove|cancel|place|modify)(?![a-z])|"
+    r"(?<![a-z])(delete|remove|cancel|modify) (karo|kar do|kar de)(?![a-z])|"
+    r"हटाओ|हटा दो|कैंसल करो|कैंसल कर दो|डिलीट करो|डिलीट कर दो")
+_MTF = re.compile(r"(?<![a-z])(mtf|margin fund(ed|ing)?)(?![a-z])|एमटीएफ")
+
 TOPICS = ("funds", "positions", "mtf", "orders", "trades", "mf_holdings", "mf_orders", "sips", "ipos", "ipo",
           "ipo_applications", "gtt", "alerts", "profile", "change")
 # the brokers that have each topic
@@ -41,12 +49,12 @@ TOOL = {"type": "function", "function": {
     "description": "Read something from the user's stock broker account, or say that they ask to change something.",
     "parameters": {"type": "object", "properties": {
         "topic": {"type": "string", "enum": list(TOPICS), "description": (
-            "funds: money or margin available. positions: open positions and their profit or loss. mtf: margin "
-            "funded positions. orders: today's orders and their status. trades: today's executed trades. "
+            "funds: money or margin available. positions: open positions and their profit or loss. mtf: only "
+            "when they say MTF or margin funded positions. orders: today's orders, their status, whether one went through. trades: today's executed trades. "
             "mf_holdings: mutual funds held. mf_orders: mutual fund orders. sips: SIPs. ipos: which IPOs are open or "
             "upcoming. ipo: one named IPO's dates, price or lot. ipo_applications: the user's own IPO applications. "
             "gtt: GTT trigger orders. alerts: price alerts at the broker. profile: account profile. change: the user "
-            "asks to buy, sell, place, change or cancel something, or to move money.")},
+            "asks to buy, sell, place, change, cancel, delete or remove something (an order, GTT or alert), or to move money.")},
         "broker": {"type": "string", "enum": ["upstox", "zerodha", "any"]},
         "name": {"type": "string", "description": "the IPO's name in English letters, only for topic ipo"}},
         "required": ["topic"]}}}
@@ -101,6 +109,7 @@ def _pick(text):
         "stream": False,
         "chat_template_kwargs": {"enable_thinking": False},
     }
+    lowered = " ".join(text.lower().split())
     calls = llama.reply(llama.call("/v1/chat/completions", body, timeout=TIMEOUT)).get("tool_calls") or []
     if not calls:
         return None
@@ -109,6 +118,10 @@ def _pick(text):
     topic = args.get("topic")
     if function.get("name") != "read_broker" or topic not in TOPICS:
         return None
+    if _CHANGE.search(lowered):
+        topic = "change"
+    elif topic == "mtf" and not _MTF.search(lowered):
+        topic = "funds"
     if topic == "alerts" and named_broker(text) != "zerodha":   # "alerts" alone are Friday's own price alerts
         return None
     name = args.get("name") if isinstance(args.get("name"), str) else ""

@@ -7,6 +7,7 @@ Order, first that applies: muted; a word in the request; a spoken change made du
 heard; office hours or others heard (silent); the saved type.
 """
 
+import re
 from datetime import datetime, timedelta
 
 import settings
@@ -30,7 +31,37 @@ _COMMANDS = {
                        "koi aur ho to chup raho", "कोई और हो तो चुप रहो"),
     ("others", False): ("don't be silent when others are here", "others silent off", "log ho to bhi bolo",
                         "कोई और हो तो भी बोलो"),
+    ("triggers", True): ("tell me when triggers execute", "tell me when a trigger executes", "trigger news on",
+                         "trigger ki khabar do", "ट्रिगर की खबर दो"),
+    ("triggers", False): ("stop telling me about triggers", "trigger news off", "trigger ki khabar band karo",
+                          "ट्रिगर की खबर बंद करो"),
 }
+_TIME = r"(\d{1,2})(?:[:.](\d\d))?(?: ?(am|pm))?"
+_HOURS = re.compile(rf"(?:(?:set )?office hours(?: from)?|ऑफिस का समय) {_TIME} (?:to|se|से) {_TIME}(?: (?:tak|तक))?")
+_DIGITS = str.maketrans("०१२३४५६७८९", "0123456789")
+
+
+def _clock(hour, minute, half):
+    hour, minute = int(hour), int(minute or 0)
+    if half:
+        if not 1 <= hour <= 12:
+            return None
+        hour = hour % 12 + (12 if half == "pm" else 0)
+    return f"{hour:02d}:{minute:02d}" if hour < 24 and minute < 60 else None
+
+
+def _hours(sentence):
+    """("HH:MM", "HH:MM") from "office hours 9 to 6", else None. With no am or pm, an end at or before the start is
+    read as the afternoon."""
+    found = _HOURS.fullmatch(sentence.translate(_DIGITS))
+    if not found:
+        return None
+    start, end = _clock(*found.groups()[:3]), _clock(*found.groups()[3:])
+    if start is None or end is None or (int(found[1]), found[2]) == (int(found[4]), found[5]):
+        return None
+    if end <= start and not found[3] and not found[6] and int(end[:2]) < 12:
+        end = f"{int(end[:2]) + 12:02d}{end[2:]}"
+    return (start, end) if start != end else None
 
 
 def _clean(text):
@@ -38,7 +69,8 @@ def _clean(text):
 
 
 def command(text):
-    """("style", type), ("office", on) or ("others", on) when the whole sentence is one of these, else None."""
+    """("style", type), ("office", on), ("hours", (start, end)), ("others", on) or ("triggers", on) when the whole
+    sentence is one of these, else None."""
     sentence = _clean(text)
     for style, words in _STYLE_WORDS.items():
         if sentence in {form.format(w=word) for form in _STYLE_FORMS for word in words}:
@@ -46,7 +78,8 @@ def command(text):
     for key, forms in _COMMANDS.items():
         if sentence in forms:
             return key
-    return None
+    times = _hours(sentence)
+    return ("hours", times) if times else None
 
 
 def strip_one_off(text):

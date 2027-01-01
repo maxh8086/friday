@@ -100,3 +100,25 @@ def test_a_server_error_is_skipped(model, monkeypatch):
 ])
 def test_which_brokers_are_read(topic, broker, signed_in, want):
     assert broker_ask.brokers_for(Ask(topic, broker, ""), signed_in) == want
+
+
+@pytest.mark.parametrize("text", [
+    "delete my zerodha GTT", "cancel my upstox order", "zerodha gtt delete karo", "order cancel kar do",
+    "ज़ेरोधा GTT हटा दो", "please sell my positions",
+])
+def test_an_order_to_change_is_a_change_whatever_the_model_says(model, text):
+    model["call"] = {"topic": "gtt", "broker": "any"}
+    assert broker_ask.pick(text).topic == "change"
+
+
+@pytest.mark.parametrize("text", ["was my order cancelled", "did the sell order go through", "मेरे सेल ऑर्डर का status"])
+def test_a_question_about_a_change_stays_a_read(model, text):
+    model["call"] = {"topic": "orders", "broker": "any"}
+    assert broker_ask.pick(text).topic == "orders"
+
+
+def test_mtf_needs_the_words_else_it_is_funds(model):
+    model["call"] = {"topic": "mtf", "broker": "any"}
+    assert broker_ask.pick("मेरा मार्जिन कितना है").topic == "funds"
+    assert broker_ask.pick("my MTF positions").topic == "mtf"
+    assert broker_ask.pick("margin funded positions").topic == "mtf"

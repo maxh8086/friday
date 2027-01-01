@@ -4549,12 +4549,24 @@ class Friday:
         return self.broker_style.current(datetime.now(), time.monotonic(), one_off=one_off, muted=self.muted)
 
     def _broker_style_command(self, command, hindi):
+        hint = (" इसे Settings में Broker answers से भी बदल सकते हैं।" if hindi
+                else " You can also change this in Settings, under Broker answers.")
+        return self._broker_style_change(command, hindi) + hint
+
+    def _broker_style_change(self, command, hindi):
         kind, value = command
         if kind == "style":
             self.broker_style.choose(value, datetime.now(), time.monotonic())
             return (f"ब्रोकर के जवाब अब {value}।" if hindi else f"Broker replies are {value} now.")
-        if kind == "office":
+        if kind == "triggers":
+            settings.save_trigger_news(value)
+            if value:
+                return "ट्रिगर होने पर बताऊँगी।" if hindi else "I'll tell you when a Zerodha trigger executes."
+            return "ट्रिगर की खबर बंद।" if hindi else "I won't tell you about triggers."
+        if kind in ("office", "hours"):
             _on, start, end = settings.office_hours()
+            if kind == "hours":
+                (start, end), value = value, True
             settings.save_office_hours(value, start, end)
             if not value:
                 return "ऑफिस के समय भी बोलूँगी।" if hindi else "Office hours no longer silence broker replies."
