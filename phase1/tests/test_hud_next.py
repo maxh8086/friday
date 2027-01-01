@@ -496,10 +496,14 @@ def test_closing_mail_rules_opened_from_settings_returns_to_settings():
 def test_first_look_returns_to_settings_and_keeps_held_look_when_refreshing():
     text = _next()
     assert "let firstLookFromSettings = false;" in text
-    assert "$('first-look-again').onclick = () => { firstLookFromSettings = $('settings').open;" in text
+    assert "firstLookFromSettings = $('settings').open;" in text
     assert "if (firstLookFromSettings) { firstLookFromSettings = false; openSettings(); }" in text
     assert "$('first-look-close').onclick = closeFirstLook;" in text
     assert "if (!firstLook) {" in text
+    for name in ("next.html", "index.html"):
+        page = (Path(__file__).parent.parent / "hud" / name).read_text(encoding="utf-8")
+        assert 'id="first-look-again" type="button">Analyse mail actions</button>' in page, name
+    assert "renderFirstLook({ state: 'reading' });" in text
 
 
 def test_mail_open_fits_desktop_viewport_without_pushing_chat_offscreen():
