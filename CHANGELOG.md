@@ -1,5 +1,18 @@
 # Changelog
 
+## v0.2.115 (branch `feat/mail-rules`)
+
+- Friday can clean up mail by your rules. When you nearly always delete or archive one sender's promotions or social mail, she asks; a yes starts a 7-day preview.
+- Say "show my mail rules" to see each rule, the mail it would move, and a Stop button.
+- Nothing moves until you switch on "Clean up mail by my rules" in Settings (off by default). Restore a moved mail and the rule pauses.
+
+## v0.2.114 (branch `feat/hud-swap`)
+
+- `/` now opens the new HUD (`/next`); the old page moved to `/classic`. It no longer loads Google Fonts.
+- The new HUD has the Claude Haiku and Sonnet buttons, the reason when it is offline, Study this week in System vitals and the key hints.
+- Space presses a focused button; arrow keys move between the Mail and Today's tasks tabs; a skip link leads to the message box.
+- On a phone, System vitals and Study this week are under Tasks.
+
 ## v0.2.113 (branch `feat/portfolio-cdsl-import`)
 
 - "Import demat mails" asks once for permission to read CDSL's transaction mail, then asks "watchlist or portfolio?" for each new company the last year's mails name. After that Friday looks for new mail once a day and says only that there are new companies.

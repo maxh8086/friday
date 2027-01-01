@@ -1,4 +1,0 @@
-- `/` now opens the new HUD (`/next`); the old page moved to `/classic`. It no longer loads Google Fonts.
-- The new HUD has the Claude Haiku and Sonnet buttons, the reason when it is offline, Study this week in System vitals and the key hints.
-- Space presses a focused button; arrow keys move between the Mail and Today's tasks tabs; a skip link leads to the message box.
-- On a phone, System vitals and Study this week are under Tasks.
