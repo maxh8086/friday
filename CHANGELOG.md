@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.2.134 (branch `fix/offline-button-glow`)
+
+- Disabled glow (`box-shadow`, `text-shadow`, and icon drop-shadow) on both **Offline** (`#talk.off`) and **Mute** (`#mute`) when offline in both dark and light themes, and reset the Mute button (`setMuted(false)`) in `goOffline()` on start/disconnect.
+
 ## v0.2.133 (branch `feat/mail-rl-feedback`)
 
 - **Mail RL Feedback, Ontology, Knowledge Graph & `sqlite-vec`:** Added `kind_score` in `kb_store.py` tracking `(sender_id, kind)` rewards from `mail_habits.sync()` (`restore`: `-3.0`, `trash`/`archive`: `+1.0`, including `n < 3` senders) and First Look choices/tags (`+2.0` / `-2.0`).
