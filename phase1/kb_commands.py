@@ -361,6 +361,7 @@ class Memory:
         self._now = now
         self._gate = gate                    # the private items gate (private_items.GATE unless a test gives one)
         self.last_private = False            # the last answer showed a private fact: the server stores it private
+        self.last_browsed = False            # the last answer showed a fact learned from Chrome searches: stored browsed
         self._hidden = False                 # the last answer left private facts out: the locked note is added
         self._pending = None     # (fact ids, time) while a forget question waits for yes or no
         self._last = None        # (fact id, time) of the fact last mentioned: remember, ask with one, why, correct
@@ -426,6 +427,7 @@ class Memory:
         fact would be shown) and the reply says what was left out."""
         self.last_private = False
         self.last_secret = False
+        self.last_browsed = False
         self._hidden = False
         reply = self._handle(text)
         if reply is not None and self._hidden:
@@ -439,6 +441,8 @@ class Memory:
 
     def _gated(self, facts):
         """The facts to show: private ones only when the gate is open (or the check verifies). Marks what it did."""
+        if any(fact.source_kind == "browsing" for fact in facts):   # a topic learned from Chrome searches: never web-searched
+            self.last_browsed = True
         if not any(fact.private for fact in facts):
             return facts
         if self._private_open():
@@ -783,6 +787,8 @@ class Memory:
         fact = kb_store.get(recent[0])
         if fact is None:
             return _pick(hi, NOTHING_TO_EXPLAIN)
+        if fact.source_kind == "browsing":   # learned from Chrome searches: the turn is stored browsed
+            self.last_browsed = True
         if fact.private:                     # a private fact is explained only with the gate open (or a verified check)
             if not self._private_open():
                 self._hidden = True
@@ -803,6 +809,11 @@ class Memory:
             if hi:
                 return f"यह आपके कैलेंडर से है: {_sentence(fact.note)}"
             return f"It comes from your calendar: {_sentence(fact.note)}"
+        if fact.source_kind == "browsing":   # learned from Chrome searches: say the day, not the searches
+            when = datetime.fromtimestamp(fact.created_at)
+            if hi:
+                return f"मैंने यह {when.day}/{when.month} को आपकी Chrome खोजों से समझा था।"
+            return f"I picked it up from your Chrome searches on {when.day} {kb_search.MONTHS[when.month - 1]}."
         when = datetime.fromtimestamp(fact.created_at)
         if hi:
             return f"तुमने मुझे {when.day}/{when.month} को बताया था: {_sentence(fact.note)}"
@@ -813,6 +824,8 @@ class Memory:
         old = kb_store.get(recent[0]) if recent is not None else None
         if old is None:
             return _pick(hi, NOTHING_RECENT)
+        if old.source_kind == "browsing":    # learned from Chrome searches: the turn is stored browsed
+            self.last_browsed = True
         if old.private:                      # a private fact is changed only with the gate open (or a verified check)
             if not self._private_open():
                 self._hidden = True

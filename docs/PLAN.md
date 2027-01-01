@@ -105,7 +105,7 @@ The automated tests fake Google, the brokers, the microphone and the models, so 
 | 3.1 | M5: habits become cleanup rules, with a 7-day preview; uses the first look's saved choices. Until then your own rule (remove promotions and social mail, keep LinkedIn comments and requests) runs only by button | [memory](design/2026-12-29-friday-memory-design.md) §4.6 | built v0.2.115; not tried with real mail | 0.2 | do 0.2 first, then turn it on after the previews | M |
 | 3.2 | M5b: summaries for 7, 30, 90, 180 and 365 days | memory §4.10 | built v0.2.116; not tried in a running Friday | 3.1 | | M |
 | 1.3 | Check first: "I last checked your mail 40 minutes ago. Shall I check now?" | [check first](design/2026-12-29-check-first-offer-design.md) | **built** v0.2.112; the design is unreviewed | | | M |
-| 4.2 | Learn from Chrome searches | [browsing](design/2026-12-29-friday-browsing-learning-design.md) | approved, not built, unreviewed | a design review | a yes to run the review | M |
+| 4.2 | Learn from Chrome searches | [browsing](design/2026-12-29-friday-browsing-learning-design.md) | **built** 2027-01-01, off until turned on; not tried on real Chrome data | | try it on the personal PC | M |
 | 6.3 | Encrypt private items (only if chosen); save facts from a mail that was read | [explain one mail](design/2026-12-29-mail-explain-design.md) stages 3 and 4 | **not now** (the owner, 31 December) | | | M |
 | 6.4 | Medicine reminders, weekly summary, screen-time and habit nudges | [wellbeing](design/2026-12-30-wellbeing-design.md) | stage 1 (medicines per person, follow-up and records) built 31 December, unreviewed, not tried by voice; stages 2 to 4 not approved | | try stage 1; approval of stages 2 to 4 | L |
 | 5.2 | Meeting recording, transcript and notes to OneNote | next improvements, stage 2; [later-phase notes](notes/2026-12-30-later-phase-discussion.md) | outline, not reviewed | 4.1 planning | a design approval | L |
@@ -146,7 +146,7 @@ None open. G.1 to G.3 are fixed.
 | [improvement notes](notes/2026-12-28-improvement-notes.md) | kept for history; open 5.6 to 5.8, 5.10 |
 | [check first](design/2026-12-29-check-first-offer-design.md) | built (1.3) |
 | [check first plan](design/2026-12-31-check-first-offer-plan.md) | built |
-| [browsing learning](design/2026-12-29-friday-browsing-learning-design.md) | approved, not built (4.2) |
+| [browsing learning](design/2026-12-29-friday-browsing-learning-design.md) | built (4.2); [review](design/2027-01-01-browsing-learning-review.md), [plan](superpowers/plans/2027-01-01-browsing-learning.md) |
 | [ChatGPT engine](design/2026-12-29-friday-chatgpt-engine-design.md) | built v0.2.38, unreviewed |
 | [device sync and profiles](design/2026-12-29-friday-device-sync-design.md) | profiles, calendar reminders, tasks and sync built; 2.2 open until tried on two PCs; open 4.1 |
 | [memory](design/2026-12-29-friday-memory-design.md) | M0 to M7 and M6b built and released; open: try 3.1 and 3.2 |

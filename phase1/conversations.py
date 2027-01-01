@@ -178,6 +178,8 @@ def append(turn, now=None, conv_id=None):
             entry["searched"] = True
         if turn.get("private"):                  # a private item: never sent to an engine, hidden while locked
             entry["private"] = True
+        if turn.get("browsed"):                  # the reply used a fact learned from Chrome searches: private
+            entry["browsed"] = True
         if turn.get("action"):                   # an action line (a mail change): private, and never sent to the model
             entry["action"] = True
         if turn.get("local_only") or google_titles.mentions(entry["text"]):

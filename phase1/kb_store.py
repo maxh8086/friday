@@ -25,10 +25,12 @@ log = logging.getLogger("kb_store")
 HERE = Path(__file__).resolve().parent
 PATH = HERE / "data" / "memory.db"     # read at call time, so tests can point it elsewhere
 SCHEMA_VERSION = 1
-PRIVATE_SOURCES = ("mail", "calendar")  # facts from these stay local-only (never shown to Claude)
+PRIVATE_SOURCES = ("mail", "calendar", "browsing")  # facts from these stay local-only (never shown to Claude)
 CURRENT = "l.ended_at IS NULL AND l.status = 'confirmed'"
 
 Fact = namedtuple("Fact", "id note subject rel object source_kind created_at private")
+# A browsing topic: days is a comma-separated text of distinct ISO dates; state is one of the browse states
+Topic = namedtuple("Topic", "name visits days last_at state fact_id asked_day")
 
 
 class KBError(Exception):
@@ -94,6 +96,9 @@ SCHEMA = [
     "restored REAL, category TEXT)",
     # Saved habit summaries (M5b): days is the period (7, 30, 90, 180, 365); month '' is the latest, 'YYYY-MM' a monthly copy.
     "CREATE TABLE IF NOT EXISTS summary (days INTEGER, month TEXT, made_at REAL, data TEXT, UNIQUE(days, month))",
+    # Browsing topics (private): visit counts and dates per topic, and where it is in learning it. Names ignore case.
+    "CREATE TABLE IF NOT EXISTS browse_topic (name TEXT PRIMARY KEY COLLATE NOCASE, visits INTEGER, days TEXT, "
+    "last_at REAL, state TEXT, fact_id INTEGER, asked_day TEXT)",
 ]
 DAY = 86400
 SUBJECT_DAYS = 90            # subjects of older mail are blanked
@@ -393,9 +398,11 @@ def remember(parsed, said, source_kind="said", source_ref="", now=None, private=
     now = time.time() if now is None else now
     refs = _refs(source_ref)
     with _db() as conn:
+        # calendar and browsing facts match only when saved again by their own source; a sentence said by the user never does
         row = conn.execute(f"SELECT l.id FROM link l WHERE l.note = ? AND {CURRENT} "
-                           "AND (l.source_kind != 'calendar' OR ?) ORDER BY l.id LIMIT 1",
-                           (said, int(source_kind == "calendar"))).fetchone()
+                           "AND (l.source_kind != 'calendar' OR ?) AND (l.source_kind != 'browsing' OR ?) "
+                           "ORDER BY l.id LIMIT 1",
+                           (said, int(source_kind == "calendar"), int(source_kind == "browsing"))).fetchone()
         if row is None:
             lid = _add(conn, parsed, said, source_kind, refs, now, private)
         else:
@@ -602,6 +609,62 @@ def forget(fact_ids):
                 conn.execute(f"DELETE FROM alias WHERE thing_id IN ({gmarks})", gone)
                 conn.execute(f"DELETE FROM thing WHERE id IN ({gmarks})", gone)
                 conn.execute(f"DELETE FROM daily_count WHERE thing_id IN ({gmarks})", gone)
+    return removed
+
+
+def _topic(row):
+    return Topic(row[0], row[1], row[2], row[3], row[4], row[5], row[6])
+
+
+def browse_count(name, times):
+    """Add one visit per time (epoch seconds) to this topic, with their local dates. A new topic starts as 'counting'.
+    Returns the topic as it is now."""
+    name = _clean(name)
+    times = [float(t) for t in times]
+    with _db() as conn:
+        row = conn.execute("SELECT days, visits, last_at FROM browse_topic WHERE name = ?", (name,)).fetchone()
+        if row is None:
+            conn.execute("INSERT INTO browse_topic (name, visits, days, last_at, state) "
+                         "VALUES (?, 0, '', NULL, 'counting')", (name,))
+            row = ("", 0, None)
+        dates = set(filter(None, row[0].split(",")))
+        dates.update(_day(t) for t in times)
+        last = max([row[2] or 0.0, *times]) if times or row[2] else None
+        conn.execute("UPDATE browse_topic SET visits = ?, days = ?, last_at = ? WHERE name = ?",
+                     ((row[1] or 0) + len(times), ",".join(sorted(dates)), last, name))
+        return _topic(conn.execute("SELECT name, visits, days, last_at, state, fact_id, asked_day "
+                                   "FROM browse_topic WHERE name = ?", (name,)).fetchone())
+
+
+def browse_set(name, state, fact_id=None, asked_day=None):
+    """Set a topic's state. fact_id and asked_day stay as they were when None."""
+    name = _clean(name)
+    with _db() as conn:
+        conn.execute("INSERT OR IGNORE INTO browse_topic (name, visits, days, last_at, state) "
+                     "VALUES (?, 0, '', NULL, ?)", (name, state))
+        conn.execute("UPDATE browse_topic SET state = ?, fact_id = COALESCE(?, fact_id), "
+                     "asked_day = COALESCE(?, asked_day) WHERE name = ?", (state, fact_id, asked_day, name))
+
+
+def browse_topics(state=None):
+    """Browsing topics ordered by name, all of them or only those in this state."""
+    sql = "SELECT name, visits, days, last_at, state, fact_id, asked_day FROM browse_topic"
+    params = []
+    if state is not None:
+        sql += " WHERE state = ?"
+        params.append(state)
+    with _db() as conn:
+        return [_topic(r) for r in conn.execute(sql + " ORDER BY name COLLATE NOCASE", params)]
+
+
+def forget_browsing():
+    """Forget every browsing fact (current or ended) and every browsing topic. Things that other facts use stay.
+    Returns how many facts were removed."""
+    with _db() as conn:
+        ids = [r[0] for r in conn.execute("SELECT id FROM link WHERE source_kind = 'browsing'")]
+    removed = forget(ids)
+    with _db() as conn:
+        conn.execute("DELETE FROM browse_topic")
     return removed
 
 

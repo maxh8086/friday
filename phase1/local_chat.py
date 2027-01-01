@@ -37,6 +37,8 @@ WEB_TOOL = {"type": "function", "function": {
     "name": "web_search", "description": "Search the web and read the top pages.",
     "parameters": {"type": "object", "properties": {"query": {"type": "string", "description": "short keywords"}},
                    "required": ["query"]}}}
+# A sentence that asks for a search: browsing material stays out of that reply.
+SEARCH_ASK = re.compile(r"\b(?:search|look\s+up|google|latest|news)\b|खोजो|सर्च", re.IGNORECASE)
 # This engine only talks (and searches). Without being told, the model said it had reset, deleted and sent things.
 # Not in talk.system_prompt: the Claude engine shares that and can edit files.
 LIMITS = (
@@ -134,6 +136,7 @@ class Pending:
     hinglish: bool = False        # the question is Hinglish: Devanagari prompt, reply checked (hindi.py)
     can_unlock: bool = False      # the unlock tool may be offered (personal computer, gate closed, no search yet)
     can_ask_claude: bool = False  # the ask_claude tool may be offered (a cloud engine is selected: local first)
+    browsed: bool = False         # a fact learned from Chrome searches went into the prompt: no search, stored private
     save_items: tuple = ()        # a save request: the numbered items it may save (the save tool is offered only then)
 
 
@@ -322,21 +325,31 @@ def _unlock_reason(calls):
     return None
 
 
-def _history_turns(conv, unlocked=False):
+def _history_turns(conv, unlocked=False, skip_browsed=False):
     """The turns the model sees as history: private ones only while unlocked; action lines never (they reach the
-    model only through the recall block)."""
-    return [turn for turn in conversations.visible(conv.get("turns") or [], unlocked) if not turn.get("action")][-2 * TURNS:]
+    model only through the recall block). skip_browsed drops the turns that used Chrome-search facts."""
+    return [turn for turn in conversations.visible(conv.get("turns") or [], unlocked)
+            if not turn.get("action") and not (skip_browsed and turn.get("browsed"))][-2 * TURNS:]
 
 
-def _messages(conv, unlocked=False):
+def _messages(conv, unlocked=False, skip_browsed=False):
     """The last 20 exchanges of a conversation as chat messages, for the model. Private turns only while unlocked."""
-    return [{"role": turn.get("role"), "content": turn.get("text", "")} for turn in _history_turns(conv, unlocked)]
+    return [{"role": turn.get("role"), "content": turn.get("text", "")}
+            for turn in _history_turns(conv, unlocked, skip_browsed)]
+
+
+def _leaves_out_browsing(text, model):
+    """True when facts learned from Chrome searches stay out of this reply: the sentence asks to search, or the
+    model does not run on this computer."""
+    import browsing_learn     # imported here: browsing_learn imports this module
+    return bool(SEARCH_ASK.search(text or "")) or not browsing_learn.local_ok(model)
 
 
 def _private_facts_present(text):
     """True when the known facts for this question include a private one (mail or calendar)."""
     try:
-        return kb_search.known_facts(text, open_only=False) != kb_search.known_facts(text, open_only=True)
+        return (kb_search.known_facts(text, open_only=False, browsing=False)
+                != kb_search.known_facts(text, open_only=True, browsing=False))
     except Exception:
         return False
 
@@ -392,7 +405,10 @@ class LocalChat:
         self.switch_to(model)
         conv = conversations.current()
         unlocked = private_items.GATE.unlocked()
-        raw = _messages(conv, unlocked=unlocked)
+        strip = _leaves_out_browsing(text, model)
+        if strip:
+            context = kb_search.without_browsing(context)
+        raw = _messages(conv, unlocked=unlocked, skip_browsed=strip)
         last_reply = next((m["content"] for m in reversed(raw) if m["role"] == "assistant"), "")
         history = hindi.clean_history(raw)
         hinglish = hindi.wants_hinglish(text, last_reply)
@@ -415,11 +431,16 @@ class LocalChat:
         else:
             system = system_prompt + where
         all_turns = conversations.timed_turns()
+        if strip:
+            all_turns = [turn for turn in all_turns if not turn.get("browsed")]
         shown_turns = conversations.visible(all_turns, unlocked)
         now = time.time()
         recall_wanted = recall.wants(text)
         recall_private = bool(recall_wanted and any(t.get("private") for t in all_turns))
         recall_differs = bool(recall_wanted and recall.block(all_turns, text, now) != recall.block(shown_turns, text, now))
+        browsed = not strip and (kb_search.has_browsing(context)
+                                 or any(t.get("browsed") for t in _history_turns(conv, unlocked))
+                                 or (recall_wanted and any(t.get("browsed") for t in shown_turns)))
         if recall_wanted:                         # a question about earlier talk: the saved chat record is added
             system += "\n\n" + recall.block(shown_turns, text, now)
         history_private = any(t.get("private") for t in _history_turns(conv, unlocked))
@@ -429,7 +450,7 @@ class LocalChat:
             history = []        # the recent exchanges have no times; the model took them for the time asked about
         messages = [{"role": "system", "content": system}] + history + [{"role": "user", "content": text}]
         return self._advance(Pending(text=text, model=model, messages=messages, name=name, conv_id=conv["id"],
-                                     asked_at=time.time(), hinglish=hinglish, private=used, hidden=hidden,
+                                     asked_at=time.time(), hinglish=hinglish, private=used or browsed, hidden=hidden, browsed=browsed,
                                      can_unlock=can_unlock and not unlocked, can_ask_claude=can_ask_claude,
                                      save_items=tuple(save_items)),
                              web, on_sentence, cancel)
@@ -447,7 +468,8 @@ class LocalChat:
     def _advance(self, state, web, on_sentence=None, cancel=None):
         for _ in range(MAX_CALLS):
             save_offer = bool(state.save_items)      # a save request: no search, no Claude, no unlock in the same request
-            web_tools = None if (save_offer or web is None or state.declined or state.failed or state.rounds >= WEB_ROUNDS) else [WEB_TOOL]
+            web_tools = None if (save_offer or web is None or state.declined or state.failed or state.browsed
+                                 or state.rounds >= WEB_ROUNDS) else [WEB_TOOL]
             if web_tools is None and state.messages and state.messages[0].get("role") == "system":
                 # no search for this answer: the model must not be told it can search
                 state.messages[0] = {"role": "system", "content": state.messages[0]["content"].replace(
@@ -557,11 +579,12 @@ class LocalChat:
             content = websearch.FAILED + " " + content
         if state.hidden:                          # private material was left out: the reply says so (stored and spoken)
             content = content + private_items.locked_note(state.hinglish)
-        conversations.append({"role": "user", "text": state.text, "engine": "local", "model": state.model},
+        conversations.append({"role": "user", "text": state.text, "engine": "local", "model": state.model,
+                              "private": state.browsed, "browsed": state.browsed},
                              now=state.asked_at, conv_id=state.conv_id)
         conversations.append({"role": "assistant", "text": content, "engine": "local", "model": state.model,
                               "searched": bool(state.searches), "sources": list(state.sources),
-                              "private": bool(state.private)},
+                              "private": bool(state.private or state.browsed), "browsed": state.browsed},
                              conv_id=state.conv_id)
         search_text = ""
         if state.searches:
@@ -574,7 +597,7 @@ class LocalChat:
         else:                                     # post-processing changed the start: the caller cannot rely on it
             streamed = None
         return Turn(reply=content, pending=None, sources=list(state.sources), searches=state.searches,
-                    tokens_in=state.tokens_in, tokens_out=state.tokens_out, search_text=search_text, private=bool(state.private),
+                    tokens_in=state.tokens_in, tokens_out=state.tokens_out, search_text=search_text, private=bool(state.private or state.browsed),
                     streamed_chars=streamed)
 
     def _rewrite(self, state, text):

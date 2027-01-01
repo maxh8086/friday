@@ -8,10 +8,13 @@ Every function reads the file at call time, so a change applies at once.
 
 import json
 import os
+import re
 import sys
+import time
 import unicodedata
 from pathlib import Path
 
+import browsing_history
 import wake   # the wake name (always Friday)
 
 HERE = Path(__file__).parent
@@ -597,3 +600,79 @@ def windows_first_name():
 def call_name():
     """What Friday calls you: the saved name, else the Windows first name, else ""."""
     return user_name() or windows_first_name()
+
+
+# Browsing learning (private): what Friday learns from Chrome's history, read by the local model only. Off until
+# turned on. since is the time it was turned on: older visits are never read.
+BROWSING_KEY = "browsing"
+BROWSING_MODES = ("ask", "auto")             # ask: ask before saying it; auto: say it as a guess
+BROWSING_CHANGES = ("on", "chrome_profile", "mode", "paused", "skip_sites")
+DEFAULT_BROWSING = {"on": False, "chrome_profile": "", "mode": "ask", "paused": False, "skip_sites": [], "since": 0.0}
+
+
+def _host(text):
+    """The host name of a site as typed: no scheme, path, query or "www.", lower case. "" when nothing is left."""
+    host = str(text).strip().lower()
+    if "://" in host:
+        host = host.split("://", 1)[1]
+    host = re.split(r"[/?#]", host, maxsplit=1)[0].strip()
+    return host[4:] if host.startswith("www.") else host
+
+
+def _clean_sites(values):
+    sites = []
+    for value in values:
+        host = _host(value)
+        if host and host not in sites:
+            sites.append(host)
+    return sites
+
+
+def browsing():
+    """The saved browsing settings. A value of the wrong type falls back to its default."""
+    saved = _read_preferences().get(BROWSING_KEY)
+    if not isinstance(saved, dict):
+        saved = {}
+    profile = saved.get("chrome_profile")
+    skip = saved.get("skip_sites")
+    since = saved.get("since")
+    return {
+        "on": saved.get("on") is True,
+        "chrome_profile": profile if isinstance(profile, str) and (
+            profile == "" or browsing_history.PROFILE_NAME.fullmatch(profile)) else "",
+        "mode": saved.get("mode") if saved.get("mode") in BROWSING_MODES else DEFAULT_BROWSING["mode"],
+        "paused": saved.get("paused") is True,
+        "skip_sites": list(skip) if isinstance(skip, list) and all(isinstance(s, str) for s in skip) else [],
+        "since": float(since) if isinstance(since, (int, float)) and not isinstance(since, bool) else 0.0,
+    }
+
+
+def save_browsing(now=None, **changes):
+    """Change some browsing settings and save them. Unknown keys and bad values raise ValueError. Turning it on sets
+    since to now. Returns the saved settings."""
+    unknown = set(changes) - set(BROWSING_CHANGES)
+    if unknown:
+        raise ValueError("Unknown browsing setting: " + ", ".join(sorted(unknown)) + ".")
+    current = browsing()
+    new = dict(current)
+    for key, value in changes.items():
+        if key in ("on", "paused"):
+            if not isinstance(value, bool):
+                raise ValueError(f"{key} must be True or False.")
+            new[key] = value
+        elif key == "chrome_profile":
+            if not (value == "" or (isinstance(value, str) and browsing_history.PROFILE_NAME.fullmatch(value))):
+                raise ValueError("Pick a Chrome profile: Default or Profile <number>.")
+            new[key] = value
+        elif key == "mode":
+            if value not in BROWSING_MODES:
+                raise ValueError("Pick one of: " + ", ".join(BROWSING_MODES) + ".")
+            new[key] = value
+        else:
+            if not (isinstance(value, list) and all(isinstance(s, str) for s in value)):
+                raise ValueError("skip_sites must be a list of site names.")
+            new[key] = _clean_sites(value)
+    if new["on"] and not current["on"]:
+        new["since"] = time.time() if now is None else float(now)
+    _save_preference(BROWSING_KEY, new)
+    return new

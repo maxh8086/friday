@@ -81,6 +81,8 @@ import mail_groups     # mail by group: the sorting, "next" and the spoken actio
 import portfolio_chat  # portfolio questions on the local model, checked before they are said (portfolio_chat.py)
 import portfolio_store  # the companies the user confirmed, and the quote sheet's id (portfolio_store.py)
 import cdsl_import      # CDSL companies to follow from demat mail (cdsl_import.py)
+import browsing_history  # Chrome history copies and profiles (browsing_history.py)
+import browsing_learn   # topics learned from Chrome searches, asked privately (browsing_learn.py)
 import portfolio_change  # proposed holding, level and watch changes: read back, saved only on yes (portfolio_change.py)
 import portfolio_alerts  # price alert rules and the waiting alerts: checked every 300 s, asked first (portfolio_alerts.py)
 import price_source      # where prices come from for alerts and price questions (price_source.py)
@@ -391,10 +393,13 @@ def first_look_request(text):
 MAIL_WORDS = re.compile(r"(?<![a-z])(?:mails?|emails?)(?![a-z])|मेल")   # a mail request is never a portfolio question
 PORTFOLIO_ASKS = ("news_escalate", "portfolio_confirm", "unlock_confirm", "sensex_confirm", "portfolio_change", "portfolio_restore",
                   "broker_duplicate", "broker_save", "symbol_confirm", "price_alert", "price_broker", "price_signin",
-                  "cdsl_allow", "cdsl_company")
+                  "cdsl_allow", "cdsl_company", "browsing")
 CDSL_ASKS = ("cdsl_allow", "cdsl_company")
 CDSL_SLOT_SECONDS = 60           # after "portfolio" for a demat company: the next sentence is its share count
 CDSL_NOTICE_TICK_SECONDS = 60    # the mail loop looks again this soon while a new-companies notice waits
+BROWSING_TICK_SECONDS = 60       # browsing learning: one tick a minute (browsing_learn.py)
+BROWSING_ASK = "You have been looking into {name}. Do you know it now, or still learning?"
+BROWSING_OFF = "Learning from browsing is off. Turn it on in Settings."
 NEWS_TICK_SECONDS = 600          # company news: the feeds are read every 600 s (news_watch.py)
 NEWS_SELF = ("Okay. The link is on the screen.", "ठीक है। लिंक स्क्रीन पर है।")
 ALERT_TICK_SECONDS = 15          # how often the watcher looks at the clock; a price check runs every 300 s (portfolio_alerts)
@@ -4915,6 +4920,101 @@ class Friday:
         found = quotes.get(symbols, portfolio_store.sheet_id())
         return {symbol: quote.name for symbol, quote in found.items() if quote is not None and quote.name}
 
+    # ----- learning from Chrome searches (browsing_learn.py): the loop, the word answer, the private phrases, Settings
+    async def browsing_loop(self):
+        """One tick a minute. A tick never ends the loop: its errors are logged by type name only."""
+        while True:
+            await self._browsing_tick()
+            await asyncio.sleep(BROWSING_TICK_SECONDS)
+
+    async def _browsing_tick(self):
+        """Reads Chrome visits when due (in a thread). Then asks one topic only when private items are open, Friday is
+        idle, not muted or paused, no other question is open and browsing is on and not paused."""
+        try:
+            now = time.time()
+            if await asyncio.to_thread(browsing_learn.due, now):
+                await asyncio.to_thread(browsing_learn.run, now)
+            if not self._browsing_may_ask():
+                return
+            name = await asyncio.to_thread(browsing_learn.next_question, datetime.now().date().isoformat())
+            if not name:
+                return
+            if not self._browsing_may_ask():         # something came up while the thread ran: ask no one, undo the mark
+                await asyncio.to_thread(kb_store.browse_set, name, "waiting", asked_day="")
+                return
+            line = BROWSING_ASK.format(name=name)
+            ask_id = self.asks.open(self._with_print({"text": line, "kind": "browsing", "query": "", "context": "",
+                                                      "pending": None, "name": name}))
+            try:
+                await self._say_private(line, False)     # private: never stored, never logged; no Yes/No, a word answers
+            finally:
+                asyncio.create_task(self._expire_ask(ask_id))     # even when speaking fails, the question expires
+        except asyncio.CancelledError:
+            raise
+        except Exception as error:
+            log.warning("Browsing not checked this time: %s", type(error).__name__)
+
+    def _browsing_may_ask(self):
+        """True when browsing is on and not paused, no other question is open, private items are open, Friday is idle,
+        not muted and not on hold."""
+        cfg = settings.browsing()
+        return (cfg["on"] and not cfg["paused"] and self.asks.current() is None
+                and private_items.GATE.unlocked() and self.is_idle() and not self.muted and not self.pause_hold)
+
+    def _browsing_answer(self, asked, word):
+        """The word to "Do you know it now, or still learning?": know, learning or forget. Nothing is saved while locked."""
+        if not private_items.GATE.unlocked():
+            return "Private items are locked, so I didn't save that."
+        name = asked.get("name", "")
+        if not browsing_learn.answer(name, word):
+            return "I don't have that topic any more."
+        if word == "know":
+            return f"Saved: you know {name}."
+        if word == "learning":
+            return f"Saved: you're still learning {name}."
+        return f"Okay, I've dropped {name}."
+
+    def _browsing_command(self, command):
+        """"pause" or "resume" (a short line), "forget" (all learned from browsing) or "list" (needs private items open)."""
+        cfg = settings.browsing()
+        if command in ("pause", "resume"):
+            if not cfg["on"]:
+                return BROWSING_OFF
+            settings.save_browsing(paused=command == "pause")
+            return "Okay. I've paused learning from browsing." if command == "pause" else "Okay. I'm learning from browsing again."
+        if command == "forget":
+            browsing_learn.forget_all()
+            return "I've forgotten what I learned from browsing."
+        gate = private_items.GATE
+        if not (gate.unlocked() or gate.unlock(self.PRIVATE_PROMPT) == "verified"):
+            return "Private items are locked, so I can't say."
+        return browsing_learn.summary()
+
+    def browsing_message(self, error=None):
+        cfg = settings.browsing()
+        message = {"type": "browsing", "on": cfg["on"], "chrome_profile": cfg["chrome_profile"],
+                   "profiles": browsing_history.profiles(), "mode": cfg["mode"], "paused": cfg["paused"],
+                   "skip_sites": cfg["skip_sites"], "work": settings.profile() == "work"}
+        if error:
+            message["error"] = error
+        return message
+
+    def browsing_save(self, changes):
+        """Saves the browsing keys in changes. Turning it on needs a Chrome profile; a ValueError is the error text."""
+        given = {key: value for key, value in changes.items() if key in settings.BROWSING_CHANGES}
+        profile = given["chrome_profile"] if "chrome_profile" in given else settings.browsing()["chrome_profile"]
+        if given.get("on") is True and not profile:
+            return self.browsing_message(error="Choose a Chrome profile first.")
+        try:
+            settings.save_browsing(**given)
+        except ValueError as error:
+            return self.browsing_message(error=str(error))
+        return self.browsing_message()
+
+    def browsing_forget(self):
+        browsing_learn.forget_all()
+        return self.browsing_message()
+
     async def _say_private(self, text, hindi, ask_id=None):
         """A sync result: a private line on the screen, with Yes and No on it when it asks. Never stored, never an
         announcement. Spoken only when Friday is idle, not muted and not paused; otherwise it is shown only."""
@@ -4977,6 +5077,9 @@ class Friday:
             if not yes:
                 return _pick(broker_sync.SIGNIN_NO, hindi_flag), local_chat.route_label("instant"), None, None
             return await self._price_signin_now(hindi_flag), local_chat.route_label("instant"), None, None
+        if kind == "browsing":                         # the word to "Do you know it now, or still learning?"
+            reply = await asyncio.to_thread(self._browsing_answer, asked, answer)
+            return reply, local_chat.route_label("instant"), None, None
         if kind == "cdsl_allow":                       # "Friday will read only CDSL mails ... Allow?": only a yes reads
             if not yes or not settings.is_personal():
                 return _pick(cdsl_import.NOT_ALLOWED, hindi_flag), local_chat.route_label("instant"), None, None
@@ -5046,10 +5149,14 @@ class Friday:
         shown = research.transcript_text(turn.reply, turn.sources) if turn.sources else None
         return turn.reply, label, shown, None
 
-    def _store_portfolio(self, question, reply, answered_by, started):
-        """A portfolio turn is stored private on both sides. It is never logged, put in the daily note or sent on."""
-        conversations.append({"role": "user", "text": question, "engine": "local", "model": "", "private": True}, now=started)
-        conversations.append({"role": "assistant", "text": reply, "engine": "local", "model": answered_by or "", "private": True})
+    def _store_portfolio(self, question, reply, answered_by, started, browsed=False):
+        """A portfolio turn is stored private on both sides. It is never logged, put in the daily note or sent on.
+        browsed marks the turns so that no later request offers a web search while they are in the history."""
+        extra = {"browsed": True} if browsed else {}
+        conversations.append({"role": "user", "text": question, "engine": "local", "model": "", "private": True, **extra},
+                             now=started)
+        conversations.append({"role": "assistant", "text": reply, "engine": "local", "model": answered_by or "",
+                              "private": True, **extra})
 
     def start_research(self, topic):
         """Run one research in a thread. The answer is announced when it finishes; the user is not kept waiting."""
@@ -5776,6 +5883,7 @@ class Friday:
         private = keep_private = False           # set in the branches below; read by the finally (_reply_private)
         portfolio_turn = medicine_turn = False   # set in those branches: such a request is never counted as asked (M5b)
         secret = False                           # a refused or confidential item: stored private on both sides, never logged
+        browsed = False                          # a memory answer used a topic learned from Chrome searches: private and browsed
         save_turn = False                        # a save request: its words and read-back are never logged (no user words in a log)
         try:
             if self.stream is not None:          # a follow-up window is open: close it, so the reply is not heard
@@ -5812,7 +5920,11 @@ class Friday:
                         silent = answer is not None and (answer == "silent" or self.muted)
                     if asked["kind"] == "news_escalate":     # "claude", "chatgpt" or self; anything else is None
                         answer = news_escalate.answer(wake.strip_name(text))
-                    if asked["kind"] == "cdsl_company":  # a word; anything else is None and the company waits
+                    if asked["kind"] == "browsing":      # a word answers it; any other sentence is handled as if it were not asked
+                        answer = browsing_learn.answer_word(wake.strip_name(text))
+                        if answer is None:
+                            asked = None
+                    if asked is not None and asked["kind"] == "cdsl_company":  # a word; anything else is None and the company waits
                         answer = cdsl_import.answer_word(wake.strip_name(text))
             # a change request ("I have 50 BEL shares", "sell target 450") is a portfolio change, never a memory or reminder
             change_here = not yes_only and asked is None and portfolio_chat.change_request(text or "")
@@ -5823,6 +5935,7 @@ class Friday:
             portfolio_account = None if yes_only else self._portfolio_account_take(text, asked is None)  # the pending account, first
             cdsl_slot = None if yes_only else self._cdsl_take(text, asked is None)   # the share count after "portfolio"
             cdsl_command = not yes_only and settings.is_personal() and cdsl_import.command(text or "")  # the command
+            browsing_cmd = None if yes_only else browsing_learn.command(text or "")   # pause, resume, forget, list: private
             portfolio_command = None if yes_only else portfolio_change.command(text or "")   # "backup portfolio", "restore portfolio"
             broker_key = None if yes_only or not settings.is_personal() else broker_sync.sync_command(text or "")   # "sync upstox"
             alerts_command = not yes_only and asked is None and settings.is_personal() and portfolio_alerts.command(text or "")
@@ -5861,8 +5974,8 @@ class Friday:
                     portfolio_turn = True            # M5b: nor is the yes or no to a portfolio question
                     if asked["kind"] == "portfolio_confirm":     # the question itself was stored with its reply
                         self._store_portfolio(asked["text"], reply, answered_by, started)
-                    elif asked["kind"] in CDSL_ASKS:         # the words and the private reply are stored, private
-                        self._store_portfolio(text, reply, answered_by, started)
+                    elif asked["kind"] in CDSL_ASKS or asked["kind"] == "browsing":   # the words and the private reply are stored, private
+                        self._store_portfolio(text, reply, answered_by, started, browsed=asked["kind"] == "browsing")
                     elif reply and asked.get("origin") != "chat":   # a general answer is stored by the local turn
                         self._store_private_answer(reply, answered_by)
                 if asked["kind"] == "reminder":
@@ -5932,6 +6045,12 @@ class Friday:
                 reply, ask_id = await asyncio.to_thread(self._portfolio_command, portfolio_command, text,
                                                         portfolio_chat.hindi_question(text))
                 self._store_portfolio(text, reply, answered_by, started)
+            elif browsing_cmd is not None:       # learning from browsing: pause, resume, forget, list; private, never logged
+                portfolio_turn = True                # M5b: a portfolio-style private command is never counted
+                private, store_engine, tier = True, "instant", 1
+                answered_by = local_chat.route_label("instant")
+                reply = await asyncio.to_thread(self._browsing_command, browsing_cmd)
+                self._store_portfolio(text, reply, answered_by, started, browsed=True)
             elif cdsl_command:                   # "import demat mails": permission, scan, one company at a time
                 portfolio_turn = True                # M5b: a portfolio request is never counted
                 private, store_engine, tier = True, "instant", 1
@@ -6115,7 +6234,8 @@ class Friday:
                 reply = await asyncio.to_thread(self.memory_book.handle, text)
                 # "Forget this?" left waiting for yes: keep the caller's print with it, so a spoken yes is checked (v0.2.68)
                 self._memory_print = self._print_for() if self.memory_book.answers("yes") else None
-                keep_private = self.memory_book.last_private     # a private fact was in the answer: stored private
+                browsed = self.memory_book.last_browsed          # a topic learned from Chrome searches was in the answer
+                keep_private = self.memory_book.last_private or browsed   # a private fact was in the answer: stored private
                 secret = self.memory_book.last_secret            # a refused or confidential item: private on both sides
                 answered_by = local_chat.route_label("instant")
                 store_engine = "instant"
@@ -6380,7 +6500,11 @@ class Friday:
                 if self.follow_pending:
                     asyncio.create_task(self._open_follow_up())
                 return
-            if secret and store_engine is not None:    # confidential: both sides private, nothing logged (kb_commands.last_secret)
+            if browsed and store_engine is not None:   # a learned topic was in the answer: both sides private, browsed, never logged
+                conversations.append({"role": "user", "text": text, "engine": store_engine, "model": "", "private": True, "browsed": True}, now=started)
+                conversations.append({"role": "assistant", "text": reply, "engine": store_engine,
+                                      "model": answered_by or "", "private": True, "browsed": True})
+            elif secret and store_engine is not None:    # confidential: both sides private, nothing logged (kb_commands.last_secret)
                 conversations.append({"role": "user", "text": text, "engine": store_engine, "model": "", "private": True}, now=started)
                 conversations.append({"role": "assistant", "text": reply, "engine": store_engine,
                                       "model": answered_by or "", "private": True})
@@ -7217,6 +7341,8 @@ async def lifespan(app):
     friday.announce_task = asyncio.create_task(friday.announce_loop())
     friday.news_task = asyncio.create_task(friday.news_loop())     # company news: every 600 s (news_watch.py)
     friday.alert_task = asyncio.create_task(friday.alert_loop())      # price alerts: every 300 s in market hours (portfolio_alerts.py)
+    browsing_history.clear_copies()              # once at start: no stale copy of a Chrome History file is left behind
+    friday.browsing_task = asyncio.create_task(friday.browsing_loop())
     friday.ollama_task = asyncio.create_task(friday.ollama_loop())
     friday.sessions_task = asyncio.create_task(friday.sessions_loop())
     friday.sweep_task = asyncio.create_task(friday.sweep_loop())
@@ -7245,6 +7371,7 @@ async def lifespan(app):
         friday.mail_task.cancel()
         friday.sync_task.cancel()
         friday.calendar_task.cancel()
+        friday.browsing_task.cancel()
         friday.ollama_task.cancel()
         friday.quitting.set()                          # the wake listener thread sees this in stop() and ends
         friday._close_wake_mic()                       # and its microphone stream is closed
@@ -7435,6 +7562,12 @@ async def websocket_endpoint(ws: WebSocket):
                 await ws.send_json(usage_log.usage_message(msg.get("days")))
             elif kind == "settings_get":
                 await ws.send_json(friday.settings_message())
+            elif kind == "browsing_get":
+                await ws.send_json(friday.browsing_message())
+            elif kind == "browsing_save":
+                await ws.send_json(friday.browsing_save(msg))
+            elif kind == "browsing_forget":
+                await ws.send_json(friday.browsing_forget())
             elif kind == "voice_save":
                 try:
                     if msg.get("local_voice") is not None:
