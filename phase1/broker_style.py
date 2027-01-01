@@ -51,16 +51,18 @@ def _clock(hour, minute, half):
 
 
 def _hours(sentence):
-    """("HH:MM", "HH:MM") from "office hours 9 to 6", else None. With no am or pm, an end at or before the start is
-    read as the afternoon."""
+    """("HH:MM", "HH:MM") from "office hours 9 to 6", else None. An end with no am or pm at or before the start is read
+    as the afternoon when that places it after the start."""
     found = _HOURS.fullmatch(sentence.translate(_DIGITS))
     if not found:
         return None
     start, end = _clock(*found.groups()[:3]), _clock(*found.groups()[3:])
-    if start is None or end is None or (int(found[1]), found[2]) == (int(found[4]), found[5]):
+    if start is None or end is None or (start == end and not found[3] and not found[6]):
         return None
-    if end <= start and not found[3] and not found[6] and int(end[:2]) < 12:
-        end = f"{int(end[:2]) + 12:02d}{end[2:]}"
+    if end <= start and not found[6] and int(end[:2]) < 12:
+        afternoon = f"{int(end[:2]) + 12:02d}{end[2:]}"
+        if afternoon > start:
+            end = afternoon
     return (start, end) if start != end else None
 
 

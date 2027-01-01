@@ -133,3 +133,12 @@ def test_a_change_made_in_an_overnight_window_holds_past_midnight():
 ])
 def test_times_and_trigger_news_by_voice(text, want):
     assert broker_style.command(text) == want
+
+
+@pytest.mark.parametrize("text, want", [
+    ("office hours 9 am to 9 pm", ("09:00", "21:00")),
+    ("office hours 9 am to 6", ("09:00", "18:00")),
+    ("office hours 10 pm to 6", ("22:00", "06:00")),
+])
+def test_am_and_pm_are_read_as_said(text, want):
+    assert broker_style.command(text) == ("hours", want)

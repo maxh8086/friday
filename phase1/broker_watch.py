@@ -6,11 +6,12 @@ What was told is kept by the caller, in memory only.
 from datetime import datetime
 
 EVERY_SECONDS = 300
-OPEN, CLOSE = "09:15", "15:30"
+OPEN, CLOSE = "09:15", "15:35"        # market closes at 15:30; 5 extra minutes allow one closing pass
 
 
 def due(now: datetime, last, mono: float) -> bool:
-    """Weekdays, market hours, at most every five minutes. `last` is the monotonic time of the last read, or None."""
+    """Weekdays, market hours (plus one closing pass after 15:30), at most every five minutes. `last` is the
+    monotonic time of the last read, or None."""
     if now.weekday() >= 5 or not OPEN <= now.strftime("%H:%M") <= CLOSE:
         return False
     return last is None or mono - last >= EVERY_SECONDS

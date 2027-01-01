@@ -288,3 +288,43 @@ def test_office_times_and_trigger_news_are_set_by_voice(broker):
 def test_a_voice_change_says_it_can_be_changed_in_settings(broker, sentence):
     turn(broker, sentence)
     assert lines(broker)[-1].endswith(" You can also change this in Settings, under Broker answers.")
+
+
+@pytest.mark.parametrize("change", ["locked", "silent"])
+def test_lock_and_reply_type_are_checked_again_just_before_speaking(broker, change):
+    async def body():
+        j = broker["env"].j
+        await asyncio.wait_for(j.handle("upstox funds", source="typed"), TIMEOUT)
+        j.busy = True
+        await asyncio.sleep(0.5)
+        if change == "locked":
+            broker["unlocked"] = False
+        else:
+            settings.save_broker_reply("silent")
+        j.busy = False
+        await asyncio.wait_for(j._broker_task, TIMEOUT)
+    run(broker["env"], body)
+    assert TOTAL not in broker["speech"]
+
+
+def test_a_read_does_not_open_a_second_zerodha_sign_in(broker):
+    broker["ask"] = Ask("funds", "zerodha")
+
+    async def body():
+        j = broker["env"].j
+        j._price_signin_task = asyncio.create_task(asyncio.sleep(0.5))
+        await asyncio.wait_for(j.handle("zerodha funds", source="typed"), TIMEOUT)
+        assert j._broker_task is None
+        await j._price_signin_task
+    run(broker["env"], body)
+    assert broker["reads"] == [] and lines(broker)[-1] == broker_sync.SIGNIN_PENDING[0]
+
+
+def test_login_zerodha_waits_while_a_read_is_signing_in(broker):
+    async def body():
+        j = broker["env"].j
+        j._broker_task, j._signing_in = asyncio.create_task(asyncio.sleep(0.2)), {"zerodha"}
+        assert await j._price_signin_now(False) == broker_sync.SIGNIN_PENDING[0]
+        assert j._price_signin_task is None
+        await j._broker_task
+    run(broker["env"], body)

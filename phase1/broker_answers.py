@@ -156,7 +156,11 @@ def _price(row):
     for key in ("average_price", "price"):
         value = row.get(key)
         if isinstance(value, (int, float)) and not isinstance(value, bool) and value > 0:
-            return f"at {_money(Decimal(str(value)))}"
+            number = Decimal(str(value))
+            if number.is_finite():
+                return f"at {_money(number)}"
+    if _may(row, "order_type").upper() == "LIMIT":
+        return "price not read"
     return "at market"
 
 

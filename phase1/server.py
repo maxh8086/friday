@@ -776,6 +776,7 @@ class Friday:
         self.cdsl_scanned_on = ""
         self.cdsl_notice = False
         self._broker_task = None      # the background sign-in and read of one broker (one at a time)
+        self._signing_in = set()      # broker keys currently waiting on a browser sign-in
         self.broker_style = broker_style.Style()    # the spoken reply type and when another voice was heard
         self._trigger_at = None                     # when the Zerodha triggers were last read (monotonic)
         self._trigger_told = set()                  # what was already told, in memory only
@@ -4622,6 +4623,8 @@ class Friday:
         lowered = stripped.lower()
         status = "upcoming" if any(word in lowered for word in ("upcoming", "aane wale", "आने वाले")) else "open"
         signed_out = [brokers.BROKERS[key].name for key in keys if not brokers.has_token(key)]
+        if signed_out and self._price_signin_task is not None and not self._price_signin_task.done():
+            return _pick(broker_sync.SIGNIN_PENDING, hindi), self._broker_style_now(one_off) == "silent"
         names = " and ".join(brokers.BROKERS[key].name for key in keys)
         reply = (say(f"Sign in on the {signed_out[0]} page I opened.",
                      f"{signed_out[0]} के पेज पर साइन इन करें, जो मैंने खोल दिया है।") if signed_out
@@ -4634,6 +4637,8 @@ class Friday:
         for key in keys:
             name = brokers.BROKERS[key].name
             try:
+                if not brokers.has_token(key):
+                    self._signing_in.add(key)
                 read = await asyncio.to_thread(brokers.fetch_read, key, ask.topic, webbrowser.open, status=status,
                                                name=ask.name)
             except brokers.BrokerError as error:
@@ -4651,6 +4656,8 @@ class Friday:
                 log.error("Broker read stopped: %s", type(error).__name__)
                 await self._say_broker(f"{name} stopped.", [], [], one_off)
                 continue
+            finally:
+                self._signing_in.discard(key)
             if not private_items.GATE.unlocked():       # locked while the sign-in was open: no names, no numbers
                 await self._say_broker("प्राइवेट आइटम अनलॉक करें, फिर दोबारा पूछें।" if hindi
                                        else "Unlock private items, then ask again.", [], [], one_off)
@@ -4675,7 +4682,9 @@ class Friday:
             if self.is_idle():
                 break
             await asyncio.sleep(0.2)
-        if not self.is_idle() or self.muted or self.pause_hold:
+        style = self._broker_style_now(one_off)
+        if (not private_items.GATE.unlocked() or style == "silent"
+                or not self.is_idle() or self.muted or self.pause_hold):
             return
         self.busy = True
         try:
@@ -4762,7 +4771,7 @@ class Friday:
         """A sync result: a private line on the screen, with Yes and No on it when it asks. Never stored, never an
         announcement. Spoken only when Friday is idle, not muted and not paused; otherwise it is shown only."""
         await self.say_line("friday", text, ask_id=ask_id)
-        if self.muted or self.pause_hold or not self.is_idle():
+        if self.muted or self.pause_hold or not self.is_idle() or self._broker_style_now() == "silent":
             return
         self.busy = True
         try:
@@ -5453,7 +5462,9 @@ class Friday:
         """Starts the Zerodha sign-in in the background (one at a time) and returns its line at once."""
         if brokers.has_token("zerodha"):
             return _pick(broker_sync.SIGNIN_ALREADY, hindi)
-        if self._price_signin_task is not None and not self._price_signin_task.done():
+        if ((self._price_signin_task is not None and not self._price_signin_task.done())
+                or (self._broker_task is not None and not self._broker_task.done()
+                    and "zerodha" in self._signing_in)):
             return _pick(broker_sync.SIGNIN_PENDING, hindi)
         self._price_signin_task = asyncio.create_task(self._price_signin_run(hindi))
         return _pick(broker_sync.SIGNIN_OPENED, hindi)

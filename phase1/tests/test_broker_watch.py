@@ -36,7 +36,7 @@ def test_due_on_weekdays_in_market_hours_every_five_minutes():
     assert broker_watch.due(NOW, None, 0)
     assert not broker_watch.due(NOW, 100, 399) and broker_watch.due(NOW, 100, 400)
     assert not broker_watch.due(datetime(2027, 1, 4, 9, 14), None, 0)
-    assert not broker_watch.due(datetime(2027, 1, 4, 15, 31), None, 0)
+    assert not broker_watch.due(datetime(2027, 1, 4, 15, 41), None, 0)
     assert not broker_watch.due(datetime(2027, 1, 2, 11, 0), None, 0)
 
 
@@ -141,3 +141,17 @@ def test_the_sign_in_is_asked_once_a_day_when_zerodha_holdings_are_synced(watche
     step(watched, 3000)
     assert friday_lines(watched["env"]) == ["Shall I open the Zerodha sign-in to watch your triggers today?"]
     assert watched["env"].j.asks.current() is None or watched["env"].j.asks.current()["kind"] == "price_signin"
+
+
+def test_one_pass_falls_after_the_close_so_a_last_minute_trigger_is_told():
+    assert broker_watch.due(datetime(2027, 1, 4, 15, 32), 0, 300)
+
+
+def test_the_sign_in_question_is_not_spoken_when_silent(watched, monkeypatch):
+    watched["token"] = False
+    settings.save_broker_reply("silent")
+    monkeypatch.setattr(portfolio_store, "holdings", lambda: [type("H", (), {"account": "Zerodha"})()])
+    monkeypatch.setattr(server.Friday, "_can_ask", lambda self: True)
+    step(watched, 1000)
+    assert friday_lines(watched["env"]) == ["Shall I open the Zerodha sign-in to watch your triggers today?"]
+    assert watched["speech"] == []

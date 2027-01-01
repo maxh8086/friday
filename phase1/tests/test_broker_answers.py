@@ -180,3 +180,10 @@ def test_hindi_totals():
     got = answer("Zerodha", "positions", read(zd([position("A", 1, 10, -5)])), True)
     assert got.total == "Zerodha: 1 पोजीशन खुली, घाटा ₹5.00।"
     assert answer("Zerodha", "orders", read(zd([])), True).total == "Zerodha: आज कोई ऑर्डर नहीं।"
+
+
+def test_a_limit_order_without_a_price_is_never_said_as_at_market():
+    row = order("open", "BEL", "2027-01-04 10:00:00")
+    row.update(order_type="LIMIT", price=None)
+    got = answer("Zerodha", "orders", read(zd([row])), False)
+    assert "at market" not in got.shown[0] and "price not read" in got.shown[0]
