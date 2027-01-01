@@ -5475,17 +5475,24 @@ class Friday:
     def browsing_message(self, error=None):
         cfg = settings.browsing()
         message = {"type": "browsing", "on": cfg["on"], "chrome_profile": cfg["chrome_profile"],
-                   "profiles": browsing_history.profiles(), "mode": cfg["mode"], "paused": cfg["paused"],
+                   "chrome_profiles": cfg["chrome_profiles"], "profiles": browsing_history.profiles(),
+                   "profile_choices": browsing_history.all_profiles(), "mode": cfg["mode"], "paused": cfg["paused"],
                    "skip_sites": cfg["skip_sites"], "work": settings.profile() == "work"}
         if error:
             message["error"] = error
         return message
 
     def browsing_save(self, changes):
-        """Saves the browsing keys in changes. Turning it on needs a Chrome profile; a ValueError is the error text."""
+        """Saves the browsing keys in changes. Turning it on needs a profile; a ValueError is the error text."""
         given = {key: value for key, value in changes.items() if key in settings.BROWSING_CHANGES}
-        profile = given["chrome_profile"] if "chrome_profile" in given else settings.browsing()["chrome_profile"]
-        if given.get("on") is True and not profile:
+        current = settings.browsing()
+        if "chrome_profiles" in given:
+            selected = given["chrome_profiles"]
+        elif "chrome_profile" in given:
+            selected = [given["chrome_profile"]] if given["chrome_profile"] else []
+        else:
+            selected = current["chrome_profiles"]
+        if given.get("on") is True and not selected:
             return self.browsing_message(error="Choose a Chrome profile first.")
         try:
             settings.save_browsing(**given)

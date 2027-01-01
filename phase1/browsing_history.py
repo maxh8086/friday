@@ -8,6 +8,7 @@ error type names only.
 """
 
 import ipaddress
+import json
 import logging
 import os
 import re
@@ -20,7 +21,9 @@ from urllib.parse import urlsplit
 
 log = logging.getLogger("friday.browsing")
 
-USER_DATA = Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local") / "Google" / "Chrome" / "User Data"
+_LOCALAPPDATA = Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local")
+USER_DATA = _LOCALAPPDATA / "Google" / "Chrome" / "User Data"
+EDGE_USER_DATA = _LOCALAPPDATA / "Microsoft" / "Edge" / "User Data"
 TMP = Path(__file__).resolve().parent / "data" / "browsing_tmp"
 
 PROFILE_NAME = re.compile(r"Default|Profile \d+")
@@ -67,12 +70,94 @@ class Visit:
     at: float       # epoch seconds
 
 
+def _parse_profile(profile: str) -> tuple[str, str]:
+    """Return (browser_key, folder) for 'chrome:<folder>', 'edge:<folder>', or legacy '<folder>'."""
+    if not isinstance(profile, str) or not profile:
+        raise ValueError("Invalid profile")
+    if ":" in profile:
+        browser, _, folder = profile.partition(":")
+        if browser not in ("chrome", "edge") or not PROFILE_NAME.fullmatch(folder):
+            raise ValueError("Invalid profile")
+        return browser, folder
+    if not PROFILE_NAME.fullmatch(profile):
+        raise ValueError("Invalid profile")
+    return "chrome", profile
+
+
+def valid_profile_id(profile: str) -> bool:
+    """True when profile is 'Default', 'Profile N', 'chrome:<folder>' or 'edge:<folder>'."""
+    try:
+        _parse_profile(profile)
+        return True
+    except ValueError:
+        return False
+
+
+def history_path(profile: str) -> Path:
+    """Path to the History SQLite file for 'chrome:<folder>', 'edge:<folder>', or legacy '<folder>'."""
+    browser, folder = _parse_profile(profile)
+    root = EDGE_USER_DATA if browser == "edge" else USER_DATA
+    return root / folder / "History"
+
+
+def _profile_sort_key(folder: str) -> tuple[int, int, str]:
+    if folder == "Default":
+        return (0, 0, folder)
+    suffix = folder.split(" ", 1)[1] if folder.startswith("Profile ") else ""
+    return (1, int(suffix) if suffix.isdigit() else 999999, folder)
+
+
+def _local_state_names(root: Path) -> dict[str, str]:
+    """Friendly profile names from Local State profile.info_cache.<folder>.name, or {} on any error."""
+    try:
+        data = json.loads((root / "Local State").read_text(encoding="utf-8"))
+    except (OSError, ValueError, TypeError):
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    profile_obj = data.get("profile")
+    info_cache = profile_obj.get("info_cache") if isinstance(profile_obj, dict) else None
+    if not isinstance(info_cache, dict):
+        return {}
+    names: dict[str, str] = {}
+    for folder, info in info_cache.items():
+        if isinstance(folder, str) and isinstance(info, dict):
+            raw = info.get("name")
+            if isinstance(raw, str) and raw.strip():
+                names[folder] = raw.strip()
+    return names
+
+
 def profiles() -> list[str]:
-    """The profile folders under User Data that hold a History file, such as Default and Profile 1."""
+    """The Chrome profile folders under User Data that hold a History file, such as Default and Profile 1."""
     if not USER_DATA.is_dir():
         return []
     return sorted(p.name for p in USER_DATA.iterdir()
                   if PROFILE_NAME.fullmatch(p.name) and (p / "History").is_file())
+
+
+def all_profiles() -> list[dict[str, str]]:
+    """Chrome and Edge profile entries with friendly names from Local State when available."""
+    out: list[dict[str, str]] = []
+    for browser_id, browser_label, root in (("chrome", "Chrome", USER_DATA), ("edge", "Edge", EDGE_USER_DATA)):
+        if not root.is_dir():
+            continue
+        names = _local_state_names(root)
+        folders = sorted(
+            (p.name for p in root.iterdir() if PROFILE_NAME.fullmatch(p.name) and (p / "History").is_file()),
+            key=_profile_sort_key,
+        )
+        for folder in folders:
+            friendly = names.get(folder) or folder
+            label = f"{browser_label} \u2014 {friendly} ({folder})" if friendly != folder else f"{browser_label} \u2014 {folder}"
+            out.append({
+                "id": f"{browser_id}:{folder}",
+                "browser": browser_label,
+                "folder": folder,
+                "name": friendly,
+                "label": label,
+            })
+    return out
 
 
 def sensitive(text: str, site: str) -> bool:
@@ -96,14 +181,16 @@ def clear_copies() -> None:
 
 def read(profile: str, since: float, skip_sites=(), limit: int = 500) -> list[Visit]:
     """The visits in one profile after `since` (epoch seconds), oldest first. Raises HistoryError."""
-    if not PROFILE_NAME.fullmatch(profile or ""):
+    try:
+        source_history = history_path(profile)
+    except ValueError:
         log.warning("Chrome history not read: %s", "ValueError")
-        raise HistoryError("ValueError")
+        raise HistoryError("ValueError") from None
     copy_dir = TMP / uuid.uuid4().hex
     try:
-        source = USER_DATA / profile
+        source = source_history.parent
         copy_dir.mkdir(parents=True)
-        shutil.copy2(source / "History", copy_dir / "History")
+        shutil.copy2(source_history, copy_dir / "History")
         if (source / "History-journal").is_file():
             shutil.copy2(source / "History-journal", copy_dir / "History-journal")
         return _read_copy(copy_dir / "History", since, skip_sites, limit)

@@ -82,8 +82,18 @@ def _ask(system, text, model):
     return reply["content"].strip()
 
 
+def _selected_profiles(cfg):
+    profiles = cfg.get("chrome_profiles")
+    if isinstance(profiles, list):
+        selected = [p for p in profiles if p]
+        if selected:
+            return selected
+    single = cfg.get("chrome_profile")
+    return [single] if single else []
+
+
 def _ready(cfg):
-    return cfg["on"] and not cfg["paused"] and bool(cfg["chrome_profile"])
+    return cfg["on"] and not cfg["paused"] and bool(_selected_profiles(cfg))
 
 
 def _float(text):
@@ -166,11 +176,21 @@ def run(now, ask=None):
     kb_store.meta_set(RAN_KEY, now)
     generation = _GENERATION
     since = max(cfg["since"], _float(kb_store.meta_get(READ_KEY)) or 0.0)
-    try:
-        visits = browsing_history.read(cfg["chrome_profile"], since, cfg["skip_sites"], limit=LIMIT)
-    except browsing_history.HistoryError as error:
-        log.warning("Browsing not learned this time: %s", error)
+    selected = _selected_profiles(cfg)
+    raw_visits = []
+    succeeded = 0
+    last_error = None
+    for profile in selected:
+        try:
+            raw_visits.extend(browsing_history.read(profile, since, cfg["skip_sites"], limit=LIMIT))
+            succeeded += 1
+        except browsing_history.HistoryError as error:
+            last_error = error
+            log.warning("Browsing not learned this time: %s", error)
+    if succeeded == 0 and last_error is not None:
         return 0
+    unique = list(dict.fromkeys(raw_visits))
+    visits = (sorted(unique, key=lambda v: v.at) if len(selected) > 1 else unique)[:LIMIT]
 
     known = [t.name for t in kb_store.browse_topics()][:KNOWN_IN_PROMPT]
     found = {}                                   # casefolded name -> (first spelling, set of visit indexes)
@@ -211,10 +231,10 @@ def run(now, ask=None):
 
 
 def _unchanged(cfg, generation):
-    """True when browsing is still on and not paused, on the same profile and start, and nothing was forgotten since."""
+    """True when browsing is still on and not paused, on the same profiles and start, and nothing was forgotten since."""
     now_cfg = settings.browsing()
     return (_ready(now_cfg) and generation == _GENERATION
-            and now_cfg["chrome_profile"] == cfg["chrome_profile"] and now_cfg["since"] == cfg["since"])
+            and _selected_profiles(now_cfg) == _selected_profiles(cfg) and now_cfg["since"] == cfg["since"])
 
 
 def _drop_forgotten():

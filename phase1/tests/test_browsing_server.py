@@ -228,6 +228,37 @@ def test_settings_round_trip_and_default_off(env, browsing):
     assert message["type"] == "browsing" and browsing["forgets"] == 1
 
 
+def test_browsing_message_and_save_support_multi_browser_profiles(env, browsing, tmp_path, monkeypatch):
+    import json
+    chrome_default = browsing_history.USER_DATA / "Default"
+    chrome_default.mkdir(parents=True, exist_ok=True)
+    (chrome_default / "History").write_bytes(b"")
+    (browsing_history.USER_DATA / "Local State").write_text(
+        json.dumps({"profile": {"info_cache": {"Default": {"name": "Vaibhav"}}}}), encoding="utf-8")
+
+    edge_p1 = browsing_history.EDGE_USER_DATA / "Profile 1"
+    edge_p1.mkdir(parents=True, exist_ok=True)
+    (edge_p1 / "History").write_bytes(b"")
+
+    msg = env.j.browsing_message()
+    assert msg["profiles"] == ["Default"]
+    assert msg["profile_choices"] == [
+        {"id": "chrome:Default", "browser": "Chrome", "folder": "Default",
+         "name": "Vaibhav", "label": "Chrome \u2014 Vaibhav (Default)"},
+        {"id": "edge:Profile 1", "browser": "Edge", "folder": "Profile 1",
+         "name": "Profile 1", "label": "Edge \u2014 Profile 1"},
+    ]
+    assert msg["chrome_profiles"] == []
+
+    err = env.j.browsing_save({"on": True, "chrome_profiles": []})
+    assert err["error"] == "Choose a Chrome profile first."
+
+    saved = env.j.browsing_save({"on": True, "chrome_profiles": ["chrome:Default", "edge:Profile 1"]})
+    assert "error" not in saved
+    assert saved["chrome_profiles"] == ["chrome:Default", "edge:Profile 1"]
+    assert saved["chrome_profile"] == "chrome:Default"
+
+
 # ----- a memory answer that uses a learned topic ---------------------------------------------------------------------
 
 def test_memory_answer_with_a_learned_topic_marks_the_turns_browsed(env, browsing, monkeypatch):

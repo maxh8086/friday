@@ -606,8 +606,9 @@ def call_name():
 # turned on. since is the time it was turned on: older visits are never read.
 BROWSING_KEY = "browsing"
 BROWSING_MODES = ("ask", "auto")             # ask: ask before saying it; auto: say it as a guess
-BROWSING_CHANGES = ("on", "chrome_profile", "mode", "paused", "skip_sites")
-DEFAULT_BROWSING = {"on": False, "chrome_profile": "", "mode": "ask", "paused": False, "skip_sites": [], "since": 0.0}
+BROWSING_CHANGES = ("on", "chrome_profile", "chrome_profiles", "mode", "paused", "skip_sites")
+DEFAULT_BROWSING = {"on": False, "chrome_profile": "", "chrome_profiles": [], "mode": "ask", "paused": False,
+                    "skip_sites": [], "since": 0.0}
 
 
 def _host(text):
@@ -633,13 +634,25 @@ def browsing():
     saved = _read_preferences().get(BROWSING_KEY)
     if not isinstance(saved, dict):
         saved = {}
-    profile = saved.get("chrome_profile")
+    raw_profile = saved.get("chrome_profile")
+    profile = raw_profile if isinstance(raw_profile, str) and (
+        raw_profile == "" or browsing_history.valid_profile_id(raw_profile)) else ""
+    raw_profiles = saved.get("chrome_profiles")
+    if isinstance(raw_profiles, list):
+        profiles_list = []
+        for item in raw_profiles:
+            if isinstance(item, str) and browsing_history.valid_profile_id(item) and item not in profiles_list:
+                profiles_list.append(item)
+    else:
+        profiles_list = [profile] if profile else []
+    if not profile and profiles_list:
+        profile = profiles_list[0]
     skip = saved.get("skip_sites")
     since = saved.get("since")
     return {
         "on": saved.get("on") is True,
-        "chrome_profile": profile if isinstance(profile, str) and (
-            profile == "" or browsing_history.PROFILE_NAME.fullmatch(profile)) else "",
+        "chrome_profile": profile,
+        "chrome_profiles": profiles_list,
         "mode": saved.get("mode") if saved.get("mode") in BROWSING_MODES else DEFAULT_BROWSING["mode"],
         "paused": saved.get("paused") is True,
         "skip_sites": list(skip) if isinstance(skip, list) and all(isinstance(s, str) for s in skip) else [],
@@ -661,9 +674,18 @@ def save_browsing(now=None, **changes):
                 raise ValueError(f"{key} must be True or False.")
             new[key] = value
         elif key == "chrome_profile":
-            if not (value == "" or (isinstance(value, str) and browsing_history.PROFILE_NAME.fullmatch(value))):
-                raise ValueError("Pick a Chrome profile: Default or Profile <number>.")
+            if not (value == "" or (isinstance(value, str) and browsing_history.valid_profile_id(value))):
+                raise ValueError("Pick a browser profile: Default or Profile <number>.")
             new[key] = value
+            if "chrome_profiles" not in changes:
+                new["chrome_profiles"] = [value] if value else []
+        elif key == "chrome_profiles":
+            if not (isinstance(value, list) and all(
+                    isinstance(item, str) and browsing_history.valid_profile_id(item) for item in value)):
+                raise ValueError("chrome_profiles must be a list of valid browser profiles.")
+            cleaned = list(dict.fromkeys(value))
+            new["chrome_profiles"] = cleaned
+            new["chrome_profile"] = cleaned[0] if cleaned else ""
         elif key == "mode":
             if value not in BROWSING_MODES:
                 raise ValueError("Pick one of: " + ", ".join(BROWSING_MODES) + ".")

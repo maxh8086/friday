@@ -1023,6 +1023,21 @@
       <button id="notes-import-apply" type="button" hidden>Import</button>
     </div>
     </div>
+    <div>
+    <label>Browsing</label>
+    <p class="note" id="browsing-error" role="status"></p>
+    <label class="check"><input id="browsing-on" type="checkbox"> Learn from my browser searches</label>
+    <label>Browser profiles (Chrome &amp; Edge)</label>
+    <div class="profile-dd" id="browsing-profile"><button type="button" class="profile-dd-btn" id="browsing-profile-btn" aria-expanded="false" aria-controls="browsing-profile-list"><span id="browsing-profile-label">Choose profiles</span><span class="profile-dd-caret" aria-hidden="true">&#9662;</span></button><div class="profile-dd-menu" id="browsing-profile-list" role="group" aria-label="Browser profiles" hidden></div></div>
+    <label for="browsing-mode">Before saving a topic as known</label>
+    <select id="browsing-mode"><option value="ask">Ask me</option><option value="auto">Save automatically</option></select>
+    <label class="check"><input id="browsing-paused" type="checkbox"> Pause</label>
+    <label for="browsing-skip">Sites to skip (comma separated)</label>
+    <input type="text" id="browsing-skip">
+    <div class="settings-actions"><button id="browsing-forget" type="button">Forget what you learned</button></div>
+    <p class="settings-note">Only the model on this computer reads it. Friday keeps topics, not your history, as private items. Banking, health, sex and sign-in pages are skipped by word lists, which can miss things.</p>
+    <p class="note" id="browsing-work" hidden>Reading work browsing should have your company's agreement.</p>
+    </div>
     <div data-personal-only hidden>
     <label>Broker answers</label>
     <label for="set-broker-reply">Reply</label>
@@ -1236,6 +1251,7 @@ function onMessage(m) {
     case 'command_question_end': endCommandQuestion(m.id); break;
     case 'web_question_reopen': document.querySelectorAll(`[data-ask="${m.id}"]`).forEach(b => b.disabled = false); break;
     case 'settings': showVoice(m); break;
+    case 'browsing': showBrowsing(m); break;
     case 'engine': applyEngine(m); if (m.error) toast(m.error); break;
     case 'listen_kind': S.followUp = !!m.follow_up; setState(S.state); break;   // sent just before the listening state
     case 'wake_heard': showHeard(m.text || '', !!m.matched); break;
@@ -1795,7 +1811,7 @@ $('notes-import-apply').onclick = () => {
 
 /* ---------- settings (default model, voice) ---------- */
 const settingsPanel = $('settings');
-function openSettings() { settingsPanel.hidden = false; send({ type: 'settings_get' }); send({ type: 'google_status' }); send({ type: 'chatgpt_status' }); send({ type: 'sync_status' }); }
+function openSettings() { settingsPanel.hidden = false; send({ type: 'settings_get' }); send({ type: 'browsing_get' }); send({ type: 'google_status' }); send({ type: 'chatgpt_status' }); send({ type: 'sync_status' }); }
 function closeSettings() { settingsPanel.hidden = true; }
 
 /* ---------- Google: calendar, mail and today's summary (in a pop-up table) ---------- */
@@ -3483,6 +3499,97 @@ $('follow-up').onchange = e => send({ type: 'voice_save', follow_up: e.target.ch
 $('local-voice').onchange = e => send({ type: 'voice_save', local_voice: e.target.value });
 $('voice-autotune').onchange = e => send({ type: 'voice_save', voice_effect: e.target.checked ? 'autotune' : 'off' });
 
+// Browsing box (browsing_learn.py): every name is put in with textContent, never innerHTML
+function browsingChoices(m) {
+  if (Array.isArray(m.profile_choices) && m.profile_choices.length) {
+    return m.profile_choices.map(p => ({
+      id: String(p.id || ''),
+      label: String(p.label || p.name || p.id || ''),
+    })).filter(p => p.id);
+  }
+  const fallback = Array.isArray(m.profiles) && m.profiles.length ? m.profiles : ['Default'];
+  return fallback.map(p => typeof p === 'string'
+    ? { id: p, label: (p === 'Default' || /^Profile \d+$/.test(p)) ? 'Chrome \u2014 ' + p : p }
+    : { id: String(p.id || ''), label: String(p.label || p.name || p.id || '') }).filter(p => p.id);
+}
+function updateBrowsingProfileSummary(picked, choices) {
+  const label = $('browsing-profile-label');
+  if (!picked.length) {
+    label.textContent = 'Choose profiles';
+  } else if (picked.length === 1) {
+    const match = choices.find(c => c.id === picked[0]);
+    label.textContent = match ? match.label : picked[0];
+  } else {
+    label.textContent = picked.length + ' profiles selected';
+  }
+}
+function showBrowsing(m) {
+  $('browsing-error').textContent = m.error || '';
+  $('browsing-on').checked = m.on === true;
+  const choices = browsingChoices(m);
+  const choiceIds = new Set(choices.map(c => c.id));
+  const rawSelected = Array.isArray(m.chrome_profiles)
+    ? m.chrome_profiles.filter(x => typeof x === 'string' && x)
+    : (m.chrome_profile ? [m.chrome_profile] : []);
+  const selected = [];
+  for (const id of rawSelected) {
+    const norm = (!id.includes(':') && choiceIds.has('chrome:' + id)) ? ('chrome:' + id) : id;
+    if (!selected.includes(norm)) selected.push(norm);
+    if (!choiceIds.has(norm)) {
+      choices.push({ id: norm, label: norm });
+      choiceIds.add(norm);
+    }
+  }
+  const selectedSet = new Set(selected);
+  const list = $('browsing-profile-list');
+  list.textContent = '';
+  for (const item of choices) {
+    const row = document.createElement('label');
+    row.className = 'profile-dd-item';
+    const cb = document.createElement('input');
+    cb.type = 'checkbox';
+    cb.value = item.id;
+    cb.checked = selectedSet.has(item.id);
+    cb.onchange = () => {
+      const picked = [...list.querySelectorAll('input[type="checkbox"]:checked')].map(el => el.value);
+      updateBrowsingProfileSummary(picked, choices);
+      send({ type: 'browsing_save', chrome_profiles: picked });
+    };
+    const span = document.createElement('span');
+    span.textContent = item.label;
+    row.appendChild(cb);
+    row.appendChild(span);
+    list.appendChild(row);
+  }
+  updateBrowsingProfileSummary(selected, choices);
+  $('browsing-mode').value = m.mode === 'auto' ? 'auto' : 'ask';
+  $('browsing-paused').checked = m.paused === true;
+  if (document.activeElement !== $('browsing-skip')) $('browsing-skip').value = (m.skip_sites || []).join(', ');
+  $('browsing-work').hidden = m.work !== true;
+}
+function setBrowsingProfileOpen(open) {
+  const list = $('browsing-profile-list');
+  list.hidden = !open;
+  $('browsing-profile-btn').setAttribute('aria-expanded', String(open));
+}
+$('browsing-profile-btn').onclick = () => setBrowsingProfileOpen($('browsing-profile-list').hidden);
+document.addEventListener('click', e => {
+  if (!$('browsing-profile-list').hidden && !e.target.closest('#browsing-profile')) setBrowsingProfileOpen(false);
+});
+$('browsing-profile').addEventListener('keydown', e => {
+  if (e.key === 'Escape' && !$('browsing-profile-list').hidden) {
+    e.stopPropagation();
+    e.preventDefault();
+    setBrowsingProfileOpen(false);
+    $('browsing-profile-btn').focus();
+  }
+});
+$('browsing-on').onchange = e => send({ type: 'browsing_save', on: e.target.checked });
+$('browsing-mode').onchange = e => send({ type: 'browsing_save', mode: e.target.value });
+$('browsing-paused').onchange = e => send({ type: 'browsing_save', paused: e.target.checked });
+$('browsing-skip').onchange = e => send({ type: 'browsing_save', skip_sites: e.target.value.split(',').map(s => s.trim()).filter(Boolean) });
+$('browsing-forget').onclick = () => send({ type: 'browsing_forget' });
+
 takeKeyFromHash();                                     // the key from the link, before the first connect
 goOffline('Connecting…');                              // until the socket opens, nothing is known to be up
 setSvc('server', 'off', 'Connecting to server.py');
@@ -3495,6 +3602,21 @@ body:not(.lt) .mailpane select{color-scheme:dark;background:#1a1732;color:#f5f5f
 body:not(.lt) .mailpane select option{background:#1a1732;color:#f5f5f7}
 body.lt .mailpane select{color-scheme:light;background:#eef0fb;color:#14163a}
 body.lt .mailpane select option{background:#eef0fb;color:#14163a}
+body:not(.lt) .setgrid select,body:not(.lt) .settings-card select,body:not(.lt) .voice-row select{color-scheme:dark;background:#1a1732;color:#f5f5f7;border-color:rgba(190,225,255,.35)}
+body:not(.lt) .setgrid option,body:not(.lt) .setgrid optgroup,body:not(.lt) .settings-card option,body:not(.lt) .voice-row option{background:#1a1732;color:#f5f5f7}
+body.lt .setgrid select,body.lt .settings-card select,body.lt .voice-row select{color-scheme:light;background:#eef0fb;color:#14163a;border-color:rgba(80,85,150,.32)}
+body.lt .setgrid option,body.lt .setgrid optgroup,body.lt .settings-card option,body.lt .voice-row option{background:#eef0fb;color:#14163a}
+.profile-dd{position:relative;display:flex;flex-direction:column;gap:4px;margin-bottom:6px}
+.profile-dd-btn{width:100%;display:flex;align-items:center;justify-content:space-between;gap:8px;text-align:left;font:400 12px var(--mono);padding:8px 10px;border-radius:6px;cursor:pointer}
+.profile-dd-caret{opacity:.8;flex:none}
+.profile-dd-menu{display:flex;flex-direction:column;gap:4px;padding:8px;border-radius:6px;max-height:190px;overflow:auto}
+.profile-dd-menu[hidden]{display:none!important}
+.settings-card label.profile-dd-item{display:flex;align-items:center;gap:8px;padding:4px 6px;border-radius:4px;font-size:12px;text-transform:none;letter-spacing:0;color:inherit;margin-bottom:0;cursor:pointer}
+.settings-card .profile-dd-item input[type=checkbox]{flex:none;width:auto;margin:0;padding:0}
+body:not(.lt) .profile-dd-btn,body:not(.lt) .profile-dd-menu{color-scheme:dark;background:#1a1732;color:#f5f5f7;border:1px solid rgba(190,225,255,.35)}
+body:not(.lt) .profile-dd-item:hover{background:rgba(190,225,255,.12)}
+body.lt .profile-dd-btn,body.lt .profile-dd-menu{color-scheme:light;background:#eef0fb;color:#14163a;border:1px solid rgba(80,85,150,.32)}
+body.lt .profile-dd-item:hover{background:rgba(80,85,150,.10)}
 </style>
 </body>
 </html>
