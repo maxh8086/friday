@@ -6,7 +6,7 @@ All names and mails are made up.
 
 **Words used here:** *local model* = Gemma, running on this PC. *Engines* = Claude and ChatGPT. *Picker* = the step
 where the local model chooses an action when no fixed phrase matches
-([local model actions](2026-12-29-local-model-actions-design.md)). *Ontology* = the fixed list of kinds of things and
+([local model actions](archive/2026-12-29-local-model-actions-design.md)). *Ontology* = the fixed list of kinds of things and
 links in Friday's memory (`kb_ontology.py`). *Hello* = Windows Hello.
 
 ## Why

@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.2.124 (branch `docs/status-and-archive`)
+
+- Documents: the master plan shows what is released and what is being built; finished design documents moved to docs/design/archive/. No behaviour change.
+
 ## v0.2.123 (branch `feat/mail-kinds`)
 
 - Cleanup rules and the bulk buttons (trash and archive, 'all in this filter', and the spoken group actions) keep mail about money due, a renewal, an account, a ticket, support, an order, a course or a job reply. Offers from the same sender still move. Ordinary mail is unchanged.
