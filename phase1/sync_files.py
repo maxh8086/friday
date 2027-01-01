@@ -137,7 +137,7 @@ class Folder:
         try:
             self.path.mkdir(parents=True, exist_ok=True)
             temporary.write_bytes(data)
-            os.link(temporary, target)          # fails when the name is taken: an existing file is never replaced
+            os.rename(temporary, target)        # Windows refuses when the name is taken: an existing file is never replaced
         except FileExistsError:
             raise SyncError("A sync file with that name already exists. Friday won't overwrite it.") from None
         except OSError:

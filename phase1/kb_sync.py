@@ -11,12 +11,14 @@ memory never go to a model, a log line or a reply.
 """
 
 import base64
+import functools
 import hashlib
 import json
 import logging
 import os
 import secrets
 import sqlite3
+import threading
 import time
 from datetime import datetime
 from pathlib import Path
@@ -46,6 +48,7 @@ OFF = "Sync is off. Turn it on in Settings to share this PC's memory with anothe
 ALREADY = "Sync is already on for this PC."
 PRIMARY = "This PC saves the memory. A copy is saved when it changes, checked every 15 minutes."
 SECONDARY = "This PC has a copy of the memory. Make it primary in Settings to change it."
+MEMORY = "Friday couldn't use its memory just now. Nothing was changed; it will try again."
 LOCKED = "The passphrase changed on the other PC. Type the new passphrase in Settings to read its memory."
 DEMOTED = "Another PC is now primary, so this PC has a copy of the memory."
 KEPT = " Changes from before are kept in memory.db.unsent."
@@ -54,6 +57,21 @@ EMPTY = {"on": False, "role": None, "name": None, "last_saved": None, "folder_ok
 
 class WrongPassphrase(SyncError):
     """The passphrase does not open the owner's claim."""
+
+
+_LOCK = threading.RLock()     # one call at a time: the server's check runs in a worker thread, buttons in another
+
+
+def _guarded(func):
+    """Runs the call under the lock; a memory error from kb_store becomes a sentence (SyncError)."""
+    @functools.wraps(func)
+    def wrapper(*args, **kwargs):
+        with _LOCK:
+            try:
+                return func(*args, **kwargs)
+            except kb_store.KBError:
+                raise SyncError(MEMORY) from None
+    return wrapper
 
 
 # ---------------------------------------------------------------------------
@@ -130,9 +148,12 @@ def _counts(claims, copy):
 
 
 def _newest(claims, copies):
-    """The newest copy made by the winning claim of its generation, or None."""
-    valid = [c for c in copies if _counts(claims, c)]
-    return max(valid, key=lambda c: (c.generation, c.at_ms), default=None)
+    """The newest copy of the owner's generation, made by that generation's winning claim; None if it has not arrived."""
+    if not claims:
+        return None
+    generation = max(c.generation for c in claims)
+    valid = [c for c in copies if c.generation == generation and _counts(claims, c)]
+    return max(valid, key=lambda c: c.at_ms, default=None)
 
 
 def _newer(name, text):
@@ -206,7 +227,7 @@ def _upload(folder, state, generation, db, digest):
     state.update(copy=sync_files.filename(name), digest=digest, generation=generation)
     _save(state)
     try:
-        _prune(folder, int(time.time() * 1000))
+        _prune(folder, int(time.time() * 1000), generation)
     except SyncError as error:
         log.warning("Sync: %s", error)
 
@@ -224,8 +245,11 @@ def _copies_to_delete(copies, now_ms):
     return [c for c in copies if c not in keep]
 
 
-def _prune(folder, now_ms):
-    for name in _copies_to_delete(_names(folder, "copy"), now_ms):
+def _prune(folder, now_ms, generation):
+    """Deletes old copies, but only copies that count and are not newer than this PC's generation."""
+    claims = _names(folder, "claim")
+    counted = [c for c in _names(folder, "copy") if _counts(claims, c) and c.generation <= generation]
+    for name in _copies_to_delete(counted, now_ms):
         folder.delete(name)
 
 
@@ -285,11 +309,13 @@ def _become_primary(folder, passphrase, state):
     _write_new(folder, "claim", generation, state["device"], blob)
     if _owner(_names(folder, "claim")).device != state["device"]:
         raise SyncError("Another PC took over at the same moment. Try again.")
-    state.update(passphrase=passphrase, role="primary")
+    # Saved before the upload: if the upload fails, the next check uploads the copy instead of losing the claim.
+    state.update(passphrase=passphrase, role="primary", digest=None, copy=None)
     state["names"][state["device"]] = state["name"]
+    _save(state)
+    kb_store.set_read_only(False)
     db, digest = _capture()
     _upload(folder, state, generation, db, digest)
-    kb_store.set_read_only(False)
 
 
 def _join(folder, claims, passphrase, state, keep):
@@ -306,6 +332,7 @@ def _join(folder, claims, passphrase, state, keep):
     return kept
 
 
+@_guarded
 def turn_on(passphrase, name):
     """Turns sync on for this PC. The first PC to do so owns the memory; a later one restores its copy and is
     secondary. Also re-joins a locked PC once the new passphrase is typed. Returns status()."""
@@ -326,6 +353,7 @@ def turn_on(passphrase, name):
     return status()
 
 
+@_guarded
 def make_primary(passphrase):
     """On a secondary PC: restores the newest copy, then claims the next generation and saves a copy. If anything
     fails before the claim, nothing changes. Returns status()."""
@@ -345,6 +373,7 @@ def make_primary(passphrase):
     return status()
 
 
+@_guarded
 def new_passphrase(passphrase, name=""):
     """Sets a new passphrase and makes this PC primary, with its memory as it is now (an empty memory on a PC with
     none). The old passphrase is not asked: other PCs then ask for the new one. Returns status()."""
@@ -355,6 +384,7 @@ def new_passphrase(passphrase, name=""):
     return status()
 
 
+@_guarded
 def turn_off():
     """Turns sync off for this PC. Its memory stays as it is, and it can be changed again. Nothing in the folder is
     touched."""
@@ -366,25 +396,25 @@ def turn_off():
 # The check every 15 minutes
 # ---------------------------------------------------------------------------
 def _demote(folder, claims, state):
-    """Another PC owns the memory now. This PC keeps what it had not uploaded, then follows the owner."""
+    """Another PC owns the memory now. This PC keeps what it had not uploaded and is read-only at once; then it
+    follows the owner, and says so once. The copy itself may come later (_refresh)."""
     _, digest = _capture()
-    changed = digest != state.get("digest")
+    kept = _keep_local(digest != state.get("digest"))
+    state.update(role="secondary", copy=None, digest=None)
+    kb_store.set_read_only(True)
     try:
         _check(folder, claims, state["passphrase"], state)
+        notice = DEMOTED
     except WrongPassphrase:
-        _keep_local(changed)
         state["role"] = "locked"
-        _save(state)
-        kb_store.set_read_only(True)
-        return LOCKED
-    newest = _newest(claims, _names(folder, "copy"))
-    if newest is None:
-        raise SyncError(NOT_YET)
-    kept = _adopt(folder, newest, state["passphrase"], keep=changed)
-    state.update(role="secondary", generation=newest.generation, copy=sync_files.filename(newest), digest=None)
+        notice = LOCKED
     _save(state)
-    kb_store.set_read_only(True)
-    return DEMOTED + (KEPT if kept else "")
+    if notice == DEMOTED:
+        try:
+            _refresh(folder, claims, state)         # restores the owner's copy now if it has arrived
+        except SyncError:
+            pass                                    # otherwise the next check restores it
+    return notice + (KEPT if kept else "")
 
 
 def _refresh(folder, claims, state):
@@ -392,10 +422,11 @@ def _refresh(folder, claims, state):
     try:
         _check(folder, claims, state["passphrase"], state)
     except WrongPassphrase:
-        if state.get("role") != "locked":
-            state["role"] = "locked"
-            _save(state)
         kb_store.set_read_only(True)
+        if state.get("role") == "locked":
+            return None                             # said once, when the lock began
+        state["role"] = "locked"
+        _save(state)
         return LOCKED
     newest = _newest(claims, _names(folder, "copy"))
     if newest is None or (state.get("role") == "secondary" and not _newer(newest, state.get("copy"))):
@@ -407,6 +438,7 @@ def _refresh(folder, claims, state):
     return None
 
 
+@_guarded
 def tick(now=None):
     """One check. A primary uploads a copy only when the memory changed; any PC follows the owner. Returns a sentence
     to show, or None. Nothing changes when a file has not arrived or cannot be read; the next check tries again."""
@@ -429,6 +461,8 @@ def tick(now=None):
         if state.get("role") == "primary":
             return _demote(folder, claims, state)
         return _refresh(folder, claims, state)
+    except kb_store.KBError:
+        return MEMORY
     except SyncError as error:
         return str(error)
 
@@ -468,7 +502,11 @@ def status():
     if folder is None:
         out["message"] = problem
         return out
-    claims, copies = _names(folder, "claim"), _names(folder, "copy")
+    try:
+        claims, copies = _names(folder, "claim"), _names(folder, "copy")
+    except SyncError as error:
+        out["message"] = str(error)
+        return out
     out["has_claim"] = bool(claims)
     if state is None:
         out["message"] = OFF
