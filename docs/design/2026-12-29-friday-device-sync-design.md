@@ -26,13 +26,15 @@ A work computer stays separate and uses Microsoft; a personal one uses Google.
 | | Personal | Work |
 |---|---|---|
 | Sign-in, mail, calendar, reminders | Google | Microsoft (Outlook). **Nothing for Microsoft is built or designed yet.** |
-| Memory copies | Google Drive | OneDrive |
+| Memory copies | OneDrive (decided 2027-01-01; was Google Drive) | work OneDrive |
 
 - The profile is chosen once, at first set-up. Changing it starts an empty memory.
 - Nothing crosses between profiles: each has its own memory, passphrase, claims and copies. The profile is written in
   every copy and claim, and a different one is refused.
 - A Work PC is offered no Google sign-in.
 - This replaces the free choice of Google Drive or OneDrive below: the place follows the profile.
+- Decided 2027-01-01: both profiles use their own OneDrive folder; the Google Drive way is not built. As built:
+  [plan](../superpowers/plans/2027-01-01-device-sync.md).
 - On a Work PC: Claude is off, web search is on, and the local model answers. The HUD's Google
   Fonts would be bundled.
 - Copilot is not used. Copilot Chat without a paid add-on has no supported way in for another app. Microsoft's Work IQ
