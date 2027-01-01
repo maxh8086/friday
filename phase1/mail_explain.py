@@ -143,13 +143,11 @@ def _cut(text):
     return head.rstrip(), True
 
 
-def body_text(mail_id):
-    """(text, was_cut) for one mail: its first text/plain part, else its text/html part with the markup removed.
-    One call, format=full. Nothing else is fetched: no attachment, image or link."""
-    data = google_auth.api(f"{mail.LIST_URL}/{quote(mail_id, safe='')}", [("format", "full")], timeout=CALL_SECONDS)
-    payload = data.get("payload") if isinstance(data.get("payload"), dict) else {}
+def parts(payload):
+    """(plain, markup) of one mail payload: the first decoded text/plain part and the first text/html part, attachments
+    skipped and nothing cut. "" for a kind the mail does not have."""
     plain, markup = "", ""
-    for node in _walk(payload):
+    for node in _walk(payload if isinstance(payload, dict) else {}):
         if not _usable(node):
             continue
         mime = str(node.get("mimeType") or "").lower()
@@ -157,6 +155,15 @@ def body_text(mail_id):
             plain = _decoded(node)
         elif mime == "text/html" and not markup:
             markup = _decoded(node)
+    return plain, markup
+
+
+def body_text(mail_id):
+    """(text, was_cut) for one mail: its first text/plain part, else its text/html part with the markup removed.
+    One call, format=full. Nothing else is fetched: no attachment, image or link."""
+    data = google_auth.api(f"{mail.LIST_URL}/{quote(mail_id, safe='')}", [("format", "full")], timeout=CALL_SECONDS)
+    payload = data.get("payload") if isinstance(data.get("payload"), dict) else {}
+    plain, markup = parts(payload)
     text = plain if plain else _html_text(markup) if markup else ""
     text = re.sub(r"\n{3,}", "\n\n", text).strip()
     return _cut(text)
