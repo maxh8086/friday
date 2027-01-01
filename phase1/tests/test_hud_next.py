@@ -491,3 +491,12 @@ def test_closing_mail_rules_opened_from_settings_returns_to_settings():
     assert "mailRulesFromSettings = $('settings').open;" in text
     assert "if (mailRulesFromSettings) { mailRulesFromSettings = false; openSettings(); }" in text
     assert "$('mail-rules-close').onclick = closeMailRules;" in text
+
+
+def test_first_look_returns_to_settings_and_keeps_held_look_when_refreshing():
+    text = _next()
+    assert "let firstLookFromSettings = false;" in text
+    assert "$('first-look-again').onclick = () => { firstLookFromSettings = $('settings').open;" in text
+    assert "if (firstLookFromSettings) { firstLookFromSettings = false; openSettings(); }" in text
+    assert "$('first-look-close').onclick = closeFirstLook;" in text
+    assert "if (!firstLook) {" in text
