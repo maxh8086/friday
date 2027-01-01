@@ -972,8 +972,8 @@ body #panel-sessions .panel::before,body #panel-sessions .panel::after,body #pan
   /* in the new layout the panel covers everything right of the conversation, which stays visible */
   @media (min-width: 701px) {
     body.mail-open { overflow: hidden; height: 100dvh; }
-    body.mail-open .wrap { max-height: var(--mail-wrap-h, calc(100dvh - 64px)); overflow: hidden; }
-    body.mail-open .t.conv { max-height: var(--mail-chat-h, calc(100dvh - 78px)); }
+    body.mail-open .wrap { max-height: var(--mail-wrap-h, calc(100dvh - 90px)); overflow: hidden; }
+    body.mail-open .t.conv { height: var(--mail-chat-h, calc(100dvh - 185px)); max-height: var(--mail-chat-h, calc(100dvh - 185px)); }
   }
   body.mail-open .mailpane { position: fixed; top: var(--mail-top, 58px); right: 18px; bottom: 24px; left: var(--mail-left, 320px); z-index: 20; border-radius: 18px; box-shadow: 0 18px 50px rgba(0,0,0,.35); }
   .mailpane[hidden] { display: none !important; }
@@ -4345,8 +4345,8 @@ body .t.conv .log{overflow-x:hidden;overflow-wrap:anywhere}
     if (typeof notch === 'function') requestAnimationFrame(notch);
     // Sessions, Usage and Settings cover the screen, so their contents get their own factor
     document.documentElement.style.setProperty('--panel-k', big ? Math.min(1.7, Math.max(1, innerHeight / 950)).toFixed(3) : 1);
-    document.documentElement.style.setProperty('--mail-wrap-h', Math.max(300, Math.floor((innerHeight - 72) / k)) + 'px');
-    document.documentElement.style.setProperty('--mail-chat-h', Math.max(260, Math.floor((innerHeight - 135) / k)) + 'px');
+    document.documentElement.style.setProperty('--mail-wrap-h', Math.max(300, Math.floor((innerHeight - 90) / k)) + 'px');
+    document.documentElement.style.setProperty('--mail-chat-h', Math.max(240, Math.floor((innerHeight - 185) / k)) + 'px');
   };
   addEventListener('resize', fit);
   fit();
