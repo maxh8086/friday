@@ -765,6 +765,8 @@ class Memory:
         fact = kb_store.get(recent[0])
         if fact is None:
             return _pick(hi, NOTHING_TO_EXPLAIN)
+        if fact.source_kind == "browsing":   # learned from Chrome searches: the turn is stored browsed
+            self.last_browsed = True
         if fact.private:                     # a private fact is explained only with the gate open (or a verified check)
             if not self._private_open():
                 self._hidden = True
@@ -800,6 +802,8 @@ class Memory:
         old = kb_store.get(recent[0]) if recent is not None else None
         if old is None:
             return _pick(hi, NOTHING_RECENT)
+        if old.source_kind == "browsing":    # learned from Chrome searches: the turn is stored browsed
+            self.last_browsed = True
         if old.private:                      # a private fact is changed only with the gate open (or a verified check)
             if not self._private_open():
                 self._hidden = True

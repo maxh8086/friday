@@ -1,5 +1,6 @@
 """Browsing facts stay on this PC: never in a prompt for a search, a cloud model or a closed gate. Made-up data only."""
 
+import time
 from datetime import datetime
 
 import pytest
@@ -198,3 +199,25 @@ def test_has_and_without_browsing_helpers():
     assert kb_search.has_browsing(context) is True
     assert kb_search.BROWSING_HEADER not in kb_search.without_browsing(context)
     assert kb_search.has_browsing("plain text") is False
+
+
+def test_turns_after_a_browsing_command_have_no_search_tool(fake, isolated_conversations):
+    now = time.time()
+    conversations.append({"role": "user", "text": "what have you learned from browsing", "private": True,
+                          "browsed": True}, now=now)
+    conversations.append({"role": "assistant", "text": "You know Kubernetes.", "private": True, "browsed": True})
+    ask("and what else", context="")
+    assert sent_tools(fake) == []
+    assert websearch.TOOL_RULES not in system_text(fake)
+
+
+def test_why_and_correct_mark_a_browsing_fact_browsed(isolated_conversations, monkeypatch):
+    fact = browsing_fact()
+    book = Memory(lambda *a, **k: None, lambda: MODEL, now=lambda: SAVED)
+    monkeypatch.setattr(Memory, "_recent_now", lambda self: [fact.id], raising=False)
+    monkeypatch.setattr(Memory, "_private_open", lambda self: True, raising=False)
+    book.handle("how do you know that")
+    assert book.last_browsed is True
+    book.last_browsed = False
+    book._correct("Ravi now likes the BERT paper a lot", False)
+    assert book.last_browsed is True

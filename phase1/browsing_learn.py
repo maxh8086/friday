@@ -9,6 +9,7 @@ auto mode it says it as a guess. Logs hold counts and error type names only.
 import json
 import logging
 import re
+import threading
 import time
 from urllib.parse import urlsplit
 
@@ -30,6 +31,8 @@ LOCAL_HOSTS = ("127.0.0.1", "localhost", "::1")
 NAME_MIN, NAME_MAX = 2, 40
 RAN_KEY, READ_KEY = "browse_ran_at", "browse_read_at"
 NOTHING = "I have nothing from your browsing yet."
+_LOCK = threading.Lock()     # held while a run writes, and by forget_all
+_GENERATION = 0              # forget_all adds one; a run that started before it writes nothing
 
 SYSTEM = (
     "You read a numbered list of web visits from one person's Chrome history. "
@@ -161,6 +164,7 @@ def run(now, ask=None):
         return 0
     ask = ask or _ask
     kb_store.meta_set(RAN_KEY, now)
+    generation = _GENERATION
     since = max(cfg["since"], _float(kb_store.meta_get(READ_KEY)) or 0.0)
     try:
         visits = browsing_history.read(cfg["chrome_profile"], since, cfg["skip_sites"], limit=LIMIT)
@@ -180,26 +184,37 @@ def run(now, ask=None):
             _, lines = found.setdefault(name.casefold(), (name, set()))
             lines.update(start + n - 1 for n in numbers)
 
-    mode = cfg["mode"]
-    reached = 0
-    for name, lines in found.values():
-        topic = kb_store.browse_count(name, [visits[i].at for i in sorted(lines)])
-        if topic.state != "counting" or not _meets(topic):
-            continue
-        if mode == "auto":
-            sentence = f"I think you know {topic.name} (my guess from your Chrome searches)."
-            state = "guessed"
-        else:
-            sentence = f"You have been looking into {topic.name}."
-            state = "waiting"
-        fact = kb_store.remember(_parsed(topic.name), sentence, source_kind="browsing", now=now)
-        kb_store.browse_set(topic.name, state, fact_id=fact.id)
-        reached += 1
+    with _LOCK:                                  # settings or a forget may have changed while the model ran
+        if not _unchanged(cfg, generation):
+            log.info("Browsing: settings or forget changed during the run, nothing written")
+            return 0
+        mode = cfg["mode"]
+        reached = 0
+        for name, lines in found.values():
+            topic = kb_store.browse_count(name, [visits[i].at for i in sorted(lines)])
+            if topic.state != "counting" or not _meets(topic):
+                continue
+            if mode == "auto":
+                sentence = f"I think you know {topic.name} (my guess from your Chrome searches)."
+                state = "guessed"
+            else:
+                sentence = f"You have been looking into {topic.name}."
+                state = "waiting"
+            fact = kb_store.remember(_parsed(topic.name), sentence, source_kind="browsing", now=now)
+            kb_store.browse_set(topic.name, state, fact_id=fact.id)
+            reached += 1
 
-    last = visits[-1].at if len(visits) == LIMIT else now
-    kb_store.meta_set(READ_KEY, last)
+        last = visits[-1].at if len(visits) == LIMIT else now
+        kb_store.meta_set(READ_KEY, last)
     log.info("Browsing: %d visits read, %d topics reached the threshold", len(visits), reached)
     return reached
+
+
+def _unchanged(cfg, generation):
+    """True when browsing is still on and not paused, on the same profile and start, and nothing was forgotten since."""
+    now_cfg = settings.browsing()
+    return (_ready(now_cfg) and generation == _GENERATION
+            and now_cfg["chrome_profile"] == cfg["chrome_profile"] and now_cfg["since"] == cfg["since"])
 
 
 def _drop_forgotten():
@@ -217,7 +232,9 @@ def next_question(today):
     _drop_forgotten()
     if any(t.asked_day == today for t in kb_store.browse_topics()):
         return None
-    waiting = kb_store.browse_topics("waiting")
+    # Never-asked topics first, then the oldest ask, then by name: an ignored topic does not block the others.
+    waiting = sorted(kb_store.browse_topics("waiting"),
+                     key=lambda t: (bool(t.asked_day), t.asked_day or "", t.name.casefold()))
     if not waiting:
         return None
     name = waiting[0].name
@@ -248,7 +265,10 @@ def answer(name, word):
 
 def forget_all():
     """Forget every browsing fact and topic. The read position stays. Returns how many facts were removed."""
-    return kb_store.forget_browsing()
+    global _GENERATION
+    with _LOCK:
+        _GENERATION += 1
+        return kb_store.forget_browsing()
 
 
 def _names(topics, state):

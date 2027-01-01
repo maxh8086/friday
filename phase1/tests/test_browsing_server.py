@@ -255,3 +255,54 @@ def test_an_unanswered_question_expires(env, browsing, monkeypatch):
 
     run(env, tick_then_wait)
     assert env.j.asks.current() is None
+
+
+# ----- the fixes found in review ---------------------------------------------------------------------------------------
+
+def test_browsing_turns_are_stored_browsed(env, browsing, monkeypatch):
+    stored = []
+    monkeypatch.setattr(conversations, "append", lambda turn, **kwargs: stored.append(turn))
+    learn_on(mode="ask")
+    seed()
+    ask(env, "what have you learned from browsing")
+    assert len(stored) == 2 and all(t.get("private") and t.get("browsed") for t in stored)
+
+    stored.clear()
+    open_browsing(env, "Kubernetes")
+    ask(env, "I know it")
+    assert len(stored) == 2 and all(t.get("private") and t.get("browsed") for t in stored)
+
+
+def test_question_expires_even_when_speaking_fails(env, browsing, monkeypatch):
+    monkeypatch.setattr(websearch, "ANSWER_SECONDS", 0.05)
+    learn_on(mode="ask")
+    browsing["next"] = "Kubernetes"
+
+    async def broken_say(text, hindi, ask_id=None):
+        raise RuntimeError("speaker down")
+
+    monkeypatch.setattr(env.j, "_say_private", broken_say)
+
+    async def tick_then_wait():
+        await env.j._browsing_tick()
+        assert env.j.asks.current()["kind"] == "browsing"
+        await asyncio.sleep(0.3)
+
+    run(env, tick_then_wait)
+    assert env.j.asks.current() is None
+
+
+def test_question_opened_during_the_pick_is_not_replaced(env, browsing, monkeypatch):
+    learn_on(mode="ask")
+    seed()
+
+    def pick_while_another_opens(today):
+        env.j.asks.open(env.j._with_print({"text": "Other question?", "kind": "other", "query": "", "context": "",
+                                           "pending": None}))
+        return "Kubernetes"
+
+    monkeypatch.setattr(browsing_learn, "next_question", pick_while_another_opens)
+    run(env, lambda: env.j._browsing_tick())
+    assert env.j.asks.current()["text"] == "Other question?"
+    assert friday_lines(env) == []
+    assert kb_store.browse_topics("waiting")[0].asked_day in ("", None)

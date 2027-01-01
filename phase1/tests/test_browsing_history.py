@@ -195,3 +195,18 @@ def test_bank_and_health_site_names_are_skipped_inside_a_word():
     visits = browsing_history.read("Default", since=BASE)
 
     assert [v.site for v in visits] == ["example-embankment.org", "sussex.ac.uk"]
+
+
+@pytest.mark.parametrize("text, expected", [
+    # must be skipped: English, Hinglish and Devanagari words, short words with a closing word boundary
+    ("hiv test near me", True), ("abortion", True), ("blood pressure", True), ("std treatment", True),
+    ("kidney stones", True), ("mortgage rates", True), ("health insurance", True), ("emi calculator", True),
+    ("debt help", True), ("credit score", True), ("mutual fund", True), ("stock price", True),
+    ("viagra price", True), ("condom", True), ("escort service", True), ("karz kaise le", True),
+    ("bimari ka ilaj", True), ("sugar ki dawai", True), ("लोन कैसे ले", True), ("सेक्स", True), ("कैंसर", True),
+    # must be kept: the same letters inside ordinary words
+    ("taxi booking", False), ("taxonomy of plants", False), ("sextant", False), ("Sussex weather", False),
+    ("embankment walk", False), ("python decorators", False), ("stock pot recipe", False),
+])
+def test_sensitive_word_lists(text, expected):
+    assert browsing_history.sensitive(text, "example.org") is expected

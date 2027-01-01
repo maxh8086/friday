@@ -239,7 +239,7 @@ def test_one_question_a_day(reads, on):
     set_up_three_waiting(reads)
     assert browsing_learn.next_question("2027-01-02") == "Ferry timetable"
     assert browsing_learn.next_question("2027-01-02") is None
-    assert browsing_learn.next_question("2027-01-03") == "Ferry timetable"
+    assert browsing_learn.next_question("2027-01-03") == "Garden care"     # never asked before Ferry, which was asked on 01-02
 
     settings.save_browsing(paused=True)
     assert browsing_learn.next_question("2027-01-04") is None
@@ -361,3 +361,40 @@ def test_summary_names_nothing_while_topics_are_only_counting(reads, on):
     reads["visits"] = GARDEN[:3]
     browsing_learn.run(T0 + DAY, ask=ask_with(topics_json(("Garden care", [1, 2, 3]))))
     assert browsing_learn.summary() == "I have nothing from your browsing yet."
+
+
+# ----- the model call can take a while: settings or a forget in that time must stop the writes -----------------------
+
+@pytest.mark.parametrize("change", ["off", "paused", "profile", "since", "forgotten"])
+def test_change_during_the_model_call_writes_nothing(reads, on, change):
+    reads["visits"] = GARDEN
+
+    def ask_and_change(system, text, model):
+        if change == "off":
+            settings.save_browsing(on=False)
+        elif change == "paused":
+            settings.save_browsing(paused=True)
+        elif change == "profile":
+            settings.save_browsing(chrome_profile="Profile 1")
+        elif change == "since":
+            settings.save_browsing(now=T0 + 5 * DAY, on=False)
+            settings.save_browsing(now=T0 + 5 * DAY, on=True)
+        else:
+            browsing_learn.forget_all()
+        return topics_json(("Garden care", [1, 2, 3, 4]))
+
+    assert browsing_learn.run(T0 + 2 * DAY, ask=ask_and_change) == 0
+    assert kb_store.browse_topics() == []
+    assert notes() == []
+    assert kb_store.meta_get(browsing_learn.READ_KEY) is None
+
+
+# ----- the ask order: never asked first, then the oldest ask, so an ignored topic does not block the others -----------
+
+def test_ignored_topic_does_not_block_the_others(on):
+    kb_store.browse_set("Alpha", "waiting", asked_day="2026-12-31")
+    kb_store.browse_set("Beta", "waiting")
+    kb_store.browse_set("Gamma", "waiting")
+    assert browsing_learn.next_question("2027-01-01") == "Beta"
+    assert browsing_learn.next_question("2027-01-02") == "Gamma"
+    assert browsing_learn.next_question("2027-01-03") == "Alpha"

@@ -4539,23 +4539,32 @@ class Friday:
             now = time.time()
             if await asyncio.to_thread(browsing_learn.due, now):
                 await asyncio.to_thread(browsing_learn.run, now)
-            cfg = settings.browsing()
-            if not cfg["on"] or cfg["paused"] or self.asks.current() is not None:
-                return
-            if not (private_items.GATE.unlocked() and self.is_idle() and not self.muted and not self.pause_hold):
+            if not self._browsing_may_ask():
                 return
             name = await asyncio.to_thread(browsing_learn.next_question, datetime.now().date().isoformat())
             if not name:
                 return
+            if not self._browsing_may_ask():         # something came up while the thread ran: ask no one, undo the mark
+                await asyncio.to_thread(kb_store.browse_set, name, "waiting", asked_day="")
+                return
             line = BROWSING_ASK.format(name=name)
             ask_id = self.asks.open(self._with_print({"text": line, "kind": "browsing", "query": "", "context": "",
                                                       "pending": None, "name": name}))
-            await self._say_private(line, False)     # private: never stored, never logged; no Yes/No, a word answers
-            asyncio.create_task(self._expire_ask(ask_id))
+            try:
+                await self._say_private(line, False)     # private: never stored, never logged; no Yes/No, a word answers
+            finally:
+                asyncio.create_task(self._expire_ask(ask_id))     # even when speaking fails, the question expires
         except asyncio.CancelledError:
             raise
         except Exception as error:
             log.warning("Browsing not checked this time: %s", type(error).__name__)
+
+    def _browsing_may_ask(self):
+        """True when browsing is on and not paused, no other question is open, private items are open, Friday is idle,
+        not muted and not on hold."""
+        cfg = settings.browsing()
+        return (cfg["on"] and not cfg["paused"] and self.asks.current() is None
+                and private_items.GATE.unlocked() and self.is_idle() and not self.muted and not self.pause_hold)
 
     def _browsing_answer(self, asked, word):
         """The word to "Do you know it now, or still learning?": know, learning or forget. Nothing is saved while locked."""
@@ -4745,10 +4754,14 @@ class Friday:
         shown = research.transcript_text(turn.reply, turn.sources) if turn.sources else None
         return turn.reply, label, shown, None
 
-    def _store_portfolio(self, question, reply, answered_by, started):
-        """A portfolio turn is stored private on both sides. It is never logged, put in the daily note or sent on."""
-        conversations.append({"role": "user", "text": question, "engine": "local", "model": "", "private": True}, now=started)
-        conversations.append({"role": "assistant", "text": reply, "engine": "local", "model": answered_by or "", "private": True})
+    def _store_portfolio(self, question, reply, answered_by, started, browsed=False):
+        """A portfolio turn is stored private on both sides. It is never logged, put in the daily note or sent on.
+        browsed marks the turns so that no later request offers a web search while they are in the history."""
+        extra = {"browsed": True} if browsed else {}
+        conversations.append({"role": "user", "text": question, "engine": "local", "model": "", "private": True, **extra},
+                             now=started)
+        conversations.append({"role": "assistant", "text": reply, "engine": "local", "model": answered_by or "",
+                              "private": True, **extra})
 
     def start_research(self, topic):
         """Run one research in a thread. The answer is announced when it finishes; the user is not kept waiting."""
@@ -5557,7 +5570,7 @@ class Friday:
                     if asked["kind"] == "portfolio_confirm":     # the question itself was stored with its reply
                         self._store_portfolio(asked["text"], reply, answered_by, started)
                     elif asked["kind"] in CDSL_ASKS or asked["kind"] == "browsing":   # the words and the private reply are stored, private
-                        self._store_portfolio(text, reply, answered_by, started)
+                        self._store_portfolio(text, reply, answered_by, started, browsed=asked["kind"] == "browsing")
                     elif reply and asked.get("origin") != "chat":   # a general answer is stored by the local turn
                         self._store_private_answer(reply, answered_by)
                 if asked["kind"] == "reminder":
@@ -5627,7 +5640,7 @@ class Friday:
                 private, store_engine, tier = True, "instant", 1
                 answered_by = local_chat.route_label("instant")
                 reply = await asyncio.to_thread(self._browsing_command, browsing_cmd)
-                self._store_portfolio(text, reply, answered_by, started)
+                self._store_portfolio(text, reply, answered_by, started, browsed=True)
             elif cdsl_command:                   # "import demat mails": permission, scan, one company at a time
                 portfolio_turn = True                # M5b: a portfolio request is never counted
                 private, store_engine, tier = True, "instant", 1

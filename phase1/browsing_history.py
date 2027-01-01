@@ -28,18 +28,31 @@ EPOCH_OFFSET = 11644473600          # seconds from 1601-01-01 (Chrome's epoch) t
 SKIPPED_TRANSITIONS = (3, 4, 8)     # frames, reloads: not what the user chose to visit
 TEXT_LIMIT = 200
 
-# English words and word starts. "Sussex" and "embankment" do not match: the word must start at a word boundary.
+# English, Hinglish and Hindi words. This list is best effort: it will miss some pages.
+# Word starts only: "embankment" does not match "bank", "Sussex" does not match "sex".
+_SENSITIVE_PREFIXES = (
+    "bank", "netbanking", "paypal", "salary", "loan", "credit card", "credit score", "credit report", "cibil",
+    "mortgage", "insurance", "debt", "mutual fund", "stock price", "stock market", "share price", "demat",
+    "cryptocurrenc", "bitcoin", "fixed deposit", "overdraft", "investment", "karz", "karj", "qarz", "udhaar",
+    "symptom", "disease", "doctor", "hospital", "clinic", "pharmacy", "pregnan", "cancer", "diabetes", "therapy",
+    "depression", "anxiety", "medicine", "abortion", "kidney", "blood pressure", "blood sugar", "blood test",
+    "sugar level", "insulin", "chemotherapy", "vaccine", "covid", "infection", "bimari", "bimar", "ilaj", "ilaaj",
+    "dawai", "dawaai", "contracept", "porn", "sexual", "condom", "escort", "dating", "viagra", "erectile", "nude",
+    "sign[ -]?in", "log[ -]?in", "password")
+# Short words: a closing word boundary too, and the plural or obvious form (taxes, sexes). "taxi" does not match.
+_SENSITIVE_WHOLE = ("sex", "tax", "otp", "upi", "std", "sti", "emi", "hiv", "dawa")
 _SENSITIVE_WORDS = re.compile(
-    r"\b(?:bank|netbanking|paypal|upi|loan|credit card|salary|tax"
-    r"|symptom|disease|doctor|hospital|clinic|pharmacy|pregnan|cancer|diabetes|therapy|depression|anxiety|medicine"
-    r"|porn|sex|dating|sign[ -]?in|log[ -]?in|password|otp)",
+    r"\b(?:" + "|".join(_SENSITIVE_PREFIXES) + r")"
+    r"|\b(?:" + "|".join(_SENSITIVE_WHOLE) + r")(?:es|s)?\b",
     re.IGNORECASE)
 _SENSITIVE_SIGNIN_SITE = re.compile(r"^(?:login|signin|accounts|auth|sso)\.")
 # Site names often run words together (hdfcbank.com, apollohospitals.com), so these match anywhere in the host.
 # "embankment" is removed from the host first, so example-embankment.org is not a bank site.
 _SENSITIVE_SITE_PARTS = ("bank", "paypal", "hospital", "pharm", "clinic", "onlinesbi", "netmeds")
 # Hindi words have vowel signs that break word boundaries, so these are plain substrings.
-_SENSITIVE_HINDI = ("बैंक", "डॉक्टर", "बीमारी", "दवा")
+# "लोन" is not matched inside लोनावला (Lonavala, a place).
+_SENSITIVE_HINDI = re.compile(
+    "बैंक|डॉक्टर|बीमारी|बीमा|इलाज|दवाई|दवा|लोन(?!ा)|कर्ज़?|उधार|सेक्स|कैंसर|गर्भ|ईएमआई|अस्पताल")
 
 
 class HistoryError(Exception):
@@ -73,7 +86,7 @@ def sensitive(text: str, site: str) -> bool:
     site_name = site.replace("embankment", "")
     if any(part in site_name for part in _SENSITIVE_SITE_PARTS):
         return True
-    return any(word in text for word in _SENSITIVE_HINDI)
+    return _SENSITIVE_HINDI.search(text) is not None
 
 
 def clear_copies() -> None:
