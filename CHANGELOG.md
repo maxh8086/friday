@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.2.130 (branch `feat/browsing-learning`)
+
+- Friday can learn what you are looking into from your Chrome searches. It is off until you turn it on in Settings and pick a Chrome profile; only the model on this computer reads it, and what is saved is private.
+- She asks whether you know a topic (or saves a guess), and you can say "what have you learned from browsing", "pause browsing learning" or "forget what you learned from browsing".
+
 ## v0.2.129 (branch `feat/notes-export`)
 
 - Export chosen personal notes from a work PC to one readable JSON file in Settings, and add them on a personal PC without replacing existing items.

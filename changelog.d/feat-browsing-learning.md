@@ -1,2 +1,0 @@
-- Friday can learn what you are looking into from your Chrome searches. It is off until you turn it on in Settings and pick a Chrome profile; only the model on this computer reads it, and what is saved is private.
-- She asks whether you know a topic (or saves a guess), and you can say "what have you learned from browsing", "pause browsing learning" or "forget what you learned from browsing".
