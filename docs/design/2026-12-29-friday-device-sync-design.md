@@ -119,7 +119,7 @@ Reminders and tasks are not in the copy: they live in Google Calendar (section 7
 - Friday makes its own calendar, "Friday", and writes only there. It reads it, with the user's other events, to read
   them out and remind.
 - As built: the tasks are Friday's existing to-do list, and a task that came from Google is left out of what a model
-  is told.
+  is told. A chat turn naming a task or reminder that came from Google is not sent to Claude or ChatGPT.
 - A reminder is an event at its time. A task is an all-day event on its day (today if none is given); Friday lists it
   as pending until it is done, then deletes it.
 - Every PC that is on says a reminder. The phone's calendar app can notify too, with no Friday on the phone.
