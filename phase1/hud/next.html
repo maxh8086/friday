@@ -2647,6 +2647,7 @@ function renderFirstLook(m) {
   if (m.state === 'reading') {
     firstLook = null;
     firstLookTicked = new Set();
+    firstLookSendTicks();                    // no look on the panel now: sends nothing
     firstLookBusy = false;
     firstLookPending = null;
     $('first-look-confirm').hidden = true;
@@ -2659,6 +2660,7 @@ function renderFirstLook(m) {
   if (m.state === 'ready') {
     firstLook = m;
     firstLookTicked = new Set(m.screen.groups.flatMap(g => g.rows).filter(r => r.ticked).map(r => r.key));
+    firstLookSendTicks();                    // the server's held ticks match the panel (same look)
     firstLookBusy = false;
     firstLookPending = null;
     $('first-look-confirm').hidden = true;
@@ -2679,6 +2681,7 @@ function renderFirstLook(m) {
   if (m.state === 'closed') {
     firstLook = null;
     firstLookTicked = new Set();
+    firstLookSendTicks();                    // no look on the panel now: sends nothing
     firstLookBusy = false;
     firstLookPending = null;
     $('first-look-popup').hidden = true;

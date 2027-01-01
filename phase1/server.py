@@ -317,7 +317,8 @@ FIRST_LOOK_MESSAGES = ("first_look_run", "first_look_save", "first_look_dismiss"
                        "first_look_confirm_yes", "first_look_ticks")
 # The spoken commands for the first look and the cleanup switch (mail_voice.py; spec 2027-01-01): the look must be open
 VOICE_LOOK_FIRST = ("Say \"look at my mail again\" first.", "पहले \"look at my mail again\" कहिए।")
-VOICE_MAIL_ASKS = ("first_look_voice", "mail_rules_on")     # the yes or no questions of these commands (private turns)
+VOICE_MAIL_ASKS = ("first_look_voice", "mail_rules_on", "undo_voice")     # the yes or no questions of these commands (private turns)
+VOICE_UNDO_NONE = ("Nothing to put back.", "वापस करने के लिए कुछ नहीं है।")
 VOICE_HELLO = "Friday: check your identity to turn on mail cleanup."
 VOICE_SAVED = ("Saved your choices.", "आपके चुनाव सेव कर दिए।")
 VOICE_MAIL_ON = ("Mail cleanup is on.", "मेल क्लीनअप चालू है।")
@@ -1835,6 +1836,63 @@ class Friday:
         if question is None:
             return spoken or FIRST_LOOK_NOTHING, None
         return question["text"], question
+
+    async def _undo_voice(self, scope, hindi):
+        """(spoken reply, question or None) for "undo last action" / "undo today's cleanup" (mail_voice.py). The table
+        opens as before (its Undo button stays). The question counts the batches that a yes would put back. Nothing
+        is changed here; no question when nothing is there to put back."""
+        if not settings.is_personal():
+            return settings.off_text("Google"), None
+        status = google_auth.status()
+        if status != "connected":
+            return ("Your Google sign-in has expired. Open Settings and connect Google again." if status == "expired"
+                    else "Google isn't connected. Open Settings and press Connect Google."), None
+        if not google_auth.can_change_mail():
+            return google_auth.CHANGE_TEXT, None
+        view, _, _ = await asyncio.to_thread(self._mail_open, "all")
+        await self.send(view)
+        batches, count = await asyncio.to_thread(mail_actions.pending_undo, scope)
+        if count == 0:
+            return VOICE_UNDO_NONE[hindi], None
+        text = (f"{count} मेल वापस करूँ? हाँ या नहीं।" if hindi
+                else f"Put back {counted(count, 'mail')}? Yes or no.")
+        return text, {"text": text, "kind": "undo_voice", "query": "", "context": "", "pending": None,
+                      "scope": scope, "batches": sorted(batches), "count": count, "hindi": hindi}
+
+    async def _undo_voice_answer(self, asked, yes):
+        """The yes to a spoken undo: puts back exactly the counted batches, under the mail job lock. Only yes acts."""
+        hindi = bool(asked.get("hindi"))
+        if not yes:
+            return VOICE_NOT_CHANGED[hindi], None, None
+        if not settings.is_personal():
+            return settings.off_text("Google"), None, None
+        if not google_auth.can_change_mail():
+            return google_auth.CHANGE_TEXT, None, None
+        if not self.mail_job_lock.acquire(blocking=False):
+            return BUSY_MAIL_TEXT, None, None
+        try:
+            self.mail_stop.clear()
+            text = await asyncio.to_thread(self._undo_voice_apply, asked)
+        finally:
+            self.mail_job_lock.release()
+        await self.send(self._mail_result(text))
+        return text, None, None
+
+    def _undo_voice_apply(self, asked):
+        """The undo of the counted batches (worker thread). The same wording as the Undo button."""
+        hindi = bool(asked.get("hindi"))
+        count, failed = mail_actions.undo(asked["scope"], should_stop=self.mail_stop.is_set,
+                                          batches=set(asked["batches"]))
+        self._store_private_action(private_items.undo_text(count))
+        if count == 0 and failed == 0:
+            text = VOICE_UNDO_NONE[hindi]
+        else:
+            text = f"{count} मेल वापस किए।" if hindi else f"Put back {counted(count, 'mail')}."
+            if failed:
+                text += f" {failed} could not be put back."
+        if self.mail_stop.is_set():
+            text += " Stopped."
+        return text
 
     @staticmethod
     def _first_look_question(message, held, hindi):
@@ -3847,6 +3905,8 @@ class Friday:
             return await self._first_look_voice_answer(asked, yes)
         if asked["kind"] == "mail_rules_on":       # the cleanup switch by voice: a fresh Windows Hello check after yes
             return await self._mail_rules_voice_answer(asked, yes)
+        if asked["kind"] == "undo_voice":          # a spoken undo: only yes puts back the counted batches
+            return await self._undo_voice_answer(asked, yes)
         if asked["kind"] in ("send_claude", "claude") and not settings.is_personal():
             return settings.off_text("Claude"), None, None     # Claude is off here: nothing is sent or stored
         if asked["kind"] == "send_claude":
@@ -5148,6 +5208,16 @@ class Friday:
                 reply, tier = "Yes?", 1
                 listen_again = True
                 keep_focus = True                    # the name alone: the mail on the screen is still the one meant
+            elif not yes_only and (voice_undo := mail_voice.undo_command(text)) is not None:
+                # "undo last action" / "undo today's cleanup": the table opens, and a yes or no with the count is asked
+                private = True
+                store_engine = "instant"
+                answered_by = local_chat.route_label("instant")
+                tier = 1
+                portfolio_turn = True                # M5b: an undo is never counted
+                reply, question = await self._undo_voice(*voice_undo)
+                if question is not None:
+                    ask_id = self.asks.open(self._with_print(question))     # Yes and No on the line; 30 seconds
             elif not yes_only and (voice_mail := mail_voice.command(text)) is not None:
                 # The spoken first-look and cleanup commands (mail_voice.py): private like the other mail requests, no
                 # model. A move or the cleanup switch asks yes or no first; only that yes changes anything.

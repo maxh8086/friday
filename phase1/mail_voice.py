@@ -9,6 +9,7 @@ recognises the words and whether they were said in Hindi script.
 import re
 
 import google_auth
+import mail
 
 HINDI = re.compile(r"[\u0900-\u097F]")
 MAIL = r"(?:mails?|emails?|मेल|ईमेल)"
@@ -36,9 +37,35 @@ PATTERNS = (
 )
 
 
+# Undo of the mail changes: the English forms are mail's own (mail._UNDO_TODAY, mail._UNDO_LAST); these add Hindi and
+# Hinglish. Each asks yes or no with the count first (server.py), so nothing is put back by the words alone.
+UNDO_PATTERNS = (
+    ("today", tuple(mail._UNDO_TODAY) + (re.compile(
+        r"आज के (?:सारे |सभी )?(?:मेल )?बदलाव वापस करो"
+        r"|aaj ke (?:sare |sabhi )?(?:mail |mail ke )?(?:changes|cleanup|badlav) undo karo"
+        r"|undo aaj ke (?:changes|cleanup|badlav)"),)),
+    ("last", tuple(mail._UNDO_LAST) + (re.compile(
+        r"पिछला (?:मेल )?बदलाव वापस करो"
+        r"|पिछली कार्रवाई वापस करो"
+        r"|(?:last|pichla|pichli) (?:action|change|badlav|kaam) undo karo"
+        r"|undo (?:last|pichla) (?:action|change|badlav)"),)),
+)
+
+
 def _clean(text):
     t = re.sub(r"^friday[ ,]+", "", google_auth.tidy_request(text or ""))
     return t.strip()
+
+
+def undo_command(text):
+    """("today" or "last", hindi) for a whole-sentence request to put the mail changes back, else None."""
+    t = _clean(text)
+    if not t:
+        return None
+    for scope, patterns in UNDO_PATTERNS:
+        if any(pattern.fullmatch(t) for pattern in patterns):
+            return scope, HINDI.search(t) is not None
+    return None
 
 
 def command(text):

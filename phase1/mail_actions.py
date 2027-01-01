@@ -258,23 +258,36 @@ def _forget(entries):
         _save([e for e in _load() if (e["at"], e["id"], e["action"], e["batch"]) not in keys])
 
 
-def undo(scope, on_progress=None, should_stop=None):
-    """Puts back the newest batch ("last") or every batch since local midnight ("today").
-    Works up to WORKERS mails at a time, each mail's own entries newest first. Returns (mails put back, mails that
-    failed). Undone entries leave the list every UNDO_CHUNK mails; failed ones stay. on_progress(done, total) is
-    called after each chunk; should_stop() is checked before each chunk."""
+def _scope_entries(scope, batches=None):
+    """The entries undo(scope) would put back now. batches, when given, is the set of batch ids counted by the
+    question: only those are taken, so a batch made since then is never undone by the answer."""
     if scope not in ("last", "today"):
         raise ValueError("unknown undo scope")
     with _lock:
         entries = _pruned(_load())
+    if batches is not None:
+        return [e for e in entries if e["batch"] in batches]
     if scope == "last":
         if not entries:
-            return 0, 0
+            return []
         newest = max(entries, key=lambda e: e["at"])["batch"]
-        chosen = [e for e in entries if e["batch"] == newest]
-    else:
-        midnight = _midnight()
-        chosen = [e for e in entries if e["at"] >= midnight]
+        return [e for e in entries if e["batch"] == newest]
+    midnight = _midnight()
+    return [e for e in entries if e["at"] >= midnight]
+
+
+def pending_undo(scope):
+    """Read only: (batch ids, mails) that undo(scope) would put back now. Nothing is changed and no call is made."""
+    chosen = _scope_entries(scope)
+    return {e["batch"] for e in chosen}, len({e["id"] for e in chosen})
+
+
+def undo(scope, on_progress=None, should_stop=None, batches=None):
+    """Puts back the newest batch ("last") or every batch since local midnight ("today"); with batches (a set of batch
+    ids from pending_undo) only those batches. Works up to WORKERS mails at a time, each mail's own entries newest
+    first. Returns (mails put back, mails that failed). Undone entries leave the list every UNDO_CHUNK mails; failed
+    ones stay. on_progress(done, total) is called after each chunk; should_stop() is checked before each chunk."""
+    chosen = _scope_entries(scope, batches)
     chosen.sort(key=lambda e: e["at"], reverse=True)
     groups = {}
     for entry in chosen:                  # newest first inside each mail

@@ -15,6 +15,7 @@ import pytest
 
 import google_auth
 import kb_store
+import mail_actions
 import mail_first_look as fl
 import mail_voice
 import server
@@ -373,3 +374,119 @@ def test_the_cleanup_switch_never_reaches_a_model(env, personal, hello, no_model
     say(env, "turn mail cleanup on")
     say(env, "yes")
     say(env, "turn mail cleanup off")
+
+
+# ---------------------------------------------------------------------------
+# Undo by voice: a counted yes or no, then only the counted batch is put back
+# ---------------------------------------------------------------------------
+UNDO = [
+    ("undo last action", "last", False),
+    ("undo the cleanup", "last", False),
+    ("undo today's cleanup", "today", False),
+    ("Friday, undo last action please", "last", False),
+    ("पिछला बदलाव वापस करो", "last", True),
+    ("आज के बदलाव वापस करो", "today", True),
+    ("last action undo karo", "last", False),
+    ("aaj ke changes undo karo", "today", False),
+]
+
+
+@pytest.mark.parametrize("text,scope,hindi", UNDO)
+def test_each_undo_phrase_in_three_languages(text, scope, hindi):
+    assert mail_voice.undo_command(text) == (scope, hindi)
+
+
+@pytest.mark.parametrize("text", [
+    "undo that", "undo my last message", "undo the lights", "undo last message", "पिछला संदेश वापस करो",
+    "undo the last email I sent to my boss", "remind me to undo the last action",
+])
+def test_other_undo_requests_are_not_commands(text):
+    assert mail_voice.undo_command(text) is None
+
+
+def trash_then_look(env_, gmail_, monkeypatch):
+    """Trashes the 12 deals mails by voice (a real batch on the made-up Gmail), and returns with that batch held."""
+    in_inbox(gmail_, trash_rows())
+    look = held_look(env_, monkeypatch, rows=trash_rows())
+    ticked(env_, look)
+    say(env_, "trash their mail now")
+    say(env_, "yes")
+    assert last_spoken(env_) == "Moved 12 mails to Trash."
+
+
+def test_undo_asks_the_count_and_only_yes_puts_them_back(env, personal, monkeypatch, mail_changes, no_model):
+    trash_then_look(env, mail_changes, monkeypatch)
+    before = len(posts(mail_changes))
+    say(env, "undo last action")
+    assert last_spoken(env) == "Put back 12 mails? Yes or no."
+    assert env.j.asks.current()["kind"] == "undo_voice"
+    assert len(posts(mail_changes)) == before                       # nothing before the yes
+    say(env, "yes")
+    assert last_spoken(env) == "Put back 12 mails."
+    assert len(posts(mail_changes)) > before
+    assert mail_actions.pending_undo("today") == (set(), 0)          # the batch is gone from the list
+
+
+def test_no_keeps_the_batch_for_later(env, personal, monkeypatch, mail_changes, no_model):
+    trash_then_look(env, mail_changes, monkeypatch)
+    before = len(posts(mail_changes))
+    say(env, "undo today's cleanup")
+    say(env, "no")
+    assert len(posts(mail_changes)) == before
+    assert mail_actions.pending_undo("today")[1] == 12               # still there to put back
+
+
+def test_a_batch_made_after_the_question_is_not_put_back(env, personal, monkeypatch, mail_changes, no_model):
+    trash_then_look(env, mail_changes, monkeypatch)
+    say(env, "undo last action")                                    # counts the 12 trashed mails
+    newer = [mk(f"zz-newer-{i}", address="rule@example.com", state="archived") for i in range(3)]
+    mail_actions.apply("archive", newer, "newer-rule-batch")         # a mail rule ran in between
+    before = len(posts(mail_changes))
+    say(env, "yes")
+    assert last_spoken(env) == "Put back 12 mails."
+    after = posts(mail_changes)[before:]
+    assert after and not any("zz-newer" in c[1] for c in after)     # the rule's mail stays as it is
+
+
+def test_nothing_to_put_back_asks_nothing(env, personal, monkeypatch, mail_changes, no_model):
+    held_look(env, monkeypatch, rows=trash_rows())
+    say(env, "undo last action")
+    assert last_spoken(env) == "Nothing to put back."
+    assert env.j.asks.current() is None
+
+
+def test_a_busy_mail_job_undoes_nothing(env, personal, monkeypatch, mail_changes, no_model):
+    trash_then_look(env, mail_changes, monkeypatch)
+    say(env, "undo last action")
+    before = len(posts(mail_changes))
+    assert env.j.mail_job_lock.acquire(blocking=False)
+    try:
+        say(env, "yes")
+    finally:
+        env.j.mail_job_lock.release()
+    assert last_spoken(env) == server.BUSY_MAIL_TEXT
+    assert len(posts(mail_changes)) == before
+
+
+def test_a_read_only_sign_in_asks_nothing(env, personal, monkeypatch, mail_changes, no_model):
+    trash_then_look(env, mail_changes, monkeypatch)
+    monkeypatch.setattr(google_auth, "can_change_mail", lambda: False)
+    say(env, "undo last action")
+    assert last_spoken(env) == CHANGE
+    assert env.j.asks.current() is None
+
+
+def test_a_work_computer_undoes_nothing(env, monkeypatch, no_model):
+    monkeypatch.setattr(settings, "is_personal", lambda: False)
+    say(env, "undo last action")
+    assert last_spoken(env) == settings.off_text("Google")
+
+
+def test_the_hindi_question_and_the_undo_is_private(env, personal, monkeypatch, mail_changes, no_model):
+    trash_then_look(env, mail_changes, monkeypatch)
+    # The recorded line comes back with the Hindi danda (।) read as a full stop; the test compares both the same way
+    say(env, "पिछला बदलाव वापस करो")
+    assert last_spoken(env).replace("।", ".") == "12 मेल वापस करूँ? हाँ या नहीं."
+    assert env.j._reply_private is True
+    say(env, "हाँ")
+    assert last_spoken(env).replace("।", ".") == "12 मेल वापस किए."
