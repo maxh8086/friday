@@ -781,6 +781,11 @@ class Memory:
             if hi:
                 return f"यह आपके कैलेंडर से है: {_sentence(fact.note)}"
             return f"It comes from your calendar: {_sentence(fact.note)}"
+        if fact.source_kind == "browsing":   # learned from Chrome searches: say the day, not the searches
+            when = datetime.fromtimestamp(fact.created_at)
+            if hi:
+                return f"मैंने यह {when.day}/{when.month} को आपकी Chrome खोजों से समझा था।"
+            return f"I picked it up from your Chrome searches on {when.day} {kb_search.MONTHS[when.month - 1]}."
         when = datetime.fromtimestamp(fact.created_at)
         if hi:
             return f"तुमने मुझे {when.day}/{when.month} को बताया था: {_sentence(fact.note)}"
