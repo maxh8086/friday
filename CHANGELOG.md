@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.2.138 (branch `fix/mail-open-voice-lock-fit`)
+
+- Dynamically sized `--mail-wrap-h` and `--mail-chat-h` in `next.html` based on live viewport height and `.vreset` height when `mail-open` is active so **Reset voice lock** and **`Voice lock: waiting for someone to say Friday`** remain visible at any screen size.
+
 ## v0.2.137 (branch `fix/export-import-tab`)
 
 - **Unified Export / Import Settings tab:** Combined `Export my notes` and `Import my notes` into a single **Export / Import** Settings tab in `next.html` and `index.html`, keeping both `#notes-export-block` and `#notes-import-block` visible together.
