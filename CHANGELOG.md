@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.2.121 (branch `fix/hindi-mail-actions`)
+
+- Hindi and Hinglish commands like "इस मेल को डिलीट कर दो" now work on the mail on screen, for delete, archive, mark read and skip. A yes or no is still asked first.
+- Such a command with no mail on screen asks you to say "check my mail" first.
+- Friday no longer tells you to edit a to-do file.
+
 ## v0.2.120 (branch `feat/voice-mail-these`)
 
 - While the mail first look is open, "archive these mails now" and "trash these mails now" work like "archive their mail now" and "trash their mail now" (also in Hindi and Hinglish).

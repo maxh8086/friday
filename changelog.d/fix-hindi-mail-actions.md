@@ -1,3 +1,0 @@
-- Hindi and Hinglish commands like "इस मेल को डिलीट कर दो" now work on the mail on screen, for delete, archive, mark read and skip. A yes or no is still asked first.
-- Such a command with no mail on screen asks you to say "check my mail" first.
-- Friday no longer tells you to edit a to-do file.
