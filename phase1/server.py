@@ -2255,6 +2255,8 @@ class Friday:
             self._take_ticks(msg)
             return
         if kind == "first_look_run":
+            if self.first_look is not None:
+                await self.send(self.first_look_message())
             self.start_first_look()          # while reading, a second request does nothing new
             return
         held = self.first_look
@@ -7592,8 +7594,6 @@ async def websocket_endpoint(ws: WebSocket):
                         "sessions": friday.sessions.items(), "muted": friday.muted, "voice": friday.voice_status(),
                         **friday.engine_fields()})
     await ws.send_json(conversations_message())
-    if friday.first_look is not None and settings.is_personal():   # a held first look is shown again (not spoken)
-        await ws.send_json(friday.first_look_message())
     pending_command = friday.commands.current_message()     # a command question still open is shown to this client too
     if pending_command is not None:
         await ws.send_json(pending_command)

@@ -2194,7 +2194,7 @@ document.addEventListener('keydown', e => {
   const paneOpen = !$('google-popup').hidden || firstLookOpen() || mailRulesOpen();
   if (paneOpen && e.key === 'Escape') {
     if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') { e.target.blur(); return; }
-    if (!$('google-popup').hidden) closeGoogle(); else if (firstLookOpen()) $('first-look-popup').hidden = true;
+    if (!$('google-popup').hidden) closeGoogle(); else if (firstLookOpen()) { closeFirstLook(); return; }
     else { closeMailRules(); return; }
     syncMailPane();
     return;
@@ -2817,6 +2817,12 @@ const FIRST_LOOK_HEADS = {
 };
 const FIRST_LOOK_SHARE = { trash: 'trashed', usually_trash: 'trashed', archive: 'archived',
   usually_archive: 'archived', unread: 'unread', read: 'read' };
+let firstLookFromSettings = false;
+function closeFirstLook() {
+  $('first-look-popup').hidden = true;
+  syncMailPane();
+  if (firstLookFromSettings) { firstLookFromSettings = false; openSettings(); }
+}
 function firstLookOpen() { return !$('first-look-popup').hidden; }
 function firstLookKind(row) { return row.action ? row.action.split(':')[0] : ''; }
 function firstLookRows() {
@@ -3155,9 +3161,11 @@ function firstLookResult(m) {
 }
 function renderFirstLook(m) {
   if (m.state === 'reading') {
-    firstLook = null;
-    firstLookTicked = new Set();
-    firstLookSendTicks();                    // no look on the panel now: sends nothing
+    if (!firstLook) {
+      firstLook = null;
+      firstLookTicked = new Set();
+      firstLookSendTicks();                    // no look on the panel now: sends nothing
+    }
     firstLookBusy = false;
     firstLookPending = null;
     $('first-look-confirm').hidden = true;
@@ -3194,8 +3202,7 @@ function renderFirstLook(m) {
     firstLookSendTicks();                    // no look on the panel now: sends nothing
     firstLookBusy = false;
     firstLookPending = null;
-    $('first-look-popup').hidden = true;
-    syncMailPane();
+    closeFirstLook();
     drawFirstLook();
   }
 }
@@ -3277,7 +3284,7 @@ $('google-undo-today').onclick = () => send({ type: 'google_undo', scope: 'today
 $('google-summary-btn').onclick = () => send({ type: 'google_summary' });
 $('google-close').onclick = closeGoogle;
 $('google-connect').onclick = () => send({ type: 'google_connect' });
-$('first-look-again').onclick = () => send({ type: 'first_look_run' });
+$('first-look-again').onclick = () => { firstLookFromSettings = $('settings').open; send({ type: 'first_look_run' }); };
 $('mail-rules-show').onclick = () => { mailRulesReading(); send({ type: 'mail_rules_open' }); };
 $('mail-rules-close').onclick = closeMailRules;
 $('mail-rules-on').onchange = e => send({ type: 'voice_save', mail_rules: e.target.checked });
@@ -3308,7 +3315,7 @@ $('first-look-confirm-no').onclick = () => {
   drawFirstLookButtons();
 };
 $('first-look-undo').onclick = () => { $('first-look-undo').hidden = true; firstLookUndo = true; send({ type: 'google_undo', scope: 'last' }); };
-$('first-look-close').onclick = () => { $('first-look-popup').hidden = true; syncMailPane(); };
+$('first-look-close').onclick = closeFirstLook;
 $('chatgpt-sign-in').onclick = () => send({ type: 'chatgpt_sign_in' });
 $('chatgpt-sign-out').onclick = () => send({ type: 'chatgpt_sign_out' });
 
