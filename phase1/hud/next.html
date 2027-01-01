@@ -1887,6 +1887,18 @@ function fmtWhen(ts) {
   const d = new Date(ts * 1000), p = n => String(n).padStart(2, '0');
   return d.getDate() + ' ' + d.toLocaleString('en-GB', { month: 'short' }) + ', ' + p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds());
 }
+// Links in Friday's lines: only https links on the exchanges' and Economic Times' own hosts become clickable; any other
+// address stays text. It runs on the escaped text, so the only markup it adds is the anchor.
+const LINK_HOSTS = ['nsearchives.nseindia.com', 'nsearchives.nseindia.in', 'www.nseindia.com', 'www.bseindia.com', 'economictimes.indiatimes.com'];
+function linkify(escaped) {
+  return escaped.replace(/https:\/\/[^\s<>"']+/g, raw => {
+    const url = raw.replace(/[.,;:)]+$/, '');
+    const tail = raw.slice(url.length);
+    let host = '';
+    try { host = new URL(url.replace(/&amp;/g, '&')).hostname; } catch (e) { return raw; }
+    return LINK_HOSTS.includes(host) ? `<a href="${url}" target="_blank" rel="noopener noreferrer">${url}</a>${tail}` : raw;
+  });
+}
 function addLine(m) {
   const box = $('transcript');
   box.querySelector('.empty')?.remove();
@@ -1905,7 +1917,7 @@ function addLine(m) {
   const ask = m.ask_id != null ? `<div class="ask-btns"><button type="button" data-ask="${m.ask_id}" data-answer="yes">Yes</button><button type="button" data-ask="${m.ask_id}" data-answer="no">No</button></div>` : '';
   const lockedBtn = m.locked ? `<div class="ask-btns"><button type="button" data-private-unlock="1">Unlock</button></div>` : '';   // a private line while locked (v0.2.56)
   const meta = m.who === 'you' ? 'You' : esc(wakeName) + (model ? ' \u00b7 ' + esc(model) : '') + icons;
-  div.innerHTML = `<div class="meta"><span>${meta}</span><span>${tier}${secs}${whenTag}</span></div><span>${esc(m.text)}</span>${ask}${lockedBtn}`;
+  div.innerHTML = `<div class="meta"><span>${meta}</span><span>${tier}${secs}${whenTag}</span></div><span>${m.who === 'you' ? esc(m.text) : linkify(esc(m.text))}</span>${ask}${lockedBtn}`;
   if (m.who !== 'you' && !loadingChat) say('say-chat', wakeName + ': ' + m.text);
   box.appendChild(div);   // no cap on the lines: the whole conversation stays on screen (it is read from the store)
   if (followNewest) box.scrollTop = box.scrollHeight;

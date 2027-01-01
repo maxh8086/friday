@@ -88,3 +88,13 @@ In "What is kept", add:
 ```
 From CDSL mail Friday keeps company names, ISINs, what you chose for each company and the ids of the mails already read. It keeps no quantity, amount, date or account number from them. These are kept on this computer and are part of the portfolio backup in your Drive, which is not encrypted.
 ```
+
+## Company news (proposed, not published)
+
+Publish only after the owner's yes. Publishing to `gh-pages` is left to the owner.
+
+Add to the sharing section:
+
+```
+Friday downloads the announcement feeds of the NSE, BSE and Economic Times, and, for your companies, the filing itself. Only filings from those exchanges' own addresses are read. When you ask for a filing's highlights, the text of that one filing is sent to Claude or ChatGPT, after you answer yes. Nothing else from your portfolio is sent.
+```
