@@ -215,7 +215,7 @@ It does not depend on Gemma choosing to use a tool.
 
 **Gemma never decides that a mail may be removed.** A rule names a sender address; code applies it.
 
-**As built (M5).** Rules move mail only while Settings "Clean up mail by my rules" is on (off by default), only inbox mail that arrived since the rule started, and only after 7 days with the preview seen once. Saved tag choices are not rules. A sender you have ever written to is skipped. "noreply" in an address does not count as a reply or a comment.
+**As built (M5).** Rules move mail only while Settings "Clean up mail by my rules" is on (off by default), only inbox mail that arrived since the rule started, and only after 7 days with the preview seen once. Saved tag choices are not rules. A sender you have ever written to is skipped. "noreply" in an address does not count as a reply or a comment. Each category is its own rule: a promotions rule moves only promotions mail and a social rule only social mail, each with its own action, restore, Stop and question. A first-look choice ("any") covers each category that has no row of its own for that action. Rules are stored per sender, category and action (`mail_rule_cat`); `mail_moved` records the category of the rule that moved each mail. The panel that shows rules and senders needs the owner: an open private-items gate, a spoken request whose own voice is the owner (this opens the panel's buttons for 300 seconds, and does not open private items), or a Windows Hello check. A shared computer never prompts.
 
 ### 4.7 Calendar and chat
 

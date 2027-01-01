@@ -82,11 +82,16 @@ SCHEMA = [
     "status TEXT, created_at REAL, UNIQUE(name, kind))",
     # Mail cleanup rules (M5): a confirmed habit that moves mail from now on. since starts the 7-day preview; shown is
     # the first time the preview was on screen (NULL until then).
+    # Unused since the per-category rules (mail_rule_cat). Kept so an old database opens as it did.
     "CREATE TABLE IF NOT EXISTS mail_rule (sender_id INTEGER, action TEXT, since REAL, shown REAL, "
     "UNIQUE(sender_id, action))",
+    # One rule per sender, category and action (category promotions, social or any). since and shown as in mail_rule.
+    "CREATE TABLE IF NOT EXISTS mail_rule_cat (sender_id INTEGER, category TEXT, action TEXT, since REAL, shown REAL, "
+    "UNIQUE(sender_id, category, action))",
     # Every mail a rule moved, once: msg_id is never moved again, even after you restore it (restored is set then).
+    # category is the rule's category (NULL for a row written before the per-category rules: all categories).
     "CREATE TABLE IF NOT EXISTS mail_moved (msg_id TEXT PRIMARY KEY, sender_id INTEGER, action TEXT, at REAL, "
-    "restored REAL)",
+    "restored REAL, category TEXT)",
     # Saved habit summaries (M5b): days is the period (7, 30, 90, 180, 365); month '' is the latest, 'YYYY-MM' a monthly copy.
     "CREATE TABLE IF NOT EXISTS summary (days INTEGER, month TEXT, made_at REAL, data TEXT, UNIQUE(days, month))",
 ]
@@ -108,6 +113,9 @@ def _ensure_schema(conn):
     with conn:
         for statement in SCHEMA:
             conn.execute(statement)
+        # a mail_moved table made before the per-category rules gets its category column in place
+        if "category" not in {row[1] for row in conn.execute("PRAGMA table_info(mail_moved)")}:
+            conn.execute("ALTER TABLE mail_moved ADD COLUMN category TEXT")
         # the day this memory database first counted anything: summaries are complete only from here on (M5b)
         conn.execute("INSERT INTO meta (key, value) SELECT 'counting_since', COALESCE((SELECT MIN(day) FROM daily_count "
                      "WHERE what IN ('received', 'read', 'trash', 'archive')), ?) WHERE NOT EXISTS "
@@ -935,7 +943,7 @@ def forget_senders(sender_ids):
         removed = conn.execute(f"DELETE FROM mail_item WHERE sender_id IN ({marks})", ids).rowcount
         conn.execute(f"DELETE FROM habit WHERE sender_id IN ({marks})", ids)
         conn.execute(f"DELETE FROM daily_count WHERE sender_id IN ({marks})", ids)
-        conn.execute(f"DELETE FROM mail_rule WHERE sender_id IN ({marks})", ids)
+        conn.execute(f"DELETE FROM mail_rule_cat WHERE sender_id IN ({marks})", ids)
         conn.execute(f"DELETE FROM mail_moved WHERE sender_id IN ({marks})", ids)
         conn.execute(f"DELETE FROM mail_sender WHERE id IN ({marks})", ids)
     return removed
@@ -973,7 +981,7 @@ def save_choices(items):
                 conn.execute("UPDATE habit SET status = 'confirmed' WHERE sender_id = ? AND action = ? "
                              "AND status = 'paused'", (sid, action))
             if _action_state(conn, sid, action) != before:
-                conn.execute("DELETE FROM mail_rule WHERE sender_id = ? AND action = ?", (sid, action))
+                conn.execute("DELETE FROM mail_rule_cat WHERE sender_id = ? AND action = ?", (sid, action))
 
 
 def choices():
@@ -1000,7 +1008,7 @@ ASKED_STATUSES = ("suggested", "confirmed", "refused", "paused")
 def habit_candidates():
     """The habits to ask about: a counting row of promotions or social mail, trashed or archived for at least 90% of
     at least 10 mails from one sender, over at least 7 days, with no reply to that sender and no habit of that sender
-    and action already asked about, confirmed, refused or paused."""
+    and action already asked about, confirmed, refused or paused for the same category or for any."""
     out = []
     marks = ",".join("?" * len(ASKED_STATUSES))
     with _db() as conn:
@@ -1018,8 +1026,9 @@ def habit_candidates():
             if conn.execute("SELECT 1 FROM mail_action a JOIN mail_item m ON m.msg_id = a.msg_id "
                             "WHERE m.sender_id = ? AND a.action = 'replied' LIMIT 1", (sid,)).fetchone():
                 continue
-            if conn.execute(f"SELECT 1 FROM habit WHERE sender_id = ? AND action = ? AND status IN ({marks}) LIMIT 1",
-                            (sid, action, *ASKED_STATUSES)).fetchone():
+            if conn.execute(f"SELECT 1 FROM habit WHERE sender_id = ? AND action = ? AND category IN (?, 'any') "
+                            f"AND status IN ({marks}) LIMIT 1",
+                            (sid, action, category, *ASKED_STATUSES)).fetchone():
                 continue
             out.append({"sender_id": sid, "address": address, "name": name or "", "category": category,
                         "action": action, "seen": seen, "matched": matched})
@@ -1037,79 +1046,102 @@ def set_habit(sender_id, category, action, status):
 
 
 def rules(now):
-    """The confirmed rules: one per sender and action (trash or archive), one entry per sender (archive wins over
-    trash). A sender with a paused row for an action has no rule for it. A rule that has no mail_rule row gets one
-    with since=now; rows of rules that no longer apply are deleted. Returns dicts with sender_id, address, name,
-    action, categories (set), since and shown."""
+    """The confirmed rules, one per sender, category and action. A confirmed row of promotions or social mail is a rule
+    for that category. A confirmed first-look choice (category any) is a rule for each category that has no row of its
+    own for that action (a row that is confirmed, refused or paused decides that category); it lists the categories it
+    does not cover in except. Within one category archive wins over trash, and a specific row over an any choice.
+    Returns dicts with sender_id, address, name, action, category ("promotions", "social" or "any"), categories (set),
+    except (set), since and shown. A rule without a mail_rule_cat row gets one with since=now; rows of rules that no
+    longer apply are deleted."""
     out = []
     with _db() as conn:
-        paused = {(sid, action) for sid, action in conn.execute(
-            "SELECT DISTINCT sender_id, action FROM habit WHERE status = 'paused'")}
-        found = {}
-        for sid, address, name, action, category in conn.execute(
-                "SELECT h.sender_id, s.address, s.name, h.action, h.category FROM habit h "
-                "JOIN mail_sender s ON s.id = h.sender_id "
-                "WHERE h.status = 'confirmed' AND h.action IN (?, ?) ORDER BY h.sender_id, h.action, h.category",
-                RULE_ACTIONS):
-            if (sid, action) in paused:
+        status = {(sid, action, category): st for sid, action, category, st in conn.execute(
+            "SELECT sender_id, action, category, status FROM habit "
+            "WHERE action IN (?, ?) AND category IN ('promotions', 'social', 'any')", RULE_ACTIONS)}
+        names = {sid: (address, name or "") for sid, address, name in conn.execute(
+            "SELECT id, address, name FROM mail_sender")}
+        covering = {}                                    # (sender, category) -> [(action, kind)]
+        for (sid, action, category), st in status.items():
+            if st == "confirmed" and category in HABIT_CATEGORIES:
+                covering.setdefault((sid, category), []).append((action, "habit"))
+        for (sid, action, category), st in status.items():
+            if category != "any" or st != "confirmed":
                 continue
-            entry = found.setdefault((sid, action), {"sender_id": sid, "address": address, "name": name or "",
-                                                     "action": action, "categories": set()})
-            entry["categories"].add(category)
-        chosen = {}
-        for (sid, action), entry in sorted(found.items()):
-            if sid not in chosen or action == "archive":      # archive wins over trash
-                chosen[sid] = entry
-        keys = {(sid, entry["action"]) for sid, entry in chosen.items()}
+            own = {c for c in HABIT_CATEGORIES if status.get((sid, action, c)) in ("confirmed", "refused", "paused")}
+            for c in HABIT_CATEGORIES:
+                if c not in own:
+                    covering.setdefault((sid, c), []).append((action, "any"))
+        won = {}                                         # (sender, action, kind) -> categories it decides
+        for (sid, category), options in covering.items():
+            action, kind = min(options, key=lambda option: 0 if option[0] == "archive" else 1)
+            won.setdefault((sid, action, kind), set()).add(category)
+        found = []
+        for (sid, action, kind), categories in won.items():
+            if sid not in names:
+                continue
+            address, name = names[sid]
+            if kind == "habit":
+                for category in categories:
+                    found.append({"sender_id": sid, "address": address, "name": name, "action": action,
+                                  "category": category, "categories": {category}, "except": set()})
+            else:
+                found.append({"sender_id": sid, "address": address, "name": name, "action": action,
+                              "category": "any", "categories": {"any"},
+                              "except": set(HABIT_CATEGORIES) - categories})
+        keys = {(entry["sender_id"], entry["category"], entry["action"]) for entry in found}
         if not _READ_ONLY:               # a copy keeps its rule rows as they are; the preview starts from now
-            for sid, action in conn.execute("SELECT sender_id, action FROM mail_rule").fetchall():
-                if (sid, action) not in keys:
-                    conn.execute("DELETE FROM mail_rule WHERE sender_id = ? AND action = ?", (sid, action))
-        for sid in sorted(chosen):
-            entry = chosen[sid]
+            for sid, category, action in conn.execute("SELECT sender_id, category, action FROM mail_rule_cat").fetchall():
+                if (sid, category, action) not in keys:
+                    conn.execute("DELETE FROM mail_rule_cat WHERE sender_id = ? AND category = ? AND action = ?",
+                                 (sid, category, action))
+        for entry in sorted(found, key=lambda e: (e["sender_id"], e["category"], e["action"])):
             if not _READ_ONLY:
-                conn.execute("INSERT OR IGNORE INTO mail_rule (sender_id, action, since, shown) "
-                             "VALUES (?, ?, ?, NULL)", (sid, entry["action"], now))
-            row = conn.execute("SELECT since, shown FROM mail_rule WHERE sender_id = ? AND action = ?",
-                               (sid, entry["action"])).fetchone()
+                conn.execute("INSERT OR IGNORE INTO mail_rule_cat (sender_id, category, action, since, shown) "
+                             "VALUES (?, ?, ?, ?, NULL)", (entry["sender_id"], entry["category"], entry["action"], now))
+            row = conn.execute("SELECT since, shown FROM mail_rule_cat WHERE sender_id = ? AND category = ? "
+                               "AND action = ?", (entry["sender_id"], entry["category"], entry["action"])).fetchone()
             since, shown = row if row is not None else (now, None)
             out.append(dict(entry, since=since, shown=shown))
     return out
 
 
 def paused_rules():
-    """One entry per sender and action that has a paused habit row: sender_id, address, name, action."""
+    """One entry per sender, category and action that has a paused habit row: sender_id, address, name, category,
+    action. A category of "any" is a first-look choice."""
     with _db() as conn:
-        rows = conn.execute("SELECT DISTINCT h.sender_id, s.address, s.name, h.action FROM habit h "
+        rows = conn.execute("SELECT DISTINCT h.sender_id, s.address, s.name, h.category, h.action FROM habit h "
                             "JOIN mail_sender s ON s.id = h.sender_id "
-                            "WHERE h.status = 'paused' AND h.action IN (?, ?) ORDER BY h.sender_id, h.action",
-                            RULE_ACTIONS).fetchall()
-    return [{"sender_id": sid, "address": address, "name": name or "", "action": action}
-            for sid, address, name, action in rows]
+                            "WHERE h.status = 'paused' AND h.action IN (?, ?) "
+                            "AND h.category IN ('promotions', 'social', 'any') "
+                            "ORDER BY h.sender_id, h.category, h.action", RULE_ACTIONS).fetchall()
+    return [{"sender_id": sid, "address": address, "name": name or "", "category": category, "action": action}
+            for sid, address, name, category, action in rows]
 
 
 def mark_rules_shown(keys, now):
-    """Records that the preview of each (sender_id, action) was on screen (the first time only)."""
+    """Records that the preview of each (sender_id, category, action) was on screen (the first time only)."""
     with _db() as conn:
-        for sid, action in keys:
-            conn.execute("UPDATE mail_rule SET shown = COALESCE(shown, ?) WHERE sender_id = ? AND action = ?",
-                         (now, int(sid), action))
+        for sid, category, action in keys:
+            conn.execute("UPDATE mail_rule_cat SET shown = COALESCE(shown, ?) "
+                         "WHERE sender_id = ? AND category = ? AND action = ?", (now, int(sid), category, action))
 
 
 def add_moved(rows, now):
-    """Records mails a rule moved: rows are (msg_id, sender_id, action). A mail already recorded keeps its first row."""
+    """Records mails a rule moved: rows are (msg_id, sender_id, action, category), the category of the rule. A mail
+    already recorded keeps its first row."""
     with _db() as conn:
-        conn.executemany("INSERT OR IGNORE INTO mail_moved (msg_id, sender_id, action, at, restored) "
-                         "VALUES (?, ?, ?, ?, NULL)", [(mid, int(sid), action, now) for mid, sid, action in rows])
+        conn.executemany("INSERT OR IGNORE INTO mail_moved (msg_id, sender_id, action, at, restored, category) "
+                         "VALUES (?, ?, ?, ?, NULL, ?)",
+                         [(mid, int(sid), action, now, category) for mid, sid, action, category in rows])
 
 
 def moved_since(since):
-    """The mails moved at or after since: dicts msg_id, sender_id, action, at, restored."""
+    """The mails moved at or after since: dicts msg_id, sender_id, action, at, restored, category."""
     with _db() as conn:
-        rows = conn.execute("SELECT msg_id, sender_id, action, at, restored FROM mail_moved WHERE at >= ? "
+        rows = conn.execute("SELECT msg_id, sender_id, action, at, restored, category FROM mail_moved WHERE at >= ? "
                             "ORDER BY at", (since,)).fetchall()
-    return [{"msg_id": mid, "sender_id": sid, "action": action, "at": at, "restored": restored}
-            for mid, sid, action, at, restored in rows]
+    return [{"msg_id": mid, "sender_id": sid, "action": action, "at": at, "restored": restored, "category": category}
+            for mid, sid, action, at, restored, category in rows]
 
 
 def moved_ids():
@@ -1119,26 +1151,41 @@ def moved_ids():
 
 
 def mark_restored(msg_id, now):
-    """You restored a mail a rule moved: it is marked restored, the habit rows of that sender and action become
-    paused, and the rule's mail_rule row goes. An unknown id does nothing."""
+    """You restored a mail a rule moved: it is marked restored, the habit row of that sender, action and category
+    becomes paused, and that rule's mail_rule_cat row goes. A mail with no category (moved before the per-category
+    rules) pauses every category of that sender and action. An unknown id does nothing."""
     with _db() as conn:
-        row = conn.execute("SELECT sender_id, action FROM mail_moved WHERE msg_id = ?", (msg_id,)).fetchone()
+        row = conn.execute("SELECT sender_id, action, category FROM mail_moved WHERE msg_id = ?", (msg_id,)).fetchone()
         if row is None:
             return
-        sid, action = row
+        sid, action, category = row
         conn.execute("UPDATE mail_moved SET restored = ? WHERE msg_id = ?", (now, msg_id))
-        conn.execute("UPDATE habit SET status = 'paused' WHERE sender_id = ? AND action = ? AND status = 'confirmed'",
-                     (sid, action))
-        conn.execute("DELETE FROM mail_rule WHERE sender_id = ? AND action = ?", (sid, action))
+        if category is None:
+            conn.execute("UPDATE habit SET status = 'paused' WHERE sender_id = ? AND action = ? "
+                         "AND status = 'confirmed'", (sid, action))
+            conn.execute("DELETE FROM mail_rule_cat WHERE sender_id = ? AND action = ?", (sid, action))
+        else:
+            conn.execute("UPDATE habit SET status = 'paused' WHERE sender_id = ? AND action = ? AND category = ? "
+                         "AND status = 'confirmed'", (sid, action, category))
+            conn.execute("DELETE FROM mail_rule_cat WHERE sender_id = ? AND action = ? AND category = ?",
+                         (sid, action, category))
 
 
-def resume_rule(sender_id, action, yes):
-    """Your answer to a paused rule: yes confirms it again (a new preview starts), no refuses it."""
+def resume_rule(sender_id, action, yes, category=None):
+    """Your answer to a paused rule: yes confirms it again (a new preview starts), no refuses it. category None is every
+    category of that sender and action; a category touches only its own row."""
     status = "confirmed" if yes else "refused"
+    sid = int(sender_id)
     with _db() as conn:
-        conn.execute("UPDATE habit SET status = ? WHERE sender_id = ? AND action = ? AND status = 'paused'",
-                     (status, int(sender_id), action))
-        conn.execute("DELETE FROM mail_rule WHERE sender_id = ? AND action = ?", (int(sender_id), action))
+        if category is None:
+            conn.execute("UPDATE habit SET status = ? WHERE sender_id = ? AND action = ? AND status = 'paused'",
+                         (status, sid, action))
+            conn.execute("DELETE FROM mail_rule_cat WHERE sender_id = ? AND action = ?", (sid, action))
+        else:
+            conn.execute("UPDATE habit SET status = ? WHERE sender_id = ? AND action = ? AND category = ? "
+                         "AND status = 'paused'", (status, sid, action, category))
+            conn.execute("DELETE FROM mail_rule_cat WHERE sender_id = ? AND action = ? AND category = ?",
+                         (sid, action, category))
 
 
 # ---------------------------------------------------------------------------
@@ -1445,7 +1492,7 @@ def suggest(suggestion, from_types=(), to_types=()):
 def next_suggestion():
     """The next question, or None. Order: a new type or link (oldest first), then a paused mail rule, then a mail habit,
     then a same-person question. Shapes: {"kind": "type"|"link", "id", "name", "description"}; {"kind": "paused",
-    "sender_id", "name", "action"}; {"kind": "habit", "sender_id", "name", "category", "action", "seen", "matched"};
+    "sender_id", "name", "category", "action"}; {"kind": "habit", "sender_id", "name", "category", "action", "seen", "matched"};
     {"kind": "person", "id", "address", "calendar_id", "calendar_name", "existing_id", "existing_name"}. The name of a
     mail sender falls back to its address. A same-person row that is stale (its address no thing holds any more, its
     two things are the same, or its target is gone) is deleted and the next one is taken."""
@@ -1456,7 +1503,7 @@ def next_suggestion():
             return {"kind": row[2], "id": row[0], "name": row[1], "description": row[3]}
     for paused in paused_rules():                  # these open their own connections: called outside _db()
         return {"kind": "paused", "sender_id": paused["sender_id"], "name": paused["name"] or paused["address"],
-                "action": paused["action"]}
+                "category": paused["category"], "action": paused["action"]}
     for habit in habit_candidates():
         return {"kind": "habit", "sender_id": habit["sender_id"], "name": habit["name"] or habit["address"],
                 "category": habit["category"], "action": habit["action"], "seen": habit["seen"],
@@ -1505,13 +1552,20 @@ def _move_counts(conn, src, dst):
             conn.execute("UPDATE daily_count SET thing_id = ? WHERE rowid = ?", (dst, rid))
 
 
-def refuse_rule(sender_id, action):
-    """You pressed Stop on a mail rule: every habit row of that sender and action becomes refused, and its mail_rule
-    row goes. Mail already moved stays moved (Undo is still on the mails)."""
+def refuse_rule(sender_id, action, category=None):
+    """You pressed Stop on a mail rule: the habit row of that sender, action and category becomes refused, and its
+    mail_rule_cat row goes. category None is every category of that sender and action. Mail already moved stays moved
+    (Undo is still on the mails)."""
+    sid = int(sender_id)
     with _db() as conn:
-        conn.execute("UPDATE habit SET status = 'refused' WHERE sender_id = ? AND action = ?",
-                     (int(sender_id), action))
-        conn.execute("DELETE FROM mail_rule WHERE sender_id = ? AND action = ?", (int(sender_id), action))
+        if category is None:
+            conn.execute("UPDATE habit SET status = 'refused' WHERE sender_id = ? AND action = ?", (sid, action))
+            conn.execute("DELETE FROM mail_rule_cat WHERE sender_id = ? AND action = ?", (sid, action))
+        else:
+            conn.execute("UPDATE habit SET status = 'refused' WHERE sender_id = ? AND action = ? AND category = ?",
+                         (sid, action, category))
+            conn.execute("DELETE FROM mail_rule_cat WHERE sender_id = ? AND action = ? AND category = ?",
+                         (sid, action, category))
 
 
 def answer_suggestion(item, yes):
@@ -1524,7 +1578,7 @@ def answer_suggestion(item, yes):
         set_habit(item["sender_id"], item["category"], item["action"], "confirmed" if yes else "refused")
         return
     if item["kind"] == "paused":
-        resume_rule(item["sender_id"], item["action"], yes)
+        resume_rule(item["sender_id"], item["action"], yes, item.get("category"))
         return
     with _db() as conn:
         if item["kind"] in ("type", "link"):

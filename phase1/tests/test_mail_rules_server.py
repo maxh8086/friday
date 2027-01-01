@@ -15,11 +15,21 @@ import mail_rules
 import private_items
 import server
 import settings
+import winhello
 from test_listening import env, run, TIMEOUT   # noqa: F401
 from test_google_server import friday_lines, no_model   # noqa: F401
 from test_mail_rules_store import _load, _batch, _sender_id, _habit, NOW, DAY, ACME
+from test_mail_rules_lock import FakeGate
 
 ALT = "news@acme.example"
+
+
+@pytest.fixture(autouse=True)
+def owner_at_the_panel(monkeypatch):
+    """This file tests the rules, not the owner check (test_mail_rules_lock.py): private items are open here."""
+    monkeypatch.setattr(private_items, "GATE", FakeGate(unlocked=True))
+    monkeypatch.setattr(winhello, "locked_screen", lambda probe=None: False)
+    yield
 
 
 def _habit_row(sender_id, category="promotions", action="trash"):
@@ -35,9 +45,9 @@ def _ask_habit(address=ACME, category="promotions", action="trash"):
 def _pause(sender_id, action="trash"):
     kb_store.set_habit(sender_id, "promotions", action, "confirmed")
     with kb_store._db() as conn:
-        conn.execute("INSERT INTO mail_rule (sender_id, action, since, shown) VALUES (?, ?, ?, ?)",
-                     (sender_id, action, NOW, NOW))
-    kb_store.add_moved([("moved-1", sender_id, action)], NOW)
+        conn.execute("INSERT INTO mail_rule_cat (sender_id, category, action, since, shown) VALUES (?, ?, ?, ?, ?)",
+                     (sender_id, "promotions", action, NOW, NOW))
+    kb_store.add_moved([("moved-1", sender_id, action, "promotions")], NOW)
     kb_store.mark_restored("moved-1", NOW)
 
 
@@ -56,7 +66,8 @@ def test_next_suggestion_takes_a_paused_rule_before_a_habit():
     other = _ask_habit(ALT)
     _pause(sid)
     item = kb_store.next_suggestion()
-    assert item == {"kind": "paused", "sender_id": sid, "name": "Acme Deals", "action": "trash"}
+    assert item == {"kind": "paused", "sender_id": sid, "name": "Acme Deals", "category": "promotions",
+                    "action": "trash"}
     assert other != sid
 
 
@@ -126,7 +137,7 @@ def test_refuse_rule_refuses_every_habit_of_that_sender_and_action_and_drops_the
     assert _habit(sid, "social", "trash") == "refused"
     assert _habit(sid, "promotions", "archive") == "confirmed"
     with kb_store._db() as conn:
-        assert conn.execute("SELECT COUNT(*) FROM mail_rule WHERE sender_id = ? AND action = 'trash'",
+        assert conn.execute("SELECT COUNT(*) FROM mail_rule_cat WHERE sender_id = ? AND action = 'trash'",
                             (sid,)).fetchone()[0] == 0
     assert [r["action"] for r in kb_store.rules(NOW + DAY)] == ["archive"]
 
@@ -139,7 +150,7 @@ def _active_rule(address=ACME, action="trash", since=NOW - 8 * DAY, shown=NOW - 
     kb_store.set_habit(sid, "promotions", action, "confirmed")
     kb_store.rules(since)
     with kb_store._db() as conn:
-        conn.execute("UPDATE mail_rule SET since = ?, shown = ? WHERE sender_id = ? AND action = ?",
+        conn.execute("UPDATE mail_rule_cat SET since = ?, shown = ? WHERE sender_id = ? AND action = ?",
                      (since, shown, sid, action))
     return sid
 
@@ -196,7 +207,7 @@ def test_asks_lists_habits_with_category_then_paused_rules_with_their_keys():
     kb_store.set_habit(paused_sid, "promotions", "archive", "paused")
     asks = mail_rules.asks()
     keys = [a["key"] for a in asks]
-    assert keys == [f"{sid}:trash:promotions", f"{paused_sid}:archive"]
+    assert keys == [f"{sid}:trash:promotions", f"{paused_sid}:archive:promotions"]
     assert asks[0]["item"]["kind"] == "habit" and asks[0]["item"]["name"] == "Acme Deals"
     assert asks[1]["item"]["kind"] == "paused"
 
@@ -242,7 +253,7 @@ def test_other_requests_are_not_the_mail_rules_panel(text):
 def test_show_my_mail_rules_opens_the_panel_and_answers_without_a_model(env, monkeypatch, no_model):
     opened = []
 
-    async def record(kind="mail_rules_open", msg=None):
+    async def record(kind="mail_rules_open", msg=None, **kwargs):
         opened.append(kind)
     monkeypatch.setattr(env.j, "mail_rules_send", record)
 
@@ -258,7 +269,7 @@ def test_show_my_mail_rules_on_a_shared_computer_says_google_is_off(env, monkeyp
     monkeypatch.setattr(server.settings, "is_personal", lambda: False)
     opened = []
 
-    async def record(kind="mail_rules_open", msg=None):
+    async def record(kind="mail_rules_open", msg=None, **kwargs):
         opened.append(kind)
     monkeypatch.setattr(env.j, "mail_rules_send", record)
     run(env, lambda: asyncio.wait_for(env.j.handle("show my mail rules", source="typed"), TIMEOUT))
@@ -287,7 +298,7 @@ def panel_message(env, kind="mail_rules_open", msg=None):
 
 def shown_of(sid, action="trash"):
     with kb_store._db() as conn:
-        row = conn.execute("SELECT shown FROM mail_rule WHERE sender_id = ? AND action = ?", (sid, action)).fetchone()
+        row = conn.execute("SELECT shown FROM mail_rule_cat WHERE sender_id = ? AND action = ?", (sid, action)).fetchone()
     return None if row is None else row[0]
 
 
@@ -295,7 +306,7 @@ def test_open_sends_the_rules_and_marks_exactly_those_shown(panel):
     sid = _active_rule(ACME, "trash", since=time.time(), shown=None)
     message = panel_message(panel)
     assert message["type"] == "mail_rules" and message["enabled"] is False
-    assert [r["key"] for r in message["rules"]] == [f"{sid}:trash"]
+    assert [r["key"] for r in message["rules"]] == [f"{sid}:trash:promotions"]
     rule = message["rules"][0]
     assert rule["state"] == "preview" and rule["days_left"] == 7 and rule["sender"] == "Acme Deals"
     assert shown_of(sid) is not None
@@ -307,7 +318,7 @@ def test_a_rule_in_its_last_day_says_ready_and_an_unshown_one_is_marked(panel):
     rule = panel_message(panel)["rules"][0]
     assert rule["state"] == "preview" and rule["days_left"] == 1
     old = _active_rule(ALT, "archive", since=time.time() - 8 * DAY, shown=None)
-    rule = [r for r in panel_message(panel)["rules"] if r["key"] == f"{old}:archive"][0]
+    rule = [r for r in panel_message(panel)["rules"] if r["key"] == f"{old}:archive:promotions"][0]
     assert rule["state"] == "ready" and rule["days_left"] == 0
     assert shown_of(old, "archive") is not None and sid
 
@@ -334,7 +345,7 @@ def test_a_yes_to_a_habit_ask_confirms_it_and_resends_the_panel(panel):
     sid = _ask_habit(ACME, "promotions", "trash")
     message = panel_message(panel, "mail_rules_answer", {"key": f"{sid}:trash:promotions", "yes": True})
     assert _habit(sid, "promotions", "trash") == "confirmed"
-    assert message["asks"] == [] and [r["key"] for r in message["rules"]] == [f"{sid}:trash"]
+    assert message["asks"] == [] and [r["key"] for r in message["rules"]] == [f"{sid}:trash:promotions"]
 
 
 def test_a_no_to_a_habit_ask_refuses_it(panel):
@@ -346,9 +357,9 @@ def test_a_no_to_a_habit_ask_refuses_it(panel):
 def test_a_yes_to_a_paused_ask_resumes_the_rule(panel):
     sid = _ask_habit(ACME, "promotions", "trash")
     kb_store.set_habit(sid, "promotions", "trash", "paused")
-    message = panel_message(panel, "mail_rules_answer", {"key": f"{sid}:trash", "yes": True})
+    message = panel_message(panel, "mail_rules_answer", {"key": f"{sid}:trash:promotions", "yes": True})
     assert _habit(sid, "promotions", "trash") == "confirmed"
-    assert [r["key"] for r in message["rules"]] == [f"{sid}:trash"]
+    assert [r["key"] for r in message["rules"]] == [f"{sid}:trash:promotions"]
 
 
 def test_malformed_or_unknown_keys_change_nothing(panel):
@@ -359,17 +370,17 @@ def test_malformed_or_unknown_keys_change_nothing(panel):
     assert _habit(sid, "promotions", "trash") == "counting"
 
 
-def test_stop_refuses_the_rule_and_resends_without_it(panel):
+def test_stop_refuses_the_rule_of_its_category_and_resends_without_it(panel):
     sid = _active_rule(ACME, "trash", since=time.time(), shown=time.time())
     kb_store.set_habit(sid, "social", "trash", "confirmed")
-    message = panel_message(panel, "mail_rules_stop", {"key": f"{sid}:trash"})
-    assert message["rules"] == []
-    assert _habit(sid, "promotions", "trash") == "refused" and _habit(sid, "social", "trash") == "refused"
+    message = panel_message(panel, "mail_rules_stop", {"key": f"{sid}:trash:promotions"})
+    assert [r["key"] for r in message["rules"]] == [f"{sid}:trash:social"]
+    assert _habit(sid, "promotions", "trash") == "refused" and _habit(sid, "social", "trash") == "confirmed"
 
 
-def test_stop_with_a_category_key_is_ignored(panel):
+def test_stop_with_a_key_that_has_no_category_is_ignored(panel):
     sid = _active_rule(ACME, "trash", since=time.time(), shown=time.time())
-    panel_message(panel, "mail_rules_stop", {"key": f"{sid}:trash:promotions"})
+    panel_message(panel, "mail_rules_stop", {"key": f"{sid}:trash"})
     assert _habit(sid, "promotions", "trash") == "confirmed"
 
 
@@ -585,7 +596,7 @@ def test_hud_script_parses_when_node_is_present():
 def test_stop_applies_when_google_is_not_connected(panel, monkeypatch):
     sid = _active_rule(ACME, "trash", since=time.time(), shown=time.time())
     monkeypatch.setattr(google_auth, "status", lambda: "signed_out")
-    message = panel_message(panel, "mail_rules_stop", {"key": f"{sid}:trash"})
+    message = panel_message(panel, "mail_rules_stop", {"key": f"{sid}:trash:promotions"})
     assert _habit(sid, "promotions", "trash") == "refused"
     assert message["message"] == server.MAIL_RULES_NOT_CONNECTED
 
@@ -594,7 +605,7 @@ def test_stop_applies_while_a_mail_job_is_busy(panel):
     sid = _active_rule(ACME, "trash", since=time.time(), shown=time.time())
     assert panel.j.mail_job_lock.acquire(blocking=False)
     try:
-        message = panel_message(panel, "mail_rules_stop", {"key": f"{sid}:trash"})
+        message = panel_message(panel, "mail_rules_stop", {"key": f"{sid}:trash:promotions"})
     finally:
         panel.j.mail_job_lock.release()
     assert _habit(sid, "promotions", "trash") == "refused"
@@ -614,7 +625,7 @@ def test_a_yes_answer_applies_without_google_and_moves_nothing(panel, monkeypatc
 def test_a_stop_on_a_shared_computer_changes_nothing(env, monkeypatch):
     monkeypatch.setattr(server.settings, "is_personal", lambda: False)
     sid = _active_rule(ACME, "trash", since=time.time(), shown=time.time())
-    panel_message(env, "mail_rules_stop", {"key": f"{sid}:trash"})
+    panel_message(env, "mail_rules_stop", {"key": f"{sid}:trash:promotions"})
     assert _habit(sid, "promotions", "trash") == "confirmed"
 
 

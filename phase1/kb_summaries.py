@@ -171,7 +171,7 @@ def text(data, hindi=False):
     parts.append(f"पिछले {d} दिन: {mail['received']} मेल आए। आपने {mail['read']} पढ़े, {mail['trash']} ट्रैश में डाले और "
                  f"{mail['archive']} आर्काइव किए।")
     if category is not None:
-        parts.append(f"सबसे ज़्यादा मेल {category} में आया ({mail['by_category'][category]['received']})।")
+        parts.append(f"सबसे ज़्यादा मेल {category} में आए ({mail['by_category'][category]['received']})।")
     if top:
         parts.append(f"ज़्यादातर मेल {_names(top)} से आए।")
     if meetings["count"]:

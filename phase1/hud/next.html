@@ -2501,6 +2501,8 @@ function mailRulesReading() {
   $('mail-rules-asks').replaceChildren();
   openMailPane('mail-rules-popup');
 }
+const MAIL_CATEGORY_TEXT = { promotions: 'promotions mail', social: 'social mail' };
+function mailCategoryText(category) { return MAIL_CATEGORY_TEXT[category] || 'all mail'; }
 function renderMailRules(m) {
   const list = $('mail-rules-list');
   const asks = $('mail-rules-asks');
@@ -2512,7 +2514,7 @@ function renderMailRules(m) {
     const card = document.createElement('div');
     card.className = 'mail-rule';
     const head = document.createElement('h3');
-    head.textContent = `${rule.sender} · ${rule.action === 'archive' ? 'archive' : 'Trash'}`;
+    head.textContent = `${rule.sender} · ${mailCategoryText(rule.category)} · ${rule.action === 'archive' ? 'archive' : 'Trash'}`;
     const status = document.createElement('p');
     status.className = 'note';
     status.textContent = rule.state === 'preview' ? `Preview: ${rule.days_left} days left, nothing moves yet`
@@ -2533,7 +2535,7 @@ function renderMailRules(m) {
     const stop = document.createElement('button');
     stop.type = 'button';
     stop.textContent = 'Stop';
-    stop.setAttribute('aria-label', `Stop the rule for ${rule.sender}`);
+    stop.setAttribute('aria-label', `Stop the ${mailCategoryText(rule.category)} rule for ${rule.sender}`);
     stop.onclick = () => send({ type: 'mail_rules_stop', key: rule.key });
     card.append(stop);
     list.append(card);
@@ -3224,7 +3226,14 @@ function memoryReceived(m) {
   memoryLocked = memoryError ? 0 : (m.locked || 0);
   renderMemory();
 }
+function closeMailRulesOnLock() {
+  $('mail-rules-list').replaceChildren();
+  $('mail-rules-asks').replaceChildren();
+  $('mail-rules-popup').hidden = true;
+  syncMailPane();
+}
 function privateStateChanged(open) {
+  if (!open) closeMailRulesOnLock();                   // a lock: the rules panel closes and its lists go
   if (!open) clearMemoryRows();                        // a lock: the rows go at once, before the server answers
   if (activeTab === 'memory') requestMemory();         // the open view asks again: private rows now shown or hidden
 }

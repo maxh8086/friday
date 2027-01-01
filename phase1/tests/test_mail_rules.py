@@ -153,7 +153,7 @@ def confirm(address=ACME, action="trash", categories=("promotions",), name="Acme
 def start(sid, action="trash", now=NOW):
     """The rule's row is made (since = now) and its preview has been on screen once."""
     kb_store.rules(now)
-    kb_store.mark_rules_shown([(sid, action)], now + 1)
+    kb_store.mark_rules_shown([(sid, "promotions", action)], now + 1)
 
 
 # ---------------------------------------------------------------------------
@@ -172,8 +172,10 @@ def test_keeps_main_category_unless_any_is_in_the_categories():
     assert mr.kept(row(category="main"), {"any"}, set()) == ""
 
 
-def test_social_mail_is_a_habit_category_too():
-    assert mr.kept(row(category="social"), {"promotions"}, set()) == ""
+def test_social_mail_is_a_habit_category_of_its_own():
+    assert mr.kept(row(category="social"), {"social"}, set()) == ""
+    assert mr.kept(row(category="social"), {"promotions"}, set()) == "another category"
+    assert mr.kept(row(category="promotions"), {"social"}, set()) == "another category"
 
 
 def test_keeps_starred_mail():
@@ -244,7 +246,7 @@ def test_an_address_with_unsafe_characters_gives_nothing_and_calls_nothing(box):
 
 def test_a_moved_mail_is_never_a_candidate_again(box):
     box.add("moved", ACME, received=NOW + DAY)
-    kb_store.add_moved([("moved", 1, "trash")], NOW)
+    kb_store.add_moved([("moved", 1, "trash", "promotions")], NOW)
     assert mr.candidates(rule(), set()) == []
     assert not any(c[1].endswith("/moved") for c in box.google.gets(mail.LIST_URL))
 
@@ -406,7 +408,7 @@ def test_a_404_on_a_moved_mail_is_not_a_restore(box):
 def test_check_restored_marks_only_the_mails_back_in_the_inbox(box):
     box.add("back", ACME, received=NOW + DAY)
     box.add("still", ACME, received=NOW + DAY)
-    kb_store.add_moved([("back", 1, "trash"), ("still", 1, "trash")], NOW)
+    kb_store.add_moved([("back", 1, "trash", "promotions"), ("still", 1, "trash", "promotions")], NOW)
     box.mails["back"]["labels"] = {"INBOX"}
     box.mails["still"]["labels"] = {"TRASH"}
     assert mr.check_restored(NOW + DAY) == 1

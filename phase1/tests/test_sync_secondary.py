@@ -151,7 +151,7 @@ def test_mail_rules_due_is_false_on_a_copy(secondary):
 
 def test_mail_rules_run_moves_nothing_on_a_copy(secondary, monkeypatch):
     rule = {"sender_id": 1, "address": "deals@example.com", "name": "Deals", "action": "archive",
-            "categories": {"promotions"}, "since": NOW - 30 * 86400, "shown": NOW - 30 * 86400}
+            "categories": {"promotions"}, "category": "promotions", "since": NOW - 30 * 86400, "shown": NOW - 30 * 86400}
     monkeypatch.setattr(kb_store, "rules", lambda now: [rule])
     monkeypatch.setattr(mail, "replied_threads", lambda: set())
     monkeypatch.setattr(mail_rules, "candidates", lambda rule, replied: [{"id": ID_A, "thread": ID_A}])
