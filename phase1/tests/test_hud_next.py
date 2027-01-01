@@ -477,3 +477,9 @@ def test_checks_paths_wrap_inside_settings_box():
         page = (Path(__file__).parent.parent / "hud" / name).read_text(encoding="utf-8")
         assert "grid-template-columns: 8px 74px minmax(0, 1fr);" in page, name
         assert ".checks li > * { min-width: 0; overflow-wrap: anywhere; }" in page, name
+
+
+def test_browsing_profile_dropdown_defaults_to_default_when_empty():
+    text = _next()
+    assert '<select id="browsing-profile"><option value="">Choose a profile</option><option value="Default">Default</option></select>' in text
+    assert "Array.isArray(m.profiles) && m.profiles.length ? m.profiles : ['Default']" in text
