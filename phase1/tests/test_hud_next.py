@@ -470,3 +470,10 @@ def test_first_look_dropdown_theme_and_summarize_options():
         assert "['summarize_archive', 'Summarize & Archive']" in page, name
         assert "body:not(.lt) .mailpane select{" in page and "color-scheme:dark" in page, name
         assert "body.lt .mailpane select{" in page and "color-scheme:light" in page, name
+
+
+def test_checks_paths_wrap_inside_settings_box():
+    for name in ("next.html", "index.html"):
+        page = (Path(__file__).parent.parent / "hud" / name).read_text(encoding="utf-8")
+        assert "grid-template-columns: 8px 74px minmax(0, 1fr);" in page, name
+        assert ".checks li > * { min-width: 0; overflow-wrap: anywhere; }" in page, name

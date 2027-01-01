@@ -574,7 +574,8 @@ body.lt .conv textarea,body.lt .conv select,body.lt .setgrid select,body.lt .set
   .actions button:disabled { opacity: 0.4; cursor: default; }
   
   .checks { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-direction: column; gap: 7px; font-size: 10.5px; }
-  .checks li { display: grid; grid-template-columns: 8px 74px 1fr; gap: 8px; align-items: baseline; color: var(--text); }
+  .checks li { display: grid; grid-template-columns: 8px 74px minmax(0, 1fr); gap: 8px; align-items: baseline; color: var(--text); }
+  .checks li > * { min-width: 0; overflow-wrap: anywhere; }
   .checks li.note { display: block; color: var(--dim); font-size: 10px; line-height: 1.5; }
   .checks li i { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--faint); align-self: center; }
   .checks li[data-state="ok"] i { background: #5fd38d; box-shadow: 0 0 6px #5fd38d; }
