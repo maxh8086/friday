@@ -1,1 +1,0 @@
-- Explaining a newsletter or market news now reads the mail's visible text when its plain part is only a stub, gives the names, numbers and dates, and gives up to six points. Bare links no longer use up the length limit; sign-in codes and resets are still kept from the model.

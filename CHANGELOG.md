@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.2.122 (branch `fix/mail-summary`)
+
+- Explaining a newsletter or market news now reads the mail's visible text when its plain part is only a stub, gives the names, numbers and dates, and gives up to six points. Bare links no longer use up the length limit; sign-in codes and resets are still kept from the model.
+
 ## v0.2.121 (branch `fix/hindi-mail-actions`)
 
 - Hindi and Hinglish commands like "इस मेल को डिलीट कर दो" now work on the mail on screen, for delete, archive, mark read and skip. A yes or no is still asked first.
