@@ -12,6 +12,7 @@ import google_auth
 import kb_store
 import mail
 import mail_actions
+import mail_tags as mt
 from mail_first_look import JOB
 
 PREVIEW_DAYS = 7
@@ -29,9 +30,10 @@ RUN_KEY = "mail_rules_run_at"
 KEY = re.compile(r"(\d{1,12}):(trash|archive)(?::(promotions|social|any))?")   # sender_id:action[:category]
 
 
-def kept(mail_row, categories, replied):
+def kept(mail_row, categories, replied, overridden=False):
     """Why a mail stays in the inbox: a short reason, or "" when a rule may move it. A rule moves only mail of its own
-    category (categories: promotions, social, or any for a first-look choice, which covers every category)."""
+    category (categories: promotions, social, or any for a first-look choice, which covers every category). overridden
+    (your override of the protection for this sender) skips the keeping checks; the inbox and the category checks stay."""
     if not mail_row.get("inbox"):
         return "not in the inbox"
     if "any" not in categories:
@@ -40,6 +42,8 @@ def kept(mail_row, categories, replied):
                 return "another category"
         else:
             return "not promotions or social mail"
+    if overridden:
+        return ""
     reason = mail.protection(mail_row, replied)
     if reason:
         return reason
@@ -74,16 +78,21 @@ def _search_ids(query, limit):
 
 
 def candidates(rule, replied):
-    """The inbox mail a rule would move now. Read only. Empty when the address is unsafe for a search, or when you
-    ever wrote to that sender. Only mail whose parsed address is exactly the rule's address may move."""
+    """The inbox mail a rule would move now. Read only. Empty when the address is unsafe for a search, when you
+    ever wrote to that sender, or when "Not to do" holds the rule's action for that sender. Only mail whose parsed
+    address is exactly the rule's address may move."""
     address = str(rule.get("address") or "").lower()
     if not address or UNSAFE_ADDRESS.search(address):
+        return []
+    tags = kb_store.sender_tags([address]).get(address, [])
+    if mt.blocked(tags, rule.get("action")):
         return []
     sent = google_auth.api(mail.LIST_URL, [("q", f"in:sent to:{address}"), ("maxResults", "1")])
     if sent.get("messages"):
         return []
     moved = kb_store.moved_ids()
     categories = set(rule.get("categories") or ())
+    overridden = mt.overridden(tags)
     excepted = set(rule.get("except") or ())
     out = []
     for mid in _search_ids(f"in:inbox from:{address} after:{int(rule['since'])}", SEARCH_LIMIT):
@@ -99,7 +108,7 @@ def candidates(rule, replied):
             continue
         if row.get("category") in excepted:          # a category with a row of its own decides for itself
             continue
-        if kept(row, categories, replied):
+        if kept(row, categories, replied, overridden):
             continue
         out.append(row)
     return out

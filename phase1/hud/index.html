@@ -445,10 +445,22 @@
   .mailpane .row-act:hover:not(:disabled) { background: var(--g-line-soft); color: var(--g-text); }
   .mailpane .google-table td.first-look-group { padding-top: 12px; height: auto; color: var(--g-blue); font-size: 12px; font-weight: 500; letter-spacing: 0; text-transform: none; border-bottom: 0; }
   .mailpane .first-look-lines p { margin: 2px 0; font-size: 12px; color: var(--g-muted); overflow-wrap: anywhere; }
-  .mailpane #first-look-table th.col-tick, .mailpane #first-look-table td.col-tick { width: 3.5em; min-width: 3.5em; white-space: nowrap; }
-  .mailpane #first-look-table th:nth-child(2), .mailpane #first-look-table td:nth-child(2) { width: auto; }
-  .mailpane #first-look-table th:nth-child(3), .mailpane #first-look-table td:nth-child(3) { width: 6.5em; white-space: nowrap; }
-  .mailpane #first-look-table th:nth-child(4), .mailpane #first-look-table td:nth-child(4) { width: 30%; }
+  .mailpane #first-look-table { table-layout: auto; }
+  .mailpane #first-look-table th, .mailpane #first-look-table td { white-space: nowrap; overflow-wrap: normal; padding: 0 14px; }
+  .mailpane #first-look-table th.col-tick, .mailpane #first-look-table td.col-tick { padding: 0 4px; }
+  .mailpane #first-look-table th:nth-child(-n+3), .mailpane #first-look-table td:nth-child(-n+3) { width: 1%; }
+  .mailpane #first-look-table td.first-look-group { width: auto; }
+  .mailpane #first-look-table td.col-tags { white-space: normal; min-width: 170px; vertical-align: top; }
+  .mailpane .tag-chips { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+  .mailpane .tag-chip { display: inline-flex; align-items: center; border: 1px solid currentColor; border-radius: 999px; padding: 0 8px; font-size: 12px; line-height: 20px; }
+  .mailpane .tag-chip.tag-default { opacity: .85; }
+  .mailpane .tag-chip.tag-off { text-decoration: line-through; opacity: .6; }
+  .mailpane .tag-why { font-size: 11px; color: var(--g-muted); white-space: normal; }
+  .mailpane .tag-editor { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+  .mailpane .tag-confirm { white-space: normal; margin-top: 4px; }
+  .mailpane .tag-confirm p { margin: 0 0 4px; font-size: 12px; color: var(--g-muted); overflow-wrap: anywhere; }
+  .mailpane .tag-chip.tag-suggested { border-style: dashed; }
+  .mailpane .tag-chip.tag-suggested > * { margin-left: 5px; opacity: .75; }
   .mailpane .google-explain { margin: 0; padding: 14px 18px; border-radius: 8px; background: var(--g-surface); box-shadow: 0 1px 2px rgba(60, 64, 67, 0.3); font-size: 13px; }
   .mailpane .google-explain p { margin: 0 0 6px; }
   .mailpane .google-explain #google-explain-head { font-size: 12px; color: var(--g-muted); }
@@ -851,7 +863,7 @@
       <div class="first-look-lines" id="first-look-head"></div>
       <div class="google-scroll">
         <table class="google-table" id="first-look-table">
-          <thead><tr><th class="col-tick">Tick</th><th class="col-from">From</th><th>Mails</th><th>What you did</th></tr></thead>
+          <thead><tr><th class="col-tick">Tick</th><th class="col-from">From</th><th>Mails</th><th>What you did</th><th>To do</th><th>Not to do</th></tr></thead>
           <tbody id="first-look-rows"></tbody>
         </table>
       </div>
@@ -1172,6 +1184,8 @@ function onMessage(m) {
     case 'google_progress': if (m.first_look) firstLookProgress(m); else googleProgress(m); break;
     case 'google_result': if (m.first_look || firstLookUndo) { firstLookUndo = false; firstLookResult(m); } else googleResult(m); break;
     case 'first_look': renderFirstLook(m); break;
+    case 'first_look_tags': firstLookTagsReply(m); break;
+    case 'first_look_suggestions': firstLookSuggestionsReply(m); break;
     case 'mail_rules': renderMailRules(m); break;
     case 'first_look_confirm': firstLookConfirmAsk(m); break;
     case 'google': renderGoogleState(m); break;
@@ -2211,7 +2225,219 @@ function firstLookRowEl(row) {
   tr.appendChild(googleCell(row.sender));
   tr.appendChild(googleCell(`${row.count} mails`));
   tr.appendChild(googleCell(firstLookWhat(row)));
+  tr.appendChild(firstLookTagCell(row, 'do'));
+  tr.appendChild(firstLookTagCell(row, 'not'));
   return tr;
+}
+// Sender tags (spec 2027-01-01, Step 2): "To do" and "Not to do" per sender. The server holds the drafts; this page
+// only shows them. Text is set with textContent only.
+let firstLookTagEdit = null;      // {address, col, from}: the open editor; from is the chip it changes, null for Add
+let firstLookTagConfirm = null;   // {address, col, tag, why, sender, tags}: the inline Confirm for a protected default
+let firstLookTagPending = false;  // a first_look_tags message is on its way
+const FIRST_LOOK_TAG_COLS = { do: 'To do', not: 'Not to do' };
+function firstLookRowByAddress(address) { return firstLookRows().find(r => r.address === address) || null; }
+function firstLookSameTag(a, b) { return a[0] === b[0] && a[1] === b[1] && a[2] === b[2]; }
+function firstLookTagText(tag) {
+  if (tag === 'trash') return 'Trash';
+  if (tag === 'archive') return 'Archive';
+  if (tag === 'summarize_trash') return 'Summarize & Trash';
+  if (tag === 'summarize_archive') return 'Summarize & Archive';
+  if (tag.startsWith('label:')) {
+    const id = tag.slice(6);
+    const label = (firstLook && firstLook.labels || []).find(l => l.id === id);
+    return `Label: ${label ? label.name : id}`;
+  }
+  return tag.startsWith('note:') ? tag.slice(5) : tag;
+}
+function firstLookReplaceTag(tags, from, tag) {
+  const out = tags.filter(t => !(from && firstLookSameTag(t, from)) && t[1] !== tag);
+  return out;
+}
+function firstLookSendTags(address, tags) {
+  if (!firstLook || firstLookTagPending) return;
+  firstLookTagPending = true;
+  firstLookTagEdit = null;
+  firstLookTagConfirm = null;
+  drawFirstLook();
+  send({ type: 'first_look_tags', look: firstLook.look, address, tags });
+}
+// The server's answer: the tags and ticks of every row of that address.
+function firstLookTagsReply(m) {
+  firstLookTagPending = false;
+  if (firstLook) {
+    firstLook.screen.groups.forEach(g => g.rows.forEach(r => {
+      if (r.address !== m.address) return;
+      r.tags = m.tags.map(t => t.slice());
+      if (r.action && m.ticked && Object.prototype.hasOwnProperty.call(m.ticked, r.key)) {
+        r.ticked = !!m.ticked[r.key];
+        if (r.ticked) firstLookTicked.add(r.key); else firstLookTicked.delete(r.key);
+      }
+    }));
+  }
+  drawFirstLook();
+}
+// Step 3: the server's suggestions for the look on screen. A newer look has its own, so another look's answer is ignored.
+function firstLookSuggestionsReply(m) {
+  if (!firstLook || m.look !== firstLook.look) return;
+  firstLook.suggestions = m.suggestions || {};
+  drawFirstLook();
+}
+// Step 3: a suggestion is a dashed chip with Accept and Reject. Accept holds the tag on and Reject holds it refused, both
+// through first_look_tags; nothing is saved or ticked until Save. Text is set with textContent only.
+function firstLookSuggestedCells(box, row, col, tags, who, busy) {
+  const list = (firstLook && firstLook.suggestions && firstLook.suggestions[row.address]) || [];
+  list.filter(p => p[0] === col).forEach(p => {
+    const tag = p[1];
+    const text = firstLookTagText(tag);
+    const chip = firstLookTagChip(text, 'tag-suggested');
+    const word = document.createElement('span');
+    word.className = 'tag-why';
+    word.textContent = ' suggested';
+    chip.appendChild(word);
+    box.appendChild(chip);
+    const rest = firstLookReplaceTag(tags, null, tag);
+    box.appendChild(firstLookTagButton('Accept', `Accept suggested ${text} for ${who}`,
+      () => firstLookSendTags(row.address, [...rest, [col, tag, 'on']]), busy));
+    box.appendChild(firstLookTagButton('Reject', `Reject suggested ${text} for ${who}`,
+      () => firstLookSendTags(row.address, [...rest, [col, tag, 'refused']]), busy));
+  });
+}
+function firstLookTagChip(text, extraClass) {
+  const chip = document.createElement('span');
+  chip.className = `tag-chip ${extraClass}`;
+  chip.textContent = text;
+  return chip;
+}
+function firstLookTagButton(text, label, onClick, busy) {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.textContent = text;
+  b.setAttribute('aria-label', label);
+  b.disabled = busy;
+  b.addEventListener('click', onClick);
+  return b;
+}
+function firstLookTagEditor(row, col, tags, who) {
+  const wrap = document.createElement('div');
+  wrap.className = 'tag-editor';
+  const select = document.createElement('select');
+  select.setAttribute('aria-label', `Tag for ${who}`);
+  const options = [['trash', 'Trash'], ['archive', 'Archive'], ['summarize_trash', 'Summarize & Trash'], ['summarize_archive', 'Summarize & Archive']];
+  (firstLook.labels || []).forEach(l => options.push([`label:${l.id}`, `Label: ${l.name}`]));
+  options.push(['note', 'Note']);
+  options.forEach(([value, text]) => {
+    const o = document.createElement('option');
+    o.value = value;
+    o.textContent = text;
+    select.appendChild(o);
+  });
+  const from = firstLookTagEdit.from;
+  if (from) {
+    const isNote = from[1].startsWith('note:');
+    select.value = isNote ? 'note' : from[1];
+  }
+  const note = document.createElement('input');
+  note.type = 'text';
+  note.maxLength = 60;
+  note.setAttribute('aria-label', `Note for ${who}`);
+  note.placeholder = 'Note, 60 characters';
+  if (from && from[1].startsWith('note:')) note.value = from[1].slice(5);
+  const sync = () => { note.hidden = select.value !== 'note'; };
+  select.addEventListener('change', sync);
+  sync();
+  const busy = firstLookBusy || firstLookTagPending;
+  const ok = firstLookTagButton(from ? 'Save' : 'Add', `${from ? 'Save' : 'Add'} ${FIRST_LOOK_TAG_COLS[col]} for ${who}`, () => {
+    let tag = select.value;
+    if (tag === 'note') {
+      const text = note.value.replace(/\s+/g, ' ').trim().slice(0, 60).trim();
+      if (!text) { note.focus(); return; }
+      tag = `note:${text}`;
+    }
+    firstLookSendTags(row.address, [...firstLookReplaceTag(tags, from, tag), [col, tag, 'on']]);
+  }, busy);
+  const cancel = firstLookTagButton('Cancel', `Cancel for ${who}`, () => { firstLookTagEdit = null; drawFirstLook(); }, busy);
+  wrap.append(select, note, ok, cancel);
+  return wrap;
+}
+// One cell of "To do" or "Not to do": Friday's default chips (locked, with an override), your chips (remove, or press
+// the text to change), an Add editor, and the inline Confirm for overriding the protected trash default.
+function firstLookTagCell(row, col) {
+  const td = document.createElement('td');
+  td.className = 'col-tags';
+  const tags = (row.tags || []).map(t => t.slice());
+  const who = row.sender || 'sender';
+  const busy = firstLookBusy || firstLookTagPending;
+  const box = document.createElement('div');
+  box.className = 'tag-chips';
+  (row.defaults || []).filter(d => d.col === col).forEach(d => {
+    const text = firstLookTagText(d.tag);
+    const overridden = tags.some(t => firstLookSameTag(t, [col, d.tag, 'off']));
+    if (overridden) {
+      box.appendChild(firstLookTagChip(text, 'tag-off'));
+      box.appendChild(firstLookTagButton('Restore', `Restore Friday's default ${text} for ${who}`,
+        () => firstLookSendTags(row.address, tags.filter(t => !firstLookSameTag(t, [col, d.tag, 'off']))), busy));
+      return;
+    }
+    box.appendChild(firstLookTagChip(text, 'tag-default'));
+    const why = document.createElement('span');
+    why.className = 'tag-why';
+    why.textContent = d.why || '';
+    box.appendChild(why);
+    box.appendChild(firstLookTagButton('Override', `Override Friday's default ${text} for ${who}`, () => {
+      if (col === 'not' && d.tag === 'trash') {
+        firstLookTagEdit = null;
+        firstLookTagConfirm = { address: row.address, col, tag: d.tag, why: d.why || '', sender: who, tags };
+        drawFirstLook();
+        return;
+      }
+      firstLookSendTags(row.address, [...firstLookReplaceTag(tags, null, d.tag), [col, d.tag, 'off']]);
+    }, busy));
+  });
+  tags.filter(t => t[0] === col && t[2] === 'on').forEach(t => {
+    const text = firstLookTagText(t[1]);
+    const editing = firstLookTagEdit && firstLookTagEdit.address === row.address && firstLookTagEdit.col === col
+      && firstLookTagEdit.from && firstLookSameTag(firstLookTagEdit.from, t);
+    if (editing) { box.appendChild(firstLookTagEditor(row, col, tags, who)); return; }
+    box.appendChild(firstLookTagButton(text, `Change ${text} for ${who}`, () => {
+      firstLookTagConfirm = null;
+      firstLookTagEdit = { address: row.address, col, from: t };
+      drawFirstLook();
+    }, busy));
+    box.appendChild(firstLookTagButton('Remove', `Remove ${text} from ${FIRST_LOOK_TAG_COLS[col]} for ${who}`,
+      () => firstLookSendTags(row.address, tags.filter(x => !firstLookSameTag(x, t))), busy));
+  });
+  firstLookSuggestedCells(box, row, col, tags, who, busy);
+  td.appendChild(box);
+  const adding = firstLookTagEdit && firstLookTagEdit.address === row.address && firstLookTagEdit.col === col
+    && !firstLookTagEdit.from;
+  if (adding) {
+    td.appendChild(firstLookTagEditor(row, col, tags, who));
+  } else {
+    td.appendChild(firstLookTagButton('Add', `Add to ${FIRST_LOOK_TAG_COLS[col]} for ${who}`, () => {
+      firstLookTagConfirm = null;
+      firstLookTagEdit = { address: row.address, col, from: null };
+      drawFirstLook();
+    }, busy));
+  }
+  if (firstLookTagConfirm && firstLookTagConfirm.address === row.address && firstLookTagConfirm.col === col) {
+    const c = firstLookTagConfirm;
+    const line = document.createElement('div');
+    line.className = 'tag-confirm';
+    line.setAttribute('role', 'group');
+    line.setAttribute('aria-label', 'Confirm');
+    const text = document.createElement('p');
+    text.textContent = `Let Friday trash ${c.sender}'s mail although it is ${c.why}?`;
+    line.appendChild(text);
+    line.appendChild(firstLookTagButton('Confirm', `Confirm: let Friday trash ${c.sender}'s mail`, () => {
+      firstLookSendTags(row.address, [...firstLookReplaceTag(c.tags, null, c.tag), [c.col, c.tag, 'off']]);
+    }, busy));
+    line.appendChild(firstLookTagButton('Cancel', `Cancel: keep ${c.sender}'s mail protected`, () => {
+      firstLookTagConfirm = null;
+      drawFirstLook();
+    }, busy));
+    td.appendChild(line);
+  }
+  return td;
 }
 function firstLookLine(parent, text) {
   const p = document.createElement('p');
@@ -2239,7 +2465,7 @@ function drawFirstLook() {
     const tr = document.createElement('tr');
     const td = document.createElement('td');
     td.className = 'first-look-group';
-    td.colSpan = 4;
+    td.colSpan = 6;
     td.textContent = FIRST_LOOK_HEADS[group.key] || group.key;
     tr.appendChild(td);
     table.appendChild(tr);
@@ -2285,6 +2511,7 @@ function firstLookProgress(m) {
 }
 function firstLookResult(m) {
   firstLookBusy = false;
+  firstLookTagPending = false;
   firstLookPending = null;
   $('first-look-confirm').hidden = true;
   firstLookStatus(m.message || '', { undo: !!m.undo });
@@ -3135,5 +3362,13 @@ goOffline('Connecting…');                              // until the socket ope
 setSvc('server', 'off', 'Connecting to server.py');
 connect();
 </script>
+<style>
+/* offline: every service dot is red; the names keep their colour */
+body:has(#talk.off) .services .svc i{background:#ff1744!important;box-shadow:0 0 5px 1px rgba(255,23,68,.8)!important}
+body:not(.lt) .mailpane select{color-scheme:dark;background:#1a1732;color:#f5f5f7}
+body:not(.lt) .mailpane select option{background:#1a1732;color:#f5f5f7}
+body.lt .mailpane select{color-scheme:light;background:#eef0fb;color:#14163a}
+body.lt .mailpane select option{background:#eef0fb;color:#14163a}
+</style>
 </body>
 </html>

@@ -65,6 +65,14 @@ def _no_delete(session_id, directory=None):
 
 
 @pytest.fixture(autouse=True)
+def no_suggestion_model(monkeypatch):
+    """No test reaches a real local model for the sender tag suggestions: the call answers nothing (no suggestion)."""
+    import mail_tag_suggest       # imported here so a missing module fails only the tests that use it
+    monkeypatch.setattr(mail_tag_suggest, "_model_call", lambda body: None)
+    yield
+
+
+@pytest.fixture(autouse=True)
 def isolated_claude(tmp_path, monkeypatch):
     """No test reads the real saved session, the real Local history or a real Claude transcript, and none
     starts the real Claude client. The session functions are fakes (empty transcript, delete does nothing)."""

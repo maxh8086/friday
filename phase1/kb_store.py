@@ -94,6 +94,10 @@ SCHEMA = [
     # category is the rule's category (NULL for a row written before the per-category rules: all categories).
     "CREATE TABLE IF NOT EXISTS mail_moved (msg_id TEXT PRIMARY KEY, sender_id INTEGER, action TEXT, at REAL, "
     "restored REAL, category TEXT)",
+    # Sender tags: one row per sender, column and tag. col is do or not; tag is trash, archive, label:<id> or note:<text>;
+    # state is on (yours or an accepted suggestion), off (a default you overrode) or refused (a rejected suggestion).
+    "CREATE TABLE IF NOT EXISTS sender_tag (sender_id INTEGER, col TEXT, tag TEXT, state TEXT, "
+    "UNIQUE(sender_id, col, tag))",
     # Saved habit summaries (M5b): days is the period (7, 30, 90, 180, 365); month '' is the latest, 'YYYY-MM' a monthly copy.
     "CREATE TABLE IF NOT EXISTS summary (days INTEGER, month TEXT, made_at REAL, data TEXT, UNIQUE(days, month))",
     # Browsing topics (private): visit counts and dates per topic, and where it is in learning it. Names ignore case.
@@ -1054,8 +1058,34 @@ def forget_senders(sender_ids):
         conn.execute(f"DELETE FROM daily_count WHERE sender_id IN ({marks})", ids)
         conn.execute(f"DELETE FROM mail_rule_cat WHERE sender_id IN ({marks})", ids)
         conn.execute(f"DELETE FROM mail_moved WHERE sender_id IN ({marks})", ids)
+        conn.execute(f"DELETE FROM sender_tag WHERE sender_id IN ({marks})", ids)
         conn.execute(f"DELETE FROM mail_sender WHERE id IN ({marks})", ids)
     return removed
+
+
+def sender_tags(addresses=None):
+    """{address: [(col, tag, state), ...]} for the senders that have tags (only these addresses when given), sorted."""
+    sql = "SELECT s.address, t.col, t.tag, t.state FROM sender_tag t JOIN mail_sender s ON s.id = t.sender_id"
+    params = []
+    if addresses is not None:
+        params = list(addresses)
+        if not params:
+            return {}
+        sql += f" WHERE s.address IN ({','.join('?' * len(params))})"
+    out = {}
+    with _db() as conn:
+        for address, col, tag, state in conn.execute(sql + " ORDER BY s.address, t.col, t.tag, t.state", params):
+            out.setdefault(address, []).append((col, tag, state))
+    return out
+
+
+def set_sender_tags(address, name, tags):
+    """Replaces one sender's tags with tags, a list of (col, tag, state). The caller cleans them (mail_tags.clean)."""
+    with _db() as conn:
+        sid = _sender_id(conn, address, name)
+        conn.execute("DELETE FROM sender_tag WHERE sender_id = ?", (sid,))
+        conn.executemany("INSERT OR REPLACE INTO sender_tag (sender_id, col, tag, state) VALUES (?, ?, ?, ?)",
+                         [(sid, col, tag, state) for col, tag, state in tags])
 
 
 CHOICE_STATUSES = ("confirmed", "refused")
