@@ -70,14 +70,17 @@ _ACTION = [(re.compile(p), name) for p, name in (
     (r"इसे हटाओ", "trash"),
     (r"इसे पढ़ा हुआ करो", "read"),
     (r"इसे छोड़ दो", "skip"),
-)]
+) ] + [(re.compile(p), name) for p, name in mail_groups.SINGULAR_ACTIONS]   # Hindi and Hinglish, with or without an object
 
 # Sentences. English, then Hindi.
 LINES = {
     "which": ("Which one? Say the first, the second, or a name.", "कौन सा? पहला, दूसरा, या नाम बताओ।"),
     "no_more": ("That was the last one on the screen.", "वह स्क्रीन पर आखिरी था।"),
     "protected": ("That mail is protected, so I won't delete it.", "यह मेल सुरक्षित है, इसलिए मैं इसे नहीं हटाऊँगी।"),
+    "check_first": ("Say 'check my mail' first, then say this again.",
+                    "पहले 'check my mail' बोलें, फिर यह दोबारा बोलें।"),
 }
+_MAIL_WORD = re.compile(r"मेल|ईमेल|\bmail\b|\bemail\b|\bmel\b", re.IGNORECASE)
 _ASK = {"archive": ("Archive the mail from {sender}?", "{sender} का मेल archive करूँ?"),
         "trash": ("Move the mail from {sender} to Trash?", "{sender} का मेल Trash में डालूँ?"),
         "read": ("Mark the mail from {sender} read?", "{sender} का मेल पढ़े हुए कर दूँ?"),
@@ -154,6 +157,18 @@ def which(hindi=False):
 
 def no_more(hindi=False):
     return LINES["no_more"][1 if hindi else 0]
+
+
+def check_first(hindi=False):
+    """The sentence for a mail action that names a mail when no mail is on the screen."""
+    return LINES["check_first"][1 if hindi else 0]
+
+
+def names_mail_action(text):
+    """True when the words are an action (archive, trash, read, skip) that names a mail: "इस मेल को डिलीट कर दो",
+    "delete this mail". A bare verb does not; neither does a question, a negation or a reminder or task."""
+    asked = request(text)
+    return bool(asked and asked[0] == "action" and _MAIL_WORD.search(mail_groups._clean(text)))
 
 
 def protected(hindi=False):

@@ -212,6 +212,14 @@ MEDICINE_EVERY = 15           # seconds between medicine passes: the file is dec
 FOLLOWUP_MIN_WORDS = 2       # in a follow-up, a shorter transcript that is not a command is noise
 BARGE_ECHO_SECONDS = 0.8     # a talk-over capture that began while Friday played starts with about this much of its own echo
 STOP_SOUND_TEXT = "रुको"      # what a talk-over that sounds like the saved stop word is heard as (stopword.py)
+STOP_SCAN_MODES = ("off", "log", "on")
+
+
+def stop_scan_mode():
+    """FRIDAY_STOP_SCAN: "off"; "log" (the default, and for any unknown value): the reply's stop-sound scan only logs
+    its numbers; "on": a match also cuts the reply."""
+    value = os.environ.get("FRIDAY_STOP_SCAN", "log").strip().lower()
+    return value if value in STOP_SCAN_MODES else "log"
 CLOSING_PHRASES = ("stop", "thanks", "thank you", "that's all", "thats all", "never mind", "nevermind",
                    "no", "bye", "ruko", "रुको", "bas", "बस", "chup", "चुप",
                    "रुक", "रुक जाओ", "रुक जा", "ruk", "ruk jao", "ruk ja",
@@ -694,6 +702,10 @@ class Friday:
         self.voice_lock = voicelock.VoiceLock(voicelock.load_embedder() if settings.voice_lock() else None)
         self.false_alarms = 0          # barge-in captures ignored during this reply
         self._stop_templates = None    # the saved stop-word sounds, loaded once (stopword.py); None until then
+        self._scan = None              # the stop-sound scan of the reply playing now (stopword.Scanner), or None
+        self._scan_lock = threading.Lock()   # guards _scan: the microphone thread and the speech thread both use it
+        self._scan_task = None         # the one check in progress, if any
+        self._loop = None              # the event loop the wake loop runs on (set in wake_loop)
         self.keep_lock = False         # an interrupt (talk-over request or name) will be followed by a request or a listen
         self._listen_task = None       # the listening round in progress (start_listening), if any
         self.follow_pending = False    # a follow-up window is due (the 0.4 s before it opens)
@@ -2697,6 +2709,9 @@ class Friday:
         Sync and cheap: it reads no mail and changes nothing."""
         focus = self._fresh_focus()
         if focus is None:
+            # no mail on the screen: an action that names a mail gets one fixed sentence (no model, nothing changed)
+            if mail_followup.names_mail_action(text) and google_auth.status() == "connected":
+                return ("say", "check_first", 0)
             return None
         asked = mail_followup.request(text)
         if asked is None:
@@ -2824,8 +2839,8 @@ class Friday:
             if not ready:
                 line = mail_explain.line("unavailable", hindi)
                 return line, line, None
-            text, cut = mail_explain.body_text(item["id"])
-            if mail_explain.looks_secret(item["subject"], text):
+            text, cut, checked = mail_explain.body_text(item["id"])
+            if mail_explain.looks_secret(item["subject"], checked):      # the whole text, before links and the cut
                 line = mail_explain.line("secret", hindi)
                 return line, line, self._explain_show(item, "", text)
             answer = mail_explain.explain(item["sender"], item["subject"], text, hindi)
@@ -2930,6 +2945,7 @@ class Friday:
         stream (wake.MicStream) and closes it when it must yield. A name with its request in the same breath
         hands the open stream and its queue to the round (one-breath)."""
         detector = wake.UtteranceDetector(talk.SAMPLE_RATE)
+        self._loop = asyncio.get_running_loop()
         while True:
             try:
                 if self._wake_must_yield():
@@ -2940,7 +2956,8 @@ class Friday:
                 self._drop_wake_backlog()
                 switch = settings.talk_interrupt()        # read once per pass
                 ear = bargein.Ear(detector, self.barge,
-                                  lambda: switch and self.state == "speaking" and self.false_alarms < 2)
+                                  lambda: switch and self.state == "speaking" and self.false_alarms < 2,
+                                  scan=self._scan_block if stop_scan_mode() != "off" else None)
                 self.wake_recording = True
                 try:
                     mic = self._wake_mic_ready()
@@ -3102,6 +3119,59 @@ class Friday:
         if await asyncio.to_thread(self._stop_by_sound, utterance, skip_head):
             return STOP_SOUND_TEXT
         return text
+
+    def _scan_block(self, block):
+        """One microphone block, given by the wake loop's Ear in the microphone thread, while a reply plays (phase
+        "playing"): fed to the stop-sound scan (stopword.Scanner). A due check with sound in it is handed to the loop.
+        Never blocks the microphone and never raises."""
+        try:
+            if stop_scan_mode() == "off" or self.phase() != "playing":
+                return
+            if self._stop_templates is None:
+                self._stop_templates = stopword.load()
+            if not self._stop_templates:
+                return
+            with self._scan_lock:
+                if self._scan is None:
+                    self._scan = stopword.Scanner(self._stop_templates)
+                scanner = self._scan
+            if scanner.feed(block) and self._loop is not None:
+                windows = scanner.windows()
+                if windows:
+                    self._loop.call_soon_threadsafe(self._start_stop_scan, scanner, windows)
+        except Exception as error:
+            log.warning("stop scan failed: %s", type(error).__name__)
+
+    def _start_stop_scan(self, scanner, windows):
+        """On the loop: starts the check of these windows, unless one is still running (this due check is skipped)."""
+        if self._scan_task is not None and not self._scan_task.done():
+            return
+        self._scan_task = asyncio.create_task(self._run_stop_scan(scanner, windows))
+
+    async def _run_stop_scan(self, scanner, windows):
+        """The check in a worker thread, then its counts. A result that comes after its reply ended is dropped. Mode
+        "on": the first match in the reply cuts it, exactly as a heard stop word does (_heard_during_reply)."""
+        try:
+            distance = await asyncio.to_thread(scanner.check, windows)
+            if self._scan is not scanner:
+                return
+            scanner.note(distance, len(windows))
+            if distance < stopword.MATCH_DISTANCE and stop_scan_mode() == "on" and not scanner.cut:
+                scanner.cut = True
+                text = STOP_SOUND_TEXT
+                pause = pause_words.is_pause(text, self._question_open())
+                self._cut_reply(window=is_hold(text) or pause, pause=pause)
+                log.info("stop scan: stopped the reply (distance %.2f)", distance)
+        except Exception as error:
+            log.warning("stop scan check failed: %s", type(error).__name__)
+
+    def _end_stop_scan(self):
+        """The reply's speech has ended: its scan is detached and its counts logged (numbers only)."""
+        with self._scan_lock:
+            scanner, self._scan = self._scan, None
+        stats = scanner.take() if scanner is not None else None
+        if stats is not None:
+            log.info("stop scan: windows %d, best %.2f, matches %d", stats["windows"], stats["best"], stats["matches"])
 
     def _stop_by_sound(self, utterance, skip_head):
         """True when the utterance sounds like the saved stop word. Runs in a worker thread. The whole utterance is
@@ -5559,9 +5629,14 @@ class Friday:
                 tier = 1
                 keep_focus = True
                 if follow[0] == "say":
-                    reply = (mail_followup.only(follow[2], in_hindi) if follow[1] == "only" else
-                             mail_followup.which(in_hindi) if follow[1] == "which" else
-                             mail_followup.no_more(in_hindi))
+                    if follow[1] == "only":
+                        reply = mail_followup.only(follow[2], in_hindi)
+                    elif follow[1] == "check_first":
+                        reply = mail_followup.check_first(in_hindi)
+                    elif follow[1] == "which":
+                        reply = mail_followup.which(in_hindi)
+                    else:
+                        reply = mail_followup.no_more(in_hindi)
                     explain_window = follow[1] == "which"        # "which one?" opens the window, as the mail picker's does
                 elif follow[0] == "explain":
                     reply, shown, view = await asyncio.to_thread(
@@ -6073,6 +6148,7 @@ class Friday:
             stats = self.barge.take_stats()
             if stats is not None:
                 log.info(talk_over_line(stats))           # the talk-over numbers when the speech ends: never words or audio
+            self._end_stop_scan()                         # the stop-sound numbers of this reply: never words or audio
             self.sessions.set_state(sessions.LOCAL_ID, "idle")
         self.send_from_thread({"type": "level", "value": 0})
 
