@@ -147,7 +147,7 @@ None open. G.1 to G.3 are fixed.
 | [browsing learning](design/2026-12-29-friday-browsing-learning-design.md) | built (4.2); [review](design/2027-01-01-browsing-learning-review.md), [plan](superpowers/plans/2027-01-01-browsing-learning.md) |
 | [ChatGPT engine](design/2026-12-29-friday-chatgpt-engine-design.md) | built v0.2.38, unreviewed |
 | [device sync and profiles](design/2026-12-29-friday-device-sync-design.md) | profiles, calendar reminders and tasks built; open 2.2, 4.1 |
-| [memory](design/2026-12-29-friday-memory-design.md) | M0 to M4, M6, M6b and M7 built; open 3.1 and 3.2 |
+| [memory](design/2026-12-29-friday-memory-design.md) | M0 to M7 and M6b built and released; open: try 3.1 and 3.2 |
 | [local model actions](design/archive/2026-12-29-local-model-actions-design.md) | built v0.2.50, v0.2.76 |
 | [explain one mail](design/2026-12-29-mail-explain-design.md) | stages 1, 1b, 2 built (v0.2.53 to v0.2.57); 3 and 4 put off (6.3) |
 | [mail first look](design/2026-12-29-mail-first-look-design.md) | built v0.2.40 |

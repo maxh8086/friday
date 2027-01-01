@@ -299,9 +299,16 @@ def _habit_question(item, hi):
 
 
 def _paused_question(item, hi):
+    """A restored mail's rule: the category is named for promotions and social mail (an any rule keeps the plain words)."""
+    category, name = item.get("category"), item["name"]
     if hi:
-        return f"आपने मेरे नियम से हटाया गया एक मेल वापस लिया, {item['name']} से। नियम रखूँ? हाँ या नहीं कहो।"
-    return f"You restored a mail my rule moved, from {item['name']}. Keep the rule? Say yes or no."
+        if category in ("promotions", "social"):
+            kind = "प्रचार वाला मेल" if category == "promotions" else "सोशल मेल"
+            return f"आपने मेरे नियम से हटाया गया {name} का {kind} वापस लिया। नियम रखूँ? हाँ या नहीं कहो।"
+        return f"आपने मेरे नियम से हटाया गया एक मेल वापस लिया, {name} से। नियम रखूँ? हाँ या नहीं कहो।"
+    if category in ("promotions", "social"):
+        return f"You restored {category} mail my rule moved, from {name}. Keep the rule? Say yes or no."
+    return f"You restored a mail my rule moved, from {name}. Keep the rule? Say yes or no."
 
 
 def question_for(item):
