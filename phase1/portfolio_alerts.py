@@ -9,6 +9,7 @@ import dataclasses
 import re
 from datetime import datetime, time, timedelta
 
+import news_escalate
 import quotes
 
 CHECK_SECONDS = 300
@@ -27,7 +28,7 @@ SILENT_WORDS = {"silent", "silently", "chup", "chup raho", "text only", "text me
                 "बिना आवाज़", "बिना आवाज"}
 COMMAND_WORDS = {"price alerts", "price alert", "alerts", "alerts batao", "price alerts batao", "alerts bata do",
                  "price alerts bata do", "price alerts बताओ", "alerts बताओ", "अलर्ट बताओ", "price alerts दिखाओ",
-                 "अलर्ट दिखाओ"}
+                 "अलर्ट दिखाओ", "portfolio news", "company news", "company news batao"}
 
 
 @dataclasses.dataclass(frozen=True)
@@ -102,10 +103,16 @@ def closing_due(now, closed_on, market_traded_today):
 
 
 def full_text(items, hindi):
-    """The full wording for crossed levels and closing prices. Only call this after a yes, with private items unlocked."""
+    """The full wording for crossed levels, closing prices and company news. Only call this after a yes, with private
+    items unlocked. A news line is the line itself; an unclear filing that could not be read says so."""
     lines = []
     for item in items:
-        if item["kind"] == "close":
+        if item["kind"] == "news":
+            scan = item.get("unclear") and not item.get("filing")
+            lines.append(item["line"] + (f" {news_escalate.SCAN_LINE}" if scan else ""))
+        elif item["kind"] == "news_summary":
+            lines.append(item["line"])
+        elif item["kind"] == "close":
             lines.append(f"{item['name']}: बंद होने पर कीमत {item['price']:.2f} है।" if hindi
                          else f"{item['name']}: closing price {item['price']:.2f}.")
         elif hindi:
@@ -120,11 +127,30 @@ def full_text(items, hindi):
 
 def short_text(items, hindi):
     """Name and one line only, no price."""
+    return " ".join(_short_one(item, hindi) for item in items)
+
+
+def _short_one(item, hindi):
+    if item["kind"] == "news":
+        return f"{item['name']} की कंपनी खबर है।" if hindi else f"{item['name']} has company news."
+    if item["kind"] == "news_summary":
+        return "आपकी कंपनी खबरों का सारांश तैयार है।" if hindi else "Your company news summary is ready."
     if hindi:
-        return " ".join(f"{item['name']} की आज की अपडेट है।" if item["kind"] == "close"
-                        else f"{item['name']} आपके स्तर तक पहुँच गई है।" for item in items)
-    return " ".join(f"{item['name']} has today's closing update." if item["kind"] == "close"
-                    else f"{item['name']} has reached one of your price levels." for item in items)
+        return f"{item['name']} की आज की अपडेट है।" if item["kind"] == "close" \
+            else f"{item['name']} आपके स्तर तक पहुँच गई है।"
+    return f"{item['name']} has today's closing update." if item["kind"] == "close" \
+        else f"{item['name']} has reached one of your price levels."
+
+
+def links(items):
+    """The links to show (never speak) with the items told: a news line's filing, or a summary's links. No duplicates."""
+    found = []
+    for item in items:
+        if item["kind"] == "news" and item.get("link"):
+            found.append(item["link"])
+        elif item["kind"] == "news_summary":
+            found += list(item.get("links") or [])
+    return list(dict.fromkeys(found))
 
 
 # ---- what waits, and the answers to the question (Task 5) -----------------------------------------------------------

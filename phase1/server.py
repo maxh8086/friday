@@ -63,6 +63,11 @@ import voicelock     # caller voice lock: follow-ups, talk-over and wake words m
 import speakers     # the owner's voice print and score log; learning the voice by talking (speakers.py)
 import stopword     # a stop word recognised by its sound during a reply (stopword.py)
 import winhello     # Windows Hello: confirms it is the owner before the voice is learned or deleted (winhello.py)
+import news_escalate  # company news: the question about an unclear filing and its follow-ups (news_escalate.py)
+import news_feeds    # company announcement feeds (news_feeds.py)
+import news_rules    # which of the owner's companies an announcement is about (news_rules.py)
+import news_store    # the announcements already seen, kept encrypted (news_store.py)
+import news_watch    # one poll, the summaries and the Economic Times lines (news_watch.py)
 import askclaude     # "ask Claude ..." from the Local engine: shown first, sent only after a yes (askclaude.py)
 import commandapproval  # a background task's shell command: the owner's Yes or No on the HUD (commandapproval.py)
 import hindi_replies  # Hindi replies for the fixed mail, calendar, summary and reminder answers (hindi_replies.py)
@@ -365,12 +370,14 @@ def first_look_request(text):
 
 
 MAIL_WORDS = re.compile(r"(?<![a-z])(?:mails?|emails?)(?![a-z])|मेल")   # a mail request is never a portfolio question
-PORTFOLIO_ASKS = ("portfolio_confirm", "unlock_confirm", "sensex_confirm", "portfolio_change", "portfolio_restore",
+PORTFOLIO_ASKS = ("news_escalate", "portfolio_confirm", "unlock_confirm", "sensex_confirm", "portfolio_change", "portfolio_restore",
                   "broker_duplicate", "broker_save", "symbol_confirm", "price_alert", "price_broker", "price_signin",
                   "cdsl_allow", "cdsl_company")
 CDSL_ASKS = ("cdsl_allow", "cdsl_company")
 CDSL_SLOT_SECONDS = 60           # after "portfolio" for a demat company: the next sentence is its share count
 CDSL_NOTICE_TICK_SECONDS = 60    # the mail loop looks again this soon while a new-companies notice waits
+NEWS_TICK_SECONDS = 600          # company news: the feeds are read every 600 s (news_watch.py)
+NEWS_SELF = ("Okay. The link is on the screen.", "ठीक है। लिंक स्क्रीन पर है।")
 ALERT_TICK_SECONDS = 15          # how often the watcher looks at the clock; a price check runs every 300 s (portfolio_alerts)
 ALERT_NO = ("Okay. I'll keep them until you ask.", "ठीक है। आप पूछेंगे तब बताऊँगी।")
 PORTFOLIO_RECENT_SECONDS = 120   # after a portfolio turn, a follow-up is read as one (portfolio_chat.match)
@@ -759,6 +766,9 @@ class Friday:
         self.task_counter = 0
         self.announce_task = None
         self.alert_task = None
+        self.news_task = None
+        self.news_session = None     # the highlights of one unclear filing, for its follow-ups (news_escalate.py)
+        self._news_unclear = None    # the told item whose question is due after this answer
         self.logon_start = False     # True when started by the sign-in task (server.py --logon): Chrome and the greeting
         self.greet_task = None       # the logon greeting, once (logon_greeting)
         self.mail_view = None        # the mail table on screen: id, filter, query, next page, key -> mail (in memory)
@@ -3914,6 +3924,7 @@ class Friday:
         belong to the one left, so both end here. A later yes or no must not answer them inside the new one."""
         self._end_voice_session("conversation switch")
         self.pick = None
+        self.news_session = None                 # the filing's highlights belong to the conversation left
         self.mail_group = None                   # a mail group session belongs to the conversation left too
         self.explain_pick = None                 # so does a "which one?" about mail
         self.mail_focus = None                   # and the mail on the screen, for follow-ups
@@ -3942,11 +3953,15 @@ class Friday:
                                                   "pending": None}))
         return "Send this to Claude?", ask_id, f"Send this to Claude?\n\n{sent}"
 
-    def _stays_here(self, question):
-        """True when the question is about private items or the portfolio: it is never sent to Claude, approved or not."""
+    def _private_question(self, question):
+        """The private checks of _stays_here, without the company-name match: a filing's follow-up may name a company."""
         if medicines.is_request(question) or medicines.names_medicine(question):
             return True                                       # a medicine sentence is never sent to Claude
-        if private_items.phrase(question) is not None or local_chat._private_facts_present(question):
+        return private_items.phrase(question) is not None or local_chat._private_facts_present(question)
+
+    def _stays_here(self, question):
+        """True when the question is about private items or the portfolio: it is never sent to Claude, approved or not."""
+        if self._private_question(question):
             return True
         try:
             return portfolio_chat.match(question, self._portfolio_known(), [], False) is not None
@@ -4486,6 +4501,8 @@ class Friday:
         kind = asked["kind"]
         if kind == "price_alert":                      # "Shall I tell you?": yes, short, silent or no (portfolio_alerts)
             return await self._alert_answer(answer, hindi_flag)
+        if kind == "news_escalate":                    # "Claude, ChatGPT or self?" about an unclear filing
+            return await self._news_escalate_answer(asked, answer)
         if kind == "price_broker":                     # the choice: only a use command chooses; yes or no changes nothing
             reply = broker_sync.CHOICE_SAY if yes else broker_sync.CHOICE_NO
             return _pick(reply, hindi_flag), local_chat.route_label("instant"), None, None
@@ -4909,15 +4926,21 @@ class Friday:
             return None
 
     def _alerts_tell(self, mode, hindi):
-        """The waiting alerts for a yes ("full") or short answer, removed or kept as deliver says. Returns the text."""
+        """The waiting alerts for a yes ("full") or short answer, removed or kept as deliver says. Returns (spoken, shown):
+        the links of company news are shown, never spoken. The first told unclear filing is kept for its question."""
         moment = portfolio_alerts.now()
         state = portfolio_store.alert_state()
         told, waiting = portfolio_alerts.deliver(state.get("waiting", []), moment, mode)
         state["waiting"] = waiting
         portfolio_store.save_alert_state(state)
+        self._news_unclear = next((item for item in told if item["kind"] == "news" and item.get("unclear")
+                                   and news_escalate.should_ask(item.get("filing", ""))), None) if mode == "full" else None
         if not told:
-            return _pick(portfolio_alerts.NOTHING_WAITING, hindi)
-        return portfolio_alerts.short_text(told, hindi) if mode == "short" else portfolio_alerts.full_text(told, hindi)
+            text = _pick(portfolio_alerts.NOTHING_WAITING, hindi)
+            return text, text
+        spoken = portfolio_alerts.short_text(told, hindi) if mode == "short" else portfolio_alerts.full_text(told, hindi)
+        links = portfolio_alerts.links(told)
+        return spoken, "\n".join([spoken] + links) if links else spoken
 
     async def _alert_answer(self, word, hindi):
         """The answer to "Shall I tell you?": yes, short or silent tell the waiting alerts after the Hello check; no keeps
@@ -4928,18 +4951,157 @@ class Friday:
             result = await asyncio.to_thread(private_items.GATE.unlock, self.PRIVATE_PROMPT)
             if result != "verified":
                 return private_items.reply("unlock", result, hindi), local_chat.route_label("instant"), None, None
-        reply = self._alerts_tell("short" if word == "short" else "full", hindi)
-        return reply, local_chat.route_label("instant"), None, None
+        spoken, shown = self._alerts_tell("short" if word == "short" else "full", hindi)
+        line, ask_id = self._open_escalation(hindi)
+        if line:
+            spoken, shown = f"{spoken} {line}", f"{shown} {line}"
+        return spoken, local_chat.route_label("instant"), (shown if shown != spoken else None), ask_id
 
     async def _alerts_now(self, hindi):
-        """"price alerts": what waits, told after the Hello check (it names companies). Nothing waiting says so at once."""
+        """"price alerts": what waits, told after the Hello check (it names companies). Nothing waiting says so at once.
+        Returns (reply, shown, ask_id); shown is None when it is the reply."""
         if not portfolio_store.alert_state().get("waiting"):
-            return _pick(portfolio_alerts.NOTHING_WAITING, hindi)
+            return _pick(portfolio_alerts.NOTHING_WAITING, hindi), None, None
         if not private_items.GATE.unlocked():
             result = await asyncio.to_thread(private_items.GATE.unlock, self.PRIVATE_PROMPT)
             if result != "verified":
-                return private_items.reply("unlock", result, hindi)
-        return self._alerts_tell("full", hindi)
+                return private_items.reply("unlock", result, hindi), None, None
+        spoken, shown = self._alerts_tell("full", hindi)
+        line, ask_id = self._open_escalation(hindi)
+        if line:
+            spoken, shown = f"{spoken} {line}", f"{shown} {line}"
+        return spoken, (shown if shown != spoken else None), ask_id
+
+    def _open_escalation(self, hindi):
+        """The question after a told unclear filing: ("", None) when there is none or another question is open. One at a
+        time; the filing's text is kept with the question, in memory only."""
+        item, self._news_unclear = self._news_unclear, None
+        if item is None or self.asks.current() is not None:
+            return "", None
+        line = news_escalate.ASK[1] if hindi else news_escalate.ASK[0]
+        ask_id = self.asks.open(self._with_print({"text": line, "kind": "news_escalate", "query": "", "context": "",
+                                                  "pending": None, "hindi": hindi, "filing": item["filing"]}))
+        asyncio.create_task(self._expire_ask(ask_id))
+        return line, ask_id
+
+    async def _news_escalate_answer(self, asked, answer):
+        """The answer to "Will you read it, or shall I ask Claude or ChatGPT?": only the chosen service gets the filing's
+        text, and only after this answer. Returns (reply, answered_by, shown, ask_id)."""
+        hindi = bool(asked.get("hindi"))
+        label = local_chat.route_label("instant")
+        if answer == "self":
+            return _pick(NEWS_SELF, hindi), label, None, None
+        if not settings.is_personal():
+            return settings.off_text("Claude" if answer == "claude" else "ChatGPT"), None, None, None
+        name = "Claude" if answer == "claude" else "ChatGPT"
+        reply = await asyncio.to_thread(self._ask_news_service, answer, news_escalate.prompt(asked.get("filing", "")))
+        if reply is None:
+            return news_escalate.unavailable(answer), label, None, None
+        self.news_session = news_escalate.Session(service=answer, filing=asked.get("filing", ""), turns=[],
+                                                  last=time.monotonic())
+        used = local_chat.route_label("claude", brain.DEFAULT_MODEL) if answer == "claude" else label
+        return (f"{name}'s highlights: {reply}\nAsk {name} if you have more questions, or say done.", used, None, None)
+
+    def _ask_news_service(self, service, text):
+        """The text from Claude or ChatGPT, with no tools and no history; None when the service fails. ChatGPT gets its
+        own thread, ended after the answer."""
+        if service == "claude":
+            reply = self.brain.ask_once(text)
+            return None if brain.failed(reply) or not reply.strip() else reply
+        engine = chatgpt.ChatGPT(system_prompt="")
+        try:
+            reply = engine.ask(text)
+        finally:
+            engine.end_conversation()
+            engine.stop()
+        return None if reply in (chatgpt.SORRY, chatgpt.NOT_SIGNED_IN) or not reply.strip() else reply
+
+    def _news_session_live(self):
+        """True while a filing's session is open: ten minutes since its last question, and private items still open.
+        Otherwise the session ends here."""
+        session = self.news_session
+        if session is None:
+            return False
+        if not private_items.GATE.unlocked() or not news_escalate.live(session, time.monotonic()):
+            self.news_session = None
+            return False
+        return True
+
+    async def _news_followup(self, follow):
+        """"ask Claude ..." or "ask ChatGPT ..." while the session is live, or "done". The question goes with this filing
+        and this session's own turns only, with no yes. Returns (reply, answered_by, shown)."""
+        label = local_chat.route_label("instant")
+        service, question = follow
+        session = self.news_session
+        if service == "done":
+            self.news_session = None
+            return "Okay.", label, None
+        if not question:
+            return "What should I ask?", label, None
+        if not news_escalate.may_send(question) or self._private_question(question):
+            return news_escalate.STAYS_HERE, label, None
+        sent = news_escalate.followup(session, question)
+        reply = await asyncio.to_thread(self._ask_news_service, service, sent)
+        if reply is None:
+            return news_escalate.unavailable(service), label, None
+        if portfolio_chat.ADVICE.search(reply.lower()):
+            reply = news_escalate.ADVICE_LINE
+        session.turns.append((question, reply))
+        session.last = time.monotonic()
+        name = "Claude" if service == "claude" else "ChatGPT"
+        return reply, label, f"Sent to {name}:\n\n{sent}\n\n{reply}"
+
+    async def news_loop(self):
+        """Company news (news_watch.py): every 600 s the feeds are read for the owner's companies, the summaries due are
+        made, and the Economic Times lines are shown after 18:30 while private items are open. Personal computer only."""
+        while True:
+            try:
+                await self._news_tick()
+            except asyncio.CancelledError:
+                raise
+            except Exception as error:               # the type only: the text can name a company
+                log.error("Company news check stopped: %s", type(error).__name__)
+            await asyncio.sleep(NEWS_TICK_SECONDS)
+
+    def _news_companies(self):
+        return news_rules.companies(portfolio_store.holdings(), list(portfolio_store.watches()),
+                                    portfolio_store.followed(), portfolio_store.known())
+
+    async def _news_tick(self):
+        """One poll, then the summaries due, then the Economic Times lines (after 18:30, once a day, only with private
+        items open; otherwise they wait). The news state is saved here; the waiting items join the price alerts' list."""
+        if not settings.is_personal():
+            return
+        moment = portfolio_alerts.now()
+        local = quotes._ist(moment)
+        today = local.date().isoformat()
+        try:
+            state = news_store.load()
+        except news_store.StoreError:
+            log.error("Company news file couldn't be read; it was left as it is.")
+            return
+        waiting = await asyncio.to_thread(news_watch.poll, self._news_companies(), moment, settings.local_model(),
+                                          state, read=news_feeds.read)
+        told = list(waiting)
+        for which in news_watch.due(moment, state):
+            found = news_watch.summary(which, moment, state, False)
+            if found is not None:
+                told.append(found)
+        if local.hour * 60 + local.minute >= 18 * 60 + 30 and state["done"].get("et", "") != today \
+                and private_items.GATE.unlocked():
+            state["done"]["et"] = today
+            lines = news_watch.et_message(moment, state)
+            if lines:
+                await self.say_line("friday", lines)
+        try:
+            news_store.save(state)
+        except news_store.StoreError:
+            log.error("Company news file couldn't be saved.")
+        if told:
+            alert = portfolio_store.alert_state()    # no await between this load and its save: no update is lost
+            alert["waiting"] = portfolio_alerts.add_waiting(alert.get("waiting", []), told)
+            portfolio_store.save_alert_state(alert)
+        log.info("company news: %d new, %d summaries", len(waiting), len(told) - len(waiting))
 
     async def _price_questions(self, moment, checking, targets):
         """The two price-source questions, each only when no other question is open: the choice once ever (when a level
@@ -5172,6 +5334,8 @@ class Friday:
                     if asked["kind"] == "price_alert":   # yes, no, short or silent; any other request is None
                         answer = portfolio_alerts.answer_word(wake.strip_name(text))
                         silent = answer is not None and (answer == "silent" or self.muted)
+                    if asked["kind"] == "news_escalate":     # "claude", "chatgpt" or self; anything else is None
+                        answer = news_escalate.answer(wake.strip_name(text))
                     if asked["kind"] == "cdsl_company":  # a word; anything else is None and the company waits
                         answer = cdsl_import.answer_word(wake.strip_name(text))
             # a change request ("I have 50 BEL shares", "sell target 450") is a portfolio change, never a memory or reminder
@@ -5186,6 +5350,7 @@ class Friday:
             portfolio_command = None if yes_only else portfolio_change.command(text or "")   # "backup portfolio", "restore portfolio"
             broker_key = None if yes_only or not settings.is_personal() else broker_sync.sync_command(text or "")   # "sync upstox"
             alerts_command = not yes_only and asked is None and settings.is_personal() and portfolio_alerts.command(text or "")
+            news_follow = None if yes_only or not self._news_session_live() else news_escalate.follow_up(text or "")   # "ask Claude ..." about a filing shown
             price_cmd = None if yes_only or not settings.is_personal() else broker_sync.price_command(text or "")   # "use zerodha"
             chosen = None if yes_only else self._take_pick(text)   # a number that answers an open "which one?"
             explain_chosen = None if yes_only else self._explain_take(text)   # the same, for "which one?" about mail
@@ -5265,7 +5430,7 @@ class Friday:
                 portfolio_turn = True                # M5b: a portfolio request is never counted
                 private, store_engine, tier = True, "instant", 1
                 answered_by = local_chat.route_label("instant")
-                reply = await self._alerts_now(in_hindi)
+                reply, shown, ask_id = await self._alerts_now(in_hindi)
                 self._store_portfolio(text, reply, answered_by, started)
             elif price_cmd is not None:          # "use zerodha", "login zerodha": the price source; no company named, no model
                 portfolio_turn = True                # M5b: a portfolio request is never counted
@@ -5473,7 +5638,7 @@ class Friday:
                 answered_by = local_chat.route_label("local", settings.local_model()) if used else local_chat.route_label("instant")
                 store_engine = "instant"
                 tier = 1
-            elif not yes_only and (portfolio := await asyncio.to_thread(self._portfolio_turn, text)) is not None:
+            elif not yes_only and news_follow is None and (portfolio := await asyncio.to_thread(self._portfolio_turn, text)) is not None:
                 portfolio_turn = True                # M5b: a portfolio request is never counted
                 # Portfolio questions (v0.2.64): the local model only, whatever engine is selected. Private like the mail
                 # turns above: stored private on both sides, never logged, never the "ask Claude" text.
@@ -5510,6 +5675,10 @@ class Friday:
             elif conv_cmd is not None:           # "list conversations", "resume ...", "archive this conversation"
                 reply, reload_view = await asyncio.to_thread(self._conversation_command, *conv_cmd)
                 tier = 1
+            elif news_follow is not None:        # "ask Claude/ChatGPT ..." or "done" about a filing: sent with no new yes
+                portfolio_turn = True            # M5b: a portfolio request is never counted
+                private, store_engine, tier = True, "instant", 1
+                reply, answered_by, shown = await self._news_followup(news_follow)
             elif ask_question is not None:       # "ask Claude ...": shown first, sent only after a yes
                 reply, ask_id, shown = await asyncio.to_thread(self._prepare_claude_send, ask_question)
                 tier = 1
@@ -6544,6 +6713,7 @@ async def lifespan(app):
     private_items.GATE.start_watch()        # a Windows lock closes private items within 2 seconds (winhello.py)
     friday.wake_task = asyncio.create_task(friday.wake_loop())
     friday.announce_task = asyncio.create_task(friday.announce_loop())
+    friday.news_task = asyncio.create_task(friday.news_loop())     # company news: every 600 s (news_watch.py)
     friday.alert_task = asyncio.create_task(friday.alert_loop())      # price alerts: every 300 s in market hours (portfolio_alerts.py)
     friday.ollama_task = asyncio.create_task(friday.ollama_loop())
     friday.sessions_task = asyncio.create_task(friday.sessions_loop())

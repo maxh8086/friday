@@ -352,3 +352,19 @@ def test_the_vitals_tile_has_room_for_study_this_week():
 
 def test_three_panel_buttons_clear_the_clock_on_a_phone():
     assert "@media (max-width: 420px) { body .nav { gap: 4px; } body .nav button { padding-left: 8px!important; padding-right: 8px!important; } }" in _next()
+
+
+def test_friday_lines_link_only_the_exchange_and_economic_times_hosts():
+    text = NEXT.read_text(encoding="utf-8")
+    start = text.index("function linkify(")
+    body = text[start:text.index("function addLine(", start)]
+    for host in ("nsearchives.nseindia.com", "nsearchives.nseindia.in", "www.nseindia.com", "www.bseindia.com",
+                 "economictimes.indiatimes.com"):
+        assert f"'{host}'" in text, host
+    assert 'target="_blank" rel="noopener noreferrer"' in body
+    assert "https:" in body
+
+
+def test_addline_linkifies_friday_text_after_escaping_and_not_the_owners():
+    text = NEXT.read_text(encoding="utf-8")
+    assert "m.who === 'you' ? esc(m.text) : linkify(esc(m.text))" in text
