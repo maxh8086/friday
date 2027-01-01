@@ -146,13 +146,20 @@ This applies to everything Friday raises by itself: price alerts, the closing li
 
 ## News
 
-* Sources: NSE and BSE corporate announcements, and one business RSS feed (Economic Times or Moneycontrol). Stage 0 confirms which feeds work.
-* (My call) Friday downloads the market-wide feeds and picks out held companies on the PC, so no request names a holding. If a source only offers per-company requests, this is brought back to the user before it is used.
-* One summary a day after market close, about held companies only.
-* Results, dividend and bonus announcements are raised during the day. Nothing else is.
-* Each item carries its source and time. Facts only, no advice.
-* Feed text is data, never instructions. Code selects the items, and the local model summarises them with no tools. The number and advice checks apply.
-* If a source cannot be read, Friday says which one, and does not say there is no news.
+Approved by the owner on 1 January 2027; replaces the first version of this section.
+
+* **Companies:** holdings, watches and CDSL follows (watchlist or portfolio) only.
+* **Feeds:** NSE announcements and corporate actions, BSE announcements (only for companies whose symbol is `BOM:`), Economic Times Stocks. All are market-wide files, so no request names a holding. Feed text is data, never instructions.
+* **Levels:** "now" (earnings: results and board outcome; concall transcripts and recordings; investor presentations; corporate actions; orders passed; credit rating; orders won or awarded; management or auditor change; insolvency, fraud, default, delisting, suspension, disruption, licence changes); "evening" (everything else, and any unknown category); dropped (routine filings, trading window and plain analyst-meet notices among them, not even counted). The local model, with no tools, picks the level for "General Updates", "Updates" and BSE text; if it cannot, "evening".
+* **When:** "now" items are raised as they arrive (feeds read every 10 minutes while the PC is on) and again in the evening summary (18:30 IST), the next morning (first run after 08:00) and the weekly summary (Saturday after 08:00). "Evening" items appear in the evening summary only.
+* **Announcing:** ask first, as under Announcing. Economic Times is the exception: a text message with links, no voice and no question, shown only while private items are unlocked.
+* **Reading a filing, in steps:** the announcement text first; if it is not enough (no detail, or a rating with no direction), the local model reads the attached PDF, opened only for a matched company. The exchange can then see which filing was asked for; the owner accepted this.
+* **Scanned filings:** a PDF with no text layer is read by OCR (docTR, on the PC's CPU) from its first 5 pages. The owner accepted that OCR is noisy: such text is marked as OCR in the line ("(scanned, read by OCR)") and is never spoken as if exact. docTR downloads its model files on the first scan.
+* **Escalation:** if the local model still cannot tell, Friday asks whether the owner will read it (link) or wants Claude or ChatGPT to give the important highlights. Only the public filing's text is sent, with no tools, and only after that answer, each time. **This is an exception to "only the local model sees portfolio data":** the chosen service learns the owner asked about that company. No holding, quantity or price is sent.
+* **Follow-up questions:** after the highlights the owner can keep asking the same model about that filing ("ask Claude ...", "ask ChatGPT ..."). Each call carries only the filing's text and the questions and answers about it, and the screen shows what was sent. A question with the owner's holdings, quantities or price levels is not sent, and advice is not asked for or shown. It ends on "done", another conversation, or 10 minutes without a question.
+* **Credit rating:** an upgrade is marked; a downgrade starts with a warning; when the filing does not clearly say, "direction unavailable".
+* Facts only, with source and time. A summary by the local model passes the number and advice checks or is left out. Highlights from Claude or ChatGPT are shown marked with that name, and are not spoken as Friday's own facts.
+* If a feed cannot be read, Friday says which one, and never says there is no news. Items that left a feed while the PC was off are not recovered.
 
 ## Failures
 

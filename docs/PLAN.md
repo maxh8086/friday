@@ -74,7 +74,7 @@ The automated tests fake Google, the brokers, the microphone and the models, so 
 | # | Check | State | Depends on | Needs from the owner |
 |---|---|---|---|---|
 | 0.1 | Choose **My personal computer**, then **Connect Google** | **done** 29 December; kept here because 0.2, 0.3 and 0.5 build on it | | |
-| 0.2 | The mail first look: senders in the right groups? Try Archive, then Undo | failed 29 December on a Hindi question (fixed in v0.2.50); mail counting is working; groups and Undo not checked | 0.1 | 15 minutes with your mail |
+| 0.2 | The mail first look: senders in the right groups? Try Archive, then Undo | failed 29 December on a Hindi question (fixed in v0.2.50); mail counting is working; groups and Undo not checked. Archive and Undo can also be done by voice (you still judge the groups on screen) | 0.1 | 15 minutes with your mail |
 | 0.3 | Set a reminder and see it on the phone | Hindi question failed 29 December (fixed in v0.2.50, v0.2.76); no reminder has been stored since, phone not checked | 0.1 | your phone |
 | 0.4 | Sign in with ChatGPT and ask one question by voice | not done: no ChatGPT call is in the usage log | | your ChatGPT sign-in |
 | 0.5 | "Do I have any new emails", Google connected and not | Google connected: **works** by voice in Hinglish (turn log, 29 and 30 December). Not connected: not tried | 0.1 | say it |
@@ -90,7 +90,7 @@ The automated tests fake Google, the brokers, the microphone and the models, so 
 |---|---|---|---|---|---|---|
 | 4.1 | Microsoft office: calendar, reminders, tasks and mail through classic Outlook on a work PC. The owner plans this **next** (31 December); no work starts before that planning. Also covers where OneNote (5.2) and OneDrive (2.2) fit | [device sync](design/2026-12-29-friday-device-sync-design.md) §11 | approved, not built | the planning | the planning; the company's permission to install Friday and read work mail | L |
 | P.2 | CDSL mail of the last year gives companies to follow, asking "watchlist or portfolio?"; no quantities or status from it | [plan](design/2026-12-31-portfolio-tracker-stage3-plan.md) | built, not yet tried on real mail | | a masked sample mail | M |
-| P.4 | News and corporate events, only for companies in the portfolio and watchlist. Neither broker's MCP server offers them; Upstox has a News API outside it (not tried) | portfolio design stage 5 | approved, not built | | which source | M |
+| P.4 | News and corporate events, only for companies in the portfolio and watchlist. Neither broker's MCP server offers them; Upstox has a News API outside it (not tried) | portfolio design stage 5 | built, not yet tried live | | which source | M |
 | P.6 | Every read-only broker command by voice (funds, positions, orders, IPOs); nothing that executes | needs design | wanted by the owner (31 December) | | approve a design | L |
 | V.2 | Measure whether voices separate on this laptop: owner, relatives, TV, Hindi and English | [speaker profiles](design/2026-12-29-speaker-profiles-design.md) stage 2; [plan](superpowers/plans/2026-12-30-voice-measurement.md) | partly done: the owner is scored and enrolled (31 December), and ordinary requests are now scored; "test my voice" and other people and TV are not, thresholds not set | | a second person and the TV; approve the thresholds | S |
 | V.8 | Tune the voice lock on real recordings (0.30 and 0.50 are the starting values) | [voice lock design](design/2026-12-27-memory-voice-hindi.md) §5 | not done | V.2 (same sitting) | recordings; approve the values | S |

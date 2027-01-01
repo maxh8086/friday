@@ -369,6 +369,8 @@ Friday counts what you do with mail (read, trash, archive, restore, replied) by 
 
 When you nearly always delete or archive one sender's promotions or social mail, Friday asks whether to clean it up. A yes starts a 7-day preview, shown by "show my mail rules". Mail moves only while Settings "Clean up mail by my rules" is on (off by default). Restore a mail a rule moved and the rule pauses.
 
+The same can be done by voice (English, Hindi or Hinglish). With the first look open: "save my mail choices", "trash their mail now" or "archive their mail now". At any time: "turn mail cleanup on" or "off", and "undo last action" or "undo today's cleanup". Moving, undoing and switching cleanup on ask yes or no first; switching it on also asks for Windows Hello.
+
 Ask "what did I do this week?", "my habits for the last 30 days" or "पिछले 30 दिन की आदतें बताओ" for a summary of your mail, meetings and the people and projects you asked about (7, 30, 90, 180 or 365 days). It needs the private-items unlock and goes to no model.
 
 ### Portfolio quotes

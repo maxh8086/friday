@@ -12,3 +12,6 @@ num2words==0.5.14
 sherpa-onnx==2.0.4
 sqlite-vec==0.1.9
 openai-codex==0.180.0
+pdfplumber==0.11.11
+pypdfium2==5.16.1
+python-doctr==1.2.0

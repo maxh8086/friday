@@ -21,6 +21,9 @@ RUNTIME_PINS = {
     "sherpa-onnx": "2.0.4",
     "sqlite-vec": "0.1.9",          # meaning search (M3); the vector search in kb_store.py
     "openai-codex": "0.180.0",
+    "pdfplumber": "0.11.11",      # filing text layer for company news (news_text.py)
+    "pypdfium2": "5.16.1",        # renders scanned filing pages for OCR (news_text.py)
+    "python-doctr": "1.2.0",      # OCR of scanned filings (news_text.py); brings torch
 }
 
 # Model names the code asks for by default (settings.py); the sample must provide each as a section or alias.
