@@ -539,3 +539,8 @@ def test_mail_open_fits_desktop_viewport_without_pushing_chat_offscreen():
     assert "'--mail-chat-h'" in text
     assert "let firstLookRequested = false;" in text
     assert "if (firstLookRequested || firstLookOpen())" in text
+    assert "Math.max(115, Math.ceil(under.getBoundingClientRect().height))" in text
+    assert "Math.floor(vh - wrapTop - 6)" in text
+    assert "Math.floor(vh - convTop - vresetH - 40" in text
+    assert "underRect.bottom > vhNow - 8" in text
+    assert "min-height:120px}body.mail-open .grid" in text

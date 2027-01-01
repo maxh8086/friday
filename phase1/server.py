@@ -2567,7 +2567,9 @@ class Friday:
         if kind == "first_look_run":
             if self.first_look is not None:
                 await self.send(self.first_look_message())
-            self.start_first_look()          # while reading, a second request does nothing new
+            thread = self.start_first_look()          # while reading, a second request does nothing new
+            if thread is None and self.first_look is None and self.first_look_lock.locked():
+                await self.send({"type": "first_look", "state": "reading"})
             return
         held = self.first_look
         if held is None or (kind != "first_look_confirm_yes" and msg.get("look") != held["id"]):

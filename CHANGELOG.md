@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.2.139 (branch `fix/first-look-column-tags`)
+
+- **In-column kind filter chips:** Replaced the standalone `Filter by kind` dropdown above the First Look table with clickable kind filter tag chips inside the **Content / Filter** column cells and an inline active-filter chip + `Clear` button in the column header (`next.html`, `index.html`).
+- **Loading row & refresh preservation:** `drawFirstLook()` now renders a 7-column `"Reading your last 30 days of mail..."` loading row when `!firstLook`, and `first_look_run` preserves existing looks while refreshing (`server.py`, `index.html`, `next.html`).
+- **Post-reflow Voice lock clamp:** Added a `requestAnimationFrame` `.vreset` bottom clamp in `place()` (`next.html`) so **Reset voice lock** and **`Voice lock: waiting for someone to say Friday`** remain completely visible at `2560x1440`, `1920x1080`, `1440x900`, `1280x720`, and `1024x768`.
+
 ## v0.2.138 (branch `fix/mail-open-voice-lock-fit`)
 
 - Dynamically sized `--mail-wrap-h` and `--mail-chat-h` in `next.html` based on live viewport height and `.vreset` height when `mail-open` is active so **Reset voice lock** and **`Voice lock: waiting for someone to say Friday`** remain visible at any screen size.
