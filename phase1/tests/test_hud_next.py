@@ -509,7 +509,7 @@ def test_first_look_returns_to_settings_and_keeps_held_look_when_refreshing():
 def test_mail_open_fits_desktop_viewport_without_pushing_chat_offscreen():
     text = _next()
     assert "body.mail-open { overflow: hidden; height: 100dvh; }" in text
-    assert "body.mail-open .t.conv { max-height: var(--mail-chat-h, calc(100dvh - 78px)); }" in text
+    assert "body.mail-open .t.conv { height: var(--mail-chat-h, calc(100dvh - 185px)); max-height: var(--mail-chat-h, calc(100dvh - 185px)); }" in text
     assert "'--mail-chat-h'" in text
     assert "let firstLookRequested = false;" in text
     assert "if (firstLookRequested || firstLookOpen())" in text
