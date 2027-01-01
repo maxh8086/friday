@@ -975,7 +975,7 @@ body #panel-sessions .panel::before,body #panel-sessions .panel::after,body #pan
     body.mail-open .wrap { max-height: var(--mail-wrap-h, calc(100dvh - 64px)); overflow: hidden; }
     body.mail-open .t.conv { max-height: var(--mail-chat-h, calc(100dvh - 78px)); }
   }
-  body.mail-open .mailpane { position: fixed; top: var(--mail-top, 58px); right: 14px; bottom: 12px; left: var(--mail-left, 320px); z-index: 20; border-radius: 18px; box-shadow: 0 18px 50px rgba(0,0,0,.35); }
+  body.mail-open .mailpane { position: fixed; top: var(--mail-top, 58px); right: 18px; bottom: 24px; left: var(--mail-left, 320px); z-index: 20; border-radius: 18px; box-shadow: 0 18px 50px rgba(0,0,0,.35); }
   .mailpane[hidden] { display: none !important; }
   /* the page's own button styles must not reach the flat mail tabs and icons */
   body .mailpane .mail-tabs button, body.lt .mailpane .mail-tabs button { background: transparent; box-shadow: none; border: 0; border-bottom: 3px solid transparent; border-radius: 0; backdrop-filter: none; }
@@ -4339,8 +4339,8 @@ body .t.conv .log{overflow-x:hidden;overflow-wrap:anywhere}
     if (typeof notch === 'function') requestAnimationFrame(notch);
     // Sessions, Usage and Settings cover the screen, so their contents get their own factor
     document.documentElement.style.setProperty('--panel-k', big ? Math.min(1.7, Math.max(1, innerHeight / 950)).toFixed(3) : 1);
-    document.documentElement.style.setProperty('--mail-wrap-h', Math.max(300, Math.floor((innerHeight - 64) / k)) + 'px');
-    document.documentElement.style.setProperty('--mail-chat-h', Math.max(280, Math.floor((innerHeight - 86) / k)) + 'px');
+    document.documentElement.style.setProperty('--mail-wrap-h', Math.max(300, Math.floor((innerHeight - 72) / k)) + 'px');
+    document.documentElement.style.setProperty('--mail-chat-h', Math.max(260, Math.floor((innerHeight - 135) / k)) + 'px');
   };
   addEventListener('resize', fit);
   fit();
