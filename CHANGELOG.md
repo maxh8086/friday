@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.2.125 (branch `docs/release-status`)
+
+- Documents: the master plan and the memory and device-sync designs name the release of each step that was still marked as not released. No behaviour change.
+
 ## v0.2.124 (branch `docs/status-and-archive`)
 
 - Documents: the master plan shows what is released and what is being built; finished design documents moved to docs/design/archive/. No behaviour change.
