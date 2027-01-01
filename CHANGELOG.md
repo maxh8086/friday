@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.2.127 (branch `feat/broker-reads`)
+
+- Ask about your Upstox and Zerodha accounts in your own words ("upstox funds", "kitna paisa bacha hai", "which IPOs are open"): funds, positions, orders, trades, mutual funds, SIPs, IPOs, GTT triggers, alerts and profile. Read only: nothing is placed, changed or cancelled. The model on this PC picks the read from your sentence and never sees your account data; answers are not saved.
+- Broker answers can be full, short or silent (read in the chat), silent in office hours or when another voice is heard. Change any of these by voice or under Broker answers in Settings.
+- Friday tells you when a Zerodha GTT or alert triggers, while you are signed in to Zerodha.
+- The selected Settings tab glows white, border and text, in both themes.
+
 ## v0.2.126 (branch `feat/rules-panel-lock`)
 
 - Mail cleanup rules are kept per category: a promotions rule moves only promotions mail, and a social rule only social mail, each with its own Trash or Archive, restore, Stop and question. A first-look choice covers each category that has no rule of its own.
