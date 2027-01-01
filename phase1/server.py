@@ -5311,7 +5311,8 @@ class Friday:
                 reply, question = await self._undo_voice(*voice_undo)
                 if question is not None:
                     ask_id = self.asks.open(self._with_print(question))     # Yes and No on the line; 30 seconds
-            elif not yes_only and (voice_mail := mail_voice.command(text)) is not None:
+            elif not yes_only and (voice_mail := mail_voice.command(
+                    text, these=self.first_look is not None and settings.is_personal())) is not None:
                 # The spoken first-look and cleanup commands (mail_voice.py): private like the other mail requests, no
                 # model. A move or the cleanup switch asks yes or no first; only that yes changes anything.
                 private = True
