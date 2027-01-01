@@ -61,6 +61,7 @@ import echo          # removes Friday's own voice from the microphone while she 
 import speaker       # Friday's speech through one output stream kept open, so the speaker delay holds (speaker.py)
 import voicelock     # caller voice lock: follow-ups, talk-over and wake words must match the caller's voice
 import speakers     # the owner's voice print and score log; learning the voice by talking (speakers.py)
+import stopword     # a stop word recognised by its sound during a reply (stopword.py)
 import winhello     # Windows Hello: confirms it is the owner before the voice is learned or deleted (winhello.py)
 import askclaude     # "ask Claude ..." from the Local engine: shown first, sent only after a yes (askclaude.py)
 import commandapproval  # a background task's shell command: the owner's Yes or No on the HUD (commandapproval.py)
@@ -202,9 +203,16 @@ SPEAKER_LAG_SECONDS = 0.5    # the speaker plays this long after a sound is sent
 MEDICINE_EVERY = 15           # seconds between medicine passes: the file is decrypted at each, so not every 0.5 s
 FOLLOWUP_MIN_WORDS = 2       # in a follow-up, a shorter transcript that is not a command is noise
 BARGE_ECHO_SECONDS = 0.8     # a talk-over capture that began while Friday played starts with about this much of its own echo
+STOP_SOUND_TEXT = "रुको"      # what a talk-over that sounds like the saved stop word is heard as (stopword.py)
 CLOSING_PHRASES = ("stop", "thanks", "thank you", "that's all", "thats all", "never mind", "nevermind",
-                   "no", "bye", "ruko", "रुको", "bas", "बस", "chup", "चुप")
-HOLD_PHRASES = ("wait", "hold on", "ruko", "रुको")   # a spoken hold cuts the reply and still opens the follow-up window
+                   "no", "bye", "ruko", "रुको", "bas", "बस", "chup", "चुप",
+                   "रुक", "रुक जाओ", "रुक जा", "ruk", "ruk jao", "ruk ja",
+                   "बस करो", "bas karo", "चुप हो जाओ", "chup ho jao", "चुप रहो", "chup raho")
+HOLD_PHRASES = ("wait", "hold on", "ruko", "रुको", "रुक", "रुक जाओ", "रुक जा", "ruk", "ruk jao", "ruk ja")   # a spoken hold cuts the reply and still opens the follow-up window
+ASK_AGAIN_LINE = "माफ़ कीजिए, साफ़ सुनाई नहीं दिया। दोबारा बोलिए।"   # small.en heard the clip after Gemma's reply was rejected
+ASK_AGAIN_LIMIT = 2          # this many ask-again lines in a row; the next rejected clip gives up (GIVE_UP_LINE)
+ASK_AGAIN_RESET_SECONDS = 60 # the run of asks starts again after this long since the last ask-again
+GIVE_UP_LINE = "मैं अब भी ठीक से सुन नहीं पा रही। मैंने जो सुना वह ऊपर लिखा है, कृपया type करके भेज दीजिए।"
 PICK_SECONDS = 30.0          # a numbered "which one?" question (conversations) waits this long for the number
 PICK_ROWS = 5                # at most this many conversations are read out in a numbered question
 EXPLAIN_PICK_SECONDS = 30.0  # "which one?" about one person's mail (mail_explain.py) waits this long for the answer
@@ -238,6 +246,13 @@ def is_hold(text):
     core = wake.strip_name(text or "").lower().replace("\u2019", "'")
     core = " ".join(re.sub(r"[^a-z' \u0900-\u0963\u0966-\u097F]", " ", core).split())
     return core in HOLD_PHRASES
+
+
+def talk_over_line(stats):
+    """The one INFO line for a reply's talk-over numbers (bargein.BargeDetector.take_stats): numbers only."""
+    threshold = "None" if stats["threshold"] is None else "%.3f" % stats["threshold"]
+    return ("talk-over: blocks %d, peak %.3f, threshold %s, loud %d, triggered %s"
+            % (stats["blocks"], stats["peak"], threshold, stats["loud"], stats["triggered"]))
 
 
 def resample_to_16k(samples, rate):
@@ -638,6 +653,7 @@ class Friday:
                                            trusted=self.echo.trusted, arrived=self.echo_arrived)
         self.voice_lock = voicelock.VoiceLock(voicelock.load_embedder() if settings.voice_lock() else None)
         self.false_alarms = 0          # barge-in captures ignored during this reply
+        self._stop_templates = None    # the saved stop-word sounds, loaded once (stopword.py); None until then
         self.keep_lock = False         # an interrupt (talk-over request or name) will be followed by a request or a listen
         self._listen_task = None       # the listening round in progress (start_listening), if any
         self.follow_pending = False    # a follow-up window is due (the 0.4 s before it opens)
@@ -692,6 +708,8 @@ class Friday:
         self.last_question = ""      # the most recent request, for "research this"
         self.last_search_text = ""   # the web search text of the last Local reply, for "ask Claude" summaries (memory only)
         self.last_portfolio_at = None   # when the last portfolio turn was answered (monotonic), for follow-ups
+        self._ask_again_count = 0       # ask-again lines in a row (ASK_AGAIN_LIMIT); reset by any other request
+        self._ask_again_at = None       # time.monotonic() of the last ask-again line, None: none yet
         # the proposed changes waiting for "Which demat account?": (changes, hindi, monotonic), or None (PENDING_ACCOUNT_SECONDS)
         self.portfolio_pending = None
         # CDSL follows (cdsl_import.py): the company awaiting its share count, the company whose save goes on,
@@ -1263,7 +1281,7 @@ class Friday:
             self._finish_turn("other_voice", turn=turn)          # a yes from another voice: nothing runs, the question stays open
             await self.set_state("idle")
             return
-        await self.handle(self._yes_text(text), source="voice")
+        await self.handle(self._yes_text(text), source="voice", ask_again=self._ask_again_due(text))
         try:
             await self._offer_enrolment(hindi=hindi_replies.wants(text))   # the first spoken request brings the offer once
         except Exception as error:               # the request has already run: an offer failure loses nothing
@@ -1322,7 +1340,7 @@ class Friday:
             self._finish_turn("noise")
             await self._listen_again_in_window("one-word noise")   # ignored, nothing shown; the window stays open
             return
-        await self.handle(text, source="voice")
+        await self.handle(text, source="voice", ask_again=self._ask_again_due(text))
 
     async def typed_request(self, text, label=None):
         """A typed message is always taken: an open listen is dropped (what the microphone heard is not sent) and a
@@ -1405,6 +1423,36 @@ class Friday:
     def _question_open(self):
         """A yes/no question or a numbered "which one?" is open: "no" then answers it and does not pause (pause_words.py)."""
         return self.asks.current() is not None or self.pick_open()
+
+    def _ask_again_due(self, text):
+        """True when small.en heard the clip because Gemma's reply was rejected (hear_info) and the words are a plain
+        request: then one fixed line is said and the microphone listens again, with no model call. Commands, closing
+        and hold words, pauses, mute phrases and any answer to an open question keep their own replies."""
+        if self.hear_info[0] != "rejected" or not text or not text.strip():
+            return False
+        if is_closing(text) or is_hold(text) or pause_words.is_pause(text, self._question_open()):
+            return False
+        if self._question_open():
+            return False                                     # yes, no or a number answers the open question
+        request = wake.strip_name(text)
+        if (brain.is_close_command(request) or brain.parse_background_command(request)
+                or conversations.parse_command(request) or mute_command.phrase(request) is not None
+                or (self.pause_hold and pause_words.is_resume(request))):
+            return False
+        return not self.memory_book.answers(request)
+
+    def _ask_again_step(self):
+        """Count one ask-again line. True on the request after ASK_AGAIN_LIMIT asks in a row (within
+        ASK_AGAIN_RESET_SECONDS of the last one): that request gives up instead, and the count starts again."""
+        now = time.monotonic()
+        if self._ask_again_at is None or now - self._ask_again_at > ASK_AGAIN_RESET_SECONDS:
+            self._ask_again_count = 0
+        self._ask_again_count += 1
+        self._ask_again_at = now
+        if self._ask_again_count > ASK_AGAIN_LIMIT:
+            self._ask_again_count, self._ask_again_at = 0, None
+            return True
+        return False
 
     def _follow_up_taken(self):
         """True when the microphone or the turn is in use, so a follow-up window must not open."""
@@ -2679,6 +2727,7 @@ class Friday:
                     matched = wake.heard_wake_word(text)
                     await self.send({"type": "wake_heard", "text": (text or "")[:60], "matched": matched})
                     if self.state == "speaking":
+                        text = await self._heard_as_stop(text, utterance, self._spoken_now(), True, 0.0)
                         if not await self._heard_during_reply(text, utterance):
                             continue                      # ignored, or cut without a listen: the reply goes on or stops
                     else:
@@ -2734,6 +2783,7 @@ class Friday:
             self.hold.clear()
             return
         spoken, echo = self._spoken_now(), self.barge.trigger_phase == "playing"
+        text = await self._heard_as_stop(text, utterance, spoken, echo, BARGE_ECHO_SECONDS if echo else 0.0)
         # Every barge-in capture was begun while the reply was in progress (pauses included), so only a stop
         # phrase or the name acts; an unnamed request, a yes or no and a list number are ignored.
         kind = bargein.classify(text, spoken, self.asks.current() is not None, echo, self.pick_open(), in_reply=True)
@@ -2796,6 +2846,38 @@ class Friday:
             self.hold.clear()
             return
         self._interrupt_with(self._yes_text(core))        # yes_no or request: answered once the reply has ended
+
+    async def _heard_as_stop(self, text, utterance, spoken, echo, skip_head):
+        """A talk-over during a reply whose transcript is not already a stop, but whose sound matches the saved stop
+        word (stopword.py): it is heard as STOP_SOUND_TEXT, so the stop handling runs unchanged. Otherwise the text
+        stays as heard."""
+        if bargein.classify(text, spoken, self.asks.current() is not None, echo, self.pick_open(), in_reply=True) == "stop":
+            return text
+        if await asyncio.to_thread(self._stop_by_sound, utterance, skip_head):
+            return STOP_SOUND_TEXT
+        return text
+
+    def _stop_by_sound(self, utterance, skip_head):
+        """True when the utterance sounds like the saved stop word. Runs in a worker thread. The whole utterance is
+        matched; with skip_head (a barge in the playing phase, which starts with Friday's own echo) the utterance
+        without that first part is matched too, and the smaller distance counts. No saved sounds: no work. Any error
+        counts as no match; only its type is logged."""
+        try:
+            if self._stop_templates is None:
+                self._stop_templates = stopword.load()
+            templates = self._stop_templates
+            if not templates:
+                return False
+            distance = stopword.nearest(utterance, templates)
+            if skip_head > 0:
+                audio = np.asarray(utterance)
+                distance = min(distance, stopword.nearest(audio[int(skip_head * talk.SAMPLE_RATE):], templates))
+            matched = distance < stopword.MATCH_DISTANCE
+            log.info("stop sound: distance %.2f, match %s", distance, matched)
+            return matched
+        except Exception as error:
+            log.warning("stop sound check failed: %s", type(error).__name__)
+            return False
 
     async def _listen_after_barge(self, utterance, spoken, core):
         """A request talked over the reply: the reply stops and Friday listens, keeping the words already said. The round
@@ -4634,7 +4716,7 @@ class Friday:
             result = "locked"
         await self.say_line("friday", private_items.reply(kind, result, in_hindi))
 
-    async def handle(self, text, source="typed", label=None):
+    async def handle(self, text, source="typed", label=None, ask_again=False):
         self.user_spoke = True                   # the user is talking or typing: the logon greeting is skipped
         self.last_request_at = time.time()       # someone is here: medicine questions may be asked for 5 minutes
         if self.voice_session is not None:
@@ -4667,6 +4749,8 @@ class Friday:
             await self._resume_after_pause(held)                    # "continue": at once; an unfinished reply continues
             return
         self.busy = True
+        if not ask_again:
+            self._ask_again_count = 0            # any other request ends a run of ask-again lines
         self.reply_open = True                   # a pause word from now until the reply ends cuts it (_cut_reply)
         self._reply_mark = conversations.mark()  # the turns before this request: the reply it stores is found after it
         self._reply_stored, self._reply_heard = None, ""
@@ -4677,6 +4761,7 @@ class Friday:
         listen_again = False
         reopen = False                           # a voice reply that was spoken to the end opens a follow-up window
         muting = False                           # "mute yourself" (or the picker's mute): the microphone is muted after the line
+        give_up = False                          # the third rejected clip in a row: GIVE_UP_LINE, no follow-up window or listen
         discarded = False                        # a late answer dropped after a pause cut (see the engine block)
         cut_epoch = self.pause_epoch
         unrecorded_turn = contextlib.ExitStack() # the note for a dropped reply is not stored (see conversations.unrecorded)
@@ -4772,6 +4857,10 @@ class Friday:
                     tier, store_engine = 1, "instant"
                 if asked["kind"] in ("medicine", "check_google"):
                     tier, store_engine = 1, "instant"
+            elif ask_again:                      # Gemma's reply was rejected: the fixed line asks again, no model (_ask_again_due)
+                give_up = self._ask_again_step()
+                reply, tier, store_engine = (GIVE_UP_LINE if give_up else ASK_AGAIN_LINE), 1, "instant"
+                answered_by = local_chat.route_label("instant")
             elif portfolio_account is not None:  # the answer to "Which demat account?": the readback, before any other branch
                 private, store_engine, tier = True, "instant", 1
                 self.last_portfolio_at = time.monotonic()
@@ -5258,8 +5347,8 @@ class Friday:
             if explain_window is not None:           # an explanation never opens the window; "which one?" does
                 reopen = explain_window and (source == "voice" or self.window_wanted) and not yes_only and (
                     not self.stop_speaking or self.window_wanted)
-            if muting:
-                reopen = False                       # a mute opens no follow-up window and no listen (mute_command.py)
+            if muting or give_up:
+                reopen = False                       # a mute opens no follow-up window and no listen (mute_command.py); nor does the give-up
             self.follow_pending = reopen and not listen_again     # the follow-up window is due (see the safety net)
             self._end_turn_lock(keep=reopen or listen_again)     # no window or listen: the lock ends before idle
             await self.set_state("idle")
@@ -5388,6 +5477,9 @@ class Friday:
             self.hold.clear()
             self._playing = False
             self._tail_started = time.time()
+            stats = self.barge.take_stats()
+            if stats is not None:
+                log.info(talk_over_line(stats))           # the talk-over numbers when the speech ends: never words or audio
             self.sessions.set_state(sessions.LOCAL_ID, "idle")
         self.send_from_thread({"type": "level", "value": 0})
 

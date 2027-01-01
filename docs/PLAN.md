@@ -57,6 +57,7 @@ Test command, from `phase1\`: `.venv\Scripts\python.exe -m pytest tests -q -p no
 | Portfolio | price alerts, asked first; Zerodha or Google Finance prices; stricter restore | this change |
 | Screen | preview of the redesigned screen at `/next`, system fonts only; `/` is still the default | v0.2.75 to v0.2.94 |
 | Screen | memory panel: what Friday remembers, on `/` and `/next`; private facts counted while locked, calendar links left out | this change |
+| Hearing | more stop and mute words; asks again, then asks you to type; louder quiet speech; "रुको" recognised by sound; a relative's voice is designed, not built | this change |
 
 Item numbers that are finished and no longer listed below: 1.2 (v0.2.50, v0.2.76), 1.4 (v0.2.90), 1.5 (v0.2.83),
 3.4 (v0.2.101), P.1 (v0.2.100), P.3 (v0.2.106), V.1 (v0.2.51), 6.1, 6.6, G.1 and G.2 (pending release).
