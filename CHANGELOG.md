@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.2.133 (branch `feat/mail-rl-feedback`)
+
+- **Mail RL Feedback, Ontology, Knowledge Graph & `sqlite-vec`:** Added `kind_score` in `kb_store.py` tracking `(sender_id, kind)` rewards from `mail_habits.sync()` (`restore`: `-3.0`, `trash`/`archive`: `+1.0`, including `n < 3` senders) and First Look choices/tags (`+2.0` / `-2.0`).
+- **Ontology & Semantic Policy Memory:** Seeded `type_def` entries (`mail_sender`, `mail_kind`, `keeps_mail_kind`, `moves_mail_kind`), synced `(sender, kind)` policy facts into `thing`/`link` and `search_vec` (`sqlite-vec`), and passed recent + semantic non-secret policy examples into `mail_tag_suggest.suggest_protections()`.
+- **`mail_rules.kept()` policy gate:** Automatically protects `(sender, kind)` pairs with `score < 0` (`"learned keep"`).
+- **Starter `friday_tag` seeding & `ftag:<key>` UI:** Added `DEFAULT_FRIDAY_TAGS` (`ensure_default_friday_tags()`) and `ftag:<key>` rendering/selection in First Look (`index.html`, `next.html`, `server.py`), leaving `label:<Gmail id>` untouched.
+- **Human consent & rejection suppression:** Positive RL findings never auto-move or auto-create rules and always surface for explicit `Accept`/`Reject` consent; after 3 rejections (`rejects >= 3`), suppressed findings stop repeating (while safe protective keeps graduate at `accepts >= 3`).
+
 ## v0.2.132 (branch `feat/mail-kinds-part2`)
 
 - **Mail Kinds Part 2 — Sender cutoff (`n >= 3`):** First Look now filters out senders with fewer than 3 mails in the 30-day window before `_fit()` (including `never_trashed`), leaving 1- and 2-mail senders for manual user decisions while `mail.keeping_reason()` continues to protect individual emails everywhere.
