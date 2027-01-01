@@ -89,6 +89,9 @@ import portfolio_backup  # the portfolio's backup in Drive, and restore from it 
 import quotes            # the quote sheet: one read gives the company names a broker sync lacks (quotes.py)
 import brokers           # Upstox and Zerodha: sign-in and one holdings read, in the background (brokers.py)
 import broker_sync       # broker rows as proposed changes, and the sentence read back (broker_sync.py)
+import broker_answers    # a broker read written as a short answer (broker_answers.py)
+import broker_ask        # which broker read a sentence asks for, picked by the local model (broker_ask.py)
+import broker_style      # full, short or silent broker answers (broker_style.py)
 import mail_followup   # what "read the second one", "tell me more", "archive it" mean for the mail on the screen (v0.2.63)
 import mail_explain    # explain one person's mail with the local model: the search, the text, the call (v0.2.55)
 import calendar_sync  # copies reminders to the Friday calendar in Google Calendar (calendar_sync.py)
@@ -772,6 +775,7 @@ class Friday:
         self.cdsl_scanned_on = ""
         self.cdsl_notice = False
         self._broker_task = None      # the background sign-in and read of one broker (one at a time)
+        self.broker_style = broker_style.Style()    # the spoken reply type and when another voice was heard
         self.declined_words = set()   # lone symbols the user said are not the company: not asked again until restart
         self.local_chat = None       # the Local engine's conversation, made on first use
         self.memory_book = kb_commands.Memory(local_chat.request, settings.local_model)   # the memory's spoken commands
@@ -2990,6 +2994,11 @@ class Friday:
                     overlapped = time.time() - len(utterance) / talk.SAMPLE_RATE < self._tail_started
                     text = await asyncio.to_thread(talk.transcribe, self.whisper, utterance, "wake")   # local Whisper, logged as a wake check
                     matched = wake.heard_wake_word(text)
+                    if text and text.strip() and self.state != "speaking" and not overlapped:
+                        try:
+                            await asyncio.to_thread(self._note_voice, utterance)
+                        except Exception as error:            # never stops the wake word
+                            log.error("Voice check stopped: %s", type(error).__name__)
                     await self.send({"type": "wake_heard", "text": (text or "")[:60], "matched": matched})
                     if self.state == "speaking":
                         text = await self._heard_as_stop(text, utterance, self._spoken_now(), True, 0.0)
@@ -4512,6 +4521,147 @@ class Friday:
                                                   "drop_accounts": []}))
         await self._say_private(text, hindi, ask_id)
 
+    # ----- broker reads by voice (broker_ask.py, broker_answers.py, broker_style.py) ---------------
+    def _broker_style_now(self, one_off=None):
+        return self.broker_style.current(datetime.now(), time.monotonic(), one_off=one_off, muted=self.muted)
+
+    def _broker_style_command(self, command, hindi):
+        kind, value = command
+        if kind == "style":
+            self.broker_style.choose(value, datetime.now(), time.monotonic())
+            return (f"ब्रोकर के जवाब अब {value}।" if hindi else f"Broker replies are {value} now.")
+        if kind == "office":
+            _on, start, end = settings.office_hours()
+            settings.save_office_hours(value, start, end)
+            if not value:
+                return "ऑफिस के समय भी बोलूँगी।" if hindi else "Office hours no longer silence broker replies."
+            return (f"सोमवार से शुक्रवार, {start} से {end} तक ब्रोकर के जवाब चुप रहेंगे।" if hindi
+                    else f"Broker replies are silent on weekdays from {start} to {end}.")
+        settings.save_silent_with_others(value)
+        if not value:
+            return "और लोगों के होने पर भी बोलूँगी।" if hindi else "Others in the room no longer silence broker replies."
+        if speakers.load(voicelock.MODEL_PATH.name) is None:
+            return ("पहले मुझे आपकी आवाज़ सीखनी होगी: कहें meri awaaz yaad rakho।" if hindi
+                    else "Saved, but I need to learn your voice first: say remember my voice.")
+        return ("कोई और सुनाई दे तो ब्रोकर के जवाब चुप रहेंगे।" if hindi
+                else "Broker replies are silent after I hear another voice.")
+
+    async def _broker_read_turn(self, text, hindi):
+        """(reply, silent) when the sentence is a broker read, else None and the turn goes on. The local model sees
+        the sentence only."""
+        stripped, one_off = broker_style.strip_one_off(wake.strip_name(text or ""))
+        if not broker_ask.has_account_word(stripped):
+            return None
+        named = broker_ask.names_broker(stripped)
+
+        def say(english, hindi_line):
+            return (hindi_line if hindi else english), self._broker_style_now(one_off) == "silent"
+
+        if not settings.understand_wordings():
+            return say('Broker reads need "Understand other wordings" turned on in Settings.',
+                       'ब्रोकर पढ़ने के लिए Settings में "Understand other wordings" चालू करें।') if named else None
+        ask = await asyncio.to_thread(broker_ask.pick, stripped)
+        if ask is None:
+            return None
+        if ask == "skipped":
+            return say("I can't work out which broker read you mean right now.",
+                       "अभी समझ नहीं पा रही कि ब्रोकर से क्या पढ़ना है।") if named else None
+        if ask.topic == "change":
+            return say("I can only read your broker account.",
+                       "मैं आपका ब्रोकर खाता सिर्फ़ पढ़ सकती हूँ।") if named else None
+        keys = broker_ask.brokers_for(ask, [key for key in brokers.BROKERS if brokers.has_token(key)])
+        if keys == "say which":
+            return say("Say which: Upstox or Zerodha.", "बताइए: Upstox या Zerodha।")
+        if keys == "lacks":
+            have = brokers.BROKERS[broker_ask.HAS[ask.topic][0]].name
+            lacking = brokers.BROKERS[ask.broker].name
+            what = "IPOs" if ask.topic.startswith("ipo") else "that"
+            return say(f"{lacking} has no {what} here. Ask about {have}.",
+                       f"{lacking} में यह नहीं है। {have} के बारे में पूछें।")
+        if self._broker_task is not None and not self._broker_task.done():
+            return say("A broker request is still running.", "एक ब्रोकर अनुरोध अभी चल रहा है।")
+        if not private_items.GATE.unlocked():
+            result = await asyncio.to_thread(private_items.GATE.unlock, self.PRIVATE_PROMPT)
+            if result != "verified":
+                return private_items.reply("unlock", result, hindi), self._broker_style_now(one_off) == "silent"
+        lowered = stripped.lower()
+        status = "upcoming" if any(word in lowered for word in ("upcoming", "aane wale", "आने वाले")) else "open"
+        signed_out = [brokers.BROKERS[key].name for key in keys if not brokers.has_token(key)]
+        names = " and ".join(brokers.BROKERS[key].name for key in keys)
+        reply = (say(f"Sign in on the {signed_out[0]} page I opened.",
+                     f"{signed_out[0]} के पेज पर साइन इन करें, जो मैंने खोल दिया है।") if signed_out
+                 else say(f"Reading {names} now.", f"{names} से पढ़ रही हूँ।"))
+        self._broker_task = asyncio.create_task(self._broker_read_run(ask, keys, status, hindi, one_off))
+        return reply
+
+    async def _broker_read_run(self, ask, keys, status, hindi, one_off):
+        """The background reads: sign-in if needed, then the answer. Nothing is stored; errors name the step only."""
+        for key in keys:
+            name = brokers.BROKERS[key].name
+            try:
+                read = await asyncio.to_thread(brokers.fetch_read, key, ask.topic, webbrowser.open, status=status,
+                                               name=ask.name)
+            except brokers.BrokerError as error:
+                if error.step == "callback timeout":
+                    line = (f"{name} साइन-इन पाँच मिनट में पूरा नहीं हुआ।" if hindi
+                            else f"{name} sign-in wasn't finished in five minutes.")
+                elif error.step == "ipo name":
+                    line = ("कौन सा IPO? खुले या आने वाले IPO का पूरा नाम बताइए।" if hindi
+                            else "Which IPO? Say the name of one that is open or upcoming.")
+                else:
+                    line = f"{name} चरण {error.step} पर रुका।" if hindi else f"{name} stopped at step {error.step}."
+                await self._say_broker(line, [], [], one_off)
+                continue
+            except Exception as error:                  # only the type is logged, never a message
+                log.error("Broker read stopped: %s", type(error).__name__)
+                await self._say_broker(f"{name} stopped.", [], [], one_off)
+                continue
+            if not private_items.GATE.unlocked():       # locked while the sign-in was open: no names, no numbers
+                await self._say_broker("प्राइवेट आइटम अनलॉक करें, फिर दोबारा पूछें।" if hindi
+                                       else "Unlock private items, then ask again.", [], [], one_off)
+                return
+            try:
+                got = broker_answers.answer(name, ask.topic, read, hindi, status=status)
+            except Exception as error:
+                if not isinstance(error, broker_answers.Unreadable):
+                    log.error("Broker answer stopped: %s", type(error).__name__)
+                await self._say_broker(f"{name} का जवाब मैं पढ़ नहीं पाई।" if hindi
+                                       else f"{name} sent something I couldn't read.", [], [], one_off)
+                continue
+            await self._say_broker(got.total, got.rows, got.shown, one_off)
+
+    async def _say_broker(self, total, rows, shown, one_off=None):
+        """A private line with every row; spoken by the reply type, once Friday is free. Never stored."""
+        await self.say_line("friday", "\n".join([total, *shown]))
+        style = self._broker_style_now(one_off)
+        if style == "silent" or self.pause_hold:
+            return
+        for _ in range(150):                            # up to 30 seconds for the turn or the speech before it
+            if self.is_idle():
+                break
+            await asyncio.sleep(0.2)
+        if not self.is_idle() or self.muted or self.pause_hold:
+            return
+        self.busy = True
+        try:
+            await self.set_state("speaking")
+            await asyncio.to_thread(self.speak_reply, " ".join([total, *rows]) if style == "full" else total)
+        finally:
+            self.busy = False
+        await self.set_state("idle")
+
+    def _note_voice(self, audio):
+        """"Silent when others are here": a clip the wake listening heard that is not the owner's voice. Only the
+        time is kept."""
+        if not settings.silent_with_others():
+            return
+        embed, print_ = self._speaker_embedder(), speakers.load(voicelock.MODEL_PATH.name)
+        if embed is None or print_ is None:
+            return
+        score = speakers.clip_score(embed, audio, talk.SAMPLE_RATE, print_)
+        if score is not None and score < voicelock.WAKE_THRESHOLD:
+            self.broker_style.note_other_voice(time.monotonic())
+
     def _quote_names(self, rows):
         """One quote-sheet read for every row with no company name: symbol to the sheet's name."""
         symbols = sorted({row.symbol for row in rows if row.symbol and not row.company})
@@ -5424,6 +5574,7 @@ class Friday:
             alerts_command = not yes_only and asked is None and settings.is_personal() and portfolio_alerts.command(text or "")
             news_follow = None if yes_only or not self._news_session_live() else news_escalate.follow_up(text or "")   # "ask Claude ..." about a filing shown
             price_cmd = None if yes_only or not settings.is_personal() else broker_sync.price_command(text or "")   # "use zerodha"
+            style_cmd = None if yes_only or not settings.is_personal() else broker_style.command(text or "")   # "broker replies short"
             chosen = None if yes_only else self._take_pick(text)   # a number that answers an open "which one?"
             explain_chosen = None if yes_only else self._explain_take(text)   # the same, for "which one?" about mail
             conv_cmd = None if yes_only or chosen is not None else conversations.parse_command(text)
@@ -5515,6 +5666,11 @@ class Friday:
                 answered_by = local_chat.route_label("instant")
                 reply = await self._broker_request(broker_key, in_hindi)
                 self._store_portfolio(text, reply, answered_by, started)
+            elif style_cmd is not None:          # "broker replies short", "silent in office hours": a setting, no model
+                portfolio_turn = True
+                tier, store_engine = 1, "instant"
+                answered_by = local_chat.route_label("instant")
+                reply = self._broker_style_command(style_cmd, in_hindi)
             elif portfolio_command is not None:  # "backup portfolio" / "restore portfolio": whole sentences, private
                 portfolio_turn = True                # M5b: a portfolio request is never counted
                 private, store_engine, tier = True, "instant", 1
@@ -5716,6 +5872,13 @@ class Friday:
                 answered_by = local_chat.route_label("local", settings.local_model()) if used else local_chat.route_label("instant")
                 store_engine = "instant"
                 tier = 1
+            elif not yes_only and asked is None and not change_here and settings.is_personal() and (
+                    broker := await self._broker_read_turn(text, in_hindi)) is not None:
+                # "upstox funds": the local model picks the read. Private, not stored, not logged (like the sync).
+                portfolio_turn = True                # M5b: a portfolio request is never counted
+                private, store_engine, tier = True, "instant", 1
+                answered_by = local_chat.route_label("local", settings.local_model())
+                reply, silent = broker
             elif not yes_only and news_follow is None and (portfolio := await asyncio.to_thread(self._portfolio_turn, text)) is not None:
                 portfolio_turn = True                # M5b: a portfolio request is never counted
                 # Portfolio questions (v0.2.64): the local model only, whatever engine is selected. Private like the mail
