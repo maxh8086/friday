@@ -499,6 +499,8 @@
     .mailpane #google-table .row-actions { display: none; }
     .mailpane #google-table .when { display: inline; }
   }
+  .settings-card h3 { margin: 14px 0 6px; font: 500 12px var(--sans); letter-spacing: 0.16em; text-transform: uppercase; }
+  .settings-card h4 { margin: 10px 0 6px; font-size: 9.5px; letter-spacing: 0.18em; text-transform: uppercase; color: var(--dim); font-weight: 500; }
   .settings-card label { display: block; font-size: 9.5px; letter-spacing: 0.18em; text-transform: uppercase; color: var(--dim); margin-bottom: 6px; }
   .settings-card input {
     width: 100%; font: 400 12px var(--mono); color: var(--text); background: rgba(0,0,0,0.4);
@@ -1003,8 +1005,10 @@
       <button id="sync-off" type="button">Turn off</button>
     </div>
     </div>
-    <div id="notes-export-block" style="display:none">
-    <label>Export my notes</label>
+    <div>
+    <h3>Export / Import</h3>
+    <div id="notes-export-block">
+    <h4>Export</h4>
     <p class="settings-note">Check your company allows this before you take the file away.</p>
     <p class="note" id="notes-export-status" role="status"></p>
     <div id="notes-export-list" class="notes-list"></div>
@@ -1013,14 +1017,16 @@
       <button id="notes-export-save" type="button" hidden>Save file</button>
     </div>
     </div>
-    <div id="notes-import-block" style="display:none">
-    <label for="notes-import-file">Import my notes</label>
+    <div id="notes-import-block">
+    <h4>Import</h4>
+    <label for="notes-import-file">Choose exported file</label>
     <input id="notes-import-file" type="file" accept=".json,application/json">
     <p class="note" id="notes-import-status" role="status"></p>
     <p class="note" id="notes-import-note" hidden>Delete the file on both PCs.</p>
     <div id="notes-import-list" class="notes-list"></div>
     <div class="settings-actions">
       <button id="notes-import-apply" type="button" hidden>Import</button>
+    </div>
     </div>
     </div>
     <div>
@@ -1315,8 +1321,8 @@ function applyProfile(value) {
     : "Google is off until you choose Personal or Work in Friday's window.";
   if (profileKind === '') $('profile-personal').focus();
   $('sync-block').style.display = profileKind !== '' ? '' : 'none';      // the memory block waits for the kind of computer
-  $('notes-export-block').style.display = profileKind === 'work' ? '' : 'none';
-  $('notes-import-block').style.display = profileKind === 'personal' ? '' : 'none';
+  $('notes-export-block').style.display = '';
+  $('notes-import-block').style.display = '';
   renderEngine();
 }
 $('profile-personal').onclick = () => send({ type: 'set_profile', profile: 'personal' });

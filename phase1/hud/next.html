@@ -209,7 +209,7 @@ body.off .gr .glow{display:none}
 </style>
 <style>
 .setgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px;align-items:start}.setgrid .box{margin:0!important;display:flex;flex-direction:column;gap:8px;overflow:visible!important}
-.setgrid h3{margin:0}.setgrid .brk{display:flex;flex-direction:column;gap:8px}.setgrid input[type=time]{font:inherit;font-size:13px;color:inherit;padding:6px 8px;border-radius:10px;border:1px solid var(--ln);background:rgba(0,0,0,.25);max-width:160px}body.lt .setgrid input[type=time]{background:#fff}.setgrid .f{display:flex;flex-direction:column;gap:3px;font-size:12px}.setgrid select,.setgrid input[type=text],.setgrid input[type=password]{font:inherit;font-size:13px;color:inherit;padding:6px 8px;border-radius:10px;border:1px solid var(--ln);background:rgba(0,0,0,.25);min-width:0}
+.setgrid h3{margin:0}.setgrid h4{margin:4px 0 0;font-size:13px}#notes-export-block,#notes-import-block{display:flex;flex-direction:column;gap:8px}#notes-import-block{padding-top:10px;border-top:1px solid var(--ln)}.setgrid .brk{display:flex;flex-direction:column;gap:8px}.setgrid input[type=time]{font:inherit;font-size:13px;color:inherit;padding:6px 8px;border-radius:10px;border:1px solid var(--ln);background:rgba(0,0,0,.25);max-width:160px}body.lt .setgrid input[type=time]{background:#fff}.setgrid .f{display:flex;flex-direction:column;gap:3px;font-size:12px}.setgrid select,.setgrid input[type=text],.setgrid input[type=password]{font:inherit;font-size:13px;color:inherit;padding:6px 8px;border-radius:10px;border:1px solid var(--ln);background:rgba(0,0,0,.25);min-width:0}
 body.lt .setgrid select,body.lt .setgrid input[type=text],body.lt .setgrid input[type=password]{background:#fff}.setgrid .check{display:flex;gap:8px;align-items:flex-start;font-size:13px}.setgrid .note{margin:0;font-size:11px;line-height:1.5;opacity:.85}
 </style>
 <style>
@@ -1434,12 +1434,14 @@ setInterval(askMailCounts, 300000);
 <label class="f" id="sync-repeat-row">Type the passphrase again<input type="password" id="sync-repeat" autocomplete="new-password"></label>
 <p class="note">Friday saves an encrypted copy of its memory and a few settings in your OneDrive (your work OneDrive on a work computer). Without the passphrase it cannot be opened. On another PC, wait for the Friday sync folder to appear before turning sync on.</p>
 <div class="row"><button id="sync-on" type="button">Turn on sync</button><button id="sync-primary" type="button">Make this PC primary</button><button id="sync-new-passphrase" type="button">Set a new passphrase</button><button id="sync-off" type="button">Turn off</button></div>
-</div></div><div class="box"><h3>Export my notes</h3><div id="notes-export-block">
+</div></div><div class="box"><h3>Export / Import</h3><div id="notes-export-block">
+<h4>Export</h4>
 <p class="note">Check your company allows this before you take the file away.</p>
 <p class="note" id="notes-export-status" role="status"></p>
 <div id="notes-export-list" class="notes-list"></div>
 <div class="row"><button id="notes-export-show" type="button">Show</button><button id="notes-export-save" type="button" hidden>Save file</button></div>
-</div></div><div class="box"><h3>Import my notes</h3><div id="notes-import-block">
+</div><div id="notes-import-block">
+<h4>Import</h4>
 <label class="f">Choose exported file<input id="notes-import-file" type="file" accept=".json,application/json"></label>
 <p class="note" id="notes-import-status" role="status"></p>
 <p class="note" id="notes-import-note" hidden>Delete the file on both PCs.</p>
@@ -1896,8 +1898,8 @@ function applyProfile(value) {
     : "Google is off until you choose Personal or Work in Friday's window.";
   if (profileKind === '') $('profile-personal').focus();
   syncVisible(profileKind !== '');                              // the memory block waits for the kind of computer
-  notesExportVisible(profileKind === 'work');
-  notesImportVisible(profileKind === 'personal');
+  notesExportVisible(true);
+  notesImportVisible(true);
   renderEngine();
 }
 $('profile-personal').onclick = () => send({ type: 'set_profile', profile: 'personal' });
@@ -2291,10 +2293,18 @@ function _setBoxTabVisible(el, yes) {
   const tab = $('st' + [...document.querySelectorAll('.setgrid > .box')].indexOf(box));
   for (const node of [box, tab]) if (node) node.style.display = yes ? '' : 'none';
 }
-function notesExportVisible(yes) { _setBoxTabVisible($('notes-export-block'), yes); }
-function notesImportVisible(yes) { _setBoxTabVisible($('notes-import-block'), yes); }
-notesExportVisible(false);
-notesImportVisible(false);
+function notesExportVisible(yes) {
+  const el = $('notes-export-block');
+  if (el) el.style.display = yes ? '' : 'none';
+  _setBoxTabVisible(el, yes || ($('notes-import-block') && $('notes-import-block').style.display !== 'none'));
+}
+function notesImportVisible(yes) {
+  const el = $('notes-import-block');
+  if (el) el.style.display = yes ? '' : 'none';
+  _setBoxTabVisible(el, yes || ($('notes-export-block') && $('notes-export-block').style.display !== 'none'));
+}
+notesExportVisible(true);
+notesImportVisible(true);
 
 function renderNotesGroupedList(container, items, isImport) {
   container.textContent = '';
