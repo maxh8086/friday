@@ -1,5 +1,32 @@
 # Changelog
 
+## v0.2.116 (branch `feat/habit-summaries`)
+
+- Ask "what did I do this week?" or "my habits for the last 30 days" (also in Hindi) for a summary of your mail, meetings and what you asked about, for 7, 30, 90, 180 or 365 days. It needs the private-items unlock and is never sent to Claude or ChatGPT.
+- The mail rules panel has more space around its text.
+
+## v0.2.115 (branch `feat/mail-rules`)
+
+- Friday can clean up mail by your rules. When you nearly always delete or archive one sender's promotions or social mail, she asks; a yes starts a 7-day preview.
+- Say "show my mail rules" to see each rule, the mail it would move, and a Stop button.
+- Nothing moves until you switch on "Clean up mail by my rules" in Settings (off by default). Restore a moved mail and the rule pauses.
+
+## v0.2.114 (branch `feat/hud-swap`)
+
+- `/` now opens the new HUD (`/next`); the old page moved to `/classic`. It no longer loads Google Fonts.
+- The new HUD has the Claude Haiku and Sonnet buttons, the reason when it is offline, Study this week in System vitals and the key hints.
+- Space presses a focused button; arrow keys move between the Mail and Today's tasks tabs; a skip link leads to the message box.
+- On a phone, System vitals and Study this week are under Tasks.
+
+## v0.2.113 (branch `feat/portfolio-cdsl-import`)
+
+- "Import demat mails" asks once for permission to read CDSL's transaction mail, then asks "watchlist or portfolio?" for each new company the last year's mails name. After that Friday looks for new mail once a day and says only that there are new companies.
+- Choosing "watchlist" follows the company and tells you if it falls 10% from today's price. Choosing "portfolio" asks how many shares, and saves them only after your yes. Nothing is counted from the mail.
+
+## v0.2.112 (branch `feat/check-first-offer`)
+
+- When a question about your mail or calendar is not one of the fixed commands ("anything from the bank?", "am I busy at 4?"), Friday now says when she last checked and asks whether to check now, with Yes and No. Hindi and Hinglish questions get Hindi lines.
+
 ## v0.2.111 (branch `feat/memory-panel`)
 
 - A Memory button on both screens shows what Friday remembers, newest first, with a search box.

@@ -173,7 +173,7 @@ def test_a_named_yes_over_an_open_question_is_answered_after_the_reply(env):
     j.asks.open({"text": "x", "kind": "claude", "query": "news", "context": "", "pending": None})
     answered = []
 
-    async def fake_handle(text, source="typed", label=None):
+    async def fake_handle(text, source="typed", label=None, ask_again=False):
         answered.append(text)
 
     j.handle = fake_handle
@@ -210,7 +210,7 @@ def test_a_yes_that_starts_with_the_question_is_answered_as_yes(env):
     j.asks.open({"text": "x", "kind": "claude", "query": "news", "context": "", "pending": None})
     answered = []
 
-    async def fake_handle(text, source="typed", label=None):
+    async def fake_handle(text, source="typed", label=None, ask_again=False):
         answered.append(text)
 
     j.handle = fake_handle
@@ -357,7 +357,7 @@ from test_voice_lock_server import FakeLock  # noqa: E402
 def _capture_handle(j):
     answered = []
 
-    async def fake_handle(text, source="typed", label=None):
+    async def fake_handle(text, source="typed", label=None, ask_again=False):
         answered.append(text)
     j.handle = fake_handle
     return answered

@@ -32,6 +32,9 @@ no model may read a mail's text.
 Decision 1 replaces the memory design's D1 ("never the body") for this case only. The public privacy page says "Friday
 does not request the text or attachments of a mail", so it **must be changed before stage 1 ships**.
 
+**CDSL transaction mail** (31 December 2026) is outside this design: it is read by program code only, never by a model,
+and only after its own permission. See the [portfolio stage 3 plan](2026-12-31-portfolio-tracker-stage3-plan.md).
+
 Everything below that is not in this table is a proposal.
 
 ## Stages

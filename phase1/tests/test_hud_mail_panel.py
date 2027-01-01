@@ -50,7 +50,7 @@ def test_the_two_panes_sit_inside_the_app_grid_and_are_not_modal():
 
 def test_the_pane_cards_are_mail_cards_not_settings_cards():
     text = page_text()
-    assert text.count('class="mail-card google-card"') == 2
+    assert text.count('class="mail-card google-card"') == 3     # the first look, Google, and My mail rules
     assert re.search(r"\.google-card\b", text)
 
 

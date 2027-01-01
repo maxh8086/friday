@@ -790,3 +790,111 @@ def test_a_failing_hint_never_changes_the_save_reply(monkeypatch):
     monkeypatch.setattr(kb_store, "meta_set", broken)
     book, _ = memory(FakeAsk(RAVI))
     assert book.handle("remember that Ravi plays chess on Sundays") == "Saved: Ravi plays chess on Sundays."
+
+
+# ---------------------------------------------------------------------------
+# Mail habits and paused mail rules (M5b): private like the same-person question, and asked one at a time.
+# ---------------------------------------------------------------------------
+from test_mail_rules_store import _load, _batch, _sender_id   # noqa: E402
+
+MAIL_ADDRESS = "deals@acme.example"
+
+
+def _habit_mail(action="trash", handled=19):
+    """20 promotions from one sender over 7 days, 19 handled (trashed or archived): a habit to ask about."""
+    _load(*_batch(address=MAIL_ADDRESS, count=20, span_days=7, handled=handled, action=action))
+
+
+def _paused_mail():
+    _load(*_batch(address=MAIL_ADDRESS, count=10, handled=0))      # the sender is known; no habit yet
+    sid = _sender_id(MAIL_ADDRESS)
+    kb_store.set_habit(sid, "promotions", "trash", "confirmed")
+    kb_store.add_moved([("moved-1", sid, "trash")], START)
+    kb_store.mark_restored("moved-1", START)
+    return sid
+
+
+def test_habit_question_names_the_counts_in_english():
+    _habit_mail()
+    book = memory_gated(True)
+    assert book.handle("what did you want to ask me") == \
+        "You have deleted 19 of 20 mails from Acme Deals. Clean them up automatically? Say yes or no."
+
+
+def test_archive_habit_question_says_archived():
+    _habit_mail(action="archive")
+    book = memory_gated(True)
+    assert book.handle("what did you want to ask me") == \
+        "You have archived 19 of 20 mails from Acme Deals. Clean them up automatically? Say yes or no."
+
+
+def test_habit_question_in_hindi():
+    _habit_mail()
+    book = memory_gated(True)
+    reply = book.handle("तुम मुझसे क्या पूछना चाहती थी")
+    assert reply == "आपने Acme Deals से 20 में से 19 मेल हटाए हैं। उन्हें अपने-आप साफ़ करूँ? हाँ या नहीं कहो।"
+
+
+def test_paused_question_names_the_restored_mail():
+    _paused_mail()
+    book = memory_gated(True)
+    assert book.handle("what did you want to ask me") == \
+        "You restored a mail my rule moved, from Acme Deals. Keep the rule? Say yes or no."
+
+
+def test_habit_question_is_private_when_locked_and_names_no_sender():
+    _habit_mail()
+    book = memory_gated(False)
+    reply = book.handle("what did you want to ask me")
+    assert reply.startswith("Private items are locked, so I can't say what I want to ask.")
+    assert "Acme" not in reply and MAIL_ADDRESS not in reply
+    assert book.last_private is False
+    assert book.handle("yes") is None
+    assert kb_store.habit_candidates()                       # still waiting, not answered
+
+
+def test_paused_question_is_private_when_locked_and_names_no_sender():
+    _paused_mail()
+    book = memory_gated(False)
+    reply = book.handle("what did you want to ask me")
+    assert "Acme" not in reply and "restored" not in reply
+    assert kb_store.paused_rules()
+
+
+def test_habit_yes_confirms_and_says_a_preview_starts_and_nothing_moves():
+    _habit_mail()
+    sid = _sender_id(MAIL_ADDRESS)
+    book = memory_gated(True)
+    book.handle("what did you want to ask me")
+    assert book.handle("yes") == "Done. A preview starts now: nothing moves for 7 days."
+    assert book.last_private is True
+    rule = kb_store.rules(START)[0]
+    assert rule["sender_id"] == sid and rule["since"] == START
+
+
+def test_habit_no_refuses_and_is_not_asked_again():
+    _habit_mail()
+    book = memory_gated(True)
+    book.handle("what did you want to ask me")
+    assert book.handle("no") == "Okay, I won't ask again."
+    assert book.handle("what did you want to ask me") == "I have nothing to ask you."
+
+
+def test_paused_yes_resumes_and_says_a_new_preview_starts():
+    sid = _paused_mail()
+    book = memory_gated(True)
+    book.handle("what did you want to ask me")
+    assert book.handle("yes") == "Okay, the rule is on again. A new preview starts: nothing moves for 7 days."
+    assert kb_store.paused_rules() == []
+
+
+def test_paused_no_keeps_the_rule_off():
+    _paused_mail()
+    book = memory_gated(True)
+    book.handle("what did you want to ask me")
+    assert book.handle("no") == "Okay, the rule stays off."
+    assert kb_store.paused_rules() == []
+
+
+def memory_gated(open_):
+    return Memory(FakeAsk(RAVI), lambda: "test-model", now=Clock(), gate=OpenGate(open_))

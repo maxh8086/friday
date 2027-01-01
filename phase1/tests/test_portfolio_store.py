@@ -44,7 +44,7 @@ def test_damaged_file_is_not_overwritten_by_confirm():
 def test_missing_file_loads_as_empty():
     assert portfolio_store.load() == {
         "version": 2, "sheet_id": "", "instruments": {}, "accounts": {}, "holdings": [], "levels": {},
-        "watches": {}, "revision": 0, "backup_revision": 0,
+        "watches": {}, "follows": {"mails": [], "companies": {}}, "revision": 0, "backup_revision": 0,
     }
     assert portfolio_store.known() == []
 
@@ -257,3 +257,119 @@ def test_damaged_alert_state_is_an_error_and_is_not_overwritten():
     with pytest.raises(portfolio_store.StoreError):
         portfolio_store.load()
     assert portfolio_store.FILE.read_bytes() == before
+
+
+# --- stage 3: CDSL follows (mails and companies the user chooses), and this PC's permission ---
+
+ALPHA = "INE000000002"
+
+
+def test_old_store_and_old_backup_load():
+    _write_file({"version": 2, "sheet_id": "", "instruments": {}, "accounts": {}, "holdings": [], "levels": {},
+                 "watches": {}, "revision": 3, "backup_revision": 0})
+    assert portfolio_store.load()["follows"] == {"mails": [], "companies": {}}
+    assert portfolio_store.cdsl_mails() == set()
+    assert portfolio_store.followed() == []
+    old_backup = {"instruments": {}, "accounts": {}, "holdings": [], "levels": {}, "watches": {}, "revision": 7}
+    portfolio_store.restore(old_backup)
+    assert portfolio_store.load()["follows"] == {"mails": [], "companies": {}}
+    assert portfolio_store.revision() == 7
+    assert "follows" not in old_backup
+
+
+def test_same_isin_is_added_once():
+    portfolio_store.add_cdsl(["m1"], [(ALPHA, "Alpha Co Limited")])
+    added = portfolio_store.add_cdsl(["m1", "m2"], [(ALPHA, "Alpha Co Limited"), (ALPHA, "Another Name")])
+    assert added == 0
+    assert portfolio_store.waiting_companies() == [(ALPHA, "Alpha Co Limited")]
+    assert portfolio_store.cdsl_mails() == {"m1", "m2"}
+    assert portfolio_store.load()["follows"]["mails"] == ["m1", "m2"]
+
+
+def test_waiting_companies_keep_the_order_added():
+    portfolio_store.add_cdsl(["m1"], [("INE000000004", "Beta Co Limited"), (ALPHA, "Alpha Co Limited")])
+    assert portfolio_store.waiting_companies() == [("INE000000004", "Beta Co Limited"), (ALPHA, "Alpha Co Limited")]
+
+
+def test_known_company_is_not_asked():
+    portfolio_store.confirm(BEL)
+    _write_file(dict(portfolio_store.load(), holdings=[{
+        "account": "1234", "isin": "INE000000006", "symbol": "NSE:DELTA", "company": "Delta Works Limited",
+        "quantity": "3", "as_of": "2026-12-30"}]))
+    added = portfolio_store.add_cdsl(["m1"], [
+        ("INE000000001", "BEL Stock Listing"),             # same ISIN as a confirmed company
+        ("INE000000003", "Bharat Electronics Ltd"),        # same name words as a confirmed company
+        ("INE000000006", "Something Else"),                # same ISIN as a holding
+        ("INE000000007", "Delta Works Ltd"),               # same name words as a holding's company
+        ("INE000000008", "Zeta Mills Limited"),            # nothing matches: asked
+    ])
+    assert added == 1
+    assert portfolio_store.waiting_companies() == [("INE000000008", "Zeta Mills Limited")]
+    companies = portfolio_store.load()["follows"]["companies"]
+    assert [companies[isin]["choice"] for isin in ("INE000000001", "INE000000003", "INE000000006", "INE000000007")] \
+        == ["known"] * 4
+
+
+def test_neither_is_not_asked_again():
+    portfolio_store.add_cdsl(["m1"], [(ALPHA, "Alpha Co Limited")])
+    portfolio_store.choose(ALPHA, "neither")
+    assert portfolio_store.add_cdsl(["m2"], [(ALPHA, "Alpha Co Limited")]) == 0
+    assert portfolio_store.waiting_companies() == []
+    assert portfolio_store.followed() == []
+
+
+def test_choose_follows_only_watchlist_and_portfolio():
+    portfolio_store.add_cdsl(["m1"], [(ALPHA, "Alpha Co Limited"), ("INE000000004", "Beta Co Limited")])
+    portfolio_store.choose(ALPHA, "watchlist", "NSE:ALPHA")
+    portfolio_store.choose("INE000000004", "portfolio", "NSE:BETA")
+    assert portfolio_store.followed() == [
+        portfolio_store.Follow(ALPHA, "Alpha Co Limited", "NSE:ALPHA"),
+        portfolio_store.Follow("INE000000004", "Beta Co Limited", "NSE:BETA"),
+    ]
+
+
+def test_choose_checks_its_arguments():
+    portfolio_store.add_cdsl(["m1"], [(ALPHA, "Alpha Co Limited")])
+    with pytest.raises(ValueError):
+        portfolio_store.choose(ALPHA, "known")
+    with pytest.raises(ValueError):
+        portfolio_store.choose(ALPHA, "")
+    with pytest.raises(KeyError):
+        portfolio_store.choose("INE000000099", "watchlist")
+    assert portfolio_store.waiting_companies() == [(ALPHA, "Alpha Co Limited")]
+
+
+def test_restore_keeps_mails_and_choices():
+    portfolio_store.add_cdsl(["m1"], [(ALPHA, "Alpha Co Limited")])
+    portfolio_store.choose(ALPHA, "watchlist", "NSE:ALPHA")
+    exported = portfolio_store.export()
+    assert exported["follows"] == {"mails": ["m1"], "companies": {
+        ALPHA: {"name": "Alpha Co Limited", "symbol": "NSE:ALPHA", "choice": "watchlist"}}}
+    portfolio_store.FILE.unlink()
+    portfolio_store.restore(exported)
+    assert portfolio_store.cdsl_mails() == {"m1"}
+    assert portfolio_store.followed() == [portfolio_store.Follow(ALPHA, "Alpha Co Limited", "NSE:ALPHA")]
+    assert portfolio_store.export() == exported
+
+
+def test_restore_does_not_carry_permission():
+    assert portfolio_store.cdsl_allowed() is False
+    crafted = portfolio_store.export()
+    crafted["cdsl_allowed"] = True
+    portfolio_store.restore(crafted)
+    assert portfolio_store.cdsl_allowed() is False
+    before = portfolio_store.revision()
+    portfolio_store.allow_cdsl()
+    assert portfolio_store.cdsl_allowed() is True
+    assert portfolio_store.revision() == before
+    portfolio_store.restore(portfolio_store.export())
+    assert portfolio_store.cdsl_allowed() is True
+    assert "cdsl_allowed" not in portfolio_store.export()
+
+
+def test_no_quantity_is_stored():
+    portfolio_store.add_cdsl(["m1"], [(ALPHA, "Alpha Co Limited")])
+    portfolio_store.choose(ALPHA, "portfolio", "NSE:ALPHA")
+    entry = portfolio_store.load()["follows"]["companies"][ALPHA]
+    assert set(entry) == {"name", "symbol", "choice"}
+    assert "quantity" not in portfolio_store.export()["follows"]

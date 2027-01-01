@@ -205,7 +205,7 @@ Where the panels get their numbers:
 | Requests today, Avg reply | `data/log.jsonl`, written automatically after every request |
 | Study streak, study hours, applications, roadmap, directives, AI wire | The vault in `data/vault/`, updated by voice or edited by hand |
 
-Open `hud/index.html?demo` straight in a browser to see it with sample data, no server needed.
+Open `hud/next.html?demo` straight in a browser to see it with sample data, no server needed. `/` and `/next` serve `hud/next.html`; `/classic` serves the old `hud/index.html` (it loads nothing from the web).
 
 ## Phase 2: memory and instant answers
 

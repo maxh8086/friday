@@ -65,6 +65,13 @@ SEPARATE = ("Okay, they stay separate.", "ठीक है, अलग रखू�
 LOCKED_ASK = ("Private items are locked, so I can't say what I want to ask.",
               "निजी जानकारी बंद है, इसलिए नहीं बता सकती कि क्या पूछना है।")
 LOCKED_PERSON = ("Private items are locked, so I didn't do that.", "निजी जानकारी बंद है, इसलिए मैंने वह नहीं किया।")
+HABIT_YES = ("Done. A preview starts now: nothing moves for 7 days.",
+             "हो गया। अभी से पूर्वावलोकन शुरू होता है: 7 दिन तक कुछ नहीं हटेगा।")
+HABIT_NO = ("Okay, I won't ask again.", "ठीक है, फिर नहीं पूछूँगी।")
+PAUSED_YES = ("Okay, the rule is on again. A new preview starts: nothing moves for 7 days.",
+              "ठीक है, नियम फिर चालू है। नया पूर्वावलोकन शुरू होता है: 7 दिन तक कुछ नहीं हटेगा।")
+PAUSED_NO = ("Okay, the rule stays off.", "ठीक है, नियम बंद रहेगा।")
+PRIVATE_ASKS = ("person", "habit", "paused")     # asked and answered only while the private items gate is open
 SUGGEST_HINT = (' I have a question for you. Say "what did you want to ask me".',
                 ' मेरा तुमसे एक सवाल है। "तुम मुझसे क्या पूछना चाहती थी" कहो।')
 HINT_DAY = "suggestion_hint_day"      # meta: the day the question hint was last added to a save reply
@@ -281,8 +288,33 @@ def _pick(hi, pair):
     return pair[1] if hi else pair[0]
 
 
+def _habit_question(item, hi):
+    """"You have deleted 19 of 20 mails from X. ..." (trash) or "archived" (archive): the counts are the habit's."""
+    name, seen, matched = item["name"], item["seen"], item["matched"]
+    if hi:
+        verb = "हटाए" if item["action"] == "trash" else "आर्काइव किए"
+        return f"आपने {name} से {seen} में से {matched} मेल {verb} हैं। उन्हें अपने-आप साफ़ करूँ? हाँ या नहीं कहो।"
+    verb = "deleted" if item["action"] == "trash" else "archived"
+    return f"You have {verb} {matched} of {seen} mails from {name}. Clean them up automatically? Say yes or no."
+
+
+def _paused_question(item, hi):
+    if hi:
+        return f"आपने मेरे नियम से हटाया गया एक मेल वापस लिया, {item['name']} से। नियम रखूँ? हाँ या नहीं कहो।"
+    return f"You restored a mail my rule moved, from {item['name']}. Keep the rule? Say yes or no."
+
+
+def question_for(item):
+    """The English question for one item from next_suggestion (the HUD panel asks in English)."""
+    return _suggestion_question(item, hi=False)
+
+
 def _suggestion_question(item, hi):
     """The yes or no question for one item from kb_store.next_suggestion."""
+    if item["kind"] == "habit":
+        return _habit_question(item, hi)
+    if item["kind"] == "paused":
+        return _paused_question(item, hi)
     if item["kind"] == "person":
         if hi:
             return (f'क्या {item["calendar_name"]} ({item["address"]}) और {item["existing_name"]} '
@@ -538,7 +570,7 @@ class Memory:
         item = kb_store.next_suggestion()
         if item is None:
             return _pick(hi, NOTHING_TO_ASK)
-        if item["kind"] == "person":
+        if item["kind"] in PRIVATE_ASKS:
             if not self._private_open():
                 self._hidden = True
                 return _pick(hi, LOCKED_ASK)
@@ -548,13 +580,17 @@ class Memory:
 
     def _answer_suggestion(self, item, yes, hi):
         """A yes or no to a question from _ask_suggestion. Only "Done." or "Added." once the database has confirmed it."""
-        if item["kind"] == "person":
+        if item["kind"] in PRIVATE_ASKS:
             if not self._private_open():
                 self._hidden = True
                 return _pick(hi, LOCKED_PERSON)
             self.last_private = True
             kb_store.answer_suggestion(item, yes)
-            return _pick(hi, SAME_PERSON if yes else SEPARATE)
+            if item["kind"] == "person":
+                return _pick(hi, SAME_PERSON if yes else SEPARATE)
+            if item["kind"] == "habit":
+                return _pick(hi, HABIT_YES if yes else HABIT_NO)
+            return _pick(hi, PAUSED_YES if yes else PAUSED_NO)
         kb_store.answer_suggestion(item, yes)
         return _pick(hi, ADDED if yes else NOT_ADDED)
 
