@@ -1694,6 +1694,7 @@ function reconnect() {
 // The socket is down (or not opened yet): every piece is unknown, the core says disconnected, colours go amber.
 function goOffline(text) {
   clearMemoryRows();                                   // no rows from a lost connection stay on the screen
+  setMuted(false);                                     // muted resets when offline / on start
   setConn('warn', text);
   setSvc('server', 'down', text);
   serverDown();
@@ -4519,16 +4520,18 @@ body button:active:not(:disabled),body.lt button:active:not(:disabled){text-shad
 .hero-arc{position:absolute;overflow:hidden;pointer-events:none;margin:0}.hero-arc[hidden]{display:none}
 .hero-arc i{position:absolute;width:286px;height:286px;box-sizing:border-box;border-radius:50%;border:1px solid var(--ln);box-shadow:0 0 12px 2px rgba(190,225,255,.35)}
 body.lt .hero-arc i{border:2px solid #fff;box-shadow:0 0 16px 4px rgba(255,255,255,.85),0 0 0 3px rgba(130,140,240,.28)}
-/* offline is said once: on the talk button, thin neon red */
+/* offline: disable glow on both Talk (Offline) and Mute in both dark and light themes */
 .mode-pill[data-mode="offline"]{display:none!important}
-body #talk.off{opacity:1!important;box-shadow:none!important}
-body #talk.off #talk-word,body.lt #talk.off #talk-word{color:#c8002f!important;font-weight:400!important;font-size:14px;letter-spacing:.04em;text-shadow:0 0 3px #fff,0 0 7px rgba(255,23,68,.55)!important}
+body #talk.off,body.lt #talk.off,body.off #mute,body.lt.off #mute{opacity:1!important;box-shadow:none!important}
+body #talk.off #talk-word,body.lt #talk.off #talk-word,body.off #mute,body.lt.off #mute{text-shadow:none!important}
+body #talk.off #talk-word,body.lt #talk.off #talk-word{color:#c8002f!important;font-weight:400!important;font-size:14px;letter-spacing:.04em}
 body:not(.lt) #talk.off{border-color:rgba(255,23,68,.55)!important}
-body:not(.lt) #talk.off #talk-word{color:#ff2a55!important;text-shadow:0 0 8px rgba(255,23,68,.75)!important}
+body.lt #talk.off{border-color:rgba(200,0,47,.55)!important}
+body:not(.lt) #talk.off #talk-word{color:#ff2a55!important}
 body .conn-note,body.lt .conn-note{color:var(--dim)!important;font-weight:400!important;text-shadow:none!important}
 /* offline: the mic is red and crossed out */
 #talk:not(.off) svg .slash{display:none}
-body #talk.off svg,body.lt #talk.off svg{stroke:#ff1744!important;fill:none;width:17px;height:17px;stroke-width:2;filter:drop-shadow(0 0 3px rgba(255,23,68,.9))}
+body #talk.off svg,body.lt #talk.off svg{stroke:#ff1744!important;fill:none;width:17px;height:17px;stroke-width:2;filter:none}
 /* the top frame's hint uses the whole width, in two rows; no text while offline */
 body .hero .hint2{max-width:none!important;align-self:stretch;text-align:center;padding:0 16px;font-size:17px!important;line-height:1.7}
 body .hero .hint2 span{font-size:inherit!important}
