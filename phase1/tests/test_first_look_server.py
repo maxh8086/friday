@@ -242,6 +242,28 @@ def test_a_run_request_from_the_hud_starts_a_look(env, monkeypatch):
     assert started == [1]
 
 
+def test_a_run_request_while_already_reading_preserves_existing_look_or_sends_reading(env, monkeypatch):
+    reads = canned(monkeypatch, trash_rows())
+    assert env.j.first_look_lock.acquire(blocking=False)
+    try:
+        run(env, lambda: env.j.first_look_hud({"type": "first_look_run"}))
+        assert last(env, "first_look") == {"type": "first_look", "state": "reading"}
+    finally:
+        env.j.first_look_lock.release()
+    assert reads == []
+
+    look = held_look(env, monkeypatch)
+    env.sent.clear()
+    assert env.j.first_look_lock.acquire(blocking=False)
+    try:
+        run(env, lambda: env.j.first_look_hud({"type": "first_look_run"}))
+        msg = last(env, "first_look")
+        assert msg["state"] == "ready" and msg["look"] == look
+        assert env.j.first_look is not None and env.j.first_look["id"] == look
+    finally:
+        env.j.first_look_lock.release()
+
+
 def test_a_stale_look_id_gets_the_stale_text(env, monkeypatch):
     held_look(env, monkeypatch)
     for message in ({"type": "first_look_save", "look": "0" * 32, "ticked": []},

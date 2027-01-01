@@ -575,15 +575,35 @@ def test_server_bulk_act_and_confirm_act_on_all_ticked_rows_and_preserve_label_t
 # 7. HUD static checks (index.html & next.html)
 # ---------------------------------------------------------------------------
 @pytest.mark.parametrize("page", ["index.html", "next.html"])
-def test_hud_has_content_filter_column_and_kind_select(page):
+def test_hud_has_content_filter_column_chips_and_no_dropdown(page):
     text = (HUD / page).read_text(encoding="utf-8")
-    assert "<th>Content / Filter</th>" in text
+    assert 'id="first-look-kind-filter"' not in text
+    assert "first-look-filter-bar" not in text
+    assert '<th id="first-look-content-th">Content / Filter</th>' in text
     assert "<th>What you did</th><th>To do</th><th>Not to do</th>" in text
     assert "td.colSpan = 7;" in text
-    assert 'id="first-look-kind-filter"' in text
-    for label in ("All", "Offers (moves)", "Kept", "Payment", "Reminder", "Account",
-                  "Ticket", "Support", "Order", "Learning", "Job reply", "Other"):
-        assert f">{label}</option>" in text, (page, label)
+    assert "function firstLookContentCell(" in text
+    assert "function drawFirstLookContentHeader(" in text
+    assert "td.className = 'col-content';" in text
+    assert "kind-filter-chip" in text
+    assert "tag-chip kind-filter-chip" in text
+    assert "btn.setAttribute('aria-pressed'" in text
+    assert "kind-filter-clear" in text
+    assert "firstLookFilter = active ? 'all' : kind;" in text
+
+
+@pytest.mark.parametrize("page", ["index.html", "next.html"])
+def test_hud_draw_first_look_renders_loading_row_when_empty(page):
+    text = (HUD / page).read_text(encoding="utf-8")
+    start = text.index("function drawFirstLook()")
+    body = text[start:text.index("function drawFirstLookButtons()", start)]
+    assert "if (!firstLook)" in body
+    assert "first-look-loading" in body
+    assert "loadingTd.colSpan = 7;" in body
+    assert "Reading your last 30 days of mail..." in body
+    render_start = text.index("function renderFirstLook(m)")
+    render_body = text[render_start:text.index("if (m.state === 'ready')", render_start)]
+    assert "if (!firstLook) {" in render_body
 
 
 @pytest.mark.parametrize("page", ["index.html", "next.html"])

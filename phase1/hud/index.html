@@ -453,10 +453,14 @@
   .mailpane #first-look-table td.first-look-group { width: auto; }
   .mailpane #first-look-table td.col-tags { white-space: normal; min-width: 170px; vertical-align: top; }
   .mailpane #first-look-table td.col-content { white-space: normal; min-width: 160px; overflow-wrap: anywhere; }
+  .mailpane #first-look-table th#first-look-content-th { white-space: normal; min-width: 160px; }
+  .mailpane .first-look-th-filter { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-left: 6px; font-weight: 400; }
+  .mailpane #first-look-table th#first-look-content-th .kind-filter-clear { min-height: 20px; padding: 0 7px; font-size: 11px; line-height: 18px; }
   .mailpane #first-look-table tr[hidden] { display: none; }
-  .mailpane .first-look-filter-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
   .mailpane .tag-chips { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
   .mailpane .tag-chip { display: inline-flex; align-items: center; border: 1px solid currentColor; border-radius: 999px; padding: 0 8px; font-size: 12px; line-height: 20px; }
+  .mailpane #first-look-table button.kind-filter-chip { min-height: 22px; padding: 0 8px; border-radius: 999px; font-size: 12px; line-height: 20px; border: 1px solid currentColor; background: transparent; }
+  .mailpane #first-look-table button.kind-filter-chip.tag-active { background: var(--g-selected); border-color: var(--g-blue); color: var(--g-blue); font-weight: 600; }
   .mailpane .tag-chip.tag-default { opacity: .85; }
   .mailpane .tag-chip.tag-off { text-decoration: line-through; opacity: .6; }
   .mailpane .tag-why { font-size: 11px; color: var(--g-muted); white-space: normal; }
@@ -867,26 +871,9 @@
       </div>
       <p class="note" id="first-look-state" role="status"></p>
       <div class="first-look-lines" id="first-look-head"></div>
-      <div class="google-bar-row first-look-filter-bar">
-        <label for="first-look-kind-filter">Filter by kind</label>
-        <select id="first-look-kind-filter" aria-label="Filter by kind">
-          <option value="all">All</option>
-          <option value="offers">Offers (moves)</option>
-          <option value="kept">Kept</option>
-          <option value="payment">Payment</option>
-          <option value="reminder">Reminder</option>
-          <option value="account">Account</option>
-          <option value="ticket">Ticket</option>
-          <option value="support">Support</option>
-          <option value="order">Order</option>
-          <option value="learning">Learning</option>
-          <option value="job reply">Job reply</option>
-          <option value="other">Other</option>
-        </select>
-      </div>
       <div class="google-scroll">
         <table class="google-table" id="first-look-table">
-          <thead><tr><th class="col-tick">Tick</th><th class="col-from">From</th><th>Mails</th><th>Content / Filter</th><th>What you did</th><th>To do</th><th>Not to do</th></tr></thead>
+          <thead><tr><th class="col-tick">Tick</th><th class="col-from">From</th><th>Mails</th><th id="first-look-content-th">Content / Filter</th><th>What you did</th><th>To do</th><th>Not to do</th></tr></thead>
           <tbody id="first-look-rows"></tbody>
         </table>
       </div>
@@ -2255,6 +2242,33 @@ function firstLookCheck(label, checked, onChange) {
 function firstLookSendTicks() {
   if (firstLook) send({ type: 'first_look_ticks', look: firstLook.look, ticked: [...firstLookTicked] });
 }
+const FIRST_LOOK_KIND_LABELS = {
+  offer: ['offer', 'offers'],
+  payment: ['payment', 'payments'],
+  reminder: ['reminder', 'reminders'],
+  account: ['account', 'accounts'],
+  ticket: ['ticket', 'tickets'],
+  support: ['support', 'support'],
+  order: ['order', 'orders'],
+  learning: ['learning', 'learning'],
+  'job reply': ['job reply', 'job replies'],
+  other: ['other', 'other'],
+};
+const FIRST_LOOK_KEPT_ORDER = ['payment', 'reminder', 'account', 'ticket', 'support', 'order', 'learning', 'job reply'];
+function firstLookKindChipText(kind, count) {
+  if (kind === 'offer' || kind === 'offers') return `${count} ${count === 1 ? 'offer' : 'offers'} (moves)`;
+  if (kind === 'other' || kind === 'kept') return `${count} kept`;
+  const pair = FIRST_LOOK_KIND_LABELS[kind];
+  if (pair) return `${count} ${count === 1 ? pair[0] : pair[1]}`;
+  return `${count} ${kind}`;
+}
+function firstLookFilterLabel(filter) {
+  if (filter === 'offer' || filter === 'offers') return 'Offers (moves)';
+  if (filter === 'other' || filter === 'kept') return 'Kept';
+  const pair = FIRST_LOOK_KIND_LABELS[filter];
+  if (pair) return pair[0].replace(/^./, c => c.toUpperCase());
+  return filter;
+}
 function firstLookContentSummary(row) {
   if (row.content_summary) return row.content_summary;
   const kept = Number(row.kept_count || 0);
@@ -2265,9 +2279,83 @@ function firstLookContentSummary(row) {
 function firstLookMatchesFilter(row, filter) {
   if (!filter || filter === 'all') return true;
   const kinds = row.kinds || {};
-  if (filter === 'offers') return Number(row.moves_count || 0) > 0 || Number(kinds.offer || 0) > 0;
+  if (filter === 'offer' || filter === 'offers') return Number(row.moves_count || 0) > 0 || Number(kinds.offer || 0) > 0;
   if (filter === 'kept') return Number(row.kept_count || 0) > 0;
+  if (filter === 'other') return Number(kinds.other || 0) > 0 || (Number(row.kept_count || 0) > 0 && !Object.keys(kinds).length);
   return Number(kinds[filter] || 0) > 0;
+}
+function firstLookRowKindChips(row) {
+  const kinds = row.kinds || {};
+  const chips = [];
+  const offerCount = Number(kinds.offer || 0) || Number(row.moves_count || 0);
+  if (offerCount > 0) chips.push({ kind: 'offer', text: firstLookKindChipText('offer', offerCount) });
+  FIRST_LOOK_KEPT_ORDER.forEach(k => {
+    const c = Number(kinds[k] || 0);
+    if (c > 0) chips.push({ kind: k, text: firstLookKindChipText(k, c) });
+  });
+  Object.keys(kinds).forEach(k => {
+    if (k === 'offer' || k === 'other' || FIRST_LOOK_KEPT_ORDER.includes(k)) return;
+    const c = Number(kinds[k] || 0);
+    if (c > 0) chips.push({ kind: k, text: firstLookKindChipText(k, c) });
+  });
+  const otherCount = Number(kinds.other || 0);
+  if (otherCount > 0) {
+    chips.push({ kind: 'other', text: firstLookKindChipText('other', otherCount) });
+  } else if (!chips.some(c => c.kind !== 'offer') && Number(row.kept_count || 0) > 0) {
+    chips.push({ kind: 'kept', text: firstLookKindChipText('kept', Number(row.kept_count)) });
+  }
+  return chips;
+}
+function firstLookContentCell(row) {
+  const td = document.createElement('td');
+  td.className = 'col-content';
+  const chips = firstLookRowKindChips(row);
+  if (!chips.length) {
+    td.textContent = firstLookContentSummary(row);
+    return td;
+  }
+  const box = document.createElement('div');
+  box.className = 'tag-chips';
+  chips.forEach(({ kind, text }) => {
+    const active = firstLookFilter === kind || (kind === 'offer' && firstLookFilter === 'offers')
+      || (kind === 'other' && firstLookFilter === 'kept');
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = active ? 'tag-chip kind-filter-chip tag-active' : 'tag-chip kind-filter-chip';
+    btn.dataset.kind = kind;
+    btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+    btn.setAttribute('aria-label', active ? `Clear ${text} filter` : `Filter by ${text}`);
+    btn.textContent = text;
+    btn.addEventListener('click', () => {
+      firstLookFilter = active ? 'all' : kind;
+      drawFirstLook();
+    });
+    box.appendChild(btn);
+  });
+  td.appendChild(box);
+  return td;
+}
+function drawFirstLookContentHeader() {
+  const th = $('first-look-content-th');
+  if (!th) return;
+  th.replaceChildren(document.createTextNode('Content / Filter'));
+  if (!firstLookFilter || firstLookFilter === 'all') return;
+  const wrap = document.createElement('span');
+  wrap.className = 'first-look-th-filter';
+  const chip = document.createElement('span');
+  chip.className = 'tag-chip tag-active';
+  chip.textContent = firstLookFilterLabel(firstLookFilter);
+  const clear = document.createElement('button');
+  clear.type = 'button';
+  clear.className = 'text-btn kind-filter-clear';
+  clear.setAttribute('aria-label', 'Clear kind filter');
+  clear.textContent = 'Clear';
+  clear.addEventListener('click', () => {
+    firstLookFilter = 'all';
+    drawFirstLook();
+  });
+  wrap.append(chip, clear);
+  th.appendChild(wrap);
 }
 function firstLookRowEl(row) {
   const tr = document.createElement('tr');
@@ -2284,9 +2372,7 @@ function firstLookRowEl(row) {
   tr.appendChild(tick);
   tr.appendChild(googleCell(row.sender));
   tr.appendChild(googleCell(`${row.count} mails`));
-  const contentTd = googleCell(firstLookContentSummary(row));
-  contentTd.className = 'col-content';
-  tr.appendChild(contentTd);
+  tr.appendChild(firstLookContentCell(row));
   tr.appendChild(googleCell(firstLookWhat(row)));
   tr.appendChild(firstLookTagCell(row, 'do'));
   tr.appendChild(firstLookTagCell(row, 'not'));
@@ -2567,7 +2653,19 @@ function drawFirstLook() {
   const table = $('first-look-rows');
   head.replaceChildren();
   table.replaceChildren();
-  if (!firstLook) return;
+  drawFirstLookContentHeader();
+  if (!firstLook) {
+    const loadingTr = document.createElement('tr');
+    loadingTr.className = 'first-look-loading';
+    const loadingTd = document.createElement('td');
+    loadingTd.className = 'note';
+    loadingTd.colSpan = 7;
+    loadingTd.textContent = 'Reading your last 30 days of mail...';
+    loadingTr.appendChild(loadingTd);
+    table.appendChild(loadingTr);
+    drawFirstLookButtons();
+    return;
+  }
   const s = firstLook.screen;
   const p = s.percent;
   firstLookLine(head, `${s.total} mails from ${s.senders} senders`);
@@ -2659,9 +2757,11 @@ function firstLookResult(m) {
 }
 function renderFirstLook(m) {
   if (m.state === 'reading') {
-    firstLook = null;
-    firstLookTicked = new Set();
-    firstLookSendTicks();                    // no look on the panel now: sends nothing
+    if (!firstLook) {
+      firstLook = null;
+      firstLookTicked = new Set();
+      firstLookSendTicks();                    // no look on the panel now: sends nothing
+    }
     firstLookBusy = false;
     firstLookPending = null;
     $('first-look-confirm').hidden = true;
@@ -2674,7 +2774,6 @@ function renderFirstLook(m) {
   if (m.state === 'ready') {
     firstLook = m;
     firstLookFilter = 'all';
-    if ($('first-look-kind-filter')) $('first-look-kind-filter').value = 'all';
     firstLookTicked = new Set(m.screen.groups.flatMap(g => g.rows).filter(r => r.ticked).map(r => r.key));
     firstLookSendTicks();                    // the server's held ticks match the panel (same look)
     firstLookBusy = false;
@@ -2690,6 +2789,7 @@ function renderFirstLook(m) {
     firstLookBusy = false;
     openMailPane('first-look-popup');
     $('first-look-state').textContent = m.message || "I couldn't read your mail.";
+    if (!firstLook) $('first-look-rows').replaceChildren();
     drawFirstLookButtons();
     return;
   }
@@ -2697,7 +2797,6 @@ function renderFirstLook(m) {
   if (m.state === 'closed') {
     firstLook = null;
     firstLookFilter = 'all';
-    if ($('first-look-kind-filter')) $('first-look-kind-filter').value = 'all';
     firstLookTicked = new Set();
     firstLookSendTicks();                    // no look on the panel now: sends nothing
     firstLookBusy = false;
@@ -2780,7 +2879,11 @@ $('google-undo-today').onclick = () => send({ type: 'google_undo', scope: 'today
 $('google-summary-btn').onclick = () => send({ type: 'google_summary' });
 $('google-close').onclick = closeGoogle;
 $('google-connect').onclick = () => send({ type: 'google_connect' });
-$('first-look-again').onclick = () => send({ type: 'first_look_run' });
+$('first-look-again').onclick = () => {
+  if (firstLook) { openMailPane('first-look-popup'); drawFirstLook(); }
+  else renderFirstLook({ state: 'reading' });
+  send({ type: 'first_look_run' });
+};
 $('mail-rules-show').onclick = () => { mailRulesReading(); send({ type: 'mail_rules_open' }); };
 $('mail-rules-close').onclick = () => { $('mail-rules-popup').hidden = true; syncMailPane(); };
 $('mail-rules-on').onchange = e => send({ type: 'voice_save', mail_rules: e.target.checked });
@@ -2788,10 +2891,6 @@ $('first-look-save').onclick = () => {
   if (!firstLook || firstLookBusy) return;
   firstLookStatus('Saving…');
   send({ type: 'first_look_save', look: firstLook.look, ticked: [...firstLookTicked] });
-};
-$('first-look-kind-filter').onchange = () => {
-  firstLookFilter = $('first-look-kind-filter').value || 'all';
-  drawFirstLook();
 };
 $('first-look-later').onclick = () => { if (firstLook && !firstLookBusy) send({ type: 'first_look_dismiss', look: firstLook.look }); };
 $('first-look-trash').onclick = () => firstLookAct('trash');
