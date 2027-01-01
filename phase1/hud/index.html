@@ -1954,6 +1954,10 @@ function firstLookCheck(label, checked, onChange) {
   input.addEventListener('change', onChange);
   return input;
 }
+// The server keeps the ticks on the held look for the voice commands (nothing is saved by this message).
+function firstLookSendTicks() {
+  if (firstLook) send({ type: 'first_look_ticks', look: firstLook.look, ticked: [...firstLookTicked] });
+}
 function firstLookRowEl(row) {
   const tr = document.createElement('tr');
   const tick = document.createElement('td');
@@ -1962,6 +1966,7 @@ function firstLookRowEl(row) {
     tick.appendChild(firstLookCheck(`Tick: ${row.sender || 'sender'}`, firstLookTicked.has(row.key), e => {
       if (e.target.checked) firstLookTicked.add(row.key); else firstLookTicked.delete(row.key);
       drawFirstLookButtons();
+      firstLookSendTicks();
     }));
   }
   tr.appendChild(tick);
