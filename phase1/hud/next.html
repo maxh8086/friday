@@ -2557,6 +2557,10 @@ function firstLookCheck(label, checked, onChange) {
   input.addEventListener('change', onChange);
   return input;
 }
+// The server keeps the ticks on the held look for the voice commands (nothing is saved by this message).
+function firstLookSendTicks() {
+  if (firstLook) send({ type: 'first_look_ticks', look: firstLook.look, ticked: [...firstLookTicked] });
+}
 function firstLookRowEl(row) {
   const tr = document.createElement('tr');
   const tick = document.createElement('td');
@@ -2565,6 +2569,7 @@ function firstLookRowEl(row) {
     tick.appendChild(firstLookCheck(`Tick: ${row.sender || 'sender'}`, firstLookTicked.has(row.key), e => {
       if (e.target.checked) firstLookTicked.add(row.key); else firstLookTicked.delete(row.key);
       drawFirstLookButtons();
+      firstLookSendTicks();
     }));
   }
   tr.appendChild(tick);
@@ -2654,6 +2659,7 @@ function renderFirstLook(m) {
   if (m.state === 'reading') {
     firstLook = null;
     firstLookTicked = new Set();
+    firstLookSendTicks();                    // no look on the panel now: sends nothing
     firstLookBusy = false;
     firstLookPending = null;
     $('first-look-confirm').hidden = true;
@@ -2666,6 +2672,7 @@ function renderFirstLook(m) {
   if (m.state === 'ready') {
     firstLook = m;
     firstLookTicked = new Set(m.screen.groups.flatMap(g => g.rows).filter(r => r.ticked).map(r => r.key));
+    firstLookSendTicks();                    // the server's held ticks match the panel (same look)
     firstLookBusy = false;
     firstLookPending = null;
     $('first-look-confirm').hidden = true;
@@ -2686,6 +2693,7 @@ function renderFirstLook(m) {
   if (m.state === 'closed') {
     firstLook = null;
     firstLookTicked = new Set();
+    firstLookSendTicks();                    // no look on the panel now: sends nothing
     firstLookBusy = false;
     firstLookPending = null;
     $('first-look-popup').hidden = true;

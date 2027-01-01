@@ -109,6 +109,7 @@ import kb_embed        # the embedding server for meaning search, stopped when F
 import kb_store        # the saved choices of the mail first look, and the habit counts (kb_store.py)
 import kb_summaries    # habit summaries for 7 to 365 days, written by code from the counts; private (kb_summaries.py)
 import mail_first_look  # the mail first look: the last 30 days read once, the screen, the choices (mail_first_look.py)
+import mail_voice       # the spoken commands for the first look and the cleanup switch (mail_voice.py)
 import mail_rules       # the mail cleanup rules (M5): the run, the panel's questions and stops (mail_rules.py)
 
 HERE = Path(__file__).parent
@@ -333,7 +334,20 @@ MAIL_RULES_REQUEST = re.compile(
     r"|(?:mere )?(?:mail|email)s? ke niyam dikhao"
     r"|(?:mail|email)s? rules dikhao")
 FIRST_LOOK_MESSAGES = ("first_look_run", "first_look_save", "first_look_dismiss", "first_look_act",
-                       "first_look_confirm_yes")
+                       "first_look_confirm_yes", "first_look_ticks")
+# The spoken commands for the first look and the cleanup switch (mail_voice.py; spec 2027-01-01): the look must be open
+VOICE_LOOK_FIRST = ("Say \"look at my mail again\" first.", "पहले \"look at my mail again\" कहिए।")
+VOICE_MAIL_ASKS = ("first_look_voice", "mail_rules_on", "undo_voice")     # the yes or no questions of these commands (private turns)
+VOICE_UNDO_NONE = ("Nothing to put back.", "वापस करने के लिए कुछ नहीं है।")
+VOICE_HELLO = "Friday: check your identity to turn on mail cleanup."
+VOICE_SAVED = ("Saved your choices.", "आपके चुनाव सेव कर दिए।")
+VOICE_MAIL_ON = ("Mail cleanup is on.", "मेल क्लीनअप चालू है।")
+VOICE_MAIL_STAYS_OFF = ("Mail cleanup stays off.", "मेल क्लीनअप बंद ही रहेगा।")
+VOICE_HELLO_NO = ("Windows Hello isn't available, so mail cleanup stays off.",
+                  "Windows Hello उपलब्ध नहीं है, इसलिए मेल क्लीनअप बंद ही रहेगा।")
+VOICE_MAIL_OFF = ("Mail cleanup is off.", "मेल क्लीनअप बंद है।")
+VOICE_MAIL_ALREADY_ON = ("Mail cleanup is already on.", "मेल क्लीनअप पहले से चालू है।")
+VOICE_NOT_CHANGED = ("Not changed.", "कुछ नहीं बदला।")
 FIRST_LOOK_BUTTONS = ("trash", "archive", "tag")
 FIRST_LOOK_NAME = "first look"     # the announcement name of the spoken line (not stored, no toast)
 GROUP_SECONDS = 600                # a mail group session ("next" and the spoken actions on its group) lasts this long
@@ -1793,12 +1807,221 @@ class Friday:
         raw = msg.get("ticked")
         return {key for key in raw if isinstance(key, str)} if isinstance(raw, list) else set()
 
+    @staticmethod
+    def _set_ticks(held, ticked):
+        """The held screen's ticks for the rows that have an action. Nothing else is changed."""
+        for group in held["screen"]["groups"]:
+            for row in group["rows"]:
+                if row["action"]:
+                    row["ticked"] = row["key"] in ticked
+
+    def _take_ticks(self, msg):
+        """The HUD's tick state for the held look (a tick changed). Another look's id is ignored; nothing is saved."""
+        held = self.first_look
+        if held is not None and msg.get("look") == held["id"]:
+            self._set_ticks(held, self._ticked(msg))
+
+    @staticmethod
+    def _ticked_now(held):
+        """The keys ticked on the held screen now, saved or not (the voice commands use these)."""
+        return {row["key"] for group in held["screen"]["groups"] for row in group["rows"]
+                if row["action"] and row.get("ticked")}
+
+    def _first_look_save(self, held, ticked):
+        """The Save button and "save my mail choices": the ticks are kept as the choices. Worker thread."""
+        kb_store.save_choices(mail_first_look.choice_items(held["screen"], ticked))
+        mail_first_look.answered()
+        self._set_ticks(held, ticked)
+
+    async def _first_look_collect(self, job, *args):
+        """One first-look job for a voice turn: in a worker thread, under the mail job lock. Returns its messages for
+        the caller to send, or None when another mail job is running."""
+        if not self.mail_job_lock.acquire(blocking=False):
+            return None
+        out = []
+
+        def work():
+            try:
+                job(out.append, *args)
+            except mail_first_look.Stopped:
+                out.append(self._first_look_result("Stopped."))
+            except Exception as error:
+                log.error("First look action failed: %s", type(error).__name__)   # the type only
+                text = str(error) if isinstance(error, google_auth.GoogleError) else "I couldn't do that on Google."
+                out.append(self._first_look_result(text))
+        try:
+            await asyncio.to_thread(work)
+        finally:
+            self.mail_job_lock.release()
+        return out
+
+    async def _mail_voice(self, name, hindi):
+        """(spoken reply, question or None) for a voice command (mail_voice.py). Personal computer only. A move and the
+        cleanup switch open a yes or no and change nothing before it; save and off act at once."""
+        if not settings.is_personal():
+            return settings.off_text("Google"), None
+        if name == "cleanup_off":
+            await asyncio.to_thread(settings.save_mail_rules, False)
+            await self.send(self.settings_message())
+            return VOICE_MAIL_OFF[hindi], None
+        if name == "cleanup_on":
+            if not google_auth.can_change_mail():
+                return google_auth.CHANGE_TEXT, None
+            if settings.mail_rules():
+                return VOICE_MAIL_ALREADY_ON[hindi], None
+            text = ("मेल क्लीनअप चालू करूँ? तब Friday आपके नियमों से मेल खुद हटा या आर्काइव कर सकता है। हाँ या नहीं?" if hindi
+                    else "Turn on mail cleanup? Friday may then move mail by your rules, on its own. Yes or no?")
+            return text, {"text": text, "kind": "mail_rules_on", "query": "", "context": "", "pending": None,
+                          "hindi": hindi}
+        held = self.first_look
+        if held is None:
+            return VOICE_LOOK_FIRST[hindi], None
+        if name == "save":
+            await asyncio.to_thread(self._first_look_save, held, self._ticked_now(held))
+            await self.send({"type": "first_look", "state": "saved", "message": VOICE_SAVED[0]})
+            return VOICE_SAVED[hindi], None
+        if not google_auth.can_change_mail():
+            return google_auth.CHANGE_TEXT, None
+        messages = await self._first_look_collect(self._first_look_pick, held, name, self._ticked_now(held))
+        if messages is None:
+            return BUSY_MAIL_TEXT, None
+        spoken, question = None, None
+        for message in messages:
+            await self.send(message)
+            if message.get("type") == "first_look_confirm":
+                question = self._first_look_question(message, held, hindi)
+            elif message.get("type") == "google_result":
+                spoken = message.get("message")
+        if question is None:
+            return spoken or FIRST_LOOK_NOTHING, None
+        return question["text"], question
+
+    async def _undo_voice(self, scope, hindi):
+        """(spoken reply, question or None) for "undo last action" / "undo today's cleanup" (mail_voice.py). The table
+        opens as before (its Undo button stays). The question counts the batches that a yes would put back. Nothing
+        is changed here; no question when nothing is there to put back."""
+        if not settings.is_personal():
+            return settings.off_text("Google"), None
+        status = google_auth.status()
+        if status != "connected":
+            return ("Your Google sign-in has expired. Open Settings and connect Google again." if status == "expired"
+                    else "Google isn't connected. Open Settings and press Connect Google."), None
+        if not google_auth.can_change_mail():
+            return google_auth.CHANGE_TEXT, None
+        view, _, _ = await asyncio.to_thread(self._mail_open, "all")
+        await self.send(view)
+        batches, count = await asyncio.to_thread(mail_actions.pending_undo, scope)
+        if count == 0:
+            return VOICE_UNDO_NONE[hindi], None
+        text = (f"{count} मेल वापस करूँ? हाँ या नहीं।" if hindi
+                else f"Put back {counted(count, 'mail')}? Yes or no.")
+        return text, {"text": text, "kind": "undo_voice", "query": "", "context": "", "pending": None,
+                      "scope": scope, "batches": sorted(batches), "count": count, "hindi": hindi}
+
+    async def _undo_voice_answer(self, asked, yes):
+        """The yes to a spoken undo: puts back exactly the counted batches, under the mail job lock. Only yes acts."""
+        hindi = bool(asked.get("hindi"))
+        if not yes:
+            return VOICE_NOT_CHANGED[hindi], None, None
+        if not settings.is_personal():
+            return settings.off_text("Google"), None, None
+        if not google_auth.can_change_mail():
+            return google_auth.CHANGE_TEXT, None, None
+        if not self.mail_job_lock.acquire(blocking=False):
+            return BUSY_MAIL_TEXT, None, None
+        try:
+            self.mail_stop.clear()
+            text = await asyncio.to_thread(self._undo_voice_apply, asked)
+        finally:
+            self.mail_job_lock.release()
+        await self.send(self._mail_result(text))
+        return text, None, None
+
+    def _undo_voice_apply(self, asked):
+        """The undo of the counted batches (worker thread). The same wording as the Undo button."""
+        hindi = bool(asked.get("hindi"))
+        count, failed = mail_actions.undo(asked["scope"], should_stop=self.mail_stop.is_set,
+                                          batches=set(asked["batches"]))
+        self._store_private_action(private_items.undo_text(count))
+        if count == 0 and failed == 0:
+            text = VOICE_UNDO_NONE[hindi]
+        else:
+            text = f"{count} मेल वापस किए।" if hindi else f"Put back {counted(count, 'mail')}."
+            if failed:
+                text += f" {failed} could not be put back."
+        if self.mail_stop.is_set():
+            text += " Stopped."
+        return text
+
+    @staticmethod
+    def _first_look_question(message, held, hindi):
+        """The yes or no for a spoken move: the counts as the Confirm line gives them, and the pending Confirm's token."""
+        total, senders = message["total"], len(message["senders"])
+        trash = message["kind"] == "trash"
+        if hindi:
+            text = f"{total} मेल {senders} भेजने वाले से {'ट्रैश में डालूँ' if trash else 'आर्काइव करूँ'}? हाँ या नहीं।"
+        else:
+            text = (f"Move {counted(total, 'mail')} from {counted(senders, 'sender')} to Trash? Yes or no." if trash
+                    else f"Archive {counted(total, 'mail')} from {counted(senders, 'sender')}? Yes or no.")
+        return {"text": text, "kind": "first_look_voice", "query": "", "context": "", "pending": None,
+                "look": held["id"], "token": message["token"], "hindi": hindi}
+
+    async def _first_look_voice_answer(self, asked, yes):
+        """The yes or no to a spoken move. Only yes acts, and only when the look and the pending Confirm still are the
+        ones the question named. The Confirm is used once: a screen Confirm that ran first leaves nothing for a yes."""
+        hindi = bool(asked.get("hindi"))
+        pending, held = self.first_look_confirm, self.first_look
+        ours = pending is not None and pending["token"] == asked["token"]
+        if not yes:
+            if ours:
+                self.first_look_confirm = None           # a no clears the pending Confirm
+            return VOICE_NOT_CHANGED[hindi], None, None
+        if not settings.is_personal():
+            return settings.off_text("Google"), None, None
+        if not google_auth.can_change_mail():
+            return google_auth.CHANGE_TEXT, None, None
+        if not (ours and held is not None and held["id"] == asked["look"] and pending["look"] == asked["look"]):
+            return STALE_TEXT, None, None
+        self.first_look_confirm = None                    # one use
+        messages = await self._first_look_collect(self._first_look_apply, pending)
+        if messages is None:
+            self.first_look_confirm = pending             # busy: the Confirm waits, as it did
+            return BUSY_MAIL_TEXT, None, None
+        spoken = None
+        for message in messages:
+            await self.send(message)
+            if message.get("type") == "google_result":
+                spoken = message.get("message")
+        return spoken or "No mail was changed.", None, None
+
+    async def _mail_rules_voice_answer(self, asked, yes):
+        """The yes to "turn on mail cleanup?": a fresh Windows Hello check now (an earlier unlock does not count). Only
+        a verified check turns the switch on; any other answer leaves it off."""
+        hindi = bool(asked.get("hindi"))
+        if not yes:
+            return VOICE_MAIL_STAYS_OFF[hindi], None, None
+        if not settings.is_personal():
+            return settings.off_text("Google"), None, None
+        if not google_auth.can_change_mail():
+            return google_auth.CHANGE_TEXT, None, None
+        verdict = await asyncio.to_thread(winhello.verify, VOICE_HELLO)
+        if verdict == winhello.VERIFIED:
+            await asyncio.to_thread(settings.save_mail_rules, True)
+            await self.send(self.settings_message())
+            return VOICE_MAIL_ON[hindi], None, None
+        if verdict == winhello.UNAVAILABLE:
+            return VOICE_HELLO_NO[hindi], None, None
+        return VOICE_MAIL_STAYS_OFF[hindi], None, None
+
     async def first_look_hud(self, msg):
         """The first look's messages from the HUD. Each one must name the held look's id, else it is stale."""
+        kind = msg.get("type")
         if not settings.is_personal():           # refused with the Google sentence; nothing is read or changed
             await self.send(self._first_look_result(settings.off_text("Google")))
             return
-        kind = msg.get("type")
+        if kind == "first_look_ticks":           # a tick changed on the panel: kept for the voice commands, nothing else
+            self._take_ticks(msg)
+            return
         if kind == "first_look_run":
             self.start_first_look()          # while reading, a second request does nothing new
             return
@@ -1807,13 +2030,7 @@ class Friday:
             await self.send(self._first_look_result(STALE_TEXT))
             return
         if kind == "first_look_save":
-            ticked = self._ticked(msg)
-            await asyncio.to_thread(kb_store.save_choices, mail_first_look.choice_items(held["screen"], ticked))
-            await asyncio.to_thread(mail_first_look.answered)
-            for group in held["screen"]["groups"]:
-                for row in group["rows"]:
-                    if row["action"]:
-                        row["ticked"] = row["key"] in ticked
+            await asyncio.to_thread(self._first_look_save, held, self._ticked(msg))
             await self.send({"type": "first_look", "state": "saved", "message": "Saved your choices."})
         elif kind == "first_look_dismiss":
             await asyncio.to_thread(mail_first_look.answered)
@@ -3782,6 +3999,12 @@ class Friday:
             return await self._check_google_now(asked), local_chat.route_label("instant"), None
         if asked["kind"] == "mail_group":          # a spoken action on a mail group: only yes changes mail
             return await self._group_answer(asked, yes)
+        if asked["kind"] == "first_look_voice":    # a spoken move of the first look: only yes acts (mail_voice.py)
+            return await self._first_look_voice_answer(asked, yes)
+        if asked["kind"] == "mail_rules_on":       # the cleanup switch by voice: a fresh Windows Hello check after yes
+            return await self._mail_rules_voice_answer(asked, yes)
+        if asked["kind"] == "undo_voice":          # a spoken undo: only yes puts back the counted batches
+            return await self._undo_voice_answer(asked, yes)
         if asked["kind"] in ("send_claude", "claude") and not settings.is_personal():
             return settings.off_text("Claude"), None, None     # Claude is off here: nothing is sent or stored
         if asked["kind"] == "send_claude":
@@ -5151,7 +5374,7 @@ class Friday:
                     reply, answered_by, shown, ask_id = await self._portfolio_answer(asked, answer)
                 else:
                     reply, answered_by, shown = await self._answer_ask(asked, answer)
-                private = private or asked["kind"] in ("mail_group", "medicine", "check_google") + PORTFOLIO_ASKS   # group, medicine, offer and portfolio turns are private
+                private = private or asked["kind"] in ("mail_group", "medicine", "check_google") + PORTFOLIO_ASKS + VOICE_MAIL_ASKS   # group, medicine, offer, portfolio and voice mail turns are private
                 keep_focus = asked["kind"] in ("mail_group", "local", "send_claude") or (
                     asked["kind"] == "check_google" and asked["service"] == "mail")   # a mail action, a chat's yes or no, the mail offer
                 keep_private = asked["kind"] == "local" and bool(getattr(asked.get("pending"), "private", False))
@@ -5169,6 +5392,8 @@ class Friday:
                     tier, store_engine = 1, "instant"
                 if asked["kind"] in ("medicine", "check_google"):
                     tier, store_engine = 1, "instant"
+                if asked["kind"] in VOICE_MAIL_ASKS:     # the yes or no of a voice mail command: private, not counted
+                    tier, store_engine, portfolio_turn = 1, "instant", True
             elif ask_again:                      # Gemma's reply was rejected: the fixed line asks again, no model (_ask_again_due)
                 give_up = self._ask_again_step()
                 reply, tier, store_engine = (GIVE_UP_LINE if give_up else ASK_AGAIN_LINE), 1, "instant"
@@ -5241,6 +5466,27 @@ class Friday:
                 reply, tier = "Yes?", 1
                 listen_again = True
                 keep_focus = True                    # the name alone: the mail on the screen is still the one meant
+            elif not yes_only and (voice_undo := mail_voice.undo_command(text)) is not None:
+                # "undo last action" / "undo today's cleanup": the table opens, and a yes or no with the count is asked
+                private = True
+                store_engine = "instant"
+                answered_by = local_chat.route_label("instant")
+                tier = 1
+                portfolio_turn = True                # M5b: an undo is never counted
+                reply, question = await self._undo_voice(*voice_undo)
+                if question is not None:
+                    ask_id = self.asks.open(self._with_print(question))     # Yes and No on the line; 30 seconds
+            elif not yes_only and (voice_mail := mail_voice.command(text)) is not None:
+                # The spoken first-look and cleanup commands (mail_voice.py): private like the other mail requests, no
+                # model. A move or the cleanup switch asks yes or no first; only that yes changes anything.
+                private = True
+                store_engine = "instant"
+                answered_by = local_chat.route_label("instant")
+                tier = 1
+                portfolio_turn = True                # M5b: a mail command is never counted
+                reply, question = await self._mail_voice(*voice_mail)
+                if question is not None:
+                    ask_id = self.asks.open(self._with_print(question))     # Yes and No on the line; 30 seconds
             elif not yes_only and mail_rules_request(text):
                 # "show my mail rules": the panel opens on the screen; nothing from the rules goes into the reply or a model
                 private = True

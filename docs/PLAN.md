@@ -74,7 +74,7 @@ The automated tests fake Google, the brokers, the microphone and the models, so 
 | # | Check | State | Depends on | Needs from the owner |
 |---|---|---|---|---|
 | 0.1 | Choose **My personal computer**, then **Connect Google** | **done** 29 December; kept here because 0.2, 0.3 and 0.5 build on it | | |
-| 0.2 | The mail first look: senders in the right groups? Try Archive, then Undo | failed 29 December on a Hindi question (fixed in v0.2.50); mail counting is working; groups and Undo not checked | 0.1 | 15 minutes with your mail |
+| 0.2 | The mail first look: senders in the right groups? Try Archive, then Undo | failed 29 December on a Hindi question (fixed in v0.2.50); mail counting is working; groups and Undo not checked. Archive and Undo can also be done by voice (you still judge the groups on screen) | 0.1 | 15 minutes with your mail |
 | 0.3 | Set a reminder and see it on the phone | Hindi question failed 29 December (fixed in v0.2.50, v0.2.76); no reminder has been stored since, phone not checked | 0.1 | your phone |
 | 0.4 | Sign in with ChatGPT and ask one question by voice | not done: no ChatGPT call is in the usage log | | your ChatGPT sign-in |
 | 0.5 | "Do I have any new emails", Google connected and not | Google connected: **works** by voice in Hinglish (turn log, 29 and 30 December). Not connected: not tried | 0.1 | say it |

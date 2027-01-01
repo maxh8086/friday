@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.2.118 (branch `feat/voice-mail-actions`)
+
+- With the mail first look open you can say "save my mail choices", "trash their mail now" or "archive their mail now"; Friday says the count and asks yes or no.
+- "Turn mail cleanup on" (yes, then Windows Hello) and "turn mail cleanup off" work by voice.
+- "Undo last action" and "undo today's cleanup" now put mail back after a yes, instead of only pointing at the Undo button.
+
 ## v0.2.117 (branch `feat/calendar-tasks`)
 
 - Your to-do list is copied to the Friday calendar as all-day events, so your phone and other PCs see it. An all-day event added there joins the list, and deleting one ticks the task off.
