@@ -51,6 +51,29 @@ def test_ltd_equals_limited():
     assert news_rules.match(item, [EXAMPLE]) == EXAMPLE
 
 
+def test_coal_india_is_not_matched_by_a_word_of_it():
+    coal_india = Company("NSE:COALINDIA", "Coal India Limited")
+    item = _item(source="et", company="", scrip="", category="", text="Coal prices rise sharply this week")
+    assert news_rules.match(item, [coal_india]) is None
+    named = _item(company="Coal India Ltd", scrip="", category="")
+    assert news_rules.match(named, [coal_india]) == coal_india
+
+
+def test_different_names_do_not_compare_equal():
+    coal_india = Company("NSE:COALINDIA", "Coal India Limited")
+    assert news_rules.match(_item(company="Coal Ltd", scrip="", category=""), [coal_india]) is None
+
+
+def test_ampersand_and_and_are_alike():
+    tata = Company("NSE:TATA", "Tata & Sons Limited")
+    assert news_rules.match(_item(company="Tata and Sons Ltd", scrip="", category=""), [tata]) == tata
+
+
+def test_company_and_co_are_alike():
+    example = Company("NSE:EXCO", "Example Company Limited")
+    assert news_rules.match(_item(company="Example Co Ltd", scrip="", category=""), [example]) == example
+
+
 def test_nse_scrip_matches_the_symbol():
     assert news_rules.match(_item(company="Something Else", scrip="EXAMPLE"), [EXAMPLE]) == EXAMPLE
 

@@ -12,7 +12,10 @@ import hashlib
 import re
 from dataclasses import dataclass
 
-from instruments import normal_words
+WORD = re.compile(r"[a-z0-9&]+")
+STANDALONE_AMPERSAND = re.compile(r"(?<![a-z0-9])&(?![a-z0-9])")
+NAME_DROP = frozenset({"limited", "ltd", "the"})
+NAME_SAME = {"&": "and", "company": "co", "corporation": "corp", "corpn": "corp"}
 
 NOW = {"Outcome of Board Meeting", "Integrated Filing- Financial", "Dividend", "Bonus", "Stock split", "Buyback",
        "Public Announcement - Buyback of Shares", "Post Buyback Public Announcement", "Closure of Buy Back",
@@ -54,6 +57,14 @@ class Company:
     name: str
 
 
+def name_words(name):
+    """A company name's words for matching. Only limited, ltd and the are dropped: "India" and "Coal" stay, so
+    "Coal India Limited" is not "Coal". A standalone & is "and"; company is co; corporation and corpn are corp."""
+    text = STANDALONE_AMPERSAND.sub(" and ", str(name or "").lower())
+    words = [NAME_SAME.get(word, word) for word in WORD.findall(text)]
+    return [word for word in words if word not in NAME_DROP]
+
+
 def companies(holdings, watches, follows, known):
     """The owner's companies: the union of holding symbols, watch symbols (an iterable of symbols) and follows, each
     once. A name comes from the holding, then the confirmed company, then the follow. An entry with neither a name
@@ -76,10 +87,10 @@ def companies(holdings, watches, follows, known):
 
 def _et_mentions(name, text):
     """True when the name's words appear in order in the text, and the next word does not make it a longer name."""
-    words = normal_words(name)
+    words = name_words(name)
     if not words or (len(words) == 1 and (len(words[0]) < 4 or words[0] in ("bse", "nse"))):
         return False
-    text_words = normal_words(text)
+    text_words = name_words(text)
     size = len(words)
     for start in range(len(text_words) - size + 1):
         if text_words[start:start + size] == words:
@@ -99,10 +110,10 @@ def match(item, companies):
         for company in companies:
             if item.scrip and company.symbol == f"NSE:{item.scrip}":
                 return company
-        words = normal_words(item.company)
+        words = name_words(item.company)
         if words:
             for company in companies:
-                if normal_words(company.name) == words:
+                if name_words(company.name) == words:
                     return company
         return None
     if item.source == "et":

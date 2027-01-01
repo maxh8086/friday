@@ -101,7 +101,7 @@ def _when(source: str, raw: str) -> str:
     """ISO IST time for a feed's pubDate; "" when the text is not a date this reader knows."""
     if not raw:
         return ""
-    if source in ("nse", "nse_actions"):
+    if source in ("nse", "nse_actions", "bse"):
         try:
             return datetime.strptime(raw, "%d-%b-%Y %H:%M:%S").replace(tzinfo=IST).isoformat()
         except ValueError:
@@ -109,10 +109,6 @@ def _when(source: str, raw: str) -> str:
     try:
         return email.utils.parsedate_to_datetime(raw).astimezone(IST).isoformat()
     except (TypeError, ValueError, IndexError):
-        pass
-    try:
-        return datetime.strptime(raw, "%d %b %Y %H:%M:%S").replace(tzinfo=IST).isoformat()
-    except ValueError:
         return ""
 
 

@@ -35,7 +35,7 @@ BSE_SAMPLE = b"""<?xml version="1.0" encoding="UTF-8"?>
 <scripcode>599999</scripcode>
 <link>https://www.bseindia.com/xml-data/corpfiling/AttachLive/example.pdf</link>
 <description>Credit Rating- Revision</description>
-<pubDate>01 Jan 2027 10:15:00</pubDate>
+<pubDate>01-Jan-2027 06:17:30</pubDate>
 </item>
 </channel></rss>"""
 
@@ -78,6 +78,7 @@ def test_parse_bse_scrip():
     assert item.scrip == "599999"
     assert item.category == ""
     assert item.text == "Credit Rating- Revision"
+    assert item.at == "2027-01-01T06:17:30+05:30"
 
 
 def test_parse_et_cdata():
