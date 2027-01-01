@@ -100,6 +100,75 @@ def save(clips, path=None):
     google_auth._write_protected(Path(FILE if path is None else path), blob)
     return len(kept)
 
+SCAN_BLOCK = RATE // 10                       # 0.1 s: the block the microphone gives
+SCAN_DUE = RATE // 5                          # a check is due every 0.2 s of audio
+SCAN_WINDOWS = (int(0.6 * RATE), int(0.9 * RATE), int(1.2 * RATE))   # the clips matched, the longest last
+SCAN_LEVEL = 0.007                            # a window needs one 0.1 s block louder than this (rms)
+
+
+class Scanner:
+    """Matches the microphone during a reply against the saved sounds, on its own cadence (not after the barge-in
+    detector triggers). feed(block) keeps the last 1.2 s and says when a check is due; windows() copies the clips to
+    check; check(windows) is pure and safe in a worker thread; note() and take() keep the counts of one reply."""
+
+    def __init__(self, templates):
+        self.templates = list(templates)
+        self.buffer = np.zeros(0, np.float32)
+        self.pending = 0              # samples since the last due check
+        self.cut = False              # set once the reply has been cut by a match (mode "on")
+        self.checked = 0              # windows checked
+        self.best = NOT_COMPARABLE
+        self.matches = 0              # checks whose best window was closer than MATCH_DISTANCE
+
+    def feed(self, block):
+        """Adds a block of 16 kHz audio. True when a check is due."""
+        block = np.asarray(block, np.float32).ravel()
+        self.buffer = np.concatenate((self.buffer, block))[-SCAN_WINDOWS[-1]:]
+        self.pending += block.size
+        if self.pending < SCAN_DUE:
+            return False
+        self.pending %= SCAN_DUE
+        return True
+
+    def windows(self):
+        """Copies of the last 0.6, 0.9 and 1.2 s that the buffer is long enough for and that hold a loud 0.1 s block."""
+        out = []
+        for length in SCAN_WINDOWS:
+            if self.buffer.size < length:
+                continue
+            window = self.buffer[-length:].copy()
+            blocks = window[len(window) - (length // SCAN_BLOCK) * SCAN_BLOCK:].reshape(-1, SCAN_BLOCK)
+            if np.any(np.sqrt(np.mean(np.square(blocks), axis=1)) > SCAN_LEVEL):
+                out.append(window)
+        return out
+
+    def check(self, windows):
+        """The smallest distance from any of the windows to a saved sound. 99.0 when there is nothing to check."""
+        if not windows:
+            return NOT_COMPARABLE
+        return min(nearest(window, self.templates) for window in windows)
+
+    def note(self, distance, windows=1):
+        """Counts one check of `windows` windows that gave this distance."""
+        if windows <= 0:
+            return
+        self.checked += windows
+        self.best = min(self.best, distance)
+        if distance < MATCH_DISTANCE:
+            self.matches += 1
+
+    def take(self):
+        """The counts of this reply: {"windows", "best", "matches"}, or None when nothing was checked. Resets them
+        and the audio buffer."""
+        result = None
+        if self.checked:
+            result = {"windows": self.checked, "best": self.best, "matches": self.matches}
+        self.buffer = np.zeros(0, np.float32)
+        self.pending = 0
+        self.checked, self.best, self.matches = 0, NOT_COMPARABLE, 0
+        return result
+
+
 def load(path=None):
     """The saved sounds, as feature arrays. [] when the file is missing, unreadable or corrupt. Never raises."""
 
