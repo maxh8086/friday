@@ -72,3 +72,19 @@ Add to the sharing section:
 ```
 If you choose Zerodha for prices and sign in, the symbols of the companies you hold, watch or ask about are sent to Zerodha to read their prices. Friday only reads: she places no order and creates no alert in your broker account.
 ```
+
+## CDSL mail: companies to follow (proposed, not published)
+
+Publish only after the owner's yes.
+
+Add under "What Friday asks Google for":
+
+```html
+  <li><strong>Gmail, CDSL transaction mail:</strong> only if you say "import demat mails" and allow it, Friday reads mail from CDSL with the subject "Transactions In Your Demat Account" from the last year, and afterwards checks once a day for new ones. The mails are read by program code on your computer; no AI model reads them.</li>
+```
+
+In "What is kept", add:
+
+```
+From CDSL mail Friday keeps company names, ISINs, what you chose for each company and the ids of the mails already read. It keeps no quantity, amount, date or account number from them. These are kept on this computer and are part of the portfolio backup in your Drive, which is not encrypted.
+```
