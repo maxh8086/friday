@@ -17,11 +17,11 @@ PAUSE_SILENCE_SECONDS = 3.0     # after a pause, Friday waits this long for the 
 # Pause units, longest first so "hold on" and "no no" match before their parts. Each is a tuple of words.
 PAUSE_UNITS = (
     ("arey", "ruko"), ("are", "ruko"), ("अरे", "रुको"), ("hold", "on"), ("ek", "minute"), ("एक", "मिनट"),
-    ("ek", "second"), ("one", "second"), ("no", "no"),
-    ("wait",), ("stop",), ("ruko",), ("रुको",), ("sorry",), ("no",), ("nahi",), ("नहीं",),
+    ("ek", "second"), ("one", "second"), ("no", "no"), ("रुक", "जाओ"), ("रुक", "जा"), ("ruk", "jao"), ("ruk", "ja"),
+    ("wait",), ("stop",), ("ruko",), ("रुको",), ("रुक",), ("ruk",), ("sorry",), ("no",), ("nahi",), ("नहीं",),
 )
 YES_NO_UNITS = frozenset({("no", "no"), ("no",), ("nahi",), ("नहीं",)})
-FILLERS = frozenset({"arey", "are", "अरे", "ok", "okay", "haan", "हाँ", "please"})
+FILLERS = frozenset({"arey", "are", "अरे", "ok", "okay", "haan", "हाँ", "please", "यार", "yaar", "अब", "ab"})
 LEADING_FILLERS = frozenset({"sorry", "ok", "okay", "haan", "हाँ", "सॉरी", "please"})
 
 RESUME_PHRASES = frozenset({
