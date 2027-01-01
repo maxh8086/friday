@@ -49,7 +49,7 @@ How the pieces fit as of v0.2.2 (`main`). Diagrams are Mermaid and render on Git
 ```mermaid
 flowchart LR
   subgraph PC["This computer"]
-    HUD["Browser HUD<br/>hud/index.html<br/>http://localhost:8765"]
+    HUD["Browser HUD<br/>hud/next.html<br/>http://localhost:8765"]
     SRV["server.py<br/>FastAPI + Friday class<br/>one turn at a time"]
     MIC["Microphone<br/>sounddevice"]
     WAKE["wake.py<br/>wake word, small.en Whisper"]
@@ -363,9 +363,13 @@ Only the search count is logged for web search; search words and research topics
 
 ### Google (calendar and mail)
 
-Friday reads your calendar and mail, and changes mail only when you press a button or say yes to a spoken question. Delete means Trash. Mail text is never sent to Claude or ChatGPT. When you ask to have one person's mail explained, such as "explain Meera Kulkarni's mail" or "मीरा कुलकर्णी का ईमेल समझाओ", Friday reads that one mail (its plain text, at most 8,000 characters, never attachments or links) and the local model on this PC explains it in at most four sentences. Nothing from that text is saved, and a sign-in code or password mail is shown on the screen only. The local model on this PC may also read the sender and subject of mail that the fixed rules cannot sort into a group. Say a group name, such as "let's check banking mails first", to see one group of today's mail, or "skip these" to leave it as it is. While mail is on the screen, "read the second one", "the one about the electricity bill", "tell me more", "next one" and "archive it" refer to that mail (for 3 minutes; the action asks yes or no first). To learn your habits, Friday keeps each mail's sender and subject (never the text) on this computer, subjects for 90 days. It also keeps an encrypted list of what it changed, so it can undo, and the reminders you add.
+Friday reads your calendar and mail, and changes mail only when you press a button, say yes to a spoken question, or through a mail rule while "Clean up mail by my rules" is on. Delete means Trash. Mail text is never sent to Claude or ChatGPT. When you ask to have one person's mail explained, such as "explain Meera Kulkarni's mail" or "मीरा कुलकर्णी का ईमेल समझाओ", Friday reads that one mail (its plain text, at most 8,000 characters, never attachments or links) and the local model on this PC explains it in at most four sentences. Nothing from that text is saved, and a sign-in code or password mail is shown on the screen only. The local model on this PC may also read the sender and subject of mail that the fixed rules cannot sort into a group. Say a group name, such as "let's check banking mails first", to see one group of today's mail, or "skip these" to leave it as it is. While mail is on the screen, "read the second one", "the one about the electricity bill", "tell me more", "next one" and "archive it" refer to that mail (for 3 minutes; the action asks yes or no first). To learn your habits, Friday keeps each mail's sender and subject (never the text) on this computer, subjects for 90 days. It also keeps an encrypted list of what it changed, so it can undo, and the reminders you add.
 
 Friday counts what you do with mail (read, trash, archive, restore, replied) by sender and category, and those counts go into `data\memory.db`. That file is not encrypted. Say "forget about <sender>" to remove a sender, its mails and the counts about it; Friday asks yes or no first.
+
+When you nearly always delete or archive one sender's promotions or social mail, Friday asks whether to clean it up. A yes starts a 7-day preview, shown by "show my mail rules". Mail moves only while Settings "Clean up mail by my rules" is on (off by default). Restore a mail a rule moved and the rule pauses.
+
+Ask "what did I do this week?", "my habits for the last 30 days" or "पिछले 30 दिन की आदतें बताओ" for a summary of your mail, meetings and the people and projects you asked about (7, 30, 90, 180 or 365 days). It needs the private-items unlock and goes to no model.
 
 ### Portfolio quotes
 

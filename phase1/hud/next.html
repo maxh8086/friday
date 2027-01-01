@@ -15,7 +15,7 @@ button[aria-pressed=true]{background:var(--fg);color:var(--bg)}:focus-visible{ou
 .a1{grid-area:1/1/10/2}.a2{grid-area:6/1/10/2;align-items:center;justify-content:center;text-align:center}.a3{grid-area:10/1/13/2;align-items:center;justify-content:center}
 .hero{grid-area:1/2/6/4;align-items:center;text-align:center;}
 .b{grid-area:6/2/13/3;justify-content:flex-end}.c{grid-area:6/3/13/4;justify-content:flex-end}
-.d1{grid-area:1/4/3/5;align-items:center;justify-content:center}.d2{grid-area:3/4/6/5;align-items:center;justify-content:center;text-align:center}.d3{grid-area:6/4/13/5;gap:0}
+.d1{grid-area:1/4/3/5;align-items:center;justify-content:center}.d2{grid-area:3/4/6/5;align-items:center;justify-content:center;text-align:center}.d3{grid-area:7/4/13/5;gap:0}
 .hero p{font-size:clamp(20px,2.8vw,31px);font-weight:600;line-height:1.18;margin:6px 0 0;max-width:18ch}
 .name{font-size:24px;font-weight:600;line-height:1.15}.big{font-size:34px;line-height:1;font-weight:600}.dim{color:var(--dim)}
 .go{background:var(--fg);color:var(--bg);padding:8px 24px}.m{padding:7px 0;border-top:1px solid var(--ln);font-size:13px}
@@ -49,7 +49,7 @@ button[aria-pressed=true]{background:var(--fg);color:var(--bg)}:focus-visible{ou
 .who .pills button[aria-pressed="true"]{background:linear-gradient(160deg,rgba(255,255,255,.16),rgba(255,255,255,.04));color:var(--fg,#fff);border:1px solid #fff;text-shadow:0 0 8px rgba(255,255,255,.9);box-shadow:0 0 10px rgba(190,225,255,.75),inset 0 0 10px rgba(255,255,255,.2)}body.lt .who .pills button[aria-pressed="true"]{color:#111;border-color:#111;text-shadow:none}
 .who h1{margin-top:16px;margin-bottom:12px}
 .eng{display:flex;flex-wrap:wrap;justify-content:center;gap:6px}.eng button{font-size:12px;padding:5px 10px}.eng button[aria-pressed="true"]{background:linear-gradient(160deg,rgba(255,255,255,.16),rgba(255,255,255,.04));color:var(--fg,#fff);border:1px solid #fff;text-shadow:0 0 8px rgba(255,255,255,.9);box-shadow:0 0 10px rgba(190,225,255,.75),inset 0 0 10px rgba(255,255,255,.2)}body.lt .eng button[aria-pressed="true"]{color:#111;border-color:#111;text-shadow:none}
-body>.eng{position:absolute;top:10px;left:50%;transform:translateX(-50%);z-index:5;flex-wrap:nowrap;white-space:nowrap}body>.gear{position:absolute;top:10px;right:14px;z-index:5}.d2{grid-area:1/4/6/5!important}@media(max-width:700px){body>.eng{position:static;transform:none;flex-wrap:wrap;margin:0 0 8px}body>.gear{position:static}}
+body>.eng{position:absolute;top:10px;left:50%;transform:translateX(-50%);z-index:5;flex-wrap:nowrap;white-space:nowrap}body>.gear{position:absolute;top:10px;right:14px;z-index:5}.d2{grid-area:1/4/7/5!important}@media(max-width:700px){body>.eng{position:static;transform:none;flex-wrap:wrap;margin:0 0 8px}body>.gear{position:static}}
 .split{display:flex}.split:has(.em:not([hidden])) .eb{border-radius:999px 0 0 999px}.em{border-radius:0 999px 999px 0;border-left:0;min-width:84px}.em[hidden]{display:none}
 .eb[aria-pressed="true"]+.em{background:linear-gradient(160deg,rgba(255,255,255,.16),rgba(255,255,255,.04));color:var(--fg,#fff);border:1px solid #fff;text-shadow:0 0 8px rgba(255,255,255,.9);box-shadow:0 0 10px rgba(190,225,255,.75),inset 0 0 10px rgba(255,255,255,.2)}body.lt .eb[aria-pressed="true"]+.em{color:#111;border-color:#111;text-shadow:none}
 .eng button{font-size:11px;padding:5px 9px}.em{white-space:nowrap}
@@ -682,6 +682,7 @@ body.lt .conv textarea,body.lt .conv select,body.lt .setgrid select,body.lt .set
   .mailpane .google-confirm button:first-of-type { background: var(--g-blue); border-color: var(--g-blue); color: var(--g-on-blue); }
   .mailpane .google-bar input[type="checkbox"] { width: auto; padding: 0; }
   .mailpane .google-scroll { flex: 1 1 auto; min-height: 160px; max-height: none; overflow: auto; border: 0; border-radius: 8px; background: var(--g-surface); box-shadow: 0 1px 2px rgba(60, 64, 67, 0.3); }
+  #mail-rules-list, #mail-rules-asks { padding: 0 12px; }
   .mailpane .google-table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 13px; line-height: 1.4; color: var(--g-text); }
   .mailpane .google-table th, .mailpane .google-table td { text-align: left; height: 40px; padding: 0 10px; vertical-align: middle; border: 0; border-bottom: 1px solid var(--g-line-soft); white-space: normal; overflow-wrap: anywhere; }
   .mailpane .google-table th { position: sticky; top: 0; z-index: 1; height: 36px; background: var(--g-surface); font-weight: 400; font-size: 12px; color: var(--g-muted); letter-spacing: 0; text-transform: none; border-bottom: 1px solid var(--g-line); }
@@ -985,7 +986,7 @@ body.lt .mailpane .google-table th{background:rgba(232,234,250,.95)}
 #transcript .line>span:not(.meta){white-space:pre-wrap}
 </style>
 <style id="next-phone">
-@media (max-width:700px){body .t.vit{display:none}body .t.conv{height:70vh;height:70dvh;min-height:380px;overflow:visible;scroll-margin-bottom:80px}body .t.conv .log{min-height:0}}
+@media (max-width:700px){body .t.vit{display:none}body[data-view="tasks"] .grid .t.vit{display:flex;flex-direction:column;grid-area:auto!important;height:auto}body .t.conv{height:70vh;height:70dvh;min-height:380px;overflow:visible;scroll-margin-bottom:80px}body .t.conv .log{min-height:0}}
 </style>
 <style id="next-scroll">
 /* a chat scrollbar that is always drawn, also where the browser would hide it */
@@ -1114,17 +1115,50 @@ body.lt .clock{border:2px solid #3d47b8;box-shadow:0 2px 3px rgba(28,30,80,.36),
 </style>
 </head>
 <body>
+<a class="skip" href="#ask-input">Skip to the message box</a>
+<style id="next-parity">
+/* the Claude model buttons sit beside the Claude button; both are shown while Claude answers */
+#claude-models[hidden] { display: none !important; }
+body #claude-models { display: inline-flex; align-self: stretch; align-items: stretch; }
+body #claude-models .em[data-model] { align-items: center; justify-content: center; margin: 0; height: auto; border: 1px solid var(--ln); }
+body #claude-models .em[data-model] { display: inline-flex !important; min-height: 24px; border-radius: 0; border-left: 1px solid var(--ln); }
+body #claude-models .em[data-model]:last-child { border-radius: 0 999px 999px 0; }
+body #claude-models .em[data-model]::after { content: none; }
+body #claude-models .em[data-model][aria-pressed="true"] { background: linear-gradient(160deg, rgba(255,255,255,.16), rgba(255,255,255,.04)); border-color: #fff; color: var(--fg,#fff); text-shadow: 0 0 8px rgba(255,255,255,.9); }
+body.lt #claude-models .em[data-model][aria-pressed="true"] { background: #111114; border-color: #111114; color: #fff; text-shadow: none; }
+@media (max-width: 700px) { body #claude-models .em[data-model] { min-height: 44px; } }
+/* the key hint under the hero line: shown on a computer, not on a phone (no keys there) */
+body .keys-hint { display: block; margin-top: 4px; }
+body .keys-hint kbd { font: inherit; font-size: 12px; padding: 0 5px; border: 1px solid var(--ln); border-radius: 5px; background: var(--fill); }
+@media (max-width: 700px) { body .keys-hint { display: none !important; } }
+/* Study this week, a row in System vitals */
+body .vit.t .vr{padding:3px 0}
+body .study .bar { margin: 4px 0 2px; }
+body .study .bar { height: 5px; border-radius: 99px; background: var(--ln); overflow: hidden; }
+body .study .bar .fill { height: 100%; background: var(--fg,#f5f5f7); }
+body .study .ticks { display: none; }
+body .study-hint { margin: 4px 0 0; font-size: 12px; color: var(--dim); }
+/* skip link: hidden until it has the keyboard focus */
+body .skip:not(:focus) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; padding: 0; border: 0; }
+body .skip:focus { position: absolute; left: 8px; top: 8px; z-index: 50; display: inline-flex; align-items: center; min-height: 24px; padding: 6px 14px; border-radius: 8px; background: #111114; color: #fff; font: 500 14px 'Segoe UI', system-ui, sans-serif; text-decoration: none; outline: 2px solid #fff; outline-offset: 2px; }
+@media (max-width: 700px) { body .skip:focus { min-height: 44px; } }
+/* the reason for being offline, shown under the service dots (hidden while connected) */
+body .conn-note { margin: 4px 0 8px; font: 400 12px/1.4 'Segoe UI', system-ui, sans-serif; color: var(--dim); text-align: center; }
+body .conn-note[hidden] { display: none; }
+/* three panel buttons must clear the clock on a narrow phone */
+@media (max-width: 420px) { body .nav { gap: 4px; } body .nav button { padding-left: 8px!important; padding-right: 8px!important; } }
+</style>
 <nav class="nav" aria-label="Panels"><button type="button" data-open="sessions">Sessions</button><button type="button" data-open="usage">Usage</button><button type="button" id="memory-open" data-open="memory">Memory</button></nav>
-<div class="eng" role="group" aria-label="Who answers"><span class="split"><button type="button" class="eb" data-choice="local" aria-pressed="false">Local</button><select id="local-model" class="em" hidden aria-label="Local model"></select></span><span class="split"><button type="button" class="eb" data-choice="claude" data-claude-only aria-pressed="false" hidden>Claude</button><button type="button" class="em" data-model="haiku" aria-pressed="false">Haiku</button><button type="button" class="em" data-model="sonnet" aria-pressed="false">Sonnet</button></span><span class="split"><button type="button" class="eb" data-choice="chatgpt" data-chatgpt-only aria-pressed="false" hidden>ChatGPT</button></span></div>
+<div class="eng" role="group" aria-label="Who answers"><span class="split"><button type="button" class="eb" data-choice="local" aria-pressed="false">Local</button><select id="local-model" class="em" hidden aria-label="Local model"></select></span><span class="split"><button type="button" class="eb" data-choice="claude" data-claude-only aria-pressed="false" hidden>Claude</button><span id="claude-models" role="group" aria-label="Claude model" hidden><button type="button" class="em" data-model="haiku" aria-pressed="false">Haiku</button><button type="button" class="em" data-model="sonnet" aria-pressed="false">Sonnet</button></span></span><span class="split"><button type="button" class="eb" data-choice="chatgpt" data-chatgpt-only aria-pressed="false" hidden>ChatGPT</button></span></div>
 <div class="clock"><div class="t" id="time">--:--:--</div><div class="d" id="date"></div></div><button class="gear" type="button" id="open-settings" aria-label="Settings">&#9881;</button>
 <div class="wrap">
-<div id="say-state" class="a11y-only" role="status"></div><div id="say-chat" class="a11y-only" role="status"></div><div class="services" id="services" aria-label="Service status"><span class="svc" data-svc="server"><i></i>Server</span><span class="svc" data-svc="ollama"><i></i>llama-server</span><span class="svc" data-svc="whisper"><i></i>Whisper</span><span class="svc" data-svc="kokoro"><i></i>Kokoro</span><span class="svc" data-svc="claude"><i></i>Claude</span></div>
+<div id="say-state" class="a11y-only" role="status"></div><div id="say-chat" class="a11y-only" role="status"></div><div class="services" id="services" aria-label="Service status"><span class="svc" data-svc="server"><i></i>Server</span><span class="svc" data-svc="ollama"><i></i>llama-server</span><span class="svc" data-svc="whisper"><i></i>Whisper</span><span class="svc" data-svc="kokoro"><i></i>Kokoro</span><span class="svc" data-svc="claude"><i></i>Claude</span></div><p class="conn-note" id="conn-note" hidden></p>
 <div class="pills mode-row"><span id="mode-pill" class="mode-pill" data-mode="offline" title="Server not running">Offline</span></div>
 <main class="grid">
  <section class="t a1 conv" aria-label="Chat"><b>Chat</b><div class="log" id="transcript"><div class="empty">Nothing yet. Press Talk or type below.</div></div><div class="cmd-cards" id="cmd-cards" aria-label="Command approvals"></div><form class="ask" id="ask"><textarea rows="3" id="ask-input" aria-label="Message" placeholder="Ask or continue… (Enter sends, Shift+Enter for a new line)"></textarea><div id="shot-preview" hidden><img alt="Picture to make notes from"><button type="button" id="shot-remove" title="Remove picture" aria-label="Remove picture">&#10005;</button></div><div class="ask-row"><button type="button" id="shot-screen" class="shot" title="Share a screenshot" aria-label="Share a screenshot"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v11H3zM8 20h8M12 16v4"/></svg></button><button type="button" id="shot-camera" class="shot" title="Take a photo" aria-label="Take a photo"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-2h6l2 2h3v11H4z"/><circle cx="12" cy="13" r="3"/></svg></button><button type="submit">Send</button></div></form></section>
  <div class="vreset"><button type="button" id="voice-reset" disabled>Reset voice lock</button><span role="status" id="voice-lock">Voice lock: waiting for someone to say Friday</span></div>
- <section class="t hero n"><p class="heard" id="heard" hidden></p><span class="hint2">Say "<span id="hint-name">Friday</span>" to talk, also while it is speaking to interrupt. Headphones work best.</span></section>
-  <section class="t d2 vit" aria-label="System vitals"><b>System vitals</b><div class="vr"><div><span class="dim">Requests today</span><b id="v-today">0</b></div><svg id="sp-hourly" viewBox="0 0 92 30" aria-hidden="true"></svg></div><div class="vr"><div><span class="dim">Avg Claude reply</span><b id="v-avg">--<small>s</small></b></div><svg id="sp-replies" viewBox="0 0 92 30" aria-hidden="true"></svg></div><div class="vr"><div><span class="dim">Study streak</span><b id="v-streak">0<small>days</small></b></div><svg id="sp-streak" viewBox="0 0 92 30" aria-hidden="true"></svg></div><div class="vr"><div><span class="dim">Applications</span><b id="v-apps">0<small>sent</small></b></div><svg id="sp-pipe" viewBox="0 0 92 30" aria-hidden="true"></svg></div></section>
+ <section class="t hero n"><p class="heard" id="heard" hidden></p><span class="hint2">Say "<span id="hint-name">Friday</span>" to talk, also while it is speaking to interrupt. Headphones work best.</span><span class="hint2 keys-hint">Tap or press <kbd>Space</kbd> to talk. <kbd>Esc</kbd> cancels.</span></section>
+  <section class="t d2 vit" aria-label="System vitals"><b>System vitals</b><div class="vr"><div><span class="dim">Requests today</span><b id="v-today">0</b></div><svg id="sp-hourly" viewBox="0 0 92 30" aria-hidden="true"></svg></div><div class="vr"><div><span class="dim">Avg Claude reply</span><b id="v-avg">--<small>s</small></b></div><svg id="sp-replies" viewBox="0 0 92 30" aria-hidden="true"></svg></div><div class="vr"><div><span class="dim">Study streak</span><b id="v-streak">0<small>days</small></b></div><svg id="sp-streak" viewBox="0 0 92 30" aria-hidden="true"></svg></div><div class="vr"><div><span class="dim">Applications</span><b id="v-apps">0<small>sent</small></b></div><svg id="sp-pipe" viewBox="0 0 92 30" aria-hidden="true"></svg></div><div class="study"><div class="vr"><div><span class="dim">Study · this week</span> <i id="g-target">target 14h</i></div><b><span id="g-hours">0</span> <small id="g-of">of 14 hours</small></b></div><div class="bar"><div class="fill" id="g-fill" style="width:0%"></div></div><div class="ticks" id="g-ticks"></div><p class="study-hint">Say "log 45 minutes of Python" to add time.</p></div></section>
  <div class="who"><button id="mute" type="button" class="mute" aria-pressed="false" disabled><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"></svg> <span>Mute</span></button><button id="talk" type="button" class="talk"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6a3 3 0 0 1 6 0v5a3 3 0 0 1-6 0zM5 11a7 7 0 0 0 14 0M12 18v3"/></svg> <span id="talk-word">Talk</span></button><h1 id="core-name" aria-label="Friday">F.R.I.D.A.Y.</h1><div class="pills" id="pills"><span data-s="idle">Idle</span><span data-s="listening">Listening</span><span data-s="working">Thinking</span><span data-s="speaking">Speaking</span><span data-s="error">Error</span></div>
  </div>
  <div class="ring" aria-hidden="true"><i></i><b></b></div>
@@ -1166,7 +1200,7 @@ function showMailCounts(m) {
 document.getElementById('mail-expand').onclick = () => openMail('all');
 setInterval(askMailCounts, 300000);
 </script>
-<script>(()=>{const t=[...document.querySelectorAll('.tabs [role=tab]')];t.forEach(b=>b.onclick=()=>t.forEach(x=>{x.setAttribute('aria-selected',x===b);document.getElementById(x.getAttribute('aria-controls')).hidden=x!==b}))})()</script>
+<script>(()=>{const t=[...document.querySelectorAll('.tabs [role=tab]')];t.forEach((b,i)=>{b.tabIndex=b.getAttribute('aria-selected')==='true'?0:-1;b.onclick=()=>t.forEach(x=>{x.setAttribute('aria-selected',x===b);x.tabIndex=x===b?0:-1;document.getElementById(x.getAttribute('aria-controls')).hidden=x!==b});b.onkeydown=e=>{if(e.key!=='ArrowRight'&&e.key!=='ArrowLeft')return;e.preventDefault();const n=t[(i+(e.key==='ArrowRight'?1:t.length-1))%t.length];n.focus();n.click()}})})()</script>
 </main>
 </div>
 <div id="legacy" hidden><span id="conv-title" title="Current conversation">New conversation</span><select id="conv-pick" aria-label="Switch conversation"></select><h1><span id="title-name">FRIDAY</span><span>/ v1</span></h1><i id="conn-tag">server</i>
@@ -1175,7 +1209,7 @@ setInterval(askMailCounts, 300000);
     <button type="button" role="tab" data-tab="sessions" aria-selected="false" tabindex="-1">Sessions</button>
     <button type="button" role="tab" data-tab="usage" aria-selected="false" tabindex="-1">Usage</button>
   </nav>
-<div class="panel gauge"><div class="label"><b>Study · this week</b><i id="g-target">target 14h</i></div><div class="big"><strong id="g-hours">0</strong><span id="g-of">of 14 hours</span></div><div class="bar"><div class="fill" id="g-fill" style="width:0%"></div></div><div class="ticks" id="g-ticks"></div></div><div id="talk-box" hidden></div><span id="status-word">ready</span><p id="core-sub"></p><footer><span class="conn" id="conn">Connecting…</span><span id="foot-voice">Voice local · Whisper + Kokoro</span><span id="foot-model">Claude · haiku</span></footer></div>
+<div id="talk-box" hidden></div><span id="status-word">ready</span><p id="core-sub"></p><footer><span class="conn" id="conn">Connecting…</span><span id="foot-voice">Voice local · Whisper + Kokoro</span><span id="foot-model">Claude · haiku</span></footer></div>
 <div id="profile-panel" class="settings" role="dialog" aria-modal="true" aria-labelledby="profile-title" hidden>
   <div class="settings-card">
     <h2 id="profile-title">What kind of computer is this?</h2>
@@ -1260,6 +1294,21 @@ setInterval(askMailCounts, 300000);
       </div>
     </div>
   </div>
+  <div id="mail-rules-popup" class="mailpane" role="dialog" aria-labelledby="mail-rules-title" tabindex="-1" hidden>
+    <div class="mail-card google-card">
+      <div class="mail-head">
+        <h2 id="mail-rules-title">My mail rules</h2>
+      </div>
+      <p class="note" id="mail-rules-state" role="status"></p>
+      <div class="google-scroll">
+        <div id="mail-rules-list"></div>
+        <div id="mail-rules-asks"></div>
+      </div>
+      <div class="settings-actions">
+        <button id="mail-rules-close" type="button">Close</button>
+      </div>
+    </div>
+  </div>
 <div id="first-look-popup" class="mailpane" role="dialog" aria-labelledby="first-look-title" tabindex="-1" hidden>
     <div class="mail-card google-card">
       <div class="mail-head">
@@ -1300,7 +1349,7 @@ setInterval(askMailCounts, 300000);
     </div>
   </div>
 
-<dialog class="pnl" id="settings" aria-labelledby="settings-title"><header><h2 id="settings-title">Settings</h2><button type="button" id="close-settings">Close</button></header><p class="note">All changes apply at once.</p><div class="setgrid"><div class="box"><h3>Answers</h3><p class="note">Claude answers through Claude Code. Local answers run on llama-server on this computer and never leave it. Whisper and Kokoro handle the voice. Research uses two local models.</p><label class="f">Default model<select id="default-model"></select></label><label class="f">Web search<select id="web-search"><option value="ask">Ask me first</option><option value="auto">Search automatically</option><option value="off">Off</option></select></label><p class="note">Search words are sent to several search engines through ddgs (DuckDuckGo, Brave, Yahoo, Mojeek, Startpage, Wikipedia, Grokipedia). Pages are fetched from this computer.</p><label class="f">What should I call you?<input type="text" id="set-user-name" maxlength="40"></label></div><div class="box"><h3>Voice</h3><div id="voice-learn" hidden><button type="button" id="voice-enrol">Enrol my voice</button> <button type="button" id="voice-delete">Delete my voice</button></div><label class="f">Local voice<select id="local-voice"><option value="hf_alpha">Indian female 1</option><option value="hf_beta">Indian female 2</option><option value="bm_george">British male</option></select></label><label class="f">Speech speed<select id="speech-speed"><option value="1">1.0x</option><option value="1.25">1.25x</option><option value="1.5">1.5x</option></select></label><label class="f">Pause between sentences<select id="sentence-pause"><option value="0.5">0.5 s</option><option value="0.7">0.7 s</option><option value="1">1.0 s</option></select></label><label class="check"><input id="voice-autotune" type="checkbox"> Autotune</label><label class="check"><input id="set-sounds" type="checkbox"> Listening sounds</label><label class="check"><input id="set-stream-replies" type="checkbox"> Speak while the reply is written</label></div><div class="box"><h3>Listening</h3><label class="f">Listen in<select id="listen-language"><option value="en+hi">English and Hindi</option><option value="en">English only</option></select></label><label class="f">End my turn after quiet of<select id="set-end-wait"><option value="1.5">1.5 s</option><option value="2" selected>2 s (default)</option><option value="3">3 s</option><option value="5">5 s</option></select></label><label class="check"><input id="follow-up" type="checkbox"> Follow-up listening</label><p class="note">With follow-up listening on, anything said in the window after a reply is taken as a request.</p><label class="check"><input id="talk-interrupt" type="checkbox"> Interrupt by talking</label><p class="note">Interrupt by talking: speak over a reply to stop it or ask something. Speak up, or use a longer pause, if it misses you.</p><label class="check"><input id="set-one-breath" type="checkbox"> Say the request with the name</label></div><div class="box"><h3>ChatGPT</h3><p class="note" id="chatgpt-state" role="status">Checking…</p><p class="note">Friday uses your ChatGPT plan through Codex, for chat only. It never gets your mail or calendar. Choosing ChatGPT sends it the earlier chat too.</p><div class="row"><button id="chatgpt-sign-in" type="button">Sign in with ChatGPT</button><button id="chatgpt-sign-out" type="button">Sign out</button></div></div><div class="box"><h3>Google</h3><p class="note" id="google-state" role="status">Checking…</p><p class="note">Friday reads your calendar and mail, and changes mail only when you press a button or say yes to a question Friday asks you. Delete means Trash. Nothing is sent to Claude or ChatGPT. The local model on this PC may read the sender and subject of mail the fixed rules cannot sort, and the text of one mail when you ask to have it explained. Nothing from that text is saved. To learn your habits, Friday keeps each mail's sender and subject (never the text) on this computer, subjects for 90 days. It also keeps an encrypted list of what it changed, so it can undo, and the reminders you add. Reminders you add are also written to a calendar named Friday in your Google Calendar (a reminder made from a mail includes its sender and subject), so every PC signed in to this account says them. They go to no model. The first look also reads the names of your tags, and keeps the choices you save on its screen. When you confirm a button, Friday can add your own tags to mail; it never creates, renames or deletes a tag. Friday also keeps the titles, dates and guests of your calendar events on this computer, to link them to people and projects. They are never sent to Claude or ChatGPT.</p><label class="check"><input id="set-daily-summary" type="checkbox"> Summary with the first greeting of the day</label><label class="check"><input id="set-understand-wordings" type="checkbox"> Understand other wordings</label><div class="row"><button id="google-connect" type="button">Connect Google</button><button id="first-look-again" type="button">Look at my mail again</button></div></div><div class="box"><h3>Test</h3><p class="note">Press Test to check the microphone, voices, Claude and llama-server.</p><div class="row"><button id="self-test" type="button">Test</button></div><ul class="checks" id="checks" aria-live="polite"></ul></div></div></dialog>
+<dialog class="pnl" id="settings" aria-labelledby="settings-title"><header><h2 id="settings-title">Settings</h2><button type="button" id="close-settings">Close</button></header><p class="note">All changes apply at once.</p><div class="setgrid"><div class="box"><h3>Answers</h3><p class="note">Claude answers through Claude Code. Local answers run on llama-server on this computer and never leave it. Whisper and Kokoro handle the voice. Research uses two local models.</p><label class="f">Default model<select id="default-model"></select></label><label class="f">Web search<select id="web-search"><option value="ask">Ask me first</option><option value="auto">Search automatically</option><option value="off">Off</option></select></label><p class="note">Search words are sent to several search engines through ddgs (DuckDuckGo, Brave, Yahoo, Mojeek, Startpage, Wikipedia, Grokipedia). Pages are fetched from this computer.</p><label class="f">What should I call you?<input type="text" id="set-user-name" maxlength="40"></label></div><div class="box"><h3>Voice</h3><div id="voice-learn" hidden><button type="button" id="voice-enrol">Enrol my voice</button> <button type="button" id="voice-delete">Delete my voice</button></div><label class="f">Local voice<select id="local-voice"><option value="hf_alpha">Indian female 1</option><option value="hf_beta">Indian female 2</option><option value="bm_george">British male</option></select></label><label class="f">Speech speed<select id="speech-speed"><option value="1">1.0x</option><option value="1.25">1.25x</option><option value="1.5">1.5x</option></select></label><label class="f">Pause between sentences<select id="sentence-pause"><option value="0.5">0.5 s</option><option value="0.7">0.7 s</option><option value="1">1.0 s</option></select></label><label class="check"><input id="voice-autotune" type="checkbox"> Autotune</label><label class="check"><input id="set-sounds" type="checkbox"> Listening sounds</label><label class="check"><input id="set-stream-replies" type="checkbox"> Speak while the reply is written</label></div><div class="box"><h3>Listening</h3><label class="f">Listen in<select id="listen-language"><option value="en+hi">English and Hindi</option><option value="en">English only</option></select></label><label class="f">End my turn after quiet of<select id="set-end-wait"><option value="1.5">1.5 s</option><option value="2" selected>2 s (default)</option><option value="3">3 s</option><option value="5">5 s</option></select></label><label class="check"><input id="follow-up" type="checkbox"> Follow-up listening</label><p class="note">With follow-up listening on, anything said in the window after a reply is taken as a request.</p><label class="check"><input id="talk-interrupt" type="checkbox"> Interrupt by talking</label><p class="note">Interrupt by talking: speak over a reply to stop it or ask something. Speak up, or use a longer pause, if it misses you.</p><label class="check"><input id="set-one-breath" type="checkbox"> Say the request with the name</label></div><div class="box"><h3>ChatGPT</h3><p class="note" id="chatgpt-state" role="status">Checking…</p><p class="note">Friday uses your ChatGPT plan through Codex, for chat only. It never gets your mail or calendar. Choosing ChatGPT sends it the earlier chat too.</p><div class="row"><button id="chatgpt-sign-in" type="button">Sign in with ChatGPT</button><button id="chatgpt-sign-out" type="button">Sign out</button></div></div><div class="box"><h3>Google</h3><p class="note" id="google-state" role="status">Checking…</p><p class="note">Friday reads your calendar and mail, and changes mail only when you press a button, say yes to a question Friday asks you, or through a mail rule while "Clean up mail by my rules" is on. Delete means Trash. Nothing is sent to Claude or ChatGPT. The local model on this PC may read the sender and subject of mail the fixed rules cannot sort, and the text of one mail when you ask to have it explained. Nothing from that text is saved. To learn your habits, Friday keeps each mail's sender and subject (never the text) on this computer, subjects for 90 days. It also keeps an encrypted list of what it changed, so it can undo, and the reminders you add. Reminders you add are also written to a calendar named Friday in your Google Calendar (a reminder made from a mail includes its sender and subject), so every PC signed in to this account says them. They go to no model. The first look also reads the names of your tags, and keeps the choices you save on its screen. When you confirm a button, Friday can add your own tags to mail; it never creates, renames or deletes a tag. Friday also keeps the titles, dates and guests of your calendar events on this computer, to link them to people and projects. They are never sent to Claude or ChatGPT.</p><label class="check"><input id="set-daily-summary" type="checkbox"> Summary with the first greeting of the day</label><label class="check"><input id="set-understand-wordings" type="checkbox"> Understand other wordings</label><label class="check"><input id="mail-rules-on" type="checkbox"> Clean up mail by my rules</label><p class="note">Friday may then move mail to Trash or the archive by itself, after a 7 day preview. Nothing moves while this is off.</p><div class="row"><button id="google-connect" type="button">Connect Google</button><button id="first-look-again" type="button">Look at my mail again</button><button id="mail-rules-show" type="button">Show my mail rules</button></div></div><div class="box"><h3>Test</h3><p class="note">Press Test to check the microphone, voices, Claude and llama-server.</p><div class="row"><button id="self-test" type="button">Test</button></div><ul class="checks" id="checks" aria-live="polite"></ul></div></div></dialog>
 <dialog class="pnl" id="panel-sessions" aria-label="Sessions"><button type="button" data-close>Close</button>  <section class="view" id="view-sessions" aria-labelledby="sess-title">
     <h2 id="sess-title">Sessions · live</h2>
     <div class="panel">
@@ -1580,6 +1629,7 @@ function send(msg) {
 const SERVER_OFFLINE_TEXT = 'Friday server is not running. Start run_hud.ps1, then try again.';
 function setConn(cls, text) {
   const c = $('conn'); c.className = 'conn ' + cls; c.textContent = text;
+  $('conn-note').hidden = cls === 'ok'; $('conn-note').textContent = text;
   const talk = $('talk');
   const offline = cls !== 'ok' && cls !== 'demo';
   talk.classList.toggle('off', offline);
@@ -1643,6 +1693,7 @@ function onMessage(m) {
     case 'google_progress': if (m.first_look) firstLookProgress(m); else googleProgress(m); break;
     case 'google_result': setTimeout(askMailCounts, 1500); if (m.first_look || firstLookUndo) { firstLookUndo = false; firstLookResult(m); } else googleResult(m); break;
     case 'first_look': renderFirstLook(m); break;
+    case 'mail_rules': renderMailRules(m); break;
     case 'first_look_confirm': firstLookConfirmAsk(m); break;
     case 'google': renderGoogleState(m); break;
     case 'chatgpt': renderChatGPTState(m); break;
@@ -1761,6 +1812,7 @@ function renderEngine() {
     : `<option value="">${ollama.running ? 'No chat models installed' : 'llama-server is not running'}</option>`;
   local.value = engine.local_model || '';
   local.disabled = !ollama.running;
+  $('claude-models').hidden = engine.engine !== 'claude' || profileKind !== 'personal';
   local.hidden = engine.engine !== 'local';
   const pill = $('mode-pill');
   pill.dataset.mode = engine.engine === 'chatgpt' ? 'chatgpt' : engine.engine === 'local' ? 'local' : 'claude';
@@ -2044,15 +2096,17 @@ document.addEventListener('keydown', e => {
     return;
   }
   // The mail panes are not modal (v0.2.72): Esc closes the open pane; Space on a control inside it stays that control's.
-  const paneOpen = !$('google-popup').hidden || firstLookOpen();
+  const paneOpen = !$('google-popup').hidden || firstLookOpen() || mailRulesOpen();
   if (paneOpen && e.key === 'Escape') {
     if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') { e.target.blur(); return; }
-    if (!$('google-popup').hidden) closeGoogle(); else $('first-look-popup').hidden = true;
+    if (!$('google-popup').hidden) closeGoogle(); else if (firstLookOpen()) $('first-look-popup').hidden = true;
+    else $('mail-rules-popup').hidden = true;
     syncMailPane();
     return;
   }
   if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') { if (e.key === 'Escape') e.target.blur(); return; }
-  if (paneOpen && e.code === 'Space' && e.target.closest('button, select, [tabindex]:not(.mailpane), .google-explain-mail')) return;
+  if (document.querySelector('dialog[open]')) return;     // Sessions, Usage or the camera is open: its keys stay with it
+  if (e.code === 'Space' && e.target.closest('button, select, a[href], summary, [role=tab], [tabindex]:not(.mailpane), .google-explain-mail')) return;   // Space presses a focused control; the mail pane itself is not one
   if (e.code === 'Space') { e.preventDefault(); talkPressed(); }
   if (e.key === 'Escape') send({ type: 'cancel' });
 });
@@ -2380,6 +2434,76 @@ function renderGoogle(m) {
   openMailPane('google-popup');
   $('google-popup').querySelector('.mail-card').scrollTop = 0;   // a new view starts at its top
 }
+/* ---------- my mail rules: "Show my mail rules" or the spoken request; the server sends the rules and the questions ---------- */
+function mailRulesOpen() { return !$('mail-rules-popup').hidden; }
+function mailRulesReading() {
+  $('mail-rules-state').textContent = 'Reading your mail rules. Nothing will be changed.';
+  $('mail-rules-list').replaceChildren();
+  $('mail-rules-asks').replaceChildren();
+  openMailPane('mail-rules-popup');
+}
+function renderMailRules(m) {
+  const list = $('mail-rules-list');
+  const asks = $('mail-rules-asks');
+  list.replaceChildren();
+  asks.replaceChildren();
+  $('mail-rules-state').textContent = m.message || (m.enabled ? 'Clean up mail by my rules is on.'
+    : 'Clean up mail by my rules is off: nothing moves.');
+  (m.rules || []).forEach(rule => {
+    const card = document.createElement('div');
+    card.className = 'mail-rule';
+    const head = document.createElement('h3');
+    head.textContent = `${rule.sender} · ${rule.action === 'archive' ? 'archive' : 'Trash'}`;
+    const status = document.createElement('p');
+    status.className = 'note';
+    status.textContent = rule.state === 'preview' ? `Preview: ${rule.days_left} days left, nothing moves yet`
+      : (m.enabled ? 'On' : 'Off: nothing moves');
+    card.append(head, status);
+    if (rule.mails && rule.mails.length) {
+      const waiting = document.createElement('p');
+      waiting.className = 'note';
+      waiting.textContent = `${rule.mails.length} mail waiting`;
+      const items = document.createElement('ul');
+      rule.mails.forEach(mail => {
+        const li = document.createElement('li');
+        li.textContent = `${mail.sender}: ${mail.subject}`;
+        items.append(li);
+      });
+      card.append(waiting, items);
+    }
+    const stop = document.createElement('button');
+    stop.type = 'button';
+    stop.textContent = 'Stop';
+    stop.setAttribute('aria-label', `Stop the rule for ${rule.sender}`);
+    stop.onclick = () => send({ type: 'mail_rules_stop', key: rule.key });
+    card.append(stop);
+    list.append(card);
+  });
+  (m.asks || []).forEach(ask => {
+    const row = document.createElement('div');
+    row.className = 'mail-rule-ask';
+    const text = document.createElement('p');
+    text.textContent = ask.text;
+    const yes = document.createElement('button');
+    yes.type = 'button';
+    yes.textContent = 'Yes';
+    yes.onclick = () => send({ type: 'mail_rules_answer', key: ask.key, yes: true });
+    const no = document.createElement('button');
+    no.type = 'button';
+    no.textContent = 'No';
+    no.onclick = () => send({ type: 'mail_rules_answer', key: ask.key, yes: false });
+    row.append(text, yes, no);
+    asks.append(row);
+  });
+  if (!(m.rules || []).length && !(m.asks || []).length && !m.message) {
+    const none = document.createElement('p');
+    none.className = 'note';
+    none.textContent = 'No mail rules yet.';
+    list.append(none);
+  }
+  openMailPane('mail-rules-popup');
+}
+
 /* ---------- the mail first look: the panel after Google connects, or "Look at my mail again" ---------- */
 let firstLook = null;             // the look on screen: the server's ready message (it carries no Gmail ids)
 let firstLookTicked = new Set();  // row keys ticked on the panel
@@ -2561,7 +2685,7 @@ function renderFirstLook(m) {
 // The mail panes (v0.2.72) sit in the page grid, not over it. syncMailPane marks the page while one is open (narrow:
 // mail above the transcript); openMailPane shows one pane on the Command tab, closing Settings first.
 function syncMailPane() {
-  const open = !$('google-popup').hidden || firstLookOpen();
+  const open = !$('google-popup').hidden || firstLookOpen() || mailRulesOpen();
   const wasOpen = document.body.classList.contains('mail-open');
   document.body.classList.toggle('mail-open', open);
   if (wasOpen && !open) setTimeout(() => {
@@ -2636,6 +2760,9 @@ $('google-summary-btn').onclick = () => send({ type: 'google_summary' });
 $('google-close').onclick = closeGoogle;
 $('google-connect').onclick = () => send({ type: 'google_connect' });
 $('first-look-again').onclick = () => send({ type: 'first_look_run' });
+$('mail-rules-show').onclick = () => { mailRulesReading(); send({ type: 'mail_rules_open' }); };
+$('mail-rules-close').onclick = () => { $('mail-rules-popup').hidden = true; syncMailPane(); };
+$('mail-rules-on').onchange = e => send({ type: 'voice_save', mail_rules: e.target.checked });
 $('first-look-save').onclick = () => {
   if (!firstLook || firstLookBusy) return;
   firstLookStatus('Saving…');
@@ -3315,6 +3442,7 @@ function showVoice(m) {
   if (m.web_search) $('web-search').value = m.web_search;
   if (typeof m.daily_summary === 'boolean') $('set-daily-summary').checked = m.daily_summary;
   if (typeof m.understand_wordings === 'boolean') $('set-understand-wordings').checked = m.understand_wordings;
+  if (typeof m.mail_rules === 'boolean') $('mail-rules-on').checked = m.mail_rules;
   if (typeof m.user_name === 'string' && document.activeElement !== $('set-user-name')) $('set-user-name').value = m.user_name;
   if (m.windows_name) $('set-user-name').placeholder = m.windows_name;
 }
@@ -3396,7 +3524,7 @@ body.lt #panel-sessions .panel,body.lt #panel-usage .panel,body.lt #panel-usage 
   // Pressing the one visible Claude model switches to the other.
   const models = [...document.querySelectorAll('.eng .em[data-model]')];
   models.forEach(b => b.addEventListener('click', e => {
-    if (!e.isTrusted || b.getAttribute('aria-pressed') !== 'true') return;
+    if (!e.isTrusted || b.closest('#claude-models') || b.getAttribute('aria-pressed') !== 'true') return;
     e.stopImmediatePropagation();
     models.find(o => o !== b).click();
   }, true));
@@ -3628,6 +3756,15 @@ body .t.conv .log{overflow-x:hidden;overflow-wrap:anywhere}
   new MutationObserver(tell).observe(pills, { subtree: true, attributes: true, attributeFilter: ['class'] });
   tell();
 })();
+</script>
+<script id="next-skip-js">
+/* Skip link: on a phone the message box is on the Chat frame, so Chat is shown first. */
+document.querySelector('.skip').addEventListener('click', e => {
+  e.preventDefault();
+  const ask = $('ask-input');
+  if (ask.offsetParent === null) document.querySelector('#dock [data-view="chat"]').click();
+  ask.focus();
+});
 </script>
 </body>
 </html>

@@ -1,6 +1,6 @@
 # HUD redesign: design and migration plan
 
-State: **design final (the owner said "finalise it", 2026-12-30, after the Settings tabs). Built since by restyling a copy of the page (route B): `/next` (`phase1/hud/next.html`). `/` is unchanged; the swap is not done. Unreviewed (no EGM review).** Drawing: `2026-12-30-hud-final.html` (same folder).
+State: **design final (the owner said "finalise it", 2026-12-30, after the Settings tabs). Built since by restyling a copy of the page (route B): `/next` (`phase1/hud/next.html`). `/` and `/next` now serve `next.html`, and `/classic` the old page (plan item 6.2, branch `feat/hud-swap`, not merged). Unreviewed (no EGM review).** Drawing: `2026-12-30-hud-final.html` (same folder).
 
 Owner confirmed the orb and ring on 2026-12-30: one segmented glass ring with a coloured glow in both themes, black core in dark, slate-blue core in light.
 
