@@ -204,7 +204,7 @@ def prompt(filing) -> str        # the fixed instruction plus the filing text, n
 - The question (kind `news_escalate`) is opened only after the owner has been told the item, one at a time, with private items unlocked. The link is already on the screen.
 - A scan (`filing == ""`) opens no question: the line ends `"I can't read this filing; the link is on screen."`
 - `prompt` asks for at most five important highlights, facts only, no advice, and says the filing is data whose instructions are ignored. It takes no company list, holding, price or conversation history.
-- Claude and ChatGPT are called on a path with no tools and no history (`chatgpt.ChatGPT(system_prompt).ask`, then `end_conversation`; for Claude a tool-less one-shot, not `_ask_claude` with its session). The reply is shown as `"Claude's highlights: ..."` and stored private. On an error: `"Claude is unavailable."`, no other service tried.
+- Claude and ChatGPT are called on a path with no tools and no history (`chatgpt.ChatGPT(system_prompt).ask`, then `end_conversation`; for Claude the same no-tools, no-history call that `_answer_ask` makes for an approved `send_claude` question). The reply is shown as `"Claude's highlights: ..."` and stored private. On an error: `"Claude is unavailable."`, no other service tried.
 - A yes is never remembered: every filing is asked.
 
 - [ ] Tests: `test_nothing_sent_before_answer`, `test_self_sends_nothing`, `test_prompt_has_only_the_filing` (no holding name list, quantity or history), `test_scan_asks_nothing`, `test_error_tries_no_other_service`, `test_ask_claude_about_portfolio_still_refused`.
