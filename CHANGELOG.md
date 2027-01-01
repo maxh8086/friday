@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.2.135 (branch `fix/test-checks-frame-wrap`)
+
+- Constrained `.setgrid > .box` (`min-width: 0; max-width: 100%`) and added `word-break: break-word` / `overflow-wrap: anywhere` on `#checks` items in `next.html` so Test tab responses wrap cleanly inside the Settings frame.
+
 ## v0.2.134 (branch `fix/offline-button-glow`)
 
 - Disabled glow (`box-shadow`, `text-shadow`, and icon drop-shadow) on both **Offline** (`#talk.off`) and **Mute** (`#mute`) when offline in both dark and light themes, and reset the Mute button (`setMuted(false)`) in `goOffline()` on start/disconnect.

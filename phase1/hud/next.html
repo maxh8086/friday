@@ -219,7 +219,7 @@ body.lt .setgrid select,body.lt .setgrid input[type=text],body.lt .setgrid input
 .settabs button{font-size:13px;text-align:left;padding:9px 14px}
 body dialog.pnl .settabs button[aria-selected="true"]{border-color:#fff;box-shadow:0 0 10px rgba(190,225,255,.75),inset 0 0 10px rgba(255,255,255,.2)}
 body.lt dialog.pnl .settabs button[aria-selected="true"]{border-color:#111;box-shadow:none}
-.setgrid>.box{grid-column:2;grid-row:1}.setgrid>.box[hidden]{display:none}
+.setgrid>.box{grid-column:2;grid-row:1;min-width:0;max-width:100%;box-sizing:border-box}.setgrid>.box[hidden]{display:none}
 @media(max-width:640px){.setgrid{grid-template-columns:minmax(0,1fr)}.settabs{grid-row:1;flex-direction:row;overflow-x:auto;padding-bottom:4px}.settabs button{flex:none}.setgrid>.box{grid-column:1;grid-row:2}}
 </style>
 <style id="next-app">
@@ -573,15 +573,16 @@ body.lt .conv textarea,body.lt .conv select,body.lt .setgrid select,body.lt .set
   .actions button:hover { border-color: rgba(var(--accent), 0.7); background: rgba(var(--accent), 0.08); }
   .actions button:disabled { opacity: 0.4; cursor: default; }
   
-  .checks { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-direction: column; gap: 7px; font-size: 10.5px; }
-  .checks li { display: grid; grid-template-columns: 8px 74px minmax(0, 1fr); gap: 8px; align-items: baseline; color: var(--text); }
+  .checks { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-direction: column; gap: 7px; font-size: 10.5px; min-width: 0; max-width: 100%; }
+  .checks li { display: grid; grid-template-columns: 8px 74px minmax(0, 1fr); gap: 8px; align-items: baseline; color: var(--text); min-width: 0; max-width: 100%; }
   .checks li > * { min-width: 0; overflow-wrap: anywhere; }
-  .checks li.note { display: block; color: var(--dim); font-size: 10px; line-height: 1.5; }
+  .checks li > *, .checks li span.d { word-break: break-word; }
+  .checks li.note { display: block; color: var(--dim); font-size: 10px; line-height: 1.5; max-width: 100%; overflow-wrap: anywhere; word-break: break-word; }
   .checks li i { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--faint); align-self: center; }
   .checks li[data-state="ok"] i { background: #5fd38d; box-shadow: 0 0 6px #5fd38d; }
   .checks li[data-state="warn"] i { background: #e8b44c; box-shadow: 0 0 6px #e8b44c; }
   .checks li[data-state="down"] i { background: #d9534f; box-shadow: 0 0 6px #d9534f; }
-  .checks li span.d { color: var(--dim); font-size: 9.5px; line-height: 1.4; overflow-wrap: anywhere; }
+  .checks li span.d { color: var(--dim); font-size: 9.5px; line-height: 1.4; overflow-wrap: anywhere; word-break: break-word; }
 
   .talk {
     width: 100%; display: flex; align-items: center; justify-content: center; gap: 10px;
