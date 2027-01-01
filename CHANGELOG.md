@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.2.128 (branch `feat/device-sync`)
+
+- Memory on a second PC: Settings can save an encrypted copy of Friday's memory and voice settings in your OneDrive (your work OneDrive on a work computer), and another PC with the passphrase restores it.
+- Only one PC, the primary, changes the memory; the others have a read-only copy until you make one of them primary.
+- Not tried yet on a real second PC.
+
 ## v0.2.127 (branch `feat/broker-reads`)
 
 - Ask about your Upstox and Zerodha accounts in your own words ("upstox funds", "kitna paisa bacha hai", "which IPOs are open"): funds, positions, orders, trades, mutual funds, SIPs, IPOs, GTT triggers, alerts and profile. Read only: nothing is placed, changed or cancelled. The model on this PC picks the read from your sentence and never sees your account data; answers are not saved.
