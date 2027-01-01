@@ -15,26 +15,43 @@ none of them.
 - The screen says, per sender, what would go and what would stay, with one sentence on what the sender writes about.
 - Not in this work: reading mail text, counting habits separately for each kind, a new command.
 
-## Kinds
+## Who sent it
+
+Fixed lists of words and well-known domains, checked on the sender's name and address. No personal data is in them.
+
+| Sender type | Examples | What a rule may move from it |
+|---|---|---|
+| bank | bank, cards, loans, UPI | offers only |
+| broker and demat | broker, securities, depository (CDSL, NSDL), mutual funds | offers only |
+| exchange | stock exchanges (NSE, BSE) | offers only |
+| travel | railway, airline, bus, hotel and ticket booking | offers only |
+| support | support and helpdesk addresses | offers only |
+| social | LinkedIn, Facebook, Instagram, X, YouTube | everything except comments, replies, mentions, messages and invitations |
+| any other | | by what the mail is, below |
+
+## What the mail is
 
 | Kind | Examples | A rule or bulk button may move it |
 |---|---|---|
 | payment | premium, receipt, invoice, EMI, paid, refund | never |
 | reminder | due, renewal, expiry, last date, appointment | never |
-| account | policy, claim, statement, security, OTP, KYC | never |
+| account | policy, claim, statement, contract note, security, OTP, KYC | never |
+| ticket | PNR, booking, e-ticket, itinerary, boarding pass | never |
+| support | ticket number, case, complaint, your request | never |
 | offer | offer, sale, discount, cashback, "% off" | yes |
-| other | anything not recognised | only from a sender with no mail of the first three kinds |
+| other | anything not recognised | only from a sender that is not mixed |
 
-A sender with any payment, reminder or account mail in what Friday has stored is **mixed**. For a mixed sender only
-offers move; everything else stays. A sender with none behaves as today.
+A sender is **mixed** when its type is bank, broker and demat, exchange, travel or support, or when Friday has stored a
+payment, reminder, account, ticket or support mail from it. For a mixed sender only offers move; everything else stays.
+A social sender is judged by its own row above, and a keeping kind (a security alert) still keeps.
 
 ## How a kind is decided
 
 1. Fixed English, Hindi and Hinglish words in the subject. A keeping kind wins over "offer": "Renew now, 10% off your
    premium" is kept.
 2. For what the words do not decide, the local model may read the sender and subject (already allowed, decision D1 of
-   the memory design). It can only **protect**: its answer can turn a mail into payment, reminder or account, never
-   into offer. This keeps the rule "Gemma never decides that a mail may be removed".
+   the memory design). It can only **protect**: its answer can turn a mail into a keeping kind, or a sender into a keeping
+   type, never into offer or social. This keeps the rule "Gemma never decides that a mail may be removed".
 3. Model not running or unsure: the mail is "other".
 
 Gmail's promotions category counts as "offer" only when no keeping word matched.
@@ -63,8 +80,9 @@ Confirmed rules take the new protection at once; nothing has to be confirmed aga
 
 ## Limits
 
-- A payment mail with an unusual subject from a sender never seen writing a payment mail can still be moved. The 7-day
-  preview and Undo remain the backstop.
+- A payment mail with an unusual subject, from a sender that is in no list and was never seen writing an important
+  mail, can still be moved. The 7-day preview and Undo remain the backstop.
+- A bank, broker or travel company missing from the lists is only recognised by what its mails say.
 - Mail already blanked of its subject has no kind.
 
 ## Build order
