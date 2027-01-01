@@ -500,3 +500,9 @@ def test_first_look_returns_to_settings_and_keeps_held_look_when_refreshing():
     assert "if (firstLookFromSettings) { firstLookFromSettings = false; openSettings(); }" in text
     assert "$('first-look-close').onclick = closeFirstLook;" in text
     assert "if (!firstLook) {" in text
+
+
+def test_mail_open_fits_desktop_viewport_without_pushing_chat_offscreen():
+    text = _next()
+    assert "body.mail-open { overflow: hidden; height: 100dvh; }" in text
+    assert "body.mail-open .t.conv { max-height: calc(100dvh - 78px); }" in text

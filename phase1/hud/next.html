@@ -970,6 +970,11 @@ body #panel-sessions .panel::before,body #panel-sessions .panel::after,body #pan
   }
   .visually-hidden { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
   /* in the new layout the panel covers everything right of the conversation, which stays visible */
+  @media (min-width: 701px) {
+    body.mail-open { overflow: hidden; height: 100dvh; }
+    body.mail-open .wrap { max-height: calc(100dvh - 64px); overflow: hidden; }
+    body.mail-open .t.conv { max-height: calc(100dvh - 78px); }
+  }
   body.mail-open .mailpane { position: fixed; top: var(--mail-top, 58px); right: 14px; bottom: 12px; left: var(--mail-left, 320px); z-index: 20; border-radius: 18px; box-shadow: 0 18px 50px rgba(0,0,0,.35); }
   .mailpane[hidden] { display: none !important; }
   /* the page's own button styles must not reach the flat mail tabs and icons */
