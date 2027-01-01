@@ -486,9 +486,9 @@ def test_fresh_mails_rereads_and_drops_what_no_longer_fits(gmail):
            "ids": ["t1", "t2", "t3", "t4", "gone"]}
     assert [(a, lbl, [m["id"] for m in ms]) for a, lbl, ms in fl.fresh_mails([row], "trash", set())] == [
         ("trash", None, ["t2"])]
-    archive = dict(row, action="archive")
+    archive = dict(row, action="archive")     # t4 is an invoice: a payment is kept by archive too (mail kinds)
     assert [(a, [m["id"] for m in ms]) for a, _, ms in fl.fresh_mails([archive], "archive", set())] == [
-        ("archive", ["t2", "t3", "t4"])]
+        ("archive", ["t2", "t3"])]
     tag = dict(row, action="tag:Label_1", ids=["t1", "t2", "t5"])
     assert [(a, lbl, [m["id"] for m in ms]) for a, lbl, ms in fl.fresh_mails([tag], "tag", set())] == [
         ("tag", "Label_1", ["t2"])]

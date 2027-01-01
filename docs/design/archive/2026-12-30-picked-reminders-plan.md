@@ -10,7 +10,7 @@
 
 **Tech Stack:** Python, pytest, llama-server tool calling.
 
-**Spec:** `docs/design/2026-12-29-local-model-actions-design.md`, section "Stage 2: reminders".
+**Spec:** `docs/design/archive/2026-12-29-local-model-actions-design.md`, section "Stage 2: reminders".
 
 ## Global Constraints
 

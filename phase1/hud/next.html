@@ -2382,7 +2382,7 @@ function googleConfirmAsk(m) {
   if (!m.count) { setGoogleStatus('No mails match this list.'); return; }
   googlePending = { token: m.token, action: m.action };
   let text = confirmQuestion(m.action, m.count);
-  if (m.action === 'trash') text += ' Starred, important, replied, bills and LinkedIn comments and requests stay.';
+  if (m.action === 'trash') text += ' Starred, important, replied, bills, payments, renewals, accounts, tickets, orders and LinkedIn comments and requests stay.';
   if (m.capped) text += ' There are more: this run takes the first 1000.';
   showGoogleConfirm(text);
 }

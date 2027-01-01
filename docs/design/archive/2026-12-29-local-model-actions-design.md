@@ -7,7 +7,7 @@ built (v0.2.50) and stage 2 is built (v0.2.76). All examples are made up.
 
 Friday (the voice assistant in this repository) has commands that match fixed phrasings. Other wordings, above all
 Hindi and Hinglish ("क्या कोई नए emails हैं"), match nothing, and the model says it cannot
-([plan](../PLAN.md) item 1.2). Adding phrases one by one does not end.
+([plan](../../PLAN.md) item 1.2). Adding phrases one by one does not end.
 
 **Terms.** *llama-server*: the program on this computer that runs local models. *Gemma*: the local model Friday hears
 with, which stays loaded. *Engine*: the model that chats (Local, Claude or ChatGPT). *Picker*: the new short call in
@@ -181,7 +181,7 @@ stage 1 phrases still pass, and no "nothing" phrase triggers an action.
 
 - One action per request; "check mail and my calendar" opens one.
 - Mail, calendar, summary and reminder-list replies are in Hindi when asked in Hindi; error sentences are in English.
-- It overlaps the [check-first](2026-12-29-check-first-offer-design.md) draft: clear other wordings are handled here,
+- It overlaps the [check-first](../2026-12-29-check-first-offer-design.md) draft: clear other wordings are handled here,
   which leaves check-first the unclear ones.
 
 ## Appendix: first measurement (29 December 2026)

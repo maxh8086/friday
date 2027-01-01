@@ -2,7 +2,7 @@
 
 * **Author:** maxh8086
 * **Date:** 2026-12-30
-* **Status:** Brainstorm brief, kept for history. Replaced by [the design](2026-12-30-portfolio-tracker-design.md), which says what is built.
+* **Status:** Brainstorm brief, kept for history. Replaced by [the design](../2026-12-30-portfolio-tracker-design.md), which says what is built.
 
 ## Overview
 
