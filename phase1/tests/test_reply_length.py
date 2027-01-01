@@ -76,5 +76,6 @@ def test_no_sentence_or_token_cap_is_left_in_the_sources():
         text = path.read_text(encoding="utf-8")
         assert "one to three" not in text, path.name
         assert "max_output_tokens" not in text, path.name
-        if path.name != "intent.py":   # the picker's 80-token cap is on its routing reply (a tool name or NONE), never shown
+        # the two pickers' caps are on their routing replies (a tool call or NONE), never shown
+        if path.name not in ("intent.py", "broker_ask.py"):
             assert "max_tokens" not in text, path.name
