@@ -3658,17 +3658,17 @@ class Friday:
         """Runs one sync button in a worker thread. Returns kb_sync.status(); raises SyncError with a sentence."""
         passphrase = msg.get("passphrase") if isinstance(msg.get("passphrase"), str) else ""
         repeat = msg.get("repeat") if isinstance(msg.get("repeat"), str) else ""
+        name = msg.get("name") if isinstance(msg.get("name"), str) else ""
         if kind == "sync_on":
             if passphrase != repeat:
                 raise kb_sync.SyncError(SYNC_MISMATCH)
-            name = msg.get("name") if isinstance(msg.get("name"), str) else ""
             return kb_sync.turn_on(passphrase, name)
         if kind == "sync_primary":
             return kb_sync.make_primary(passphrase)
         if kind == "sync_passphrase":
             if passphrase != repeat:
                 raise kb_sync.SyncError(SYNC_MISMATCH)
-            return kb_sync.new_passphrase(passphrase)
+            return kb_sync.new_passphrase(passphrase, name)       # a PC with sync off needs its name here
         if kind == "sync_off":
             kb_sync.turn_off()
         return kb_sync.status()

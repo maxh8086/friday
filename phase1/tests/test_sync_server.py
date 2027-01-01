@@ -86,8 +86,9 @@ def test_each_button_calls_kb_sync_and_answers_that_page(env, monkeypatch):
     assert turn_on.calls == [(PASSPHRASE, "Desk")]
     run(env, lambda: env.j.sync_message(ws, "sync_primary", {"passphrase": PASSPHRASE}))
     assert make_primary.calls == [(PASSPHRASE,)]
-    run(env, lambda: env.j.sync_message(ws, "sync_passphrase", {"passphrase": PASSPHRASE, "repeat": PASSPHRASE}))
-    assert new_passphrase.calls == [(PASSPHRASE,)]
+    run(env, lambda: env.j.sync_message(ws, "sync_passphrase", {"passphrase": PASSPHRASE, "repeat": PASSPHRASE,
+                                                                "name": "Desk"}))
+    assert new_passphrase.calls == [(PASSPHRASE, "Desk")]    # a PC with sync off needs its name here
     run(env, lambda: env.j.sync_message(ws, "sync_off", {}))
     assert turn_off.calls == [()]
     run(env, lambda: env.j.sync_message(ws, "sync_status", {}))
