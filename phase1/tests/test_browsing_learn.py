@@ -17,7 +17,8 @@ from browsing_history import HistoryError, Visit
 
 T0 = 1_800_000_000.0
 DAY = 86400
-DEFAULTS = {"on": False, "chrome_profile": "", "mode": "ask", "paused": False, "skip_sites": [], "since": 0.0}
+DEFAULTS = {"on": False, "chrome_profile": "", "chrome_profiles": [], "mode": "ask", "paused": False,
+            "skip_sites": [], "since": 0.0}
 
 
 def visit(text, site, day, minute, kind="search"):
@@ -276,8 +277,8 @@ def test_due_waits_an_hour_between_runs(on):
 def test_settings_save_and_read(monkeypatch):
     saved = settings.save_browsing(now=T0, on=True, chrome_profile="Default", mode="auto",
                                    skip_sites=["https://WWW.Example.com/news/today", " ", "Bank.Example.ORG/"])
-    assert saved == {"on": True, "chrome_profile": "Default", "mode": "auto", "paused": False,
-                     "skip_sites": ["example.com", "bank.example.org"], "since": T0}
+    assert saved == {"on": True, "chrome_profile": "Default", "chrome_profiles": ["Default"], "mode": "auto",
+                     "paused": False, "skip_sites": ["example.com", "bank.example.org"], "since": T0}
     assert settings.browsing() == saved
 
     settings.save_browsing(now=T0 + 50, on=True)          # already on: since stays
@@ -398,3 +399,42 @@ def test_ignored_topic_does_not_block_the_others(on):
     assert browsing_learn.next_question("2027-01-01") == "Beta"
     assert browsing_learn.next_question("2027-01-02") == "Gamma"
     assert browsing_learn.next_question("2027-01-03") == "Alpha"
+
+
+def test_multi_profile_settings_and_legacy_fallback():
+    saved = settings.save_browsing(now=T0, on=True, chrome_profiles=["chrome:Default", "edge:Profile 1", "chrome:Default"])
+    assert saved["chrome_profiles"] == ["chrome:Default", "edge:Profile 1"]
+    assert saved["chrome_profile"] == "chrome:Default"
+    assert settings.browsing()["chrome_profiles"] == ["chrome:Default", "edge:Profile 1"]
+
+    for bad in ("Default", ["Guest"], ["safari:Default"], [123]):
+        with pytest.raises(ValueError):
+            settings.save_browsing(chrome_profiles=bad)
+
+    settings._save_preference("browsing", {"on": True, "chrome_profile": "Default"})
+    legacy = settings.browsing()
+    assert legacy["chrome_profile"] == "Default"
+    assert legacy["chrome_profiles"] == ["Default"]
+
+
+def test_run_reads_all_selected_profiles_and_deduplicates(monkeypatch):
+    monkeypatch.setattr(llama, "BASE", "http://127.0.0.1:11434")
+    settings.save_browsing(now=T0, on=True, chrome_profiles=["chrome:Default", "edge:Profile 1"])
+    shared = visit("garden care tips", "gardenweb.org", 0, 1)
+    calls = []
+    by_profile = {
+        "chrome:Default": [shared, visit("garden care tips", "gardenweb.org", 0, 2)],
+        "edge:Profile 1": [shared, visit("garden care tips", "gardenweb.org", 1, 1)],
+    }
+
+    def fake_read(profile, since, skip_sites=(), limit=500):
+        calls.append(profile)
+        return list(by_profile[profile])
+
+    monkeypatch.setattr(browsing_history, "read", fake_read)
+    ask = ask_with(topics_json(("Garden care", [1, 2, 3])))
+    assert browsing_learn.run(T0 + 2 * DAY, ask=ask) == 1
+    assert calls == ["chrome:Default", "edge:Profile 1"]
+    sent_lines = ask.calls[0][1].splitlines()
+    assert len(sent_lines) == 3
+    assert names("waiting") == ["Garden care"]

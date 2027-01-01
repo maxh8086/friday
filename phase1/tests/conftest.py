@@ -321,9 +321,10 @@ def real_sqlite_vec():
 
 @pytest.fixture(autouse=True)
 def isolated_browsing_history(tmp_path, monkeypatch):
-    """Chrome's User Data folder and the copy folder go to temporary folders, never to the real Chrome profile."""
+    """Chrome's and Edge's User Data folders and the copy folder go to temporary folders, never to real profiles."""
     import browsing_history
     monkeypatch.setattr(browsing_history, "USER_DATA", tmp_path / "chrome_user_data")
+    monkeypatch.setattr(browsing_history, "EDGE_USER_DATA", tmp_path / "edge_user_data")
     monkeypatch.setattr(browsing_history, "TMP", tmp_path / "browsing_tmp")
     yield
 

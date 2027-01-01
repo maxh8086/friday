@@ -481,8 +481,34 @@ def test_checks_paths_wrap_inside_settings_box():
 
 def test_browsing_profile_dropdown_defaults_to_default_when_empty():
     text = _next()
-    assert '<select id="browsing-profile"><option value="">Choose a profile</option><option value="Default">Default</option></select>' in text
+    assert 'id="browsing-profile"' in text and 'id="browsing-profile-btn"' in text and 'id="browsing-profile-list"' in text
     assert "Array.isArray(m.profiles) && m.profiles.length ? m.profiles : ['Default']" in text
+
+
+def test_setgrid_select_and_option_follow_dark_and_light_theme():
+    next_text = _next()
+    assert ".setgrid option,.setgrid optgroup{color:#111}" not in next_text
+    for name in ("next.html", "index.html"):
+        page = (Path(__file__).parent.parent / "hud" / name).read_text(encoding="utf-8")
+        assert ".setgrid select" in page and ".setgrid option" in page, name
+        assert "color-scheme:dark;background:#1a1732" in page and "#f5f5f7" in page and "rgba(190,225,255,.35)" in page, name
+        assert "color-scheme:light;background:#eef0fb" in page and "#14163a" in page and "rgba(80,85,150,.32)" in page, name
+
+
+def test_browsing_profile_multiselect_dropdown_in_both_huds():
+    for name in ("next.html", "index.html"):
+        page = (Path(__file__).parent.parent / "hud" / name).read_text(encoding="utf-8")
+        for needle in (
+            'id="browsing-profile"',
+            'id="browsing-profile-btn"',
+            'id="browsing-profile-list"',
+            "cb.type = 'checkbox'",
+            "send({ type: 'browsing_save', chrome_profiles: picked })",
+            "profiles selected",
+            ".profile-dd-btn",
+            ".profile-dd-menu",
+        ):
+            assert needle in page, f"{needle} missing in {name}"
 
 
 def test_closing_mail_rules_opened_from_settings_returns_to_settings():

@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.2.136 (branch `fix/browsing-profiles-theme`)
+
+- **Browsing Settings dropdown theme & multi-profile checkboxes:** Fixed `.setgrid select` / `option` dark and light theme styling in `next.html` and `index.html`, added Chrome + Edge friendly profile discovery from `Local State` (`browsing_history.all_profiles()`), and replaced the single profile `<select>` with a themed multi-select checkbox dropdown supporting multiple Chrome and Edge profiles (`chrome_profiles`).
+
 ## v0.2.135 (branch `fix/test-checks-frame-wrap`)
 
 - Constrained `.setgrid > .box` (`min-width: 0; max-width: 100%`) and added `word-break: break-word` / `overflow-wrap: anywhere` on `#checks` items in `next.html` so Test tab responses wrap cleanly inside the Settings frame.

@@ -3,6 +3,7 @@ Tests for browsing_history.py. Every History file here is made up and lives in t
 USER_DATA and TMP at temporary folders, so the real Chrome folder is never opened.
 """
 
+import json
 import sqlite3
 
 import pytest
@@ -22,9 +23,9 @@ def visit(url, title, when, transition=0, term=None, guid=""):
     return {"url": url, "title": title, "when": when, "transition": transition, "term": term, "guid": guid}
 
 
-def write_history(profile, rows):
-    """Writes a made-up Chrome History file for one profile, with the three tables the app reads."""
-    folder = browsing_history.USER_DATA / profile
+def write_history(profile, rows, root=None):
+    """Writes a made-up browser History file for one profile, with the three tables the app reads."""
+    folder = (root or browsing_history.USER_DATA) / profile
     folder.mkdir(parents=True, exist_ok=True)
     con = sqlite3.connect(folder / "History")
     con.executescript(
@@ -210,3 +211,52 @@ def test_bank_and_health_site_names_are_skipped_inside_a_word():
 ])
 def test_sensitive_word_lists(text, expected):
     assert browsing_history.sensitive(text, "example.org") is expected
+
+
+def test_all_profiles_reads_chrome_and_edge_with_local_state_names():
+    write_history("Default", [], root=browsing_history.USER_DATA)
+    write_history("Profile 1", [], root=browsing_history.USER_DATA)
+    (browsing_history.USER_DATA / "Local State").write_text(json.dumps({
+        "profile": {"info_cache": {"Default": {"name": "Vaibhav"}, "Profile 1": {"name": "   "}}}
+    }), encoding="utf-8")
+
+    write_history("Default", [], root=browsing_history.EDGE_USER_DATA)
+    write_history("Profile 2", [], root=browsing_history.EDGE_USER_DATA)
+    (browsing_history.EDGE_USER_DATA / "Local State").write_text(json.dumps({
+        "profile": {"info_cache": {"Profile 2": {"name": "Work"}}}
+    }), encoding="utf-8")
+
+    assert browsing_history.profiles() == ["Default", "Profile 1"]
+    assert browsing_history.all_profiles() == [
+        {"id": "chrome:Default", "browser": "Chrome", "folder": "Default",
+         "name": "Vaibhav", "label": "Chrome \u2014 Vaibhav (Default)"},
+        {"id": "chrome:Profile 1", "browser": "Chrome", "folder": "Profile 1",
+         "name": "Profile 1", "label": "Chrome \u2014 Profile 1"},
+        {"id": "edge:Default", "browser": "Edge", "folder": "Default",
+         "name": "Default", "label": "Edge \u2014 Default"},
+        {"id": "edge:Profile 2", "browser": "Edge", "folder": "Profile 2",
+         "name": "Work", "label": "Edge \u2014 Work (Profile 2)"},
+    ]
+
+    (browsing_history.EDGE_USER_DATA / "Local State").write_text("{bad json", encoding="utf-8")
+    edge_only = [p for p in browsing_history.all_profiles() if p["browser"] == "Edge"]
+    assert [p["label"] for p in edge_only] == ["Edge \u2014 Default", "Edge \u2014 Profile 2"]
+
+
+def test_read_and_history_path_for_chrome_edge_and_legacy_profiles():
+    write_history("Default", [visit("https://chrome.example.org/a", "Chrome page", BASE + 1)],
+                  root=browsing_history.USER_DATA)
+    write_history("Profile 1", [visit("https://edge.example.org/b", "Edge page", BASE + 2)],
+                  root=browsing_history.EDGE_USER_DATA)
+
+    assert browsing_history.history_path("Default") == browsing_history.USER_DATA / "Default" / "History"
+    assert browsing_history.history_path("chrome:Default") == browsing_history.USER_DATA / "Default" / "History"
+    assert browsing_history.history_path("edge:Profile 1") == browsing_history.EDGE_USER_DATA / "Profile 1" / "History"
+
+    assert [v.text for v in browsing_history.read("Default", since=BASE)] == ["Chrome page"]
+    assert [v.text for v in browsing_history.read("chrome:Default", since=BASE)] == ["Chrome page"]
+    assert [v.text for v in browsing_history.read("edge:Profile 1", since=BASE)] == ["Edge page"]
+
+    for bad in ("safari:Default", "edge:..\\x", "chrome:Profile x", "edge:"):
+        with pytest.raises(HistoryError):
+            browsing_history.read(bad, since=0)
