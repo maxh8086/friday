@@ -14,7 +14,8 @@ LINE_HI = "म्यूट हो गई। मुझे अनम्यूट �
 # The whole cleaned sentence -> True when the reply is Hindi. Only these match; "how do I mute yourself in Teams" does not.
 PHRASES = {
     "mute": False,
-    "mute yourself": False,
+    "stop": True,
+    "mute yourself": True,
     "go on mute": False,
     "mute karo": True,
     "mute ho jao": True,

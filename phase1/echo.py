@@ -21,17 +21,20 @@ import numpy as np
 
 log = logging.getLogger("friday")
 
-MARGIN_SECONDS = 0.12        # the reference leads the echo by this much, so WebRTC always sees the echo after it
+MARGIN_SECONDS = 0.12        # the reference leads the echo by this much, so WebRTC sees the echo after it
 MAX_DELAY_SECONDS = 1.5      # the longest speaker delay searched
+MIN_DELAY_SECONDS = 0.01     # ignore spurious near-zero correlation peaks under 10 ms
 HISTORY_SECONDS = 6.0        # microphone audio kept for measuring the delay
 MEASURE_MIN_SECONDS = 2.0    # less than this: no measurement
 PEAK_RATIO = 5.0             # the correlation peak must be this many times the rms of the correlation
-DRIFT_SECONDS = 0.1          # a sample count is anchored again when it drifts this far from the clock
+DRIFT_SECONDS = 0.04         # a sample count is anchored again when it drifts this far from the clock
+MIC_HISTORY_RESET_SECONDS = 0.02  # clear warm-up history only if the mic offset improves by more than 20 ms
 AFTER_SECONDS = 1.0          # cancelling goes on this long after the last sound can still arrive
 ANCHOR_SECONDS = 1.0         # the first this long of blocks fix a position (the smallest offset is kept), then it is frozen
 REDUCTION_SECONDS = 0.5      # cancelled sound added up for one reduction figure
 REDUCTIONS_KEPT = 3          # reduction figures remembered
 TRUST_DB = 12.0              # the median reduction that makes cancelling trusted (the detector then uses a fixed level)
+MAX_REDUCTION_DB = 60.0      # cap recorded when output energy is zero (complete muting)
 SOUND_LEVEL = 1e-4           # a reference sample above this is sound (its position is the end of the sound)
 REFERENCE_SOUND = 1e-3       # a reference block above this rms is sound (its energy is counted for the reduction)
 EPOCHS_KEPT = 16             # reference epochs remembered (a new one starts at each glitch or restart)
@@ -223,8 +226,10 @@ class Canceller:
         elif not self._mic_frozen:
             if now - self._mic_started < ANCHOR_SECONDS * self.rate:
                 if offset < self._mic_anchor:
+                    shift = self._mic_anchor - offset
                     self._mic_anchor = offset
-                    self._history.clear()
+                    if shift > MIC_HISTORY_RESET_SECONDS * self.rate:
+                        self._history.clear()
             else:
                 self._mic_frozen = True
 
@@ -309,6 +314,7 @@ class Canceller:
         try:
             rate = self.rate
             dmax = round(MAX_DELAY_SECONDS * rate)
+            dmin = round(MIN_DELAY_SECONDS * rate)
             if float(np.max(np.abs(ref))) < REFERENCE_SOUND:
                 return                                   # nothing with sound was played here
             size = 1
@@ -318,7 +324,7 @@ class Canceller:
             c = corr[:dmax + 1][::-1]                    # c[L] = sum(mic[i] * reference[a + i - L])
             peak = int(np.argmax(c))
             ratio = float(c[peak] / max(np.sqrt(np.mean(np.square(c))), 1e-12))
-            if peak > 0 and ratio > PEAK_RATIO:
+            if peak >= dmin and ratio > PEAK_RATIO:
                 with self._lock:
                     self.delay = peak / rate
                 log.info("echo: speaker delay %d ms (%.1f)", round(peak * 1000 / rate), ratio)
@@ -331,8 +337,11 @@ class Canceller:
         with self._lock:
             if self._added < REDUCTION_SECONDS * self.rate:
                 return
-            if self._in_energy > 0 and self._out_energy > 0:
-                db = 10.0 * float(np.log10(self._in_energy / self._out_energy))
+            if self._in_energy > 0:
+                if self._out_energy > 0:
+                    db = min(MAX_REDUCTION_DB, 10.0 * float(np.log10(self._in_energy / self._out_energy)))
+                else:
+                    db = MAX_REDUCTION_DB
                 self.reductions.append(db)
                 log.info("echo: reduction %.1f dB", db)
             self._added = 0

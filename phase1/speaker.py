@@ -51,6 +51,7 @@ class Speaker:
         self._rate = None
         self._queue = collections.deque()    # float32 arrays not yet handed to the device, oldest first
         self._pending = 0                    # samples in the queue
+        self._played_samples = 0             # samples handed to the device since the last open
         self._last_callback = 0.0            # clock time of the last callback (or of the open)
         self._last_busy = 0.0                # clock time the device last received sound
         self._warned = False
@@ -58,28 +59,29 @@ class Speaker:
     def play(self, samples, rate):
         """Takes over these samples. True when they are queued on the speaker's stream; False when no stream
         can be used (the caller then plays them with sd.play). Never raises."""
+        old = None
         try:
             x = np.asarray(samples, np.float32).reshape(-1)
             if not len(x):
                 return True
-            old = None
             with self._lock:
                 now = self._clock()
                 opened = True
                 if not self._usable_locked(rate, now):
                     old, self._stream = self._stream, None
+                    self._queue.clear()
+                    self._pending = 0
                     opened = self._open_locked(rate, now)
-                    if opened:
-                        self._fire_open_locked()          # echo.py starts its reference before any sample
                 if opened:
                     self._queue.append(x)
                     self._pending += len(x)
                     self._last_busy = now
-            _close_stream(old)
             return opened
         except Exception as error:
             self._warn(error)
             return False
+        finally:
+            _close_stream(old)
 
     def playing(self):
         """True while samples are queued and the stream is alive."""
@@ -87,6 +89,11 @@ class Speaker:
             if self._stream is None or self._pending <= 0:
                 return False
             return self._clock() - self._last_callback <= STALL_SECONDS
+
+    def played_samples(self):
+        """Total samples handed to the device since the stream last opened (for resume-in-place)."""
+        with self._lock:
+            return self._played_samples
 
     def stop(self):
         """Drops what has not been handed to the device yet. The stream stays open."""
@@ -100,6 +107,7 @@ class Speaker:
             self._stream = None
             self._queue.clear()
             self._pending = 0
+            self._played_samples = 0
         _close_stream(stream)
 
     def _usable_locked(self, rate, now):
@@ -114,16 +122,27 @@ class Speaker:
 
     def _open_locked(self, rate, now):
         factory = self._open_stream or _default_open     # looked up now, so tests can replace it
+        prev_rate = self._rate
+        prev_callback = self._last_callback
+        prev_busy = self._last_busy
+        prev_played = self._played_samples
+        # Set state and notify echo.py before stream.start() so an immediate callback sees a valid rate and epoch.
+        self._rate = rate
+        self._last_callback = now
+        self._last_busy = now
+        self._played_samples = 0
+        self._fire_open_locked()
         try:
             stream = factory(rate, self._callback)
             stream.start()
         except Exception as error:
+            self._rate = prev_rate
+            self._last_callback = prev_callback
+            self._last_busy = prev_busy
+            self._played_samples = prev_played
             self._warn(error)
             return False
         self._stream = stream
-        self._rate = rate
-        self._last_callback = now
-        self._last_busy = now
         return True
 
     def _fire_open_locked(self):
@@ -140,8 +159,9 @@ class Speaker:
         stop = False
         on_played = None
         rate = None
+        warn_error = None
         try:
-            with self._lock:                 # the stream may call back before _open_locked has set its rate
+            with self._lock:
                 rate = self._rate
                 now = self._clock()
                 self._last_callback = now
@@ -156,14 +176,17 @@ class Speaker:
                         self._queue[0] = chunk[take:]
                     written += take
                 self._pending -= written
+                self._played_samples += written
                 if written:
                     self._last_busy = now
                 stop = not self._queue and now - self._last_busy > IDLE_SECONDS
                 on_played = self._on_played
         except Exception as error:
-            self._warn(error)
+            warn_error = error
+        if warn_error is not None:
+            self._warn(warn_error)
         out[:] = data.reshape(out.shape)
-        if on_played is not None:
+        if on_played is not None and rate is not None:
             try:
                 on_played(data.copy(), rate, bool(status))
             except Exception as error:
