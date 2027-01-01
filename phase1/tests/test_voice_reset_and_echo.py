@@ -60,7 +60,7 @@ def _window_open(j, sentence):
 def _answers(j):
     answered = []
 
-    async def fake_handle(text, source="typed", label=None, ask_again=False):
+    async def fake_handle(text, source="typed", label=None, ask_again=False, clip=None):
         answered.append(text)
     j.handle = fake_handle
     return answered
