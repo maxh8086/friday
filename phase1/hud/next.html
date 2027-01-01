@@ -3022,11 +3022,13 @@ function firstLookTagCell(row, col) {
     const editing = firstLookTagEdit && firstLookTagEdit.address === row.address && firstLookTagEdit.col === col
       && firstLookTagEdit.from && firstLookSameTag(firstLookTagEdit.from, t);
     if (editing) { box.appendChild(firstLookTagEditor(row, col, tags, who)); return; }
-    box.appendChild(firstLookTagButton(text, `Change ${text} for ${who}`, () => {
+    const btn = firstLookTagButton(text, `Change ${text} for ${who}`, () => {
       firstLookTagConfirm = null;
       firstLookTagEdit = { address: row.address, col, from: t };
       drawFirstLook();
-    }, busy));
+    }, busy);
+    btn.className = 'tag-active';
+    box.appendChild(btn);
     box.appendChild(firstLookTagButton('Remove', `Remove ${text} from ${FIRST_LOOK_TAG_COLS[col]} for ${who}`,
       () => firstLookSendTags(row.address, tags.filter(x => !firstLookSameTag(x, t))), busy));
   });
@@ -4343,8 +4345,9 @@ body.lt button:not(.unread-zero),body.lt select,body.lt dialog.pnl button:not(.u
 /* the chosen one keeps a thicker border and a wider glow, so it still stands out */
 body.lt button[aria-pressed="true"]:not(.unread-zero),body.lt button[aria-selected="true"],body.lt dialog.pnl button[aria-pressed="true"],body.lt dialog.pnl button[aria-selected="true"],body.lt .eb[aria-pressed="true"]+.em,body.lt .who #pills span.on{border:2px solid #fff!important;box-shadow:0 0 0 1px rgba(255,255,255,.9),0 0 14px 5px #fff,0 3px 10px rgba(50,45,110,.28)!important;font-weight:700}
 body.lt .unread-zero{box-shadow:none!important}
-/* the text of the clock and of the selected tab glows */
-body.lt .clock,body.lt .clock .t,body.lt .clock .d,body.lt button[aria-selected="true"],body.lt button[aria-pressed="true"]:not(.unread-zero),body.lt .mailpane .mail-tabs button[aria-pressed="true"],body.lt dialog.pnl button[aria-selected="true"],body.lt .who #pills span.on{text-shadow:0 0 3px #fff,0 0 8px #fff,0 0 14px rgba(110,120,255,.95)!important}
+/* the text of the clock and of the selected tab glows; light-theme clock keeps a soft shadow and centered lines */
+body .clock{text-align:center!important}
+body.lt .clock,body.lt .clock .t,body.lt .clock .d,body.lt button[aria-selected="true"],body.lt button[aria-pressed="true"]:not(.unread-zero),body.lt .mailpane .mail-tabs button[aria-pressed="true"],body.lt dialog.pnl button[aria-selected="true"],body.lt .who #pills span.on{text-shadow:0 1px 3px rgba(20,22,58,.55),0 0 4px #fff,0 0 10px rgba(110,120,255,.9)!important}
 /* any button or tab lights up while it is clicked */
 body button:active:not(:disabled),body.lt button:active:not(:disabled){text-shadow:0 0 4px #fff,0 0 10px #fff,0 0 18px rgba(110,120,255,1)!important}
 /* the top frame's border, carried around the globe */
@@ -4353,10 +4356,11 @@ body button:active:not(:disabled),body.lt button:active:not(:disabled){text-shad
 body.lt .hero-arc i{border:2px solid #fff;box-shadow:0 0 16px 4px rgba(255,255,255,.85),0 0 0 3px rgba(130,140,240,.28)}
 /* offline is said once: on the talk button, thin neon red */
 .mode-pill[data-mode="offline"]{display:none!important}
-body #talk.off{opacity:1!important}
+body #talk.off{opacity:1!important;box-shadow:none!important}
 body #talk.off #talk-word,body.lt #talk.off #talk-word{color:#c8002f!important;font-weight:400!important;font-size:14px;letter-spacing:.04em;text-shadow:0 0 3px #fff,0 0 7px rgba(255,23,68,.55)!important}
-body:not(.lt) #talk.off #talk-word{color:#ffe3e8!important;text-shadow:0 0 2px #ff1744,0 0 6px #ff1744,0 0 12px #ff1744!important}
-body .conn-note,body.lt .conn-note{color:#ff1744!important;font-weight:300!important;text-shadow:0 0 6px rgba(255,23,68,.6)!important}
+body:not(.lt) #talk.off{border-color:rgba(255,23,68,.55)!important}
+body:not(.lt) #talk.off #talk-word{color:#ff2a55!important;text-shadow:0 0 8px rgba(255,23,68,.75)!important}
+body .conn-note,body.lt .conn-note{color:var(--dim)!important;font-weight:400!important;text-shadow:none!important}
 /* offline: the mic is red and crossed out */
 #talk:not(.off) svg .slash{display:none}
 body #talk.off svg,body.lt #talk.off svg{stroke:#ff1744!important;fill:none;width:17px;height:17px;stroke-width:2;filter:drop-shadow(0 0 3px rgba(255,23,68,.9))}
@@ -4371,6 +4375,17 @@ body.lt .services .svc[data-state="down"] i{background:#d9534f!important;box-sha
 body.lt .services .svc[data-state="off"] i{background:#8a8aa0!important;box-shadow:none!important}
 /* offline: every service dot is red; the names keep their colour */
 body:has(#talk.off) .services .svc i{background:#ff1744!important;box-shadow:0 0 5px 1px rgba(255,23,68,.8)!important}
+</style>
+<style id="next-effective-glow">
+/* light and dark themes share the exact same effective-only glow for tabs, engines, and first-look tags */
+body .tabs button:not([aria-selected="true"]),body.lt .tabs button:not([aria-selected="true"]),body .eng button:not([aria-pressed="true"]),body.lt .eng button:not([aria-pressed="true"]),body.lt dialog.pnl .settabs button:not([aria-selected="true"]),body:not(.lt) dialog.pnl .settabs button:not([aria-selected="true"]){box-shadow:none!important;text-shadow:none!important}
+body.lt dialog.pnl .settabs button:not([aria-selected="true"]){border-color:rgba(80,85,150,.32)!important;color:#14163a!important}
+body.lt dialog.pnl .settabs button[aria-selected="true"]{color:#14163a!important;font-weight:600!important;border:2px solid #4a54c8!important;background:linear-gradient(160deg,rgba(255,255,255,.88),rgba(215,222,255,.72))!important;box-shadow:0 0 0 1px rgba(255,255,255,.9),0 0 12px 3px rgba(100,120,255,.55)!important;text-shadow:0 0 6px #fff!important}
+body .tabs button[aria-selected="true"],body.lt .tabs button[aria-selected="true"]{border:1px solid #fff!important;box-shadow:0 0 10px rgba(190,225,255,.75),inset 0 0 10px rgba(255,255,255,.2)!important}
+body.lt .log .msg.me:not(:has(~ .msg.me)){border-color:rgba(70,135,255,.9)!important;box-shadow:0 0 0 1px rgba(70,135,255,.55),0 0 12px 2px rgba(70,135,255,.55),inset 0 0 8px rgba(140,190,255,.35)!important}
+body.lt .log .msg.fri:not(:has(~ .msg.fri)){border-color:rgba(145,85,240,.9)!important;box-shadow:0 0 0 1px rgba(145,85,240,.55),0 0 12px 2px rgba(145,85,240,.55),inset 0 0 8px rgba(190,150,255,.35)!important}
+body #first-look-table button:not(.tag-active),body.lt #first-look-table button:not(.tag-active),body #first-look-table select,body.lt #first-look-table select{box-shadow:none!important;text-shadow:none!important}
+body .mailpane #first-look-table .tag-chip.tag-default,body.lt .mailpane #first-look-table .tag-chip.tag-default,body .mailpane #first-look-table button.tag-active,body.lt .mailpane #first-look-table button.tag-active{border-color:#fff!important;box-shadow:0 0 0 1px rgba(190,225,255,.75),0 0 10px 2px rgba(140,175,255,.65),inset 0 0 8px rgba(255,255,255,.2)!important}
 </style>
 </body>
 </html>

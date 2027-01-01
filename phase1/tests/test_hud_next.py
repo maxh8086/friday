@@ -424,7 +424,7 @@ def test_the_bridge_line_shows_in_red_only_while_the_server_answers():
     body = body[:body.index("\n}")]
     assert "fetch('/', { method: 'HEAD', cache: 'no-store' })" in body
     assert "note.hidden = !up" in body
-    assert "body .conn-note,body.lt .conn-note{color:#ff1744!important;font-weight:300" in text
+    assert "body .conn-note,body.lt .conn-note{color:var(--dim)!important;font-weight:400!important;text-shadow:none!important}" in text
 
 
 def test_the_offline_button_has_a_crossed_red_mic():
@@ -447,3 +447,17 @@ def test_services_turn_red_while_offline_on_both_pages():
         assert "body:has(#talk.off) .services .svc i{background:#ff1744!important" in page, name
         assert "body:has(#talk.off) .services .svc{color:" not in page, name      # the names keep their colour
     assert 'body.lt .services .svc[data-state="down"] i' in _next()
+
+
+def test_only_effective_tags_and_selected_tabs_glow():
+    text = _next()
+    assert 'id="next-effective-glow"' in text
+    assert text.index('id="next-effective-glow"') > text.index('id="next-white"')
+    assert 'body .tabs button:not([aria-selected="true"]),body.lt .tabs button:not([aria-selected="true"]),body .eng button:not([aria-pressed="true"]),body.lt .eng button:not([aria-pressed="true"]),body.lt dialog.pnl .settabs button:not([aria-selected="true"]),body:not(.lt) dialog.pnl .settabs button:not([aria-selected="true"]){box-shadow:none!important' in text
+    assert 'body.lt dialog.pnl .settabs button[aria-selected="true"]{color:#14163a!important' in text
+    assert 'body.lt .log .msg.me:not(:has(~ .msg.me)){border-color:rgba(70,135,255,.9)!important' in text
+    assert 'body.lt .log .msg.fri:not(:has(~ .msg.fri)){border-color:rgba(145,85,240,.9)!important' in text
+    assert 'body .tabs button[aria-selected="true"],body.lt .tabs button[aria-selected="true"]{border:1px solid #fff!important' in text
+    assert 'body #first-look-table button:not(.tag-active),body.lt #first-look-table button:not(.tag-active)' in text
+    assert 'body .mailpane #first-look-table .tag-chip.tag-default,body.lt .mailpane #first-look-table .tag-chip.tag-default,body .mailpane #first-look-table button.tag-active,body.lt .mailpane #first-look-table button.tag-active' in text
+    assert "btn.className = 'tag-active';" in text
