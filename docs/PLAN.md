@@ -117,7 +117,7 @@ The automated tests fake Google, the brokers, the microphone and the models, so 
 | 5.9 | Phone app with its own model | [issue 9](https://github.com/maxh8086/friday/issues/9) | parked | | the phone | L |
 | 5.10 | Let a background task work in a project folder you name (today it runs in Friday's session folder). It edits files | improvement notes 14 | idea, needs design | | | M |
 | 6.5 | Other laptops and Mac, lectures, knowledge graph, domain packs, daily assistant | [later-phase notes](notes/2026-12-30-later-phase-discussion.md) | discussion only; starts after this plan | the rows above | choose an order | L |
-| 6.7 | Export your own notes from the work PC (study log, roadmap, jobs, words, ticked facts and picture notes) and import them on the personal PC | [work export](design/2027-01-01-work-export-design.md) | design proposed, not approved, unreviewed | 2.2 | your approval | M |
+| 6.7 | Export your own notes from the work PC (study log, roadmap, jobs, words, ticked facts and picture notes) and import them on the personal PC | [work export](design/2027-01-01-work-export-design.md) | design approved, not built, unreviewed | 2.2 | 2.2 merged | M |
 | P.5 | End-to-end test of all of Friday | to be planned | approved, **last** | the approved rows above | | L |
 
 Groww and Angel One broker sync: not feasible for now.
@@ -166,7 +166,7 @@ None open. G.1 to G.3 are fixed.
 | [self-hearing](design/2026-12-30-self-hearing-design.md) | steps 1 and 2 built; open V.5 |
 | [short yes](design/archive/2026-12-30-short-yes-design.md) | built v0.2.68 |
 | [wellbeing](design/2026-12-30-wellbeing-design.md) | stage 1 built (6.4) |
-| [work export](design/2027-01-01-work-export-design.md) | proposed, not built (6.7) |
+| [work export](design/2027-01-01-work-export-design.md) | approved, not built (6.7) |
 | [broker holdings](design/2026-12-31-broker-holdings-design.md) | built v0.2.100; open 0.7 |
 | [sheet lookup](design/archive/2026-12-31-portfolio-sheet-lookup-design.md) | built v0.2.99 |
 | [portfolio stage 2 plan](design/2026-12-31-portfolio-tracker-stage2-plan.md) | built v0.2.99 (BSE list dropped); open 0.8 |

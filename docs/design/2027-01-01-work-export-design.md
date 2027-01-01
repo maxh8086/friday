@@ -1,6 +1,6 @@
 # Taking your own notes from the work PC to the personal PC (design)
 
-Status: **proposed, not approved, unreviewed** (the EGM review has not been run). Nothing is built. Build after memory
+Status: **approved 1 January 2027, unreviewed** (the EGM review has not been run). Nothing is built. Build after memory
 sync (plan 2.2) is merged.
 
 ## 1. What this is for
@@ -35,7 +35,7 @@ Decided by the owner on 1 January 2027:
 | | | picture notes with official information |
 | | | anything tied to the Windows account (medicines, news, portfolio, voice print) |
 
-Proposed, to keep "never" true:
+To keep "never" true:
 
 - A fact is not offered at all if it came from mail or the calendar, if either end of it is a Project or an
   Organisation, or if you marked it private.
@@ -64,15 +64,15 @@ Import **adds and never replaces**. Before anything is written, Friday shows the
 | picture note | same title and text | added and indexed on the personal PC |
 | voice and reply settings | | applied only if you tick "use these settings" |
 
-**Imported facts are private** (proposed): they came from work and may name colleagues, so they are never sent to
-Claude or ChatGPT, and reading them needs Windows Hello. The other choice is to import them as ordinary facts.
+**Imported facts are private:** they came from work and may name colleagues, so they are never sent to
+Claude or ChatGPT, and reading them needs Windows Hello.
 
 A file with an unknown format number is refused. A damaged file changes nothing. On a PC with a read-only copy
 (sync secondary) the import is refused, like any other memory change.
 
-## 6. Build (after approval)
+## 6. Build (after memory sync is merged)
 
-One pull request: new `notes_export.py` (collect, preview, write, read, merge), small read functions in `kb_store.py`,
+One pull request after approval of a short plan: new `notes_export.py` (collect, preview, write, read, merge), small read functions in `kb_store.py`,
 `memory.py` and `image_notes.py`, two messages in `server.py`, and a Settings block in both screens: "Export my notes"
 on a work PC only, "Import my notes" on a personal PC only.
 
