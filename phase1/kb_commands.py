@@ -58,6 +58,10 @@ MIN_WHOLE_WORDS = 4         # a shorter correction ("it's Priya") would mean not
 ASK_BACK = frozenset(("what did you want to ask me", "what did you want to ask", "tum mujhse kya puchna chahti thi",
                       "kya puchna tha", "तुम मुझसे क्या पूछना चाहती थी", "क्या पूछना था"))
 NOTHING_TO_ASK = ("I have nothing to ask you.", "मेरे पास अभी तुमसे पूछने के लिए कुछ नहीं है।")
+# A secondary PC (a copy from a sync folder): memory is read-only, so nothing is changed and nothing is asked yes or no.
+READ_ONLY_TEXT = "This PC has a copy. Make it primary in Settings to change it."
+READ_ONLY_TEXT_HI = "इस PC में एक कॉपी है। बदलने के लिए Settings में इसे primary बनाओ।"
+READ_ONLY = (READ_ONLY_TEXT, READ_ONLY_TEXT_HI)
 ADDED = ("Added.", "जोड़ दिया।")
 NOT_ADDED = ("Okay, I won't add it.", "ठीक है, नहीं जोड़ूँगी।")
 SAME_PERSON = ("Done.", "हो गया।")
@@ -455,6 +459,8 @@ class Memory:
         if saving is not None:
             answer = match(text, save=True)
             if answer is not None and answer[0] in SAVE_ANSWERS:
+                if kb_store.read_only():     # a copy: nothing is filed, and no question was ever asked
+                    return _pick(hi, READ_ONLY)
                 try:
                     return self._answer_save(answer[0], saving, hi)
                 except KBError:
@@ -470,6 +476,11 @@ class Memory:
             self._suggest_pending = None
             return None
         command, argument = found
+        if kb_store.read_only() and (command in ("remember", "forget", "correct", "yes")
+                                     or (command == "no" and suggest is not None)):
+            self._pending = None
+            self._suggest_pending = None
+            return _pick(hi, READ_ONLY)
         try:
             if command in ("yes", "no") and suggest is not None:
                 self._pending = None
@@ -578,6 +589,8 @@ class Memory:
     def _ask_suggestion(self, hi):
         """The next new type or link, or the same-person question. A same-person question is private: it is shown only
         while the gate is open (or the check verifies)."""
+        if kb_store.read_only():             # a copy asks no yes or no question
+            return _pick(hi, READ_ONLY)
         item = kb_store.next_suggestion()
         if item is None:
             return _pick(hi, NOTHING_TO_ASK)
@@ -632,6 +645,8 @@ class Memory:
         self._pending = None
         self._save_pending = None
         self._suggest_pending = None
+        if kb_store.read_only():             # a copy: no item is read back, no yes or no is asked
+            return _pick(hindi, READ_ONLY)
         items = list(items or [])
         if not items:
             return _pick(hindi, NOTHING_TO_SAVE)

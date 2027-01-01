@@ -1,5 +1,0 @@
-- Mail cleanup rules are kept per category: a promotions rule moves only promotions mail, and a social rule only social mail, each with its own Trash or Archive, restore, Stop and question. A first-look choice covers each category that has no rule of its own.
-- The "show my mail rules" panel needs the owner: private items unlocked, your own voice saying the request (this opens the panel's buttons for 5 minutes and does not unlock private items), or a Windows Hello check. A shared computer never asks.
-- The mail rules panel shows the category of each rule, and Stop refuses only that category of that sender.
-- A restored promotions or social mail asks about its own category in the question ("You restored social mail my rule moved, from ...").
-- Three Hindi replies are corrected: Friday speaks of herself in the feminine, and plurals agree.

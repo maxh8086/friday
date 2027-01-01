@@ -68,8 +68,8 @@ def _meaning(text, open_only):
 
 def backfill_vectors(batch=32):
     """Embeds the facts that have no vector yet, a batch at a time, and stops at the first failure. Does nothing
-    while the server is not up."""
-    if not kb_embed.ready():
+    while the server is not up. A copy (read-only memory) saves no vectors: it does nothing."""
+    if not kb_embed.ready() or kb_store.read_only():
         return
     while True:
         rows = kb_store.facts_without_vectors(batch)

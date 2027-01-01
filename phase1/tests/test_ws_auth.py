@@ -173,7 +173,7 @@ class _LifeFriday:
             await asyncio.sleep(3600)
         self._idle = idle
         for name in ("wake_loop", "announce_loop", "alert_loop", "ollama_loop", "sessions_loop", "sweep_loop", "mail_loop",
-                     "calendar_sync_loop", "news_loop", "browsing_loop"):
+                     "calendar_sync_loop", "news_loop", "browsing_loop", "sync_loop"):
             setattr(self, name, idle)
         self.logon_greeting = idle
 

@@ -2,7 +2,9 @@
 Standard library only. Upstox and Zerodha are wired; a new broker is one more BROKERS entry and one row mapping.
 
 - Only the calls on the allow-list are made (McpSession.call): each broker's holdings call by exact tool name and fixed
-  arguments (BROKERS; Zerodha's follows pagination with "from"), and for Zerodha the quote call (fetch_quotes).
+  arguments (BROKERS; Zerodha's follows pagination with "from"), for Zerodha the quote call (fetch_quotes), and the
+  read calls of READS (fetch_read), where only a page number, the IPO status and an IPO id may vary. A Zerodha sign-in
+  can place orders, so this list is the guard: nothing that places, changes or cancels is on it.
 - Every request goes to the broker's own https host, default port, with no redirects followed. User-Agent "Friday/1.0".
 - The client id and the token are kept in memory only. A live token is reused; a 401 signs in once more.
 - Errors carry the step, an HTTP status or an exception type: never server text, values or tokens.
@@ -51,6 +53,36 @@ BROKERS = {
     "upstox": Broker("Upstox", "mcp.upstox.com", ("authorization_code", "refresh_token"), "get-holdings"),
     "zerodha": Broker("Zerodha", "mcp.kite.trade", ("authorization_code",), "portfolio",
                       {"mode": "holdings", "type": "full", "limit": 500}),
+}
+
+
+UPSTOX_PAGE = 30              # the largest page Upstox gives
+ZERODHA_PAGE = 500
+IPO_STATUSES = ("open", "upcoming")
+IPO_ID_RE = re.compile(r"[a-z0-9][a-z0-9-]{0,80}")
+
+# (broker key, topic): the one tool and its fixed arguments.
+READS = {
+    ("upstox", "funds"): ("get-funds-margin", {}),
+    ("upstox", "positions"): ("get-positions", {}),
+    ("upstox", "mtf"): ("get-mtf-positions", {}),
+    ("upstox", "orders"): ("get-order-book", {}),
+    ("upstox", "trades"): ("get-trades", {}),
+    ("upstox", "mf_holdings"): ("get-mf-holdings", {}),
+    ("upstox", "mf_orders"): ("get-mf-order-book", {"records": UPSTOX_PAGE}),
+    ("upstox", "sips"): ("get-mf-sips", {"records": UPSTOX_PAGE}),
+    ("upstox", "ipos"): ("get-ipos", {"status": "open", "records": UPSTOX_PAGE}),
+    ("upstox", "ipo"): ("get-ipo-details", {}),
+    ("upstox", "ipo_applications"): ("get-ipo-orders", {"records": UPSTOX_PAGE}),
+    ("upstox", "profile"): ("get-profile", {}),
+    ("zerodha", "funds"): ("portfolio", {"mode": "margins"}),
+    ("zerodha", "positions"): ("portfolio", {"mode": "positions", "limit": ZERODHA_PAGE}),
+    ("zerodha", "orders"): ("orders", {"mode": "list", "limit": ZERODHA_PAGE}),
+    ("zerodha", "trades"): ("orders", {"mode": "all_trades", "limit": ZERODHA_PAGE}),
+    ("zerodha", "mf_holdings"): ("mutual_funds", {"mode": "holdings"}),
+    ("zerodha", "gtt"): ("gtt", {"mode": "list", "limit": ZERODHA_PAGE}),
+    ("zerodha", "alerts"): ("alerts", {"mode": "get"}),
+    ("zerodha", "profile"): ("portfolio", {"mode": "profile"}),
 }
 
 
@@ -515,20 +547,42 @@ class McpSession:
         return self._rpc("tools/call", "tools/call", {"name": name, "arguments": dict(arguments)})
 
 
+def _whole(value, least):
+    return isinstance(value, int) and not isinstance(value, bool) and value >= least
+
+
 def _allowed(broker, name, arguments):
     if not isinstance(arguments, dict):
         return False
     if name == broker.tool:
-        paging = arguments.get("from")
         rest = {k: v for k, v in arguments.items() if k != "from"}
-        if "from" in arguments and (isinstance(paging, bool) or not isinstance(paging, int)):
-            return False
-        return rest == dict(broker.arguments)
+        if rest == dict(broker.arguments) and ("from" not in arguments or _whole(arguments["from"], 0)):
+            return True
     if broker.name == "Zerodha" and name == QUOTE_TOOL:
         instruments = arguments.get("instruments")
         return (set(arguments) == {"mode", "instruments"} and arguments.get("mode") == "quote"
                 and isinstance(instruments, list) and all(isinstance(s, str) for s in instruments))
-    return False
+    key = broker.name.lower()
+    return any(owner == key and name == tool and _read_arguments(topic, fixed, arguments)
+               for (owner, topic), (tool, fixed) in READS.items())
+
+
+def _read_arguments(topic, fixed, arguments):
+    """True when arguments are the fixed ones, changed only in what that read may vary."""
+    rest = dict(arguments)
+    if "from" in rest and (fixed.get("limit") != ZERODHA_PAGE or not _whole(rest.pop("from"), 0)):
+        return False
+    if "page_number" in rest and (fixed.get("records") != UPSTOX_PAGE or not _whole(rest.pop("page_number"), 1)):
+        return False
+    if topic == "ipo":
+        ipo_id = rest.pop("ipoId", None)
+        if not (isinstance(ipo_id, str) and IPO_ID_RE.fullmatch(ipo_id)):
+            return False
+    if topic == "ipos":
+        if rest.pop("status", None) not in IPO_STATUSES:
+            return False
+        fixed = {k: v for k, v in fixed.items() if k != "status"}
+    return rest == fixed
 
 
 def _number(value, step="row parse"):
@@ -620,6 +674,102 @@ def fetch_holdings(broker, open_browser, timeout=CALLBACK_TIMEOUT, transport=url
     _TOKENS.pop(cfg.name, None)
     token = _sign_in(cfg, open_browser, timeout, transport, make_callback)
     return _read(cfg, token, transport)
+
+
+# ---- the other reads (fetch_read) ------------------------------------------
+
+@dataclass(frozen=True)
+class Read:
+    pages: list                # the data of each page, as the broker sent it
+    complete: bool             # False when more pages remained after MAX_PAGES
+
+
+def _document(result):
+    """The data of a tools/call reply: structuredContent, else the first text that is JSON."""
+    if not isinstance(result, dict) or result.get("isError"):
+        raise BrokerError("tools/call")
+    if "structuredContent" in result:
+        return result["structuredContent"]
+    for item in result.get("content") or []:
+        if isinstance(item, dict) and isinstance(item.get("text"), str):
+            try:
+                return json.loads(item["text"])
+            except ValueError:
+                continue
+    raise BrokerError("read parse")
+
+
+def _open_session(cfg, token, transport, tool):
+    session = McpSession(Client(transport, cfg.host), token, cfg)
+    session.initialize()
+    session.notify("notifications/initialized")
+    if tool not in session.list_tools():
+        raise BrokerError("read tool missing")
+    return session
+
+
+def _pages(session, tool, fixed):
+    pages, arguments = [], dict(fixed)
+    for number in range(1, MAX_PAGES + 1):
+        page = _document(session.call(tool, arguments))
+        pages.append(page)
+        pagination = page.get("pagination") if isinstance(page, dict) else None
+        if "limit" in fixed and isinstance(pagination, dict) and pagination.get("has_more") is True:
+            arguments = {**fixed, "from": number * fixed["limit"]}
+        elif "records" in fixed and len(find_rows(page) or []) >= fixed["records"]:
+            arguments = {**fixed, "page_number": number + 1}
+        else:
+            return Read(pages, True)
+    return Read(pages, False)
+
+
+def _ipo_id(session, name):
+    """The id of the one open or upcoming IPO whose name contains `name`."""
+    wanted = " ".join(str(name or "").casefold().split())
+    if not wanted:
+        raise BrokerError("ipo name")
+    tool, fixed = READS[("upstox", "ipos")]
+    found = set()
+    for status in IPO_STATUSES:
+        for page in _pages(session, tool, {**fixed, "status": status}).pages:
+            for row in find_rows(page) or []:
+                title = str(row.get("name") or row.get("company_name") or "")
+                if wanted in " ".join(title.casefold().split()) and isinstance(row.get("id"), str):
+                    found.add(row["id"])
+    if len(found) != 1:
+        raise BrokerError("ipo name")
+    return found.pop()
+
+
+def _read_topic(cfg, token, transport, topic, status, name):
+    tool, fixed = READS[(cfg.name.lower(), topic)]
+    session = _open_session(cfg, token, transport, tool)
+    if topic == "ipos":
+        fixed = {**fixed, "status": status}
+    if topic == "ipo":
+        fixed = {"ipoId": _ipo_id(session, name)}
+    return _pages(session, tool, fixed)
+
+
+def fetch_read(broker, topic, open_browser, *, status="open", name="", timeout=CALLBACK_TIMEOUT,
+               transport=urllib_transport, make_callback=None):
+    """One read of READS, as a Read. Signs in when there is no live token; a 401 signs in once more.
+    open_browser gets the sign-in URL. Raises BrokerError."""
+    if (broker, topic) not in READS:
+        raise BrokerError("unknown read")
+    cfg = BROKERS[broker]
+    make_callback = make_callback or CallbackServer
+    token = _TOKENS.get(cfg.name)
+    if token is None:
+        token = _sign_in(cfg, open_browser, timeout, transport, make_callback)
+    try:
+        return _read_topic(cfg, token, transport, topic, status, name)
+    except BrokerError as err:
+        if err.status != 401:
+            raise
+    _TOKENS.pop(cfg.name, None)
+    token = _sign_in(cfg, open_browser, timeout, transport, make_callback)
+    return _read_topic(cfg, token, transport, topic, status, name)
 
 
 # ---- quotes (Zerodha only, with a token already in memory) ------------------

@@ -132,6 +132,20 @@ def _ensure_schema(conn):
             raise KBError("the memory database has a schema version this Friday does not know")
 
 
+_READ_ONLY = False          # a secondary PC: every write raises KBError (sync sets it; see kb_sync.apply_at_start)
+UNSENT = "memory.db.unsent"  # the memory this PC had when it became secondary (kept, never merged)
+LOCAL_META = ("llama_server_path",)   # kept on this PC when a copy is restored
+
+
+def set_read_only(flag):
+    global _READ_ONLY
+    _READ_ONLY = bool(flag)
+
+
+def read_only():
+    return _READ_ONLY
+
+
 def _open():
     try:
         PATH.parent.mkdir(parents=True, exist_ok=True)
@@ -140,6 +154,8 @@ def _open():
         raise KBError("the memory database cannot be opened") from error
     try:
         _ensure_schema(conn)
+        if _READ_ONLY:
+            conn.execute("PRAGMA query_only=ON")
     except sqlite3.Error as error:
         conn.close()
         raise KBError("the memory database cannot be read") from error
@@ -159,6 +175,93 @@ def _db():
         raise KBError(f"the memory database failed ({type(error).__name__})") from error
     finally:
         conn.close()
+
+
+# ---------------------------------------------------------------------------
+# Sync copies (kb_sync). A copy is SQLite's backup of the whole file; nothing here reads a sync folder.
+# ---------------------------------------------------------------------------
+def snapshot(target):
+    """Copies the live database to target with SQLite's backup function."""
+    conn = _open()
+    dst = None
+    try:
+        target = Path(target)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        dst = sqlite3.connect(target)
+        conn.backup(dst)
+    except (OSError, sqlite3.Error) as error:
+        raise KBError("the memory copy could not be made") from error
+    finally:
+        if dst is not None:
+            dst.close()
+        conn.close()
+
+
+def _layout(conn):
+    tables = {}
+    for (name,) in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'"):
+        if not name.startswith("sqlite_"):
+            tables[name] = {row[1] for row in conn.execute(f'PRAGMA table_info("{name}")')}
+    return tables
+
+
+def unknown_layout(source):
+    """True when the copy at source has a table or column that a fresh database of this Friday lacks: a newer
+    Friday wrote it, so this one must not restore it."""
+    fresh = sqlite3.connect(":memory:")
+    try:
+        for statement in SCHEMA:
+            fresh.execute(statement)
+        known = _layout(fresh)
+    finally:
+        fresh.close()
+    try:
+        other = sqlite3.connect(Path(source).as_uri() + "?mode=ro", uri=True)
+        try:
+            found = _layout(other)
+        finally:
+            other.close()
+    except sqlite3.Error as error:
+        raise KBError("the memory copy cannot be read") from error
+    return any(name not in known or not (columns <= known[name]) for name, columns in found.items())
+
+
+def restore_from(source):
+    """Replaces the live memory with the copy at source, all at once (SQLite's backup, one transaction). This PC's
+    own llama_server_path is kept. It uses its own connection, so it works while the memory is read-only; a reader
+    that is already in the file makes it wait until that read ends."""
+    local = {key: meta_get(key) for key in LOCAL_META}
+    origin = None
+    live = None
+    try:
+        origin = sqlite3.connect(Path(source).as_uri() + "?mode=ro", uri=True)
+        origin.execute("SELECT count(*) FROM sqlite_master").fetchone()   # a damaged copy fails before anything changes
+        PATH.parent.mkdir(parents=True, exist_ok=True)
+        live = sqlite3.connect(PATH, timeout=5)
+        origin.backup(live)
+        with live:
+            for key in LOCAL_META:
+                live.execute("DELETE FROM meta WHERE key = ?", (key,))
+                if local[key] is not None:
+                    live.execute("INSERT INTO meta (key, value) VALUES (?, ?)", (key, local[key]))
+    except (OSError, sqlite3.Error) as error:
+        raise KBError("the memory copy could not be restored") from error
+    finally:
+        if origin is not None:
+            origin.close()
+        if live is not None:
+            live.close()
+
+
+def keep_unsent():
+    """Keeps the memory as it is now in memory.db.unsent, or .unsent-2, -3 and so on. Never replaces a kept copy."""
+    number = 1
+    target = PATH.with_name(UNSENT)
+    while target.exists():
+        number += 1
+        target = PATH.with_name(f"{UNSENT}-{number}")
+    snapshot(target)
+    return target
 
 
 # ---------------------------------------------------------------------------
@@ -356,6 +459,52 @@ def panel_facts(include_private):
         facts = _rows(conn, _FACT_SQL + f" WHERE {CURRENT} AND {not_calendar}{private}"
                                         " ORDER BY l.created_at DESC, l.id DESC", ())
     return facts, hidden
+
+
+EXPORTABLE_TYPES = ("Person", "Topic", "Preference", "Correction")
+
+
+def exportable_facts():
+    """Current open facts whose source is neither mail nor calendar and whose ends are both Person, Topic,
+    Preference or Correction."""
+    tmarks = ",".join("?" * len(EXPORTABLE_TYPES))
+    smarks = ",".join("?" * len(PRIVATE_SOURCES))
+    sql = (f"SELECT l.id, l.note, s.type, s.name, l.rel, o.type, o.name "
+           f"FROM link l JOIN thing s ON s.id = l.src JOIN thing o ON o.id = l.dst "
+           f"WHERE {CURRENT} AND l.private = 0 AND COALESCE(l.source_kind, '') NOT IN ({smarks}) "
+           f"AND s.type IN ({tmarks}) AND o.type IN ({tmarks}) ORDER BY l.id")
+    params = (*PRIVATE_SOURCES, *EXPORTABLE_TYPES, *EXPORTABLE_TYPES)
+    with _db() as conn:
+        rows = conn.execute(sql, params).fetchall()
+    return [
+        {
+            "id": r[0],
+            "note": r[1],
+            "subject": {"type": r[2], "name": r[3]},
+            "link": r[4],
+            "object": {"type": r[5], "name": r[6]},
+        }
+        for r in rows
+    ]
+
+
+def has_sentence(note):
+    """True when a current fact has this exact sentence."""
+    said = str(note or "").strip()
+    if not said:
+        return False
+    with _db() as conn:
+        row = conn.execute(f"SELECT 1 FROM link l WHERE l.note = ? AND {CURRENT} LIMIT 1", (said,)).fetchone()
+    return row is not None
+
+
+def known_name(name):
+    """True when name matches an existing thing or confirmed alias (ignoring case and extra spaces)."""
+    key = _key(name)
+    if not key:
+        return False
+    with _db() as conn:
+        return key in _thing_map(conn)
 
 
 def _match_ids(conn, tokens, open_only=False, types=None):
@@ -760,7 +909,10 @@ def _bump_asked(conn, day, tid):
 
 def count_asked(text, now):
     """Counts one 'asked' for each Person, Project or Topic the request names (whole words, once per request).
-    Called once per typed or spoken request, never for Friday's replies. Never raises: returns how many were counted."""
+    Called once per typed or spoken request, never for Friday's replies. Never raises: returns how many were counted.
+    A read-only memory (a secondary PC) counts nothing and logs nothing."""
+    if _READ_ONLY:
+        return 0
     try:
         tokens = _words(text)
         if not tokens:
@@ -1046,16 +1198,18 @@ def rules(now):
                               "category": "any", "categories": {"any"},
                               "except": set(HABIT_CATEGORIES) - categories})
         keys = {(entry["sender_id"], entry["category"], entry["action"]) for entry in found}
-        for sid, category, action in conn.execute("SELECT sender_id, category, action FROM mail_rule_cat").fetchall():
-            if (sid, category, action) not in keys:
-                conn.execute("DELETE FROM mail_rule_cat WHERE sender_id = ? AND category = ? AND action = ?",
-                             (sid, category, action))
+        if not _READ_ONLY:               # a copy keeps its rule rows as they are; the preview starts from now
+            for sid, category, action in conn.execute("SELECT sender_id, category, action FROM mail_rule_cat").fetchall():
+                if (sid, category, action) not in keys:
+                    conn.execute("DELETE FROM mail_rule_cat WHERE sender_id = ? AND category = ? AND action = ?",
+                                 (sid, category, action))
         for entry in sorted(found, key=lambda e: (e["sender_id"], e["category"], e["action"])):
-            conn.execute("INSERT OR IGNORE INTO mail_rule_cat (sender_id, category, action, since, shown) "
-                         "VALUES (?, ?, ?, ?, NULL)", (entry["sender_id"], entry["category"], entry["action"], now))
-            since, shown = conn.execute("SELECT since, shown FROM mail_rule_cat WHERE sender_id = ? AND category = ? "
-                                        "AND action = ?", (entry["sender_id"], entry["category"],
-                                                           entry["action"])).fetchone()
+            if not _READ_ONLY:
+                conn.execute("INSERT OR IGNORE INTO mail_rule_cat (sender_id, category, action, since, shown) "
+                             "VALUES (?, ?, ?, ?, NULL)", (entry["sender_id"], entry["category"], entry["action"], now))
+            row = conn.execute("SELECT since, shown FROM mail_rule_cat WHERE sender_id = ? AND category = ? "
+                               "AND action = ?", (entry["sender_id"], entry["category"], entry["action"])).fetchone()
+            since, shown = row if row is not None else (now, None)
             out.append(dict(entry, since=since, shown=shown))
     return out
 
@@ -1464,15 +1618,19 @@ def next_suggestion():
                 "category": habit["category"], "action": habit["action"], "seen": habit["seen"],
                 "matched": habit["matched"]}
     with _db() as conn:
+        skipped = 0
         while True:
             row = conn.execute("SELECT id, thing_id, text FROM alias WHERE status = 'suggested' "
-                               "ORDER BY id LIMIT 1").fetchone()
+                               "ORDER BY id LIMIT 1 OFFSET ?", (skipped,)).fetchone()
             if row is None:
                 return None
             item = _same_person(conn, row[0], row[1], row[2])
             if item is not None:
                 return item
-            conn.execute("DELETE FROM alias WHERE id = ?", (row[0],))
+            if _READ_ONLY:               # a copy cannot delete the stale row: it is passed over instead
+                skipped += 1
+            else:
+                conn.execute("DELETE FROM alias WHERE id = ?", (row[0],))
 
 
 def _same_person(conn, alias_id, existing_id, address):

@@ -256,6 +256,68 @@ def save_understand_wordings(flag):
     return bool(flag)
 
 
+BROKER_REPLY_KEY = "broker_reply"
+BROKER_REPLIES = ("full", "short", "silent")
+OFFICE_HOURS_KEY = "office_hours"
+DEFAULT_OFFICE_HOURS = ("09:00", "18:00")
+SILENT_WITH_OTHERS_KEY = "silent_with_others"
+TRIGGER_NEWS_KEY = "trigger_news"
+
+
+def broker_reply():
+    """How a broker answer is given: "full" (default), "short" or "silent" (broker_style.py)."""
+    value = _read_preferences().get(BROKER_REPLY_KEY)
+    return value if value in BROKER_REPLIES else "full"
+
+
+def save_broker_reply(value):
+    if value not in BROKER_REPLIES:
+        raise ValueError("Pick one of: " + ", ".join(BROKER_REPLIES) + ".")
+    _save_preference(BROKER_REPLY_KEY, value)
+    return value
+
+
+def _clock(value):
+    return isinstance(value, str) and len(value) == 5 and value[2] == ":" and value[:2].isdigit() \
+        and value[3:].isdigit() and int(value[:2]) < 24 and int(value[3:]) < 60
+
+
+def office_hours():
+    """(on, start, end): silent broker answers on weekdays between the two "HH:MM" times. Off unless turned on."""
+    value = _read_preferences().get(OFFICE_HOURS_KEY)
+    value = value if isinstance(value, dict) else {}
+    start, end = value.get("start"), value.get("end")
+    return (value.get("on") is True, start if _clock(start) else DEFAULT_OFFICE_HOURS[0],
+            end if _clock(end) else DEFAULT_OFFICE_HOURS[1])
+
+
+def save_office_hours(on, start, end):
+    if not (_clock(start) and _clock(end)):
+        raise ValueError("Give the times as HH:MM.")
+    _save_preference(OFFICE_HOURS_KEY, {"on": bool(on), "start": start, "end": end})
+    return (bool(on), start, end)
+
+
+def silent_with_others():
+    """True when broker answers go silent after another voice is heard (off unless turned on)."""
+    return _read_preferences().get(SILENT_WITH_OTHERS_KEY) is True
+
+
+def save_silent_with_others(flag):
+    _save_preference(SILENT_WITH_OTHERS_KEY, bool(flag))
+    return bool(flag)
+
+
+def trigger_news():
+    """True unless turned off: Friday tells when a Zerodha trigger executes (broker_watch.py)."""
+    return _read_preferences().get(TRIGGER_NEWS_KEY) is not False
+
+
+def save_trigger_news(flag):
+    _save_preference(TRIGGER_NEWS_KEY, bool(flag))
+    return bool(flag)
+
+
 SENTENCE_PAUSE_KEY = "sentence_pause"
 SENTENCE_PAUSES = (0.5, 0.7, 1.0)          # seconds between sentences of a reply
 DEFAULT_SENTENCE_PAUSE = 0.7

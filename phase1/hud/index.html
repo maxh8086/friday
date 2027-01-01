@@ -517,6 +517,12 @@
     body.mail-open .right .ask textarea { min-height: 36px; max-height: 60px; }
     body.mail-open .right .talk { padding: 8px; font-size: 10px; margin-bottom: 6px; }
   }
+  [data-personal-only][hidden] { display: none !important; }
+  .notes-list { max-height: 220px; overflow: auto; display: flex; flex-direction: column; gap: 4px; margin: 6px 0; }
+  .notes-list .check { display: flex; align-items: flex-start; gap: 8px; font-size: 11px; color: var(--text); text-transform: none; letter-spacing: 0; margin-bottom: 4px; }
+  .notes-list input[type="checkbox"] { width: auto; flex: none; margin-top: 2px; padding: 0; }
+  .notes-sec { font-size: 10px; font-weight: 600; color: var(--dim); text-transform: uppercase; letter-spacing: 0.1em; margin: 6px 0 2px; }
+  .notes-warn { color: #e8b44c; margin: 0 0 2px 22px; }
 </style>
 </head>
 <body>
@@ -948,6 +954,52 @@
       <button id="chatgpt-sign-in" type="button">Sign in with ChatGPT</button>
       <button id="chatgpt-sign-out" type="button">Sign out</button>
     </div>
+    <div id="sync-block" style="display:none">
+    <label>Memory on another PC</label>
+    <p class="note" id="sync-state" role="status"></p>
+    <p class="note" id="sync-last"></p>
+    <p class="note" id="sync-error" role="alert"></p>
+    <label id="sync-name-row">This PC's name<input type="text" id="sync-name" maxlength="40" autocomplete="off"></label>
+    <label id="sync-pass-row">Passphrase<input type="password" id="sync-passphrase" autocomplete="new-password"></label>
+    <label id="sync-repeat-row">Type the passphrase again<input type="password" id="sync-repeat" autocomplete="new-password"></label>
+    <p class="settings-note">Friday saves an encrypted copy of its memory and a few settings in your OneDrive (your work OneDrive on a work computer). Without the passphrase it cannot be opened. On another PC, wait for the Friday sync folder to appear before turning sync on.</p>
+    <div class="settings-actions">
+      <button id="sync-on" type="button">Turn on sync</button>
+      <button id="sync-primary" type="button">Make this PC primary</button>
+      <button id="sync-new-passphrase" type="button">Set a new passphrase</button>
+      <button id="sync-off" type="button">Turn off</button>
+    </div>
+    </div>
+    <div id="notes-export-block" style="display:none">
+    <label>Export my notes</label>
+    <p class="settings-note">Check your company allows this before you take the file away.</p>
+    <p class="note" id="notes-export-status" role="status"></p>
+    <div id="notes-export-list" class="notes-list"></div>
+    <div class="settings-actions">
+      <button id="notes-export-show" type="button">Show</button>
+      <button id="notes-export-save" type="button" hidden>Save file</button>
+    </div>
+    </div>
+    <div id="notes-import-block" style="display:none">
+    <label for="notes-import-file">Import my notes</label>
+    <input id="notes-import-file" type="file" accept=".json,application/json">
+    <p class="note" id="notes-import-status" role="status"></p>
+    <p class="note" id="notes-import-note" hidden>Delete the file on both PCs.</p>
+    <div id="notes-import-list" class="notes-list"></div>
+    <div class="settings-actions">
+      <button id="notes-import-apply" type="button" hidden>Import</button>
+    </div>
+    </div>
+    <div data-personal-only hidden>
+    <label>Broker answers</label>
+    <label for="set-broker-reply">Reply</label>
+    <select id="set-broker-reply"><option value="full">Full</option><option value="short">Short</option><option value="silent">Silent (read in chat)</option></select>
+    <label class="check"><input id="set-office-hours" type="checkbox"> Silent in office hours, Monday to Friday</label>
+    <label for="set-office-start">From</label><input type="time" id="set-office-start">
+    <label for="set-office-end">To</label><input type="time" id="set-office-end">
+    <label class="check"><input id="set-silent-others" type="checkbox"> Silent when another voice is heard</label>
+    <label class="check"><input id="set-trigger-news" type="checkbox"> Tell me when a Zerodha trigger executes</label>
+    </div>
     <label>Google</label>
     <p class="note" id="google-state" role="status">Checking…</p>
     <p class="settings-note">Friday reads your calendar and mail, and changes mail only when you press a button, say yes to a question Friday asks you, or through a mail rule while "Clean up mail by my rules" is on. Delete means Trash. Nothing is sent to Claude or ChatGPT. The local model on this PC may read the sender and subject of mail the fixed rules cannot sort, and the text of one mail when you ask to have it explained. Nothing from that text is saved. To learn your habits, Friday keeps each mail's sender and subject (never the text) on this computer, subjects for 90 days. It also keeps an encrypted list of what it changed, so it can undo, and the reminders you add. Reminders you add are also written to a calendar named Friday in your Google Calendar (a reminder made from a mail includes its sender and subject), so every PC signed in to this account says them. They go to no model. The first look also reads the names of your tags, and keeps the choices you save on its screen. When you confirm a button, Friday can add your own tags to mail; it never creates, renames or deletes a tag. Friday also keeps the titles, dates and guests of your calendar events on this computer, to link them to people and projects. They are never sent to Claude or ChatGPT.</p>
@@ -1124,6 +1176,12 @@ function onMessage(m) {
     case 'first_look_confirm': firstLookConfirmAsk(m); break;
     case 'google': renderGoogleState(m); break;
     case 'chatgpt': renderChatGPTState(m); break;
+    case 'sync': renderSync(m); break;
+    case 'export_items': renderExportItems(m); break;
+    case 'export_file': saveExportFile(m); break;
+    case 'import_items': renderImportItems(m); break;
+    case 'import_done': renderImportDone(m); break;
+    case 'error': renderNotesError(m); break;
     case 'conversations': renderConversations(m); break;
     case 'sessions': S.sessions = m.items || []; renderSessions(); break;
     case 'usage': if (m.days === usageDays) renderUsage(m); break;
@@ -1193,7 +1251,7 @@ function applyProfile(value) {
   profileKind = value || '';
   const personal = profileKind === 'personal';
   $('profile-panel').hidden = profileKind !== '';              // shown until chosen; it cannot be dismissed
-  document.querySelectorAll('[data-claude-only], [data-chatgpt-only]').forEach(el => { el.hidden = !personal; });
+  document.querySelectorAll('[data-claude-only], [data-chatgpt-only], [data-personal-only]').forEach(el => { el.hidden = !personal; });
   $('google-connect').disabled = !personal;
   $('chatgpt-sign-in').disabled = !personal;
   $('chatgpt-sign-out').disabled = !personal;
@@ -1204,6 +1262,9 @@ function applyProfile(value) {
     ? 'Google is off on this work computer.'
     : "Google is off until you choose Personal or Work in Friday's window.";
   if (profileKind === '') $('profile-personal').focus();
+  $('sync-block').style.display = profileKind !== '' ? '' : 'none';      // the memory block waits for the kind of computer
+  $('notes-export-block').style.display = profileKind === 'work' ? '' : 'none';
+  $('notes-import-block').style.display = profileKind === 'personal' ? '' : 'none';
   renderEngine();
 }
 $('profile-personal').onclick = () => send({ type: 'set_profile', profile: 'personal' });
@@ -1521,9 +1582,184 @@ document.addEventListener('keydown', e => {
 });
 document.querySelectorAll('.engine button').forEach(b => b.onclick = () => send({ type: 'model', model: b.dataset.model }));
 
+/* ---------- memory on another PC (sync) ---------- */
+// The passphrase is read when a button is pressed, sent once, and the inputs are cleared. Nothing here stores,
+// logs or shows it. Every server string is written with textContent.
+function syncShow(id, yes) { $(id).style.display = yes ? '' : 'none'; }
+function renderSync(m) {
+  const on = !!m.on, role = m.role || '';
+  $('sync-state').textContent = m.message || '';
+  $('sync-last').textContent = m.last_saved ? `Last saved by ${m.last_saved.device} at ${m.last_saved.at}.` : '';
+  $('sync-error').textContent = m.error || '';
+  syncShow('sync-name-row', !on);                                  // the name is needed only to turn sync on
+  syncShow('sync-on', !on || role === 'locked');
+  syncShow('sync-primary', role === 'secondary');
+  syncShow('sync-off', on);
+}
+// Reads and clears the passphrase inputs, then sends one message with them.
+function syncSend(type, extra = {}) {
+  const passphrase = $('sync-passphrase').value, repeat = $('sync-repeat').value, name = $('sync-name').value.trim();
+  $('sync-passphrase').value = '';
+  $('sync-repeat').value = '';
+  send({ type, passphrase, repeat, name, ...extra });
+}
+$('sync-on').onclick = () => syncSend('sync_on');
+$('sync-primary').onclick = () => syncSend('sync_primary');
+$('sync-new-passphrase').onclick = () => {
+  if (!confirm('Set a new passphrase? The other PCs will need the new one. A PC with no memory starts empty.')) return;
+  syncSend('sync_passphrase');
+};
+$('sync-off').onclick = () => send({ type: 'sync_off' });
+/* ---------- end of memory on another PC (sync) ---------- */
+
+/* ---------- notes export and import ---------- */
+const NOTES_SECTIONS = {
+  roadmap: 'Python roadmap',
+  study_log: 'Study log',
+  jobs: 'Job search',
+  words: 'Hearing words',
+  settings: 'Voice and reply settings',
+  facts: 'Facts',
+};
+let notesImportText = '';
+let notesPendingKind = '';
+
+function renderNotesGroupedList(container, items, isImport) {
+  container.textContent = '';
+  const groups = new Map();
+  for (const item of items || []) {
+    const sec = item.section || 'other';
+    if (!groups.has(sec)) groups.set(sec, []);
+    groups.get(sec).push(item);
+  }
+  for (const [sec, rows] of groups.entries()) {
+    const head = document.createElement('div');
+    head.className = 'notes-sec';
+    head.textContent = NOTES_SECTIONS[sec] || sec;
+    container.appendChild(head);
+    for (const item of rows) {
+      const label = document.createElement('label');
+      label.className = 'check';
+      const box = document.createElement('input');
+      box.type = 'checkbox';
+      box.checked = !!item.ticked;
+      box.dataset.id = item.id || '';
+      const span = document.createElement('span');
+      span.textContent = item.text || '';
+      label.appendChild(box);
+      label.appendChild(span);
+      if (isImport) {
+        const badge = document.createElement('span');
+        badge.className = 'note';
+        badge.textContent = item.new ? ' (new)' : ' (already there)';
+        label.appendChild(badge);
+      }
+      container.appendChild(label);
+      if (isImport && item.warning) {
+        const warn = document.createElement('p');
+        warn.className = 'note notes-warn';
+        warn.textContent = item.warning;
+        container.appendChild(warn);
+      }
+    }
+  }
+}
+
+function checkedNoteIds(container) {
+  return [...container.querySelectorAll('input[type="checkbox"]:checked')].map(el => el.dataset.id).filter(Boolean);
+}
+
+function renderExportItems(m) {
+  notesPendingKind = '';
+  const items = m.items || [];
+  renderNotesGroupedList($('notes-export-list'), items, false);
+  $('notes-export-status').textContent = items.length ? '' : 'Nothing to export.';
+  $('notes-export-save').hidden = items.length === 0;
+}
+
+function saveExportFile(m) {
+  notesPendingKind = '';
+  const name = m.name || 'friday-notes.json';
+  const blob = new Blob([m.text || ''], { type: 'application/json;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = name;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+  $('notes-export-status').textContent = `Saved ${name}.`;
+}
+
+function renderImportItems(m) {
+  notesPendingKind = '';
+  const items = m.items || [];
+  $('notes-import-note').hidden = true;
+  renderNotesGroupedList($('notes-import-list'), items, true);
+  $('notes-import-status').textContent = items.length ? '' : 'This file has no items.';
+  $('notes-import-apply').hidden = items.length === 0;
+}
+
+function renderImportDone(m) {
+  notesPendingKind = '';
+  notesImportText = '';
+  $('notes-import-list').textContent = '';
+  $('notes-import-apply').hidden = true;
+  $('notes-import-status').textContent = m.message || '';
+  $('notes-import-note').hidden = false;
+}
+
+function renderNotesError(m) {
+  const target = (notesPendingKind === 'import' || (notesPendingKind === '' && profileKind === 'personal'))
+    ? $('notes-import-status')
+    : $('notes-export-status');
+  notesPendingKind = '';
+  target.textContent = m.message || '';
+}
+
+$('notes-export-show').onclick = () => {
+  notesPendingKind = 'export';
+  $('notes-export-status').textContent = '';
+  send({ type: 'export_preview' });
+};
+$('notes-export-save').onclick = () => {
+  notesPendingKind = 'export';
+  $('notes-export-status').textContent = '';
+  send({ type: 'export_build', ids: checkedNoteIds($('notes-export-list')) });
+};
+$('notes-import-file').onchange = e => {
+  const file = e.target.files && e.target.files[0];
+  notesImportText = '';
+  $('notes-import-list').textContent = '';
+  $('notes-import-apply').hidden = true;
+  $('notes-import-note').hidden = true;
+  $('notes-import-status').textContent = '';
+  if (!file) return;
+  if (file.size > 2 * 1024 * 1024) {
+    e.target.value = '';
+    $('notes-import-status').textContent = 'That file is too large (over 2 MB).';
+    return;
+  }
+  file.text().then(text => {
+    notesImportText = text;
+    notesPendingKind = 'import';
+    send({ type: 'import_preview', text });
+  }).catch(() => {
+    $('notes-import-status').textContent = 'That file could not be read as text.';
+  });
+  e.target.value = '';
+};
+$('notes-import-apply').onclick = () => {
+  notesPendingKind = 'import';
+  $('notes-import-status').textContent = '';
+  send({ type: 'import_apply', text: notesImportText, ids: checkedNoteIds($('notes-import-list')) });
+};
+/* ---------- end of notes export and import ---------- */
+
 /* ---------- settings (default model, voice) ---------- */
 const settingsPanel = $('settings');
-function openSettings() { settingsPanel.hidden = false; send({ type: 'settings_get' }); send({ type: 'google_status' }); send({ type: 'chatgpt_status' }); }
+function openSettings() { settingsPanel.hidden = false; send({ type: 'settings_get' }); send({ type: 'google_status' }); send({ type: 'chatgpt_status' }); send({ type: 'sync_status' }); }
 function closeSettings() { settingsPanel.hidden = true; }
 
 /* ---------- Google: calendar, mail and today's summary (in a pop-up table) ---------- */
@@ -2858,6 +3094,14 @@ function showVoice(m) {
   if (m.web_search) $('web-search').value = m.web_search;
   if (typeof m.daily_summary === 'boolean') $('set-daily-summary').checked = m.daily_summary;
   if (typeof m.understand_wordings === 'boolean') $('set-understand-wordings').checked = m.understand_wordings;
+  if (m.broker_reply) $('set-broker-reply').value = m.broker_reply;
+  if (m.office_hours) {
+    $('set-office-hours').checked = m.office_hours.on;
+    $('set-office-start').value = m.office_hours.start;
+    $('set-office-end').value = m.office_hours.end;
+  }
+  if (typeof m.silent_with_others === 'boolean') $('set-silent-others').checked = m.silent_with_others;
+  if (typeof m.trigger_news === 'boolean') $('set-trigger-news').checked = m.trigger_news;
   if (typeof m.mail_rules === 'boolean') $('mail-rules-on').checked = m.mail_rules;
   if (typeof m.user_name === 'string' && document.activeElement !== $('set-user-name')) $('set-user-name').value = m.user_name;
   if (m.windows_name) $('set-user-name').placeholder = m.windows_name;
@@ -2870,6 +3114,14 @@ $('set-stream-replies').onchange = e => send({ type: 'voice_save', stream_replie
 $('set-one-breath').onchange = e => send({ type: 'voice_save', one_breath: e.target.checked });
 $('set-daily-summary').onchange = e => send({ type: 'voice_save', daily_summary: e.target.checked });
 $('set-understand-wordings').onchange = e => send({ type: 'voice_save', understand_wordings: e.target.checked });
+$('set-broker-reply').onchange = e => send({ type: 'voice_save', broker_reply: e.target.value });
+const saveOfficeHours = () => send({ type: 'voice_save', office_hours: {
+  on: $('set-office-hours').checked, start: $('set-office-start').value, end: $('set-office-end').value } });
+$('set-office-hours').onchange = saveOfficeHours;
+$('set-office-start').onchange = saveOfficeHours;
+$('set-office-end').onchange = saveOfficeHours;
+$('set-silent-others').onchange = e => send({ type: 'voice_save', silent_with_others: e.target.checked });
+$('set-trigger-news').onchange = e => send({ type: 'voice_save', trigger_news: e.target.checked });
 $('set-user-name').onchange = e => send({ type: 'voice_save', user_name: e.target.value });
 $('web-search').onchange = e => send({ type: 'voice_save', web_search: e.target.value });
 $('speech-speed').onchange = e => send({ type: 'voice_save', speech_speed: parseFloat(e.target.value) });
