@@ -1,8 +1,8 @@
 # Friday's memory: design and definitions
 
-Date: 2026-12-29. Status: **approved**, with "yes" to D1 to D5 (all steps, in the order of section 9). M1 (v0.2.33), M2 (v0.2.35), M3 (v0.2.37), M4, M6b (v0.2.101), M6 and M7 (both built, not yet released) are built, and so is M5 (not yet released, not yet tried with real mail); M5b is not. Six reviewers checked it and it was revised before approval.
+Date: 2026-12-29. Status: **approved**, with "yes" to D1 to D5 (all steps, in the order of section 9). M1 (v0.2.33), M2 (v0.2.35), M3 (v0.2.37), M4, M6b (v0.2.101), M6 and M7 (both built, not yet released) are built, and so are M5 and M5b (not yet released, not yet tried with real mail or a running Friday). Six reviewers checked it and it was revised before approval.
 
-**Built:** M0 to M4 (v0.2.29 to v0.2.37), M6b (v0.2.101), M6 (calendar linked to people and projects) and M7 (suggestions and Claude's memory command), the last two not yet released. M5 (mail cleanup rules) is built too and not yet released. **Open:** M5b. M8 is replaced by the device-sync design. Checked against the code on 31 December 2026. State and order: [the master plan](../PLAN.md).
+**Built:** M0 to M4 (v0.2.29 to v0.2.37), M6b (v0.2.101), M6 (calendar linked to people and projects) and M7 (suggestions and Claude's memory command), the last two not yet released. M5 (mail cleanup rules) and M5b (habit summaries) are built too and not yet released. **Open:** none of the M steps. M8 is replaced by the device-sync design. Checked against the code on 31 December 2026. State and order: [the master plan](../PLAN.md).
 
 ## 1. What this is for
 
@@ -252,6 +252,8 @@ Friday keeps a summary of your habits for each of five periods: **7 days, 30 day
 
 Counting starts with M2; the summaries are step M5b.
 
+**As built (M5b).** Code writes every sentence; Gemma does not reword them. "Asked about" counts a typed or spoken request that names a person, project or topic you have, once per request, never a secret, portfolio or medicine request, and only from M5b on. You ask for one of the five periods; the answer needs the same unlock as private facts.
+
 ### 4.11 Web search results (added after approval, at your request)
 
 - Friday keeps speaking a short answer from a search, with the sources on screen, as it does now. Nothing from it is saved by itself.
@@ -330,7 +332,7 @@ One pull request per step, tested and merged before the next. Versions are taken
 | M3 | Meaning search | new `kb_embed.py`; `kb_search.py`, `requirements.txt` | Gemma stays loaded | v0.2.37 |
 | M4 | Archive, Trash with preview, undo, daily summary (T11) | `mail.py`, new `daily.py`, `google_auth.py` | nothing permanently deleted | v0.2.32 |
 | M5 | Habits become rules | `mail_rules.py`, `kb_store.py`, `server.py`, HUD | the kept list in 4.6 | built (plan 3.1), not yet released; not tried with real mail |
-| M5b | Habit summaries for 7, 30, 90, 180 and 365 days (4.10) | new `kb_summaries.py`; `kb_store.py`, `server.py` | numbers come from your actions only | open (plan 3.2); daily counts are already written |
+| M5b | Habit summaries for 7, 30, 90, 180 and 365 days (4.10) | new `kb_summaries.py`; `kb_store.py`, `server.py` | numbers come from your actions only | built (plan 3.2), not yet released; not tried in a running Friday |
 | M6 | Calendar linked to people and projects | `calendar_read.py`, `kb_calendar.py`, `kb_store.py` | Friday's replies are not a source | built, not yet released (plan 3.3) |
 | M6b | "Remember that" after a web search (4.11) | `kb_commands.py`, `server.py` | nothing saved without your yes | v0.2.101 |
 | M7 | Suggested types and links; Claude commands | `kb_ontology.py`, new `kb_mcp.py`, `brain.py` | core ontology | built, not yet released (plan 5.1) |

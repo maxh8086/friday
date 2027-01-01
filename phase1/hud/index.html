@@ -416,6 +416,7 @@
   .mailpane .google-confirm button:first-of-type { background: var(--g-blue); border-color: var(--g-blue); color: var(--g-on-blue); }
   .mailpane .google-bar input[type="checkbox"] { width: auto; padding: 0; }
   .mailpane .google-scroll { flex: 1 1 auto; min-height: 160px; max-height: none; overflow: auto; border: 0; border-radius: 8px; background: var(--g-surface); box-shadow: 0 1px 2px rgba(60, 64, 67, 0.3); }
+  #mail-rules-list, #mail-rules-asks { padding: 0 12px; }
   .mailpane .google-table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 13px; line-height: 1.4; color: var(--g-text); }
   .mailpane .google-table th, .mailpane .google-table td { text-align: left; height: 40px; padding: 0 10px; vertical-align: middle; border: 0; border-bottom: 1px solid var(--g-line-soft); white-space: normal; overflow-wrap: anywhere; }
   .mailpane .google-table th { position: sticky; top: 0; z-index: 1; height: 36px; background: var(--g-surface); font-weight: 400; font-size: 12px; color: var(--g-muted); letter-spacing: 0; text-transform: none; border-bottom: 1px solid var(--g-line); }
@@ -1870,7 +1871,7 @@ function renderMailRules(m) {
     if (rule.mails && rule.mails.length) {
       const waiting = document.createElement('p');
       waiting.className = 'note';
-      waiting.textContent = `${rule.mails.length} mails waiting`;
+      waiting.textContent = `${rule.mails.length} mail waiting`;
       const items = document.createElement('ul');
       rule.mails.forEach(mail => {
         const li = document.createElement('li');

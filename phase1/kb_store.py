@@ -10,6 +10,7 @@ Only current facts are returned: confirmed, and not ended by a replace.
 """
 
 import hashlib
+import json
 import logging
 import sqlite3
 import time
@@ -86,6 +87,8 @@ SCHEMA = [
     # Every mail a rule moved, once: msg_id is never moved again, even after you restore it (restored is set then).
     "CREATE TABLE IF NOT EXISTS mail_moved (msg_id TEXT PRIMARY KEY, sender_id INTEGER, action TEXT, at REAL, "
     "restored REAL)",
+    # Saved habit summaries (M5b): days is the period (7, 30, 90, 180, 365); month '' is the latest, 'YYYY-MM' a monthly copy.
+    "CREATE TABLE IF NOT EXISTS summary (days INTEGER, month TEXT, made_at REAL, data TEXT, UNIQUE(days, month))",
 ]
 DAY = 86400
 SUBJECT_DAYS = 90            # subjects of older mail are blanked
@@ -105,6 +108,10 @@ def _ensure_schema(conn):
     with conn:
         for statement in SCHEMA:
             conn.execute(statement)
+        # the day this memory database first counted anything: summaries are complete only from here on (M5b)
+        conn.execute("INSERT INTO meta (key, value) SELECT 'counting_since', COALESCE((SELECT MIN(day) FROM daily_count "
+                     "WHERE what IN ('received', 'read', 'trash', 'archive')), ?) WHERE NOT EXISTS "
+                     "(SELECT 1 FROM meta WHERE key = 'counting_since')", (_day(time.time()),))
         row = conn.execute("SELECT value FROM meta WHERE key = 'schema_version'").fetchone()
         if row is None:
             conn.execute("INSERT INTO meta (key, value) VALUES ('schema_version', ?)", (str(SCHEMA_VERSION),))
@@ -424,8 +431,12 @@ def forget(fact_ids):
         conn.execute(f"DELETE FROM search_vec WHERE link_id IN ({emarks})", every)
         touched = sorted({r[1] for r in rows + extra} | {r[2] for r in rows + extra if r[2] is not None})
         if touched:
-            # only the things these facts used, and only when no fact uses them any more
             tmarks = ",".join("?" * len(touched))
+            # the questions counted about these things (M5b) and their names in saved summaries go too
+            _strip_summaries(conn, [r[0] for r in conn.execute(f"SELECT name FROM thing WHERE id IN ({tmarks})",
+                                                               touched)])
+            conn.execute(f"DELETE FROM daily_count WHERE what = 'asked' AND thing_id IN ({tmarks})", touched)
+            # only the things these facts used, and only when no fact uses them any more
             used = "SELECT src FROM link UNION SELECT dst FROM link WHERE dst IS NOT NULL"
             gone = [r[0] for r in conn.execute(f"SELECT id FROM thing WHERE id IN ({tmarks}) AND id NOT IN ({used})",
                                                touched)]
@@ -638,6 +649,119 @@ def add_friday_changes(msg_ids, at):
                          [(m, at) for m in msg_ids])
 
 
+ASKED_TYPES = ("Person", "Project", "Topic")
+
+
+def _strings(value):
+    """Every text inside a stored summary (parsed JSON), casefolded."""
+    if isinstance(value, str):
+        yield value.casefold()
+    elif isinstance(value, dict):
+        for item in value.values():
+            yield from _strings(item)
+    elif isinstance(value, list):
+        for item in value:
+            yield from _strings(item)
+
+
+def _strip_summaries(conn, names):
+    """Deletes the saved summaries that name one of these (a forgotten sender or thing). Recompute writes them again
+    from the counts that are left. Only whole names count: a name inside another word does not match."""
+    wanted = {n.casefold() for n in names if n and n.strip() and not _is_you(n)}
+    if not wanted:
+        return
+    for rid, data in conn.execute("SELECT rowid, data FROM summary").fetchall():
+        try:
+            found = set(_strings(json.loads(data or "null")))
+        except ValueError:
+            found = {(data or "").casefold()}
+        if found & wanted:
+            conn.execute("DELETE FROM summary WHERE rowid = ?", (rid,))
+
+
+def _bump_asked(conn, day, tid):
+    updated = conn.execute("UPDATE daily_count SET count = count + 1 WHERE day = ? AND what = 'asked' "
+                           "AND thing_id = ? AND category IS NULL AND sender_id IS NULL", (day, tid)).rowcount
+    if not updated:
+        conn.execute("INSERT INTO daily_count (day, what, category, sender_id, thing_id, count) "
+                     "VALUES (?, 'asked', NULL, NULL, ?, 1)", (day, tid))
+
+
+def count_asked(text, now):
+    """Counts one 'asked' for each Person, Project or Topic the request names (whole words, once per request).
+    Called once per typed or spoken request, never for Friday's replies. Never raises: returns how many were counted."""
+    try:
+        tokens = _words(text)
+        if not tokens:
+            return 0
+        with _db() as conn:
+            ids = _match_ids(conn, tokens, types=ASKED_TYPES)
+            for tid in ids:
+                _bump_asked(conn, _day(now), tid)
+        return len(ids)
+    except Exception as error:
+        log.warning("Counting a request failed (%s)", type(error).__name__)
+        return 0
+
+
+def counting_since():
+    """The day this memory started counting (set when the database is first opened), or None."""
+    return meta_get("counting_since")
+
+
+def period_figures(start, end):
+    """What was counted from start to end (days as YYYY-MM-DD, both included), read from daily_count only."""
+    actions = "('received', 'read', 'trash', 'archive')"
+    with _db() as conn:
+        mail = {w: n for w, n in conn.execute(
+            f"SELECT what, SUM(count) FROM daily_count WHERE day >= ? AND day <= ? AND what IN {actions} "
+            "GROUP BY what", (start, end))}
+        by_category = {}
+        for category, what, n in conn.execute(
+                f"SELECT category, what, SUM(count) FROM daily_count WHERE day >= ? AND day <= ? "
+                f"AND what IN {actions} AND category IS NOT NULL GROUP BY category, what", (start, end)):
+            row = by_category.setdefault(category, {"received": 0, "read": 0, "trash": 0, "archive": 0})
+            row[what] = n
+        top = [{"name": name, "count": n} for name, n in conn.execute(
+            "SELECT COALESCE(NULLIF(m.name, ''), m.address), SUM(d.count) FROM daily_count d "
+            "JOIN mail_sender m ON m.id = d.sender_id WHERE d.day >= ? AND d.day <= ? AND d.what IN " + actions +
+            " GROUP BY d.sender_id ORDER BY SUM(d.count) DESC, 1 LIMIT 3", (start, end))]
+        meetings = conn.execute("SELECT COALESCE(SUM(count), 0) FROM daily_count WHERE what = 'meeting' "
+                                "AND day >= ? AND day <= ?", (start, end)).fetchone()[0]
+        with_ = [name for name, _n in conn.execute(
+            "SELECT t.name, SUM(d.count) FROM daily_count d JOIN thing t ON t.id = d.thing_id "
+            "WHERE d.what = 'meeting' AND d.day >= ? AND d.day <= ? GROUP BY d.thing_id "
+            "ORDER BY SUM(d.count) DESC, 1 LIMIT 3", (start, end))]
+        asked_rows = conn.execute(
+            "SELECT t.name, SUM(d.count) FROM daily_count d JOIN thing t ON t.id = d.thing_id "
+            "WHERE d.what = 'asked' AND d.day >= ? AND d.day <= ? GROUP BY d.thing_id "
+            "ORDER BY SUM(d.count) DESC, 1 LIMIT 3", (start, end)).fetchall()
+        asked_total = conn.execute("SELECT COALESCE(SUM(count), 0) FROM daily_count WHERE what = 'asked' "
+                                   "AND day >= ? AND day <= ?", (start, end)).fetchone()[0]
+    return {"mail": {"received": mail.get("received", 0), "read": mail.get("read", 0),
+                     "trash": mail.get("trash", 0), "archive": mail.get("archive", 0), "top": top,
+                     "by_category": by_category},
+            "meetings": {"count": meetings, "with": with_},
+            "asked": [name for name, _n in asked_rows], "asked_total": asked_total}
+
+
+def summary_has(days, month):
+    with _db() as conn:
+        return conn.execute("SELECT 1 FROM summary WHERE days = ? AND month = ?", (days, month)).fetchone() is not None
+
+
+def summary_put(days, month, made_at, data):
+    with _db() as conn:
+        conn.execute("INSERT OR REPLACE INTO summary (days, month, made_at, data) VALUES (?, ?, ?, ?)",
+                     (days, month, made_at, data))
+
+
+def summary_prune(oldest_month):
+    """Deletes the monthly copies older than oldest_month ('YYYY-MM'). The latest rows ('') are kept."""
+    with _db() as conn:
+        conn.execute("DELETE FROM summary WHERE month != '' AND month < ?", (oldest_month,))
+
+
 def recount_habits():
     """Rebuilds the counts per sender and category: mails held (seen) and mails you trashed or archived (matched).
     A habit that is already suggested, confirmed, refused or paused keeps its status."""
@@ -697,6 +821,9 @@ def forget_senders(sender_ids):
         return 0
     marks = ",".join("?" * len(ids))
     with _db() as conn:
+        _strip_summaries(conn, [r[0] for r in conn.execute(
+            f"SELECT name FROM mail_sender WHERE id IN ({marks}) UNION SELECT address FROM mail_sender "
+            f"WHERE id IN ({marks})", ids + ids)])
         conn.execute(f"DELETE FROM mail_action WHERE msg_id IN "
                      f"(SELECT msg_id FROM mail_item WHERE sender_id IN ({marks}))", ids)
         removed = conn.execute(f"DELETE FROM mail_item WHERE sender_id IN ({marks})", ids).rowcount

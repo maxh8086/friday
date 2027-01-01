@@ -101,6 +101,7 @@ import kb_search       # the Known facts text put into the Local and Claude prom
 import kb_calendar     # the calendar's events kept as local memory facts, linked to people and projects (kb_calendar.py)
 import kb_embed        # the embedding server for meaning search, stopped when Friday quits (kb_embed.py)
 import kb_store        # the saved choices of the mail first look, and the habit counts (kb_store.py)
+import kb_summaries    # habit summaries for 7 to 365 days, written by code from the counts; private (kb_summaries.py)
 import mail_first_look  # the mail first look: the last 30 days read once, the screen, the choices (mail_first_look.py)
 import mail_rules       # the mail cleanup rules (M5): the run, the panel's questions and stops (mail_rules.py)
 
@@ -3177,6 +3178,7 @@ class Friday:
                 await asyncio.to_thread(kb_calendar.sync)
             if self is not None:              # None only when a test runs the loop alone (test_mail_habits)
                 await self.mail_rules_tick_safely()
+                await self.summaries_tick_safely()
                 await self._cdsl_tick()
             notice = self is not None and self.cdsl_notice
             await asyncio.sleep(CDSL_NOTICE_TICK_SECONDS if notice else 3600)
@@ -3199,6 +3201,21 @@ class Friday:
         if allowed and self.cdsl_notice and self.is_idle() and not self.muted and not self.pause_hold:
             self.cdsl_notice = False
             await self._say_private(_pick(cdsl_import.NOTICE, False), False)
+
+    async def summaries_tick_safely(self):
+        """Habit summaries are recomputed once a day, whether or not Google is connected: its own step, so an error
+        never ends the loop (M5b)."""
+        try:
+            if await asyncio.to_thread(kb_summaries.due, time.time()):
+                await asyncio.to_thread(kb_summaries.recompute, time.time())
+        except Exception as error:
+            log.warning("Habit summaries failed (%s)", type(error).__name__)
+
+    def _summary_reply(self, days, hindi):
+        """The habit summary, behind the private items gate: open, or the Windows Hello check verifies now."""
+        gate = private_items.GATE
+        is_open = gate.unlocked() or gate.unlock(private_items.PROMPT) == "verified"
+        return kb_summaries.spoken(days, time.time(), hindi, is_open)
 
     async def mail_rules_tick_safely(self):
         """The rule run is one more step of the loop: its own error never ends the loop."""
@@ -4807,6 +4824,7 @@ class Friday:
         stream = None                           # the Local reply spoken while it is written (ReplyStream), if any
         streamed, errored = 0, False             # characters of the reply already spoken; the Local answer failed
         private = keep_private = False           # set in the branches below; read by the finally (_reply_private)
+        portfolio_turn = medicine_turn = False   # set in those branches: such a request is never counted as asked (M5b)
         secret = False                           # a refused or confidential item: stored private on both sides, never logged
         save_turn = False                        # a save request: its words and read-back are never logged (no user words in a log)
         try:
@@ -4886,6 +4904,7 @@ class Friday:
                 tier = 2
                 if asked["kind"] in PORTFOLIO_ASKS:
                     tier, store_engine = 1, "instant"
+                    portfolio_turn = True            # M5b: nor is the yes or no to a portfolio question
                     if asked["kind"] == "portfolio_confirm":     # the question itself was stored with its reply
                         self._store_portfolio(asked["text"], reply, answered_by, started)
                     elif asked["kind"] in CDSL_ASKS:         # the words and the private reply are stored, private
@@ -4897,6 +4916,7 @@ class Friday:
                 if asked["kind"] in ("medicine", "check_google"):
                     tier, store_engine = 1, "instant"
             elif portfolio_account is not None:  # the answer to "Which demat account?": the readback, before any other branch
+                portfolio_turn = True                # M5b: a portfolio request is never counted
                 private, store_engine, tier = True, "instant", 1
                 self.last_portfolio_at = time.monotonic()
                 reply, shown = portfolio_account.reply, _portfolio_shown(portfolio_account)
@@ -4904,6 +4924,7 @@ class Friday:
                 ask_id = self._portfolio_ask(text, portfolio_account, portfolio_chat.hindi_question(text))
                 self._store_portfolio(text, reply, answered_by, started)
             elif cdsl_slot is not None:          # the share count after "portfolio": the change flow, private
+                portfolio_turn = True                # M5b: a portfolio request is never counted
                 private, store_engine, tier = True, "instant", 1
                 self.last_portfolio_at = time.monotonic()
                 slot_name, slot_hindi = cdsl_slot
@@ -4923,26 +4944,31 @@ class Friday:
                         reply = "\n".join(part for part in (reply, line) if part)
                 self._store_portfolio(text, reply, answered_by, started)
             elif alerts_command:                 # "price alerts": what waits, after the Hello check; private, no model
+                portfolio_turn = True                # M5b: a portfolio request is never counted
                 private, store_engine, tier = True, "instant", 1
                 answered_by = local_chat.route_label("instant")
                 reply = await self._alerts_now(in_hindi)
                 self._store_portfolio(text, reply, answered_by, started)
             elif price_cmd is not None:          # "use zerodha", "login zerodha": the price source; no company named, no model
+                portfolio_turn = True                # M5b: a portfolio request is never counted
                 tier, store_engine = 1, "instant"
                 answered_by = local_chat.route_label("instant")
                 reply = await self._price_command(price_cmd, in_hindi)
             elif broker_key is not None:         # "sync upstox": private; the reply is at once, the sign-in runs in the background
+                portfolio_turn = True                # M5b: a portfolio request is never counted
                 private, store_engine, tier = True, "instant", 1
                 answered_by = local_chat.route_label("instant")
                 reply = await self._broker_request(broker_key, in_hindi)
                 self._store_portfolio(text, reply, answered_by, started)
             elif portfolio_command is not None:  # "backup portfolio" / "restore portfolio": whole sentences, private
+                portfolio_turn = True                # M5b: a portfolio request is never counted
                 private, store_engine, tier = True, "instant", 1
                 answered_by = local_chat.route_label("instant")
                 reply, ask_id = await asyncio.to_thread(self._portfolio_command, portfolio_command, text,
                                                         portfolio_chat.hindi_question(text))
                 self._store_portfolio(text, reply, answered_by, started)
             elif cdsl_command:                   # "import demat mails": permission, scan, one company at a time
+                portfolio_turn = True                # M5b: a portfolio request is never counted
                 private, store_engine, tier = True, "instant", 1
                 answered_by = local_chat.route_label("instant")
                 reply, ask_id = await self._cdsl_start(in_hindi)
@@ -5046,6 +5072,7 @@ class Friday:
                     if question is not None:
                         ask_id = self.asks.open(self._with_print(question))    # Yes and No on the line; 30 seconds, as for a search
             elif not yes_only and (medicine := await self._medicine_turn(text, in_hindi)) is not None:
+                medicine_turn = True                 # M5b: a medicine request is never counted
                 # Medicines (medicines.py): a dose answer, a change to read back (Yes or No), the records or one fixed
                 # line. Private like the Google requests: nothing is stored, logged or sent to a model. It comes before
                 # the reminders, so "haan" for a medicine is not a reminder; an open yes or no question came first.
@@ -5078,6 +5105,14 @@ class Friday:
                 answered_by = local_chat.route_label("instant")
                 store_engine = "instant"
                 tier = 1
+            elif not yes_only and asked is None and (summary_days := kb_summaries.request_days(text or "")) is not None:
+                # "what did I do this week?", "my habits for the last 30 days" (M5b): code writes it from the counts. Private:
+                # behind the same Windows Hello gate as private facts, stored private, never sent to a model.
+                secret = True                        # both sides stored private, as a confidential turn is (never logged)
+                reply = await asyncio.to_thread(self._summary_reply, summary_days, in_hindi or kb_summaries.is_hindi(text))
+                answered_by = local_chat.route_label("instant")
+                store_engine = "instant"
+                tier = 1
             elif memory_here:                    # "remember ...", "forget ...", "what do you know about ...": no model
                 await self.set_state("working")  # the fact is written by a short model call, the word search is quick
                 reply = await asyncio.to_thread(self.memory_book.handle, text)
@@ -5100,6 +5135,7 @@ class Friday:
                 store_engine = "instant"
                 tier = 1
             elif not yes_only and (portfolio := await asyncio.to_thread(self._portfolio_turn, text)) is not None:
+                portfolio_turn = True                # M5b: a portfolio request is never counted
                 # Portfolio questions (v0.2.64): the local model only, whatever engine is selected. Private like the mail
                 # turns above: stored private on both sides, never logged, never the "ask Claude" text.
                 private = True
@@ -5427,6 +5463,8 @@ class Friday:
             self.sessions.set_state(sessions.LOCAL_CONV_ID, "idle")
             await self.send(self.status_message())
             await self.send(conversations_message())   # the Conversations list: last used times move with each request
+            if kb_summaries.should_count(text, secret, portfolio_turn, medicine_turn):
+                await asyncio.to_thread(kb_store.count_asked, text, time.time())   # M5b: last, once per request; never raises
         if listen_again:
             await self._start_listening_soon()   # "Yes?" was answered: listen once for the request
         elif reopen:
