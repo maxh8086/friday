@@ -25,11 +25,19 @@ import local_chat     # noqa: E402
 import settings       # noqa: E402
 import sounds         # noqa: E402
 import speaker        # noqa: E402
+import stopword      # noqa: E402
 import tasks          # noqa: E402
 import turnlog        # noqa: E402
 import usage_log      # noqa: E402
 import voicelock      # noqa: E402
 import wake           # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def isolated_stop_sounds(tmp_path, monkeypatch):
+    """The saved stop-word sounds go to a temporary folder, never to phase1\\data\\stop_sounds.bin."""
+    monkeypatch.setattr(stopword, "FILE", tmp_path / "stop_sounds.bin")
+    yield
 
 
 @pytest.fixture(autouse=True)
