@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.2.132 (branch `feat/mail-kinds-part2`)
+
+- **Mail Kinds Part 2 — Sender cutoff (`n >= 3`):** First Look now filters out senders with fewer than 3 mails in the 30-day window before `_fit()` (including `never_trashed`), leaving 1- and 2-mail senders for manual user decisions while `mail.keeping_reason()` continues to protect individual emails everywhere.
+- **Content / Filter column & kind filter:** Added `mail.classify_kind()` (with `other` defaulting safely to Kept), persisted `kind` on `mail_item` in `kb_store.py` (with migration & backfill before 90-day subject pruning), and added a **Content / Filter** breakdown column plus kind filter above First Look (`index.html` and `next.html`). Bulk actions continue to act on all ticked rows with explicit total count and scope confirmation.
+- **Friday-internal tags (`ftag:<key>`):** Added `friday_tag` and `tag_map` (`0-or-1` provider mapping) in `kb_store.py` and `ftag:<key>` support in `mail_tags.py`, keeping existing `label:<Gmail id>` rules and Gmail label behavior completely untouched.
+- **Async local-model protection fallback:** Added `mail_tag_suggest.suggest_protections()` and `first_look_protections` in `server.py` to run asynchronously after First Look renders on unprotected non-secret subjects, promoting only keeping kinds without ever marking mail as offer/trash.
+
 ## v0.2.131 (branch `fix/mail-look-columns`)
 
 - The "Your mail, last 30 days" table keeps its columns close together and scrolls sideways when the window is too narrow.

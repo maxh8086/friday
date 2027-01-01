@@ -1878,7 +1878,7 @@ class Friday:
             return
         self.first_look = {"id": secrets.token_hex(16), "screen": screen, "replied": data["replied"],
                            "tags": data["tags"], "capped": data["capped"], "missed": data["missed"], "tag_drafts": {},
-                           "suggestions": {}}
+                           "suggestions": {}, "protections": {}, "protected_ids": set()}
         held = self.first_look
         self.send_from_thread(self.first_look_message())
         if self.clients:      # a window is open: said once, through the same path as the background announcements
@@ -1888,6 +1888,100 @@ class Friday:
         if read_done:
             read_done()
         self._first_look_suggest(held, data["rows"])     # the same worker thread, after the screen is sent
+        self._first_look_protect(held, data["rows"])     # protective-only fallback after suggestions
+
+    def _first_look_protect(self, held, rows):
+        """Asks the local model for protective kind fallbacks on unprotected rows (filtered by mail_groups.is_secret),
+        then sends an async first_look_protections update to the HUD. Protective-only: never marks as offer, never
+        changes user ticks, never moves mail. A failure or newer look leaves everything safely Kept/protected."""
+        if self.first_look is not held or self.quitting.is_set():
+            return
+        screen_addresses = {row["address"] for group in held["screen"]["groups"] for row in group["rows"]}
+        replied = held.get("replied") or set()
+        candidates = [
+            row for row in (rows or ())
+            if isinstance(row, dict)
+            and row.get("address") in screen_addresses
+            and not mail_groups.is_secret(row.get("subject"))
+            and not mail.keeping_reason(row)
+            and not mail.protected(row, replied)
+            and not row.get("protected")
+            and not row.get("reason")
+        ]
+        try:
+            raw = mail_tag_suggest.suggest_protections(
+                candidates,
+                replied=replied,
+                should_stop=lambda: self.quitting.is_set() or self.first_look is not held,
+            )
+        except Exception as error:   # the type only: an error text can hold a sender or a subject
+            log.error("Protection fallback failed: %s", type(error).__name__)
+            raw = {}
+        if self.first_look is not held:
+            return
+        promoted = {k: v for k, v in (raw or {}).items() if v in mail.KEEPING_KINDS}
+        updates = {}
+        if promoted:
+            mails_by_address = collections.defaultdict(list)
+            for row in (rows or ()):
+                if isinstance(row, dict) and row.get("address") in screen_addresses:
+                    mails_by_address[row["address"]].append(row)
+            rows_by_address = collections.defaultdict(list)
+            for group in held["screen"]["groups"]:
+                for row in group["rows"]:
+                    rows_by_address[row["address"]].append(row)
+            protected_ids = held.setdefault("protected_ids", set())
+            for address, addr_rows in rows_by_address.items():
+                addr_mails = mails_by_address.get(address, [])
+                kind_counts = collections.Counter()
+                promoted_reasons = []
+                for m in addr_mails:
+                    base_kind = mail.classify_kind(m)
+                    m_key = m.get("id") or m.get("msg_id") or m.get("address") or ""
+                    suggested = promoted.get(m_key)
+                    if base_kind not in mail.KEEPING_KINDS and suggested in mail.KEEPING_KINDS:
+                        kind_counts[suggested] += 1
+                        promoted_reasons.append(suggested)
+                        if m.get("id"):
+                            protected_ids.add(m["id"])
+                    else:
+                        kind_counts[base_kind] += 1
+                if not promoted_reasons:
+                    continue
+                moves_count = sum(c for k, c in kind_counts.items() if mail.is_movable_kind(k))
+                kept_count = sum(kind_counts.values()) - moves_count
+                content_summary = mail_first_look._content_summary(kind_counts, moves_count, kept_count)
+                existing_reasons = [r["reason"] for r in addr_rows if r.get("reason")]
+                known_reasons = [r for r in (existing_reasons + promoted_reasons)
+                                 if r in mail_first_look.REASON_ORDER]
+                best_reason = (min(known_reasons, key=mail_first_look.REASON_ORDER.index) if known_reasons
+                               else (existing_reasons[0] if existing_reasons else promoted_reasons[0]))
+                for row in addr_rows:
+                    row["kinds"] = dict(kind_counts)
+                    row["moves_count"] = moves_count
+                    row["kept_count"] = kept_count
+                    row["content_summary"] = content_summary
+                    row["protected"] = True
+                    if not (row.get("action") or "").startswith("tag:"):
+                        row["reason"] = best_reason
+                    defaults = [dict(d) for d in (row.get("defaults") or ())]
+                    existing_not_trash = next((d for d in defaults
+                                               if d.get("col") == "not" and d.get("tag") == "trash"), None)
+                    if existing_not_trash is not None:
+                        existing_not_trash["why"] = best_reason
+                    else:
+                        defaults.insert(0, {"col": "not", "tag": "trash", "why": best_reason})
+                    row["defaults"] = defaults
+                updates[address] = {
+                    "reason": best_reason,
+                    "kinds": dict(kind_counts),
+                    "moves_count": moves_count,
+                    "kept_count": kept_count,
+                    "content_summary": content_summary,
+                    "protected": True,
+                }
+        held["protections"] = updates
+        self.send_from_thread({"type": "first_look_protections", "look": held["id"], "protections": updates})
 
     def _first_look_suggest(self, held, rows):
         """Asks the local model for tag suggestions on the held look (worker thread), then sends them. Nothing is saved
@@ -1958,15 +2052,24 @@ class Friday:
     def first_look_message(self):
         """The held look for the HUD: the screen without any Gmail id."""
         held = self.first_look
-        groups = [{"key": group["key"],
-                   "rows": [{k: v for k, v in row.items() if k != "ids"} for row in group["rows"]]}
-                  for group in held["screen"]["groups"]]
+        groups = []
+        for group in held["screen"]["groups"]:
+            rows_out = []
+            for row in group["rows"]:
+                row_out = {k: v for k, v in row.items() if k != "ids"}
+                row_out.setdefault("kinds", {})
+                row_out.setdefault("moves_count", 0)
+                row_out.setdefault("kept_count", 0)
+                row_out.setdefault("content_summary", "")
+                rows_out.append(row_out)
+            groups.append({"key": group["key"], "rows": rows_out})
         screen = {k: v for k, v in held["screen"].items() if k != "groups"}
         screen["groups"] = groups
         labels = [{"id": label_id, "name": name} for label_id, name in held["tags"].items()]
         suggestions = {a: [list(p) for p in ps] for a, ps in (held.get("suggestions") or {}).items()}
+        protections = {a: dict(p) for a, p in (held.get("protections") or {}).items()}
         return {"type": "first_look", "state": "ready", "look": held["id"], "screen": screen, "labels": labels,
-                "suggestions": suggestions, "can_change": google_auth.can_change_mail(),
+                "suggestions": suggestions, "protections": protections, "can_change": google_auth.can_change_mail(),
                 "capped": held["capped"], "missed": held["missed"]}
 
     @staticmethod
@@ -2325,8 +2428,21 @@ class Friday:
     def _first_look_pick(self, emit, held, button, ticked):
         """Re-reads the ticked mails of one button and holds them for the Confirm. Reads only."""
         rows = mail_first_look.picked(held["screen"], button, ticked)
+        tags_now = self._sender_tags_now(held)
         groups = mail_first_look.fresh_mails(rows, button, held["replied"], lambda: self.quitting.is_set(),
-                                             tags=self._sender_tags_now(held)) if rows else []
+                                             tags=tags_now) if rows else []
+        protected_ids = held.get("protected_ids") or set()
+        if groups and button == "trash" and protected_ids:
+            filtered_groups = []
+            for action, label, mails in groups:
+                kept_mails = [
+                    m for m in mails
+                    if m.get("id") not in protected_ids
+                    or mail_tags.overridden(tags_now.get(m.get("address") or "", []))
+                ]
+                if kept_mails:
+                    filtered_groups.append((action, label, kept_mails))
+            groups = filtered_groups
         if not groups:
             emit(self._first_look_result(FIRST_LOOK_NOTHING))
             return
@@ -2334,6 +2450,8 @@ class Friday:
         self.first_look_confirm = {"token": token, "look": held["id"], "kind": button, "batches": groups}
         emit({"type": "first_look_confirm", "token": token, "kind": button,
               "total": sum(len(mails) for _, _, mails in groups),
+              "ticked_rows": len(rows),
+              "scope": "all ticked rows",
               "senders": self._first_look_senders(groups, held["tags"])})
 
     @staticmethod
