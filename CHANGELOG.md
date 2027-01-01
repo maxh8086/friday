@@ -1,5 +1,21 @@
 # Changelog
 
+## v0.2.131 (branch `fix/mail-look-columns`)
+
+- The "Your mail, last 30 days" table keeps its columns close together and scrolls sideways when the window is too narrow.
+- A slimmer clock, and the mail panel now opens below the top bar instead of over it.
+- In the light theme, blue borders are now white with a light glow, including the clock.
+- In the light theme, the text of the clock and of the selected tab now glows.
+- Button and tab text glows while you click it.
+- The top frame's border now curves around the globe.
+- Offline is now said once, in thin neon red on the talk button.
+- "Bridge offline" now shows in red, and only while the Friday server itself is running.
+- The offline talk button shows a red crossed-out mic and easier to read text.
+- The hint in the top frame uses its full width, and is hidden while offline.
+- While offline, the service dots are red on both pages. The light theme no longer shows a stopped service as green.
+- The first-look screen has To do and Not to do columns per sender: Friday's defaults, your own tags and suggestions from the local model, which act only when you accept them.
+- "Not to do" stops every bulk or automatic move for that sender.
+
 ## v0.2.130 (branch `feat/browsing-learning`)
 
 - Friday can learn what you are looking into from your Chrome searches. It is off until you turn it on in Settings and pick a Chrome profile; only the model on this computer reads it, and what is saved is private.
