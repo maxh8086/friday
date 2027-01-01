@@ -1,0 +1,3 @@
+- Friday tells you exchange announcements and business news for companies in your portfolio and watchlist: right away for orders, rating changes, management and auditor changes, and in the evening, next morning and weekly summaries.
+- Rating upgrades and downgrades are highlighted, with a warning on a downgrade.
+- For an unclear filing, Friday asks whether you read it or whether Claude or ChatGPT should pick out the highlights.
