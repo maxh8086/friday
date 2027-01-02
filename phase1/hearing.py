@@ -273,22 +273,15 @@ def _hear(audio, info):
         info["engine"] = "gemma"
         return " ".join(part for part in parts if part)
     try:
+        if len(audio) == 0 or float(np.percentile(np.abs(audio), 99.9)) < MIN_SPEECH_REF:
+            info["engine"] = "gemma"
+            return ""
         if not has_speech(audio):                  # the original clip: noise must not be made loud into speech
-        #     info["engine"] = "gemma"
-        #     return ""
-        # gained, gain = _gained(audio)
-        # if gain > 1:
-        #     log.info("hearing: clip gain x%.1f", gain)
-        try:
-            if len(audio) == 0 or float(np.percentile(np.abs(audio), 99.9)) < MIN_SPEECH_REF:
-                info["engine"] = "gemma"
-                return ""
-            if not has_speech(audio):                  # the original clip: noise must not be made loud into speech
-                info["engine"] = "gemma"
-                return ""
-            gained, gain = _gained(audio)
-            if gain > 1:
-                log.info("hearing: clip gain x%.1f", gain)
+            info["engine"] = "gemma"
+            return ""
+        gained, gain = _gained(audio)
+        if gain > 1:
+            log.info("hearing: clip gain x%.1f", gain)
         raw = local_chat.request("/v1/chat/completions", {
             "model": settings.DEFAULT_LOCAL_MODEL,
             "messages": [{"role": "user", "content": llama.user_content(prompt(), [_wav_base64(gained)])}],
