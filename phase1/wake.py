@@ -156,4 +156,4 @@ class MicStream:
             limit = int(MAX_QUEUE_SECONDS * self.rate)
             while self._queue and self._queued > limit:
                 self._queued -= len(self._queue.popleft())
-                self.dropped +=
+                self.dropped += 1
