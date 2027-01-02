@@ -46,6 +46,9 @@ import chatgpt  # ChatGPT as an engine: the user's plan through Codex, chat only
 import wake     # the wake word: hears 'Friday' while idle
 import settings # preferences: engine, models, voice (no keys)
 import sounds   # the listening sounds: ready to listen, and done (sounds.py)
+import wake     # the wake word: hears 'Friday' while idle
+import media_context  # detects YouTube/video vs. Teams/Zoom/Meet on Windows
+import note_trigger   # popup -> Take Notes / Ignore lifecycle with auto-pause/resume/stop
 import usage_log     # 90-day log of model calls (tokens, audio seconds, errors)
 import turnlog       # one record per turn: codes and timings only (turnlog.py)
 import sessions      # live list of conversations, tasks and the local voice (Sessions tab)
@@ -138,6 +141,8 @@ WAKE_GREET_GAP_SECONDS = 600     # an unlock or wake greets again only this long
 HUD_WAIT_SECONDS = 30.0      # the logon greeting waits this long for a HUD to connect, then greets anyway
 CHROME_RELATIVE = os.path.join("Google", "Chrome", "Application", "chrome.exe")
 
+FOLLOWUP_MIN_WORDS = 2       # in a follow-up, a shorter transcript that is not a command is noise
+FOLLOWUP_MAX_EMPTY = 2       # close the follow-up window after this many consecutive empty/noise captures
 
 def _registry_chrome():
     """chrome.exe from the App Paths registry key: the current user first, then the machine. None when neither has it."""
@@ -758,6 +763,18 @@ class Friday:
         self.window_started = None     # time.monotonic() when the current follow-up window opened (its 20 s budget)
         self.window_wanted = False     # Stop, Esc or a spoken hold cut the reply: the window opens after it anyway
         self.follow_budget = FOLLOWUP_SECONDS   # seconds the listen that is starting may use in the window
+        self.silent_mode = False       # True while a meeting/video is Ignored or silently recording notes
+        self._empty_followups = 0      # consecutive empty/noise captures in the current follow-up window
+        self.note_trigger = note_trigger.NoteTrigger(
+            on_prompt=self._on_note_prompt,
+            on_start=self._on_note_start,
+            on_pause=self._on_note_pause,
+            on_resume=self._on_note_resume,
+            on_stop=self._on_note_stop,
+            on_silent=self._set_silent_mode,
+        )
+        self.window_wanted = False     # Stop, Esc or a spoken hold cut the reply: the window opens after it anyway
+        self.follow_budget = FOLLOWUP_SECONDS   # seconds the listen that is starting may use in the window
         self.voice_session = None      # learning or testing the owner's voice by talking (see start_voice_session)
         self._enrol_embed = None       # the speaker model's embed function, loaded for enrolment (None: not there)
         self._enrol_embed_tried = False
@@ -1086,6 +1103,31 @@ class Friday:
             await self.send(self.voice_lock_message())
         await self.send({"type": "mute", "muted": self.muted})
 
+# ----- meeting / video detection & silent note trigger -------------------
+
+    def _set_silent_mode(self, enabled):
+        self.silent_mode = bool(enabled)
+        self.send_from_thread({"type": "note_silent", "silent": self.silent_mode})
+
+    def _on_note_prompt(self, kind):
+        self.send_from_thread({"type": "note_prompt", "kind": kind})
+
+    def _on_note_start(self, kind):
+        log.info("note_trigger: silent recording started (%s)", kind)
+        self.send_from_thread({"type": "note_state", "state": "recording", "kind": kind})
+
+    def _on_note_pause(self):
+        log.info("note_trigger: silent recording paused")
+        self.send_from_thread({"type": "note_state", "state": "paused"})
+
+    def _on_note_resume(self):
+        log.info("note_trigger: silent recording resumed")
+        self.send_from_thread({"type": "note_state", "state": "recording"})
+
+    def _on_note_stop(self):
+        log.info("note_trigger: silent recording stopped and saved")
+        self.send_from_thread({"type": "note_state", "state": "stopped"})
+        
     async def start_listening(self, seed=None):
         if self.muted:                        # before anything else: no turn is logged and no window is kept
             _drop_seed(seed)
@@ -1512,6 +1554,17 @@ class Friday:
     async def _listen_again_in_window(self, why):
         """Noise inside a follow-up window: listen again while the window's budget lasts. Nothing is answered.
         The budget is counted from when the window opened, so rejected audio can never hold it open for long."""
+        if why in ("nothing transcribed", "pause", "one-word noise"):
+            self._empty_followups += 1
+            if self._empty_followups >= FOLLOWUP_MAX_EMPTY:
+                log.info("follow-up window closed: %d consecutive %s", self._empty_followups, why)
+                self._empty_followups = 0
+                self.window_started = None
+                self.voice_lock.end()
+                await self.set_state("idle")
+                return
+        else:
+            self._empty_followups = 0
         left = self._window_left()
         if left >= 0.5 and not self.announcements and not self.interrupt_pending and not self.talk_requested:
             log.info("follow-up: %s, listening again (%.1f s of the window left)", why, left)
@@ -1530,6 +1583,9 @@ class Friday:
         chime = settings.sounds()                 # with sounds on, the first opening chimes: Friday can hear you now
         try:
             await asyncio.sleep(FOLLOWUP_CHIME_DELAY_SECONDS if chime else FOLLOWUP_DELAY_SECONDS)
+            if self.silent_mode or media_context.current_context() in ("media", "meeting"):
+                log.info("follow-up not opened: media or meeting active")
+                return
             if self.interrupt_pending:
                 log.info("follow-up not opened: interrupt (its request is answered first)")
                 return                            # the interrupt's request is answered next and keeps the lock
@@ -1552,6 +1608,7 @@ class Friday:
                 if self.interrupt_pending or self._follow_up_taken():
                     log.info("follow-up not opened: busy after the chime (state %s)", self.state)
                     return                        # Talk or another turn took the microphone during the chime
+            self._empty_followups = 0
             self.window_started = time.monotonic()   # a fresh 20 s window after this reply, from the moment the microphone opens
             self.follow_up_round = True
             await self._start_listening_soon()
@@ -3467,7 +3524,8 @@ class Friday:
     def _wake_must_yield(self):
         """True when the wake listener must let go of the microphone: Talk, a live listen, a request
         being handled (not while speaking, which is when barge-in is wanted), or the listener is off."""
-        if self.quitting.is_set() or not wake.ENABLED or self.muted or self.talk_requested or self.stream is not None:
+        # if self.quitting.is_set() or not wake.ENABLED or self.muted or self.talk_requested or self.stream is not None:
+        if self.quitting.is_set() or not wake.ENABLED or self.muted or self.silent_mode or self.talk_requested or self.stream is not None:
             return True
         if self.state not in ("idle", "speaking"):
             return True
@@ -3522,7 +3580,8 @@ class Friday:
                 try:
                     mic = self._wake_mic_ready()
                     utterance = await asyncio.to_thread(
-                        wake.listen_for_utterance, talk.SAMPLE_RATE, self._wake_must_yield, ear, mic)
+                        # wake.listen_for_utterance, talk.SAMPLE_RATE, self._wake_must_yield, ear, mic)
+                        wake.listen_for_utterance, talk.SAMPLE_RATE, self._wake_must_yield, ear, mic, lambda: self.silent_mode)
                 except Exception as error:               # no microphone: keep the HUD working
                     self._close_wake_mic()
                     self.hold.clear()
@@ -3641,6 +3700,11 @@ class Friday:
                 # heard again with the full hearing (Hindi included): a request said over the reply stops it and listens
                 full = await asyncio.to_thread(talk.transcribe, self.whisper, utterance)
                 if self.barge.aborts != gen:
+                    self.hold.clear()
+                    return
+                if hearing.take_fallback() == "timeout":
+                    log.info("barge-in: Gemma timed out, ignoring fallback to avoid cutting the reply")
+                    self.barge.reject()
                     self.hold.clear()
                     return
                 core = bargein.interruption(full or "", spoken)
@@ -7841,6 +7905,7 @@ async def lifespan(app):
     friday.sync_task = asyncio.create_task(friday.sync_loop())     # memory sync: checks at start, then every 900 s
     friday.calendar_wake = asyncio.Event()
     friday.calendar_task = asyncio.create_task(friday.calendar_sync_loop())
+    friday.note_trigger.start()
     friday.tray = maybe_start_tray(friday)
     url = hud_url()
     if friday.logon_start:
@@ -7862,6 +7927,7 @@ async def lifespan(app):
         friday.mail_task.cancel()
         friday.sync_task.cancel()
         friday.calendar_task.cancel()
+        friday.note_trigger.stop()
         friday.browsing_task.cancel()
         friday.ollama_task.cancel()
         friday.quitting.set()                          # the wake listener thread sees this in stop() and ends
@@ -7947,6 +8013,12 @@ async def websocket_endpoint(ws: WebSocket):
                 asyncio.create_task(friday.private_turn("unlock"))
             elif kind == "mute":                          # the Mute button: stop or resume listening
                 await friday.set_mute(bool(msg.get("muted")))
+            elif kind == "note_accept":
+                friday.note_trigger.accept_take_notes()
+            elif kind == "note_ignore":
+                friday.note_trigger.reject_ignore()
+            elif kind == "note_stop":
+                friday.note_trigger.manual_stop()
             elif kind == "voice_enrol":
                 asyncio.create_task(friday.start_voice_session("enrol"))   # Hello first, then the sentences
             elif kind == "voice_delete":

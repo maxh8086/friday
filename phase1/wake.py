@@ -14,9 +14,15 @@ from typing import NamedTuple
 import numpy as np
 import sounddevice as sd
 
+from media_context import current_context
+
 ENABLED = True            # set to False to turn the wake word off
 WAKE_NAME = "Friday"      # the only name the listener waits for
-SPEECH_RMS = 0.01         # blocks quieter than this are silence
+SPEECH_RMS = 0.01         # minimum floor: blocks quieter than this are always silence
+NOISE_MULTIPLIER = 2.5    # speech must exceed rolling noise floor * this (helps ignore laptop fan ramp-ups)
+NOISE_WINDOW_SECONDS = 3.0  # idle history kept to estimate the room/fan noise floor
+NOISE_FLOOR_MAX = 0.06    # cap the adaptive floor so a very loud fan never makes Friday completely deaf
+HIGHPASS_ALPHA = 0.94     # ~150 Hz 1st-order high-pass at 16 kHz, used only for loudness checks
 CHUNK_SECONDS = 0.1       # the microphone is read in blocks this long
 PRE_ROLL_SECONDS = 0.3    # quiet audio kept before a sound starts, so its first word is whole
 END_QUIET_SECONDS = 0.4   # this much quiet ends an utterance
@@ -150,141 +156,4 @@ class MicStream:
             limit = int(MAX_QUEUE_SECONDS * self.rate)
             while self._queue and self._queued > limit:
                 self._queued -= len(self._queue.popleft())
-                self.dropped += 1
-
-    def take(self):
-        """The next queued block, or None when there is none (the wake listener polls)."""
-        with self._lock:
-            if not self._queue:
-                return None
-            block = self._queue.popleft()
-            self._queued -= len(block)
-            return block
-
-    def discard(self):
-        """Drop what is queued (the blocks captured while a ready tone played)."""
-        with self._lock:
-            self._queue.clear()
-            self._queued = 0
-
-    def attach(self, sink, prefix=()):
-        """Give the blocks to sink from now on: the prefix first, then the queue in order, then new blocks."""
-        with self._lock:
-            for block in prefix:
-                sink(block)
-            while self._queue:
-                block = self._queue.popleft()
-                self._queued -= len(block)
-                sink(block)
-            self._sink = sink
-
-    def close(self):
-        stream, self._stream = self._stream, None
-        with self._lock:
-            self._sink = None
-            self._queue.clear()
-            self._queued = 0
-        if stream is not None:
-            stream.stop()
-            stream.close()
-
-    stop = close
-
-
-def has_speech(audio) -> bool:
-    if audio is None or len(audio) == 0:
-        return False
-    return float(np.sqrt(np.mean(np.square(audio)))) > SPEECH_RMS
-
-
-def _rms(block) -> float:
-    return float(np.sqrt(np.mean(np.square(block)))) if len(block) else 0.0
-
-
-class UtteranceDetector:
-    """Turns a stream of blocks into utterances: each returned one is a finished stretch of sound.
-
-    Feed it blocks in order. It returns None until an utterance is finished, then the audio of that
-    utterance. Sound starts an utterance (with a little quiet before it); quiet ends it; a very long
-    one is cut, and the next one starts with the last part of the cut, so a name at the cut survives.
-    """
-
-    def __init__(self, samplerate: int):
-        self.rate = samplerate
-        self._pre = []           # quiet blocks (or the carry) waiting before a sound
-        self._pre_len = 0
-        self._active = None      # blocks of the utterance in progress, or None while idle
-        self._active_len = 0
-        self._speech_len = 0     # samples that were loud
-        self._quiet_len = 0      # samples of quiet in a row at the end
-
-    def _samples(self, seconds: float) -> int:
-        return int(seconds * self.rate)
-
-    def feed(self, block):
-        block = np.asarray(block, np.float32)
-        loud = _rms(block) > SPEECH_RMS
-        if self._active is None:
-            if not loud:
-                self._pre.append(block)
-                self._pre_len += len(block)
-                limit = self._samples(PRE_ROLL_SECONDS)
-                while self._pre and self._pre_len > limit:
-                    self._pre_len -= len(self._pre.pop(0))
-                return None
-            self._active = self._pre + [block]
-            self._active_len = self._pre_len + len(block)
-            self._speech_len = len(block)
-            self._quiet_len = 0
-            self._pre, self._pre_len = [], 0
-            return None
-        self._active.append(block)
-        self._active_len += len(block)
-        if loud:
-            self._speech_len += len(block)
-            self._quiet_len = 0
-        else:
-            self._quiet_len += len(block)
-        if self._quiet_len >= self._samples(END_QUIET_SECONDS):
-            return self._finish(carry=False)
-        if self._active_len >= self._samples(MAX_UTTERANCE_SECONDS):
-            return self._finish(carry=True)
-        return None
-
-    def _finish(self, carry: bool):
-        audio = np.concatenate(self._active)
-        speech = self._speech_len
-        self._active, self._active_len, self._speech_len, self._quiet_len = None, 0, 0, 0
-        if carry:
-            keep = self._samples(CARRY_SECONDS)
-            self._pre = [audio[-keep:]]
-            self._pre_len = len(self._pre[0])
-        if speech < self._samples(MIN_SPEECH_SECONDS):
-            return None
-        return audio
-
-
-def listen_for_utterance(samplerate: int, stop, detector, mic=None):
-    """Blocking. Reads the microphone's queue in order into the detector (or the talk-over Ear) until it
-    finishes an utterance (returned), or stop() is true or the microphone is closed (returns None).
-    With no mic given, opens one for this call. Never uses sd.rec / sd.play, which share the speaker's stream."""
-    owned = mic is None
-    if owned:
-        mic = MicStream(samplerate)
-        mic.open()
-    try:
-        while True:
-            if stop is not None and stop():
-                return None
-            if not mic.is_open:
-                return None
-            block = mic.take()
-            if block is None:
-                time.sleep(0.01)
-                continue
-            utterance = detector.feed(block[:, 0])
-            if utterance is not None:
-                return utterance
-    finally:
-        if owned:
-            mic.close()
+                self.dropped +=
