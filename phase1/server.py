@@ -1110,7 +1110,32 @@ class Friday:
         self.send_from_thread({"type": "note_silent", "silent": self.silent_mode})
 
     def _on_note_prompt(self, kind):
-        self.send_from_thread({"type": "note_prompt", "kind": kind})
+        current_ask = self.asks.current()
+        if current_ask is not None:
+            log.info("note_trigger: prompt skipped, ask already open (%s)", current_ask.get("kind"))
+            return
+        if self.loop is None:
+            log.warning("note_trigger: prompt skipped, event loop not ready")
+            return
+        log.info("note_trigger: sending chat prompt (%s)", kind)
+        text = ("Meeting detected — take notes silently?"
+                if kind == "meeting"
+                else "Video detected — take notes silently?")
+        ask_id = self.asks.open(self._with_print({
+            "text": text,
+            "kind": "note_trigger",
+            "note_kind": kind,
+            "query": "",
+            "context": "",
+            "pending": None,
+        }))
+        if settings.sounds() and not self.muted:
+            threading.Thread(target=sounds.ready, daemon=True).start()
+        asyncio.run_coroutine_threadsafe(
+            self.say_line("friday", text, ask_id=ask_id), self.loop
+        )
+        asyncio.run_coroutine_threadsafe(self._expire_ask(ask_id), self.loop)
+        
 
     def _on_note_start(self, kind):
         log.info("note_trigger: silent recording started (%s)", kind)
@@ -4778,6 +4803,12 @@ class Friday:
         """The yes or no to the open search question. Returns (reply, answered_by, shown) where shown is the
         transcript text (with sources) when it differs from what is spoken."""
         yes = answer == "yes"
+        if asked["kind"] == "note_trigger":
+            if yes:
+                self.note_trigger.accept_take_notes()
+                return "Taking notes silently.", local_chat.route_label("instant"), None
+            self.note_trigger.reject_ignore()
+            return "Ignored. Staying silent until it stops.", local_chat.route_label("instant"), None
         if asked["kind"] == "enrol_offer":         # "Shall I learn your voice?": yes starts it (Hello first), no ends the offer
             hindi = bool(asked.get("hindi"))
             if not yes:
@@ -6447,6 +6478,13 @@ class Friday:
             if source == "voice":
                 text = wake.strip_name(text)     # "Friday, what time is it" -> "what time is it"
             await self.say_line("you", label or original)
+            if not yes_only and text and text.strip().lower() in ("stop notes", "stop recording", "note stop"):
+                self.note_trigger.manual_stop()
+                reply, tier, store_engine, private, silent = "Stopped taking notes.", 1, "instant", True, True
+                answered_by = local_chat.route_label("instant")
+                await self.say_line("friday", reply, model=answered_by)
+                self._finish_turn("ok", turn=rec)
+                return
             started = time.time()
             yes_only = source == "voice" and not text and bool(original.strip())
             bg = None if yes_only else brain.parse_background_command(text)
@@ -6537,6 +6575,8 @@ class Friday:
                     tier, store_engine = 1, "instant"
                 if asked["kind"] in ("medicine", "check_google"):
                     tier, store_engine = 1, "instant"
+                if asked["kind"] == "note_trigger":
+                    tier, store_engine, silent, private = 1, "instant", True, True
                 if asked["kind"] in VOICE_MAIL_ASKS:     # the yes or no of a voice mail command: private, not counted
                     tier, store_engine, portfolio_turn = 1, "instant", True
             elif ask_again:                      # Gemma's reply was rejected: the fixed line asks again, no model (_ask_again_due)
@@ -7943,7 +7983,7 @@ async def lifespan(app):
 app = FastAPI(lifespan=lifespan)
 
 
-@app.get("/")
+@app.api_route("/", methods=["GET", "HEAD"])
 async def page():
     return FileResponse(HUD_NEXT)
 
